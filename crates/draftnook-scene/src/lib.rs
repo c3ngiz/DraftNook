@@ -1,9 +1,10 @@
 //! Turns a document into a scene: resolving, auto layout, constraints and hit testing.
 
 use draftnook_doc::kurbo::{
-    Affine, Arc, BezPath, Ellipse, PathEl, Point, Rect, RoundedRectRadii, Shape, Size,
+    Affine, Arc, BezPath, Ellipse, ParamCurveNearest, PathEl, Point, Rect, RoundedRectRadii, Shape,
+    Size,
 };
-use draftnook_doc::{Document, Fill, Node, NodeId, NodeKind, PageId};
+use draftnook_doc::{Document, Fill, LineEnd, Node, NodeId, NodeKind, PageId, Stroke};
 
 /// How far curves may differ from the exact shape. At the largest zoom of 6400% this is
 /// a sixteenth of a pixel.
@@ -26,6 +27,7 @@ pub struct SceneItem {
     pub size: Size,
     pub path: BezPath,
     pub fills: Vec<Fill>,
+    pub strokes: Vec<Stroke>,
     /// Hides everything inside this layer that is outside of its path.
     pub clip: bool,
     /// The items from the next one up to this index lie inside this layer.
@@ -60,8 +62,30 @@ impl SceneItem {
     }
 
     /// Moving the point into the layer is easier than rotating the shape.
-    fn contains(&self, page: Point) -> bool {
-        self.path.contains(self.transform.inverse() * page)
+    /// `reach` is how far beside a line the pointer still finds it.
+    fn contains(&self, page: Point, reach: f64) -> bool {
+        let point = self.transform.inverse() * page;
+        let is_line = self.size.height == 0.0;
+        if !is_line && self.path.contains(point) {
+            return true;
+        }
+        let width = widest(&self.strokes);
+        let reach = if is_line {
+            reach.max(width / 2.0)
+        } else {
+            width / 2.0
+        };
+        // Finding the closest point is slow, so only do it where it can succeed.
+        reach > 0.0
+            && self
+                .path
+                .bounding_box()
+                .inflate(reach, reach)
+                .contains(point)
+            && self
+                .path
+                .segments()
+                .any(|segment| segment.nearest(point, TOLERANCE).distance_sq <= reach * reach)
     }
 }
 
@@ -98,14 +122,22 @@ impl Scene {
     /// The layer in front at this point of the page. Only its shape counts, so the
     /// corners cut off by rounding are not part of it.
     pub fn hit_test(&self, page: Point) -> Option<NodeId> {
-        self.hit_path(page, &[]).last().copied()
+        self.hit_path(page, 0.0, &[]).last().copied()
     }
 
     /// All layers around the one that `hit_test` finds, from the outermost to itself.
+    /// `reach` makes thin lines easier to find, in units of the page.
     /// Layers in `ignored` and everything inside them do not count.
-    pub fn hit_path(&self, page: Point, ignored: &[NodeId]) -> Vec<NodeId> {
+    pub fn hit_path(&self, page: Point, reach: f64, ignored: &[NodeId]) -> Vec<NodeId> {
         let mut found = vec![];
-        self.hit(self.top_items(), page, ignored, &mut vec![], &mut found);
+        self.hit(
+            self.top_items(),
+            page,
+            reach,
+            ignored,
+            &mut vec![],
+            &mut found,
+        );
         found
     }
 
@@ -114,6 +146,7 @@ impl Scene {
         &self,
         items: Siblings,
         page: Point,
+        reach: f64,
         ignored: &[NodeId],
         parents: &mut Vec<NodeId>,
         found: &mut Vec<NodeId>,
@@ -123,12 +156,12 @@ impl Scene {
                 continue;
             }
             parents.push(item.node);
-            let inside = item.contains(page);
+            let inside = item.contains(page, reach);
             if inside {
                 found.clone_from(parents);
             }
             if inside || !item.clip {
-                self.hit(self.children(index), page, ignored, parents, found);
+                self.hit(self.children(index), page, reach, ignored, parents, found);
             }
             parents.pop();
         }
@@ -173,14 +206,19 @@ fn add(scene: &mut Scene, document: &Document, nodes: &[NodeId], parent: Affine)
         };
         let transform = parent * node.transform.to_affine(node.size);
         let index = scene.items.len();
-        let extent = transform.transform_rect_bbox(node.size.to_rect());
+        let path = path(node);
+        let width = widest(&node.strokes);
+        // Sharp corners of a stroke reach up to twice its width beyond the outline.
+        let painted = path.bounding_box().inflate(2.0 * width, 2.0 * width);
+        let extent = transform.transform_rect_bbox(painted);
         let clip = matches!(node.kind, NodeKind::Frame { clip: true });
         scene.items.push(SceneItem {
             node: *id,
             transform,
             size: node.size,
-            path: path(node),
+            path,
             fills: node.fills.clone(),
+            strokes: node.strokes.clone(),
             clip,
             end: 0,
             extent,
@@ -209,6 +247,7 @@ fn path(node: &Node) -> BezPath {
             sweep.to_radians(),
             inner_radius,
         ),
+        NodeKind::Line { start, end } => line(node, start, end),
         NodeKind::Frame { .. } | NodeKind::Rectangle if node.corner_radii == [0.0; 4] => {
             rect.to_path(TOLERANCE)
         }
@@ -219,6 +258,28 @@ fn path(node: &Node) -> BezPath {
             rect.to_rounded_rect(radii).to_path(TOLERANCE)
         }
     }
+}
+
+fn widest(strokes: &[Stroke]) -> f64 {
+    let widths = strokes.iter().map(|stroke| stroke.width);
+    widths.fold(0.0, f64::max)
+}
+
+fn line(node: &Node, start: LineEnd, end: LineEnd) -> BezPath {
+    let length = node.size.width;
+    let head = 4.0 * widest(&node.strokes);
+    let mut path = BezPath::new();
+    path.move_to((0.0, 0.0));
+    path.line_to((length, 0.0));
+    // `back` leads from the tip back along the line.
+    for (kind, tip, back) in [(start, 0.0, head), (end, length, -head)] {
+        if kind == LineEnd::Arrow {
+            path.move_to((tip + back, -head));
+            path.line_to((tip, 0.0));
+            path.line_to((tip + back, head));
+        }
+    }
+    path
 }
 
 fn ellipse(size: Size, start: f64, sweep: f64, inner_radius: f64) -> BezPath {
@@ -354,8 +415,11 @@ mod tests {
 
         let scene = build(&document, document.pages()[0].id);
         assert_eq!(scene.hit_test((90.0, 90.0).into()), Some(inside));
-        assert_eq!(scene.hit_path((90.0, 90.0).into(), &[]), [frame, inside]);
-        assert_eq!(scene.hit_path((90.0, 90.0).into(), &[inside]), [frame]);
+        assert_eq!(
+            scene.hit_path((90.0, 90.0).into(), 0.0, &[]),
+            [frame, inside]
+        );
+        assert_eq!(scene.hit_path((90.0, 90.0).into(), 0.0, &[inside]), [frame]);
         assert_eq!(scene.hit_test((150.0, 90.0).into()), None);
         assert_eq!(scene.hit_test((150.0, 290.0).into()), Some(sticking));
         assert_eq!(scene.bounds(), Some(Rect::new(0.0, 0.0, 180.0, 300.0)));
@@ -363,6 +427,29 @@ mod tests {
         assert_eq!(ends, [2, 2, 4, 4]);
         assert!(!scene.items[0].surrounds(Rect::new(80.0, 80.0, 180.0, 100.0)));
         assert!(scene.items[0].surrounds(rect));
+    }
+
+    #[test]
+    fn lines_are_found_within_reach() {
+        let mut document = Document::new();
+        let page = Parent::Page(document.add_page("Page 1"));
+        let rect = Rect::new(0.0, 50.0, 100.0, 50.0);
+        let kind = NodeKind::Line {
+            start: LineEnd::Plain,
+            end: LineEnd::Plain,
+        };
+        let mut line = Node::new(page, "Line", rect, kind);
+        line.strokes = vec![Stroke {
+            fill: Fill::solid(Color::hex(0)),
+            width: 2.0,
+        }];
+        document.add_node(line).unwrap();
+        let scene = build(&document, document.pages()[0].id);
+        let hit = |y, reach| !scene.hit_path((50.0, y).into(), reach, &[]).is_empty();
+        // 4 pixels on the screen are 8 units at 50% and 1 unit at 400%.
+        assert!(hit(57.0, 8.0) && !hit(59.0, 8.0));
+        assert!(hit(50.9, 1.0) && !hit(51.1, 1.0));
+        assert!(hit(50.9, 0.1), "the stroke itself always counts");
     }
 
     #[test]

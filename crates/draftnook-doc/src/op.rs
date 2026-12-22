@@ -4,7 +4,7 @@ use std::mem;
 
 use kurbo::Size;
 
-use crate::{Document, Fill, Node, NodeId, Parent, Transform};
+use crate::{Document, Fill, Node, NodeId, Parent, Stroke, Transform};
 
 /// A change of the document. There is no other way to change one, so undo, saving and
 /// checks need to be right in one place only.
@@ -37,6 +37,7 @@ pub enum Prop {
     Transform(Transform),
     Size(Size),
     Fills(Vec<Fill>),
+    Strokes(Vec<Stroke>),
     CornerRadii([f64; 4]),
 }
 
@@ -210,6 +211,7 @@ impl Prop {
             Self::Transform(new) => Self::Transform(mem::replace(&mut node.transform, new)),
             Self::Size(new) => Self::Size(mem::replace(&mut node.size, new)),
             Self::Fills(new) => Self::Fills(mem::replace(&mut node.fills, new)),
+            Self::Strokes(new) => Self::Strokes(mem::replace(&mut node.strokes, new)),
             Self::CornerRadii(new) => Self::CornerRadii(mem::replace(&mut node.corner_radii, new)),
         }
     }
@@ -219,7 +221,8 @@ impl Prop {
             Self::Name(_) => true,
             Self::Transform(transform) => transform.is_finite(),
             Self::Size(size) => is_length(size.width) && is_length(size.height),
-            Self::Fills(fills) => fills.iter().all(Fill::is_finite),
+            Self::Fills(fills) => fills.iter().all(Fill::is_valid),
+            Self::Strokes(strokes) => strokes.iter().all(Stroke::is_valid),
             Self::CornerRadii(radii) => radii.iter().copied().all(is_length),
         };
         if valid {
@@ -239,6 +242,7 @@ impl Node {
         Prop::Transform(self.transform).check()?;
         Prop::Size(self.size).check()?;
         Prop::Fills(self.fills.clone()).check()?;
+        Prop::Strokes(self.strokes.clone()).check()?;
         Prop::CornerRadii(self.corner_radii).check()
     }
 }
@@ -296,6 +300,10 @@ mod tests {
             set(Prop::Transform(Transform::at(Point::new(5.0, 6.0)))),
             set(Prop::Size(Size::new(1.0, 2.0))),
             set(Prop::Fills(vec![])),
+            set(Prop::Strokes(vec![Stroke {
+                fill: Fill::solid(Color::hex(0)),
+                width: 2.0,
+            }])),
             set(Prop::CornerRadii([1.0, 2.0, 3.0, 4.0])),
         ];
         let before = document.clone();

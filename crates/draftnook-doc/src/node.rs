@@ -13,6 +13,8 @@ pub struct Node {
     pub size: Size,
     /// From back to front.
     pub fills: Vec<Fill>,
+    /// From back to front, and in front of the fills.
+    pub strokes: Vec<Stroke>,
     /// Top left, top right, bottom right, bottom left. They may be larger than the layer
     /// has room for. Drawing limits them, so they return when the layer grows.
     pub corner_radii: [f64; 4],
@@ -28,6 +30,7 @@ impl Node {
             transform: Transform::at(rect.origin()),
             size: rect.size(),
             fills: vec![],
+            strokes: vec![],
             corner_radii: [0.0; 4],
             kind,
         }
@@ -45,7 +48,7 @@ impl Node {
         kind: NodeKind,
     ) -> Self {
         Self {
-            fills: vec![Fill::Solid(color)],
+            fills: vec![Fill::solid(color)],
             ..Self::new(parent, name, rect, kind)
         }
     }
@@ -53,7 +56,7 @@ impl Node {
     /// A white frame that hides what sticks out of it.
     pub fn frame(parent: Parent, name: impl Into<String>, rect: Rect) -> Self {
         Self {
-            fills: vec![Fill::Solid(Color::hex(0xFFFFFF))],
+            fills: vec![Fill::solid(Color::hex(0xFFFFFF))],
             ..Self::new(parent, name, rect, NodeKind::Frame { clip: true })
         }
     }
@@ -73,6 +76,12 @@ pub enum NodeKind {
         clip: bool,
     },
     Rectangle,
+    /// Runs along the width of the layer, whose height is 0. Its direction is the rotation
+    /// of the layer.
+    Line {
+        start: LineEnd,
+        end: LineEnd,
+    },
     Ellipse {
         /// In degrees, clockwise from the right.
         start: f64,
@@ -81,6 +90,12 @@ pub enum NodeKind {
         /// The size of the hole, from 0 (none) to 1.
         inner_radius: f64,
     },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LineEnd {
+    Plain,
+    Arrow,
 }
 
 impl NodeKind {
@@ -92,7 +107,7 @@ impl NodeKind {
 
     pub(crate) fn is_valid(self) -> bool {
         match self {
-            Self::Frame { .. } | Self::Rectangle => true,
+            Self::Frame { .. } | Self::Rectangle | Self::Line { .. } => true,
             Self::Ellipse {
                 start,
                 sweep,
@@ -102,17 +117,46 @@ impl NodeKind {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum Fill {
+/// A layer of paint. A layer can have several, one on top of the other.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Fill {
+    pub paint: Paint,
+    /// From 0 to 1, in addition to the transparency of the paint itself.
+    pub opacity: f64,
+    pub visible: bool,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Paint {
     Solid(Color),
 }
 
 impl Fill {
-    pub(crate) fn is_finite(&self) -> bool {
-        let Self::Solid(color) = self;
-        [color.red, color.green, color.blue, color.alpha]
-            .iter()
-            .all(|part| part.is_finite())
+    pub fn solid(color: Color) -> Self {
+        Self {
+            paint: Paint::Solid(color),
+            opacity: 1.0,
+            visible: true,
+        }
+    }
+
+    pub(crate) fn is_valid(&self) -> bool {
+        let Paint::Solid(color) = &self.paint;
+        let parts = [color.red, color.green, color.blue, color.alpha];
+        (0.0..=1.0).contains(&self.opacity) && parts.iter().all(|part| part.is_finite())
+    }
+}
+
+/// A line along the outline of a layer.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Stroke {
+    pub fill: Fill,
+    pub width: f64,
+}
+
+impl Stroke {
+    pub(crate) fn is_valid(&self) -> bool {
+        self.fill.is_valid() && self.width.is_finite() && self.width >= 0.0
     }
 }
 

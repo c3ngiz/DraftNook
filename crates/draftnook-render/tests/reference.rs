@@ -60,7 +60,7 @@ fn frames_clip_their_content() {
         Rect::new(30.0, 20.0, 100.0, 50.0),
     );
     round.corner_radii = [15.0, 0.0, 0.0, 15.0];
-    round.fills = vec![Fill::Solid(Color::hex(0xE4E2DD))];
+    round.fills = vec![Fill::solid(Color::hex(0xE4E2DD))];
     let round = document.add_node(round).unwrap();
     for (parent, rect, color) in [
         (turned, Rect::new(-20.0, -10.0, 40.0, 10.0), 0xF2A33A),

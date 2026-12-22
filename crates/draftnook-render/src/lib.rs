@@ -1,9 +1,9 @@
 //! Draws a scene into pixels.
 
 use draftnook_doc::kurbo::{Affine, BezPath, PathEl, Point, Rect};
-use draftnook_doc::{Color, Fill};
+use draftnook_doc::{Fill, Paint};
 use draftnook_scene::{Scene, SceneItem, Siblings};
-use tiny_skia::{FillRule, Mask, Paint, Path, PathBuilder, PixmapPaint, Transform};
+use tiny_skia::{FillRule, Mask, Path, PathBuilder, PixmapPaint, Transform};
 
 /// The picture type. Its colors are already multiplied by their alpha.
 pub use tiny_skia::Pixmap;
@@ -27,11 +27,19 @@ fn draw(pixmap: &mut Pixmap, scene: &Scene, items: Siblings, view: Affine) {
         }
         let path = outline(&item.path, view * item.transform);
         if let Some(path) = &path {
-            for Fill::Solid(color) in &item.fills {
-                if let Some(paint) = solid(*color) {
-                    // The points are already in pixels, so nothing is left to transform.
-                    let transform = Transform::identity();
-                    pixmap.fill_path(path, &paint, FillRule::Winding, transform, None);
+            // The points are already in pixels, so nothing is left to transform.
+            let transform = Transform::identity();
+            for paint in item.fills.iter().filter_map(paint) {
+                pixmap.fill_path(path, &paint, FillRule::Winding, transform, None);
+            }
+            for stroke in &item.strokes {
+                if let Some(paint) = paint(&stroke.fill) {
+                    let width = stroke.width * view.determinant().abs().sqrt();
+                    let stroke = tiny_skia::Stroke {
+                        width: width as f32,
+                        ..Default::default()
+                    };
+                    pixmap.stroke_path(path, &paint, &stroke, transform, None);
                 }
             }
         }
@@ -126,15 +134,20 @@ fn outline(shape: &BezPath, transform: Affine) -> Option<Path> {
     path.finish()
 }
 
-fn solid(color: Color) -> Option<Paint<'static>> {
+/// `None` for a fill that cannot be seen.
+fn paint(fill: &Fill) -> Option<tiny_skia::Paint<'static>> {
+    if !fill.visible || fill.opacity <= 0.0 {
+        return None;
+    }
+    let Paint::Solid(color) = &fill.paint;
     let part = |value: f32| value.clamp(0.0, 1.0);
     let color = tiny_skia::Color::from_rgba(
         part(color.red),
         part(color.green),
         part(color.blue),
-        part(color.alpha),
+        part(color.alpha * fill.opacity as f32),
     )?;
-    let mut paint = Paint::default();
+    let mut paint = tiny_skia::Paint::default();
     paint.set_color(color);
     Some(paint)
 }
@@ -142,7 +155,7 @@ fn solid(color: Color) -> Option<Paint<'static>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use draftnook_doc::{Document, Node, Parent};
+    use draftnook_doc::{Color, Document, Node, Parent};
 
     fn draw(rect: Rect, view: Affine) -> Pixmap {
         let mut document = Document::new();
