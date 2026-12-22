@@ -5,6 +5,7 @@ mod files;
 use draftnook_doc::kurbo::{Point, Size, Vec2};
 use draftnook_doc::{Document, NodeId};
 use draftnook_editor::{Command, Editor, Modifiers, Tool};
+use draftnook_file::Recovery;
 use draftnook_ui::tokens::{height, radius, space};
 use draftnook_ui::{
     ARROW_WIDTH, ButtonKind, Icon, MenuItem, Theme, arrow_menu, button, fonts, icon_button,
@@ -21,7 +22,7 @@ use crate::layer_tree::LayerTree;
 use crate::page_list::PageList;
 use crate::saver::{Saver, Timer};
 use crate::{overlay, shortcuts};
-use files::{CurrentFile, Message, Next};
+use files::{CurrentFile, Message, Question};
 
 const RAIL_WIDTH: f32 = 56.0;
 const PANEL_WIDTH: f32 = 240.0;
@@ -51,11 +52,13 @@ pub struct EditorApp {
     file: CurrentFile,
     /// A command for a file that waits for the end of the frame.
     file_command: Option<Command>,
-    /// Set while the app asks what to do with unsaved changes.
-    question: Option<Next>,
+    /// Set while the app waits for an answer.
+    question: Option<Question>,
     message: Option<Message>,
     saver: Saver,
     save_timer: Timer,
+    /// Where copies of unsaved work go. Tests and tools run without one.
+    recovery: Option<Recovery>,
     /// The title that the window has now.
     title: String,
     quitting: bool,
@@ -85,6 +88,7 @@ impl EditorApp {
             message: None,
             saver: Saver::new(ctx),
             save_timer: Timer::default(),
+            recovery: None,
             title: String::new(),
             quitting: false,
             show_left_panel: true,
@@ -424,5 +428,13 @@ impl eframe::App for EditorApp {
             .frame(Frame::new().fill(background))
             .show(ui, |ui| self.canvas(ui));
         self.handle_files(ui.ctx(), frame);
+    }
+
+    // Not called after a crash, so the recovery copy stays.
+    fn on_exit(&mut self) {
+        self.saver.finish();
+        if let Some(recovery) = self.recovery.take() {
+            recovery.remove();
+        }
     }
 }

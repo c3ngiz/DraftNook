@@ -2,8 +2,10 @@
 
 mod disk;
 mod error;
+mod recovery;
 
 use std::io::{Read, Seek, Write};
+use std::path::{Path, PathBuf};
 
 use draftnook_doc::Document;
 use serde::{Deserialize, Serialize};
@@ -11,8 +13,9 @@ use serde_json::Value;
 use zip::write::SimpleFileOptions;
 use zip::{ZipArchive, ZipWriter};
 
-pub use disk::{open, save};
+pub use disk::{Stamp, open, save, save_copy, stamp};
 pub use error::FileError;
+pub use recovery::{Leftover, Recovery};
 
 /// Increase this when old versions of DraftNook could misunderstand new files, and add a
 /// step to `UPGRADES`.
@@ -32,13 +35,25 @@ const DOCUMENT: &str = "document.json";
 struct Manifest {
     format_version: u32,
     app_version: String,
+    /// In a recovery copy, the file that was open.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    original: Option<PathBuf>,
 }
 
 /// Writes a zip archive with JSON files inside.
 pub fn write(document: &Document, target: impl Write + Seek) -> Result<(), FileError> {
+    write_copy(document, None, target)
+}
+
+fn write_copy(
+    document: &Document,
+    original: Option<&Path>,
+    target: impl Write + Seek,
+) -> Result<(), FileError> {
     let manifest = Manifest {
         format_version: FORMAT_VERSION,
         app_version: env!("CARGO_PKG_VERSION").to_owned(),
+        original: original.map(Path::to_owned),
     };
     let mut zip = ZipWriter::new(target);
     write_json(&mut zip, MANIFEST, &manifest)?;
@@ -61,7 +76,7 @@ fn write_json(
 
 pub fn read(source: impl Read + Seek) -> Result<Document, FileError> {
     let mut zip = ZipArchive::new(source)?;
-    let manifest: Manifest = serde_json::from_slice(&read_entry(&mut zip, MANIFEST)?)?;
+    let manifest = read_manifest(&mut zip)?;
     if manifest.format_version > FORMAT_VERSION {
         return Err(FileError::TooNew);
     }
@@ -69,6 +84,10 @@ pub fn read(source: impl Read + Seek) -> Result<Document, FileError> {
     let document = parse(&json, manifest.format_version)?;
     document.validate()?;
     Ok(document)
+}
+
+fn read_manifest(zip: &mut ZipArchive<impl Read + Seek>) -> Result<Manifest, FileError> {
+    Ok(serde_json::from_slice(&read_entry(zip, MANIFEST)?)?)
 }
 
 fn parse(json: &[u8], version: u32) -> Result<Document, FileError> {
@@ -123,6 +142,7 @@ mod tests {
         let manifest = Manifest {
             format_version: FORMAT_VERSION + 1,
             app_version: String::new(),
+            original: None,
         };
         write_json(&mut zip, MANIFEST, &manifest).unwrap();
         zip.finish().unwrap();

@@ -1,13 +1,15 @@
 //! Creating, opening and saving files, and the question before unsaved work is left.
 //!
 //! A file that has a place on the disk is saved automatically. The app only asks if
-//! there is no place yet, or if saving failed.
+//! there is no place yet, or if saving failed. Until then, a copy in the recovery folder
+//! protects the work.
 
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use draftnook_doc::Document;
 use draftnook_editor::{Command, Editor};
+use draftnook_file::{Leftover, Recovery, Stamp, stamp};
 use draftnook_ui::{ButtonKind, MessageResult, dialog, message};
 use eframe::egui::{Context, ViewportCommand};
 use rfd::FileDialog;
@@ -15,7 +17,7 @@ use rfd::FileDialog;
 use super::EditorApp;
 use crate::layer_tree::LayerTree;
 use crate::page_list::PageList;
-use crate::saver::{Saved, Timer};
+use crate::saver::{Saved, Target, Timer};
 
 /// Where the document of the editor belongs on the disk.
 #[derive(Default)]
@@ -24,11 +26,20 @@ pub struct CurrentFile {
     path: Option<PathBuf>,
     /// The place in the history that was saved last.
     saved: u64,
+    /// The state of the file after we read or wrote it.
+    stamp: Option<Stamp>,
 }
 
 impl CurrentFile {
     fn is_changed(&self, editor: &Editor) -> bool {
         self.saved != editor.position()
+    }
+
+    /// Whether another program has written to the file.
+    fn is_changed_on_disk(&self) -> bool {
+        let now = self.path.as_deref().and_then(stamp);
+        // A deleted file is no conflict. Saving creates it again.
+        now.is_some() && now != self.stamp
     }
 
     pub fn name(&self) -> String {
@@ -50,6 +61,12 @@ pub struct Message {
     save_as: bool,
 }
 
+pub enum Question {
+    Unsaved(Next),
+    ChangedOnDisk,
+    Recover(Leftover),
+}
+
 /// What happens after the question about unsaved changes.
 #[derive(Clone, Copy, PartialEq)]
 pub enum Next {
@@ -61,7 +78,11 @@ pub enum Next {
 #[derive(Clone, Copy)]
 enum Answer {
     Save,
+    SaveAs,
     Discard,
+    Overwrite,
+    Reload,
+    Recover,
     Cancel,
 }
 
@@ -79,10 +100,10 @@ impl EditorApp {
         let wants_close = ctx.input(|input| input.viewport().close_requested());
         if wants_close && !self.quitting && !self.is_safe_to_leave() {
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
-            self.question = Some(Next::Quit);
+            self.question = Some(Question::Unsaved(Next::Quit));
         }
-        if let Some(next) = self.question {
-            self.ask(next, ctx, frame);
+        if let Some(question) = self.question.take() {
+            self.ask(question, ctx, frame);
         }
         if let Some(Message { text, save_as }) = &self.message {
             match message(ctx, &self.theme, text, save_as.then_some("Save as")) {
@@ -103,18 +124,39 @@ impl EditorApp {
         while let Some(saved) = self.saver.next_result() {
             self.after_saving(saved);
         }
-        let Some(path) = &self.file.path else {
+        // The state of the file is known again when the save is finished.
+        if self.saver.is_busy() {
             return;
-        };
+        }
         let now = ctx.input(|input| input.time);
         let position = self.editor.position();
         let is_changed = self.file.is_changed(&self.editor);
         if self.save_timer.is_due(position, is_changed, now) {
-            let document = self.editor.document().clone();
-            self.saver.save(document, path.clone(), position);
+            match self.file.path.clone() {
+                None => self.save_copy(),
+                Some(_) if self.file.is_changed_on_disk() => {
+                    self.save_copy();
+                    self.question.get_or_insert(Question::ChangedOnDisk);
+                }
+                Some(path) => self.hand_over(Target::File(path)),
+            }
         } else if let Some(remaining) = self.save_timer.remaining(now) {
             // Without input, nothing else would wake the window up.
             ctx.request_repaint_after(Duration::from_secs_f64(remaining));
+        }
+    }
+
+    fn hand_over(&mut self, target: Target) {
+        let document = self.editor.document().clone();
+        self.saver.save(document, target, self.editor.position());
+    }
+
+    fn save_copy(&mut self) {
+        if let Some(recovery) = &self.recovery {
+            self.hand_over(Target::Recovery {
+                path: recovery.path().to_owned(),
+                original: self.file.path.clone(),
+            });
         }
     }
 
@@ -122,7 +164,7 @@ impl EditorApp {
         if self.is_safe_to_leave() {
             self.go_on(next, ctx, frame);
         } else {
-            self.question = Some(next);
+            self.question = Some(Question::Unsaved(next));
         }
     }
 
@@ -135,25 +177,109 @@ impl EditorApp {
         path.is_some_and(|path| self.save_to(path))
     }
 
-    fn ask(&mut self, next: Next, ctx: &Context, frame: &eframe::Frame) {
-        let title = format!("Save changes to {}?", self.file.name());
-        let text = "If you do not save, the changes since the last save are lost.";
-        let choices = [
-            (Answer::Save, "Save", ButtonKind::Primary),
-            (Answer::Discard, "Discard", ButtonKind::Danger),
-            (Answer::Cancel, "Cancel", ButtonKind::Secondary),
-        ];
-        let Some(answer) = dialog(ctx, &self.theme, &title, text, &choices) else {
+    /// Puts the question back as long as there is no answer.
+    fn ask(&mut self, question: Question, ctx: &Context, frame: &eframe::Frame) {
+        const SECONDARY: ButtonKind = ButtonKind::Secondary;
+        let (title, text, choices) = match &question {
+            Question::Unsaved(_) => (
+                format!("Save changes to {}?", self.file.name()),
+                "If you do not save, the changes since the last save are lost.".to_owned(),
+                vec![
+                    (Answer::Save, "Save", ButtonKind::Primary),
+                    (Answer::Discard, "Discard", ButtonKind::Danger),
+                    (Answer::Cancel, "Cancel", SECONDARY),
+                ],
+            ),
+            Question::ChangedOnDisk => (
+                format!("{} was changed by another program", self.file.name()),
+                "Overwrite it with your version, or reload it and lose your changes since \
+                 the last save."
+                    .to_owned(),
+                vec![
+                    (Answer::SaveAs, "Save as…", ButtonKind::Primary),
+                    (Answer::Overwrite, "Overwrite", ButtonKind::Danger),
+                    (Answer::Reload, "Reload", ButtonKind::Danger),
+                    (Answer::Cancel, "Not now", SECONDARY),
+                ],
+            ),
+            Question::Recover(leftover) => (
+                "Recover your work?".to_owned(),
+                recovery_text(leftover, SystemTime::now()),
+                vec![
+                    (Answer::Recover, "Open recovered copy", ButtonKind::Primary),
+                    (Answer::Discard, "Delete it", ButtonKind::Danger),
+                    (Answer::Cancel, "Not now", SECONDARY),
+                ],
+            ),
+        };
+        let Some(answer) = dialog(ctx, &self.theme, &title, &text, &choices) else {
+            self.question = Some(question);
             return;
         };
-        self.question = None;
-        let go_on = match answer {
-            Answer::Save => self.save(frame),
-            Answer::Discard => true,
-            Answer::Cancel => false,
+        match (question, answer) {
+            (Question::Unsaved(next), Answer::Save) => {
+                if self.save(frame) {
+                    self.go_on(next, ctx, frame);
+                }
+            }
+            (Question::Unsaved(next), Answer::Discard) => self.go_on(next, ctx, frame),
+            (Question::ChangedOnDisk, Answer::SaveAs) => _ = self.save_as(frame),
+            (Question::ChangedOnDisk, Answer::Overwrite) => {
+                if let Some(path) = self.file.path.clone() {
+                    self.write(path);
+                }
+            }
+            (Question::ChangedOnDisk, Answer::Reload) => {
+                if let Some(path) = self.file.path.clone() {
+                    self.open(path);
+                }
+            }
+            (Question::Recover(leftover), Answer::Recover) => self.recover(leftover),
+            (Question::Recover(leftover), Answer::Discard) => {
+                leftover.recovery.remove();
+                if let Some(path) = leftover.original {
+                    self.open(path);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// From now on, unsaved work is protected. Asks about work that an earlier crash left.
+    pub fn start_recovery(&mut self, folder: &Path) {
+        self.question = Leftover::find(folder).map(Question::Recover);
+        match Recovery::new(folder) {
+            Ok(recovery) => self.recovery = Some(recovery),
+            Err(error) => {
+                self.message = Some(Message {
+                    text: format!("Unsaved work cannot be recovered after a crash. {error}"),
+                    save_as: false,
+                });
+            }
+        }
+    }
+
+    fn recover(&mut self, leftover: Leftover) {
+        let document = match draftnook_file::open(leftover.recovery.path()) {
+            Ok(document) => document,
+            Err(error) => {
+                self.message = Some(Message {
+                    text: format!("The copy could not be opened. {error}"),
+                    save_as: false,
+                });
+                return;
+            }
         };
-        if go_on {
-            self.go_on(next, ctx, frame);
+        let file = CurrentFile {
+            stamp: leftover.original.as_deref().and_then(stamp),
+            path: leftover.original,
+            // No position of a new history, so the document counts as unsaved.
+            saved: u64::MAX,
+        };
+        self.show_document(document, file);
+        // The copy must stay until the work is saved, so this app takes it over.
+        if let Some(unused) = self.recovery.replace(leftover.recovery) {
+            unused.remove();
         }
     }
 
@@ -175,8 +301,12 @@ impl EditorApp {
     pub fn open(&mut self, path: PathBuf) {
         match draftnook_file::open(&path) {
             Ok(document) => {
-                let path = Some(path);
-                self.show_document(document, CurrentFile { path, saved: 0 });
+                let file = CurrentFile {
+                    stamp: stamp(&path),
+                    path: Some(path),
+                    saved: 0,
+                };
+                self.show_document(document, file);
             }
             Err(error) => {
                 let text = format!("{} could not be opened. {error}", path.display());
@@ -191,6 +321,9 @@ impl EditorApp {
     fn show_document(&mut self, document: Document, file: CurrentFile) {
         // A late result must not be mistaken for one of the new document.
         self.saver.finish();
+        if let Some(recovery) = &self.recovery {
+            recovery.clear();
+        }
         self.save_timer = Timer::default();
         self.editor = Editor::new(document);
         self.file = file;
@@ -210,38 +343,92 @@ impl EditorApp {
 
     fn save_as(&mut self, frame: &eframe::Frame) -> bool {
         let dialog = file_dialog(frame).set_file_name(self.file.name());
-        dialog.save_file().is_some_and(|path| self.save_to(path))
+        dialog.save_file().is_some_and(|path| self.write(path))
     }
 
+    /// Saves in the place of the file, unless another program has changed it.
     fn save_to(&mut self, path: PathBuf) -> bool {
-        let document = self.editor.document().clone();
-        self.saver.save(document, path, self.editor.position());
+        self.finish_saving();
+        if self.file.is_changed_on_disk() {
+            self.question = Some(Question::ChangedOnDisk);
+            return false;
+        }
+        self.write(path)
+    }
+
+    fn write(&mut self, path: PathBuf) -> bool {
+        self.hand_over(Target::File(path));
+        self.finish_saving();
+        !self.file.is_changed(&self.editor)
+    }
+
+    fn finish_saving(&mut self) {
         for saved in self.saver.finish() {
             self.after_saving(saved);
         }
-        !self.file.is_changed(&self.editor)
     }
 
     fn after_saving(&mut self, saved: Saved) {
         let Saved {
-            path,
+            target,
             position,
             result,
         } = saved;
-        self.message = match result {
-            Ok(()) => {
+        self.message = match (target, result) {
+            (Target::File(path), Ok(stamp)) => {
                 self.file = CurrentFile {
                     path: Some(path),
                     saved: position,
+                    stamp,
                 };
+                if let Some(recovery) = &self.recovery {
+                    recovery.clear();
+                }
                 None
             }
-            Err(error) => Some(Message {
-                text: format!("{} could not be saved. {error}", path.display()),
+            (Target::File(path), Err(error)) => {
+                self.save_copy();
+                Some(Message {
+                    text: format!("{} could not be saved. {error}", path.display()),
+                    save_as: true,
+                })
+            }
+            (Target::Recovery { .. }, Err(error)) => Some(Message {
+                text: format!("The recovery copy could not be saved. {error}"),
                 save_as: true,
             }),
+            (Target::Recovery { .. }, Ok(_)) => return,
         };
     }
+}
+
+fn recovery_text(leftover: &Leftover, now: SystemTime) -> String {
+    let path = leftover.original.as_deref();
+    let name = path.map_or("an unsaved file".to_owned(), |path| {
+        path.display().to_string()
+    });
+    let recovered = ago(leftover.recovered_at, now);
+    let saved = match leftover.saved_at {
+        Some(time) => format!("saved {}", ago(time, now)),
+        None => "never saved".to_owned(),
+    };
+    format!(
+        "DraftNook ended unexpectedly while you worked on {name}. The recovered copy was \
+         made {recovered}. The file itself was {saved}."
+    )
+}
+
+fn ago(time: SystemTime, now: SystemTime) -> String {
+    // The clock of the computer may have been changed. Then this counts as "just now".
+    let seconds = now.duration_since(time).unwrap_or_default().as_secs();
+    let (count, unit) = match seconds {
+        0..60 => return "less than a minute ago".to_owned(),
+        60..3_600 => (seconds / 60, "minute"),
+        3_600..86_400 => (seconds / 3_600, "hour"),
+        _ => (seconds / 86_400, "day"),
+    };
+    let plural = if count == 1 { "" } else { "s" };
+    format!("{count} {unit}{plural} ago")
 }
 
 fn file_dialog(frame: &eframe::Frame) -> FileDialog {
@@ -254,6 +441,20 @@ fn file_dialog(frame: &eframe::Frame) -> FileDialog {
 mod tests {
     use super::*;
     use draftnook_doc::sample;
+
+    #[test]
+    fn ages_are_easy_to_read() {
+        let now = SystemTime::now();
+        let text = |seconds| ago(now - Duration::from_secs(seconds), now);
+        assert_eq!(text(59), "less than a minute ago");
+        assert_eq!(text(60), "1 minute ago");
+        assert_eq!(text(7_300), "2 hours ago");
+        assert_eq!(text(200_000), "2 days ago");
+        assert_eq!(
+            ago(now + Duration::from_secs(5), now),
+            "less than a minute ago"
+        );
+    }
 
     #[test]
     fn the_marker_follows_changes_and_undo() {

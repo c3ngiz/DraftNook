@@ -1,13 +1,14 @@
 use std::ffi::OsString;
 use std::fs::{self, File};
 use std::io::{self, BufReader, BufWriter, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use draftnook_doc::Document;
+use zip::ZipArchive;
 
-use crate::{FileError, read, write};
+use crate::{FileError, read, read_manifest, write, write_copy};
 
 pub fn open(path: &Path) -> Result<Document, FileError> {
     read(BufReader::new(File::open(path)?))
@@ -15,6 +16,29 @@ pub fn open(path: &Path) -> Result<Document, FileError> {
 
 pub fn save(document: &Document, path: &Path) -> Result<(), FileError> {
     replace(path, |file| write(document, file))
+}
+
+/// Saves a recovery copy, which remembers the file that it belongs to.
+pub fn save_copy(
+    document: &Document,
+    original: Option<&Path>,
+    path: &Path,
+) -> Result<(), FileError> {
+    replace(path, |file| write_copy(document, original, file))
+}
+
+/// The file that a recovery copy belongs to.
+pub(crate) fn original(copy: &Path) -> Option<PathBuf> {
+    let mut zip = ZipArchive::new(BufReader::new(File::open(copy).ok()?)).ok()?;
+    read_manifest(&mut zip).ok()?.original
+}
+
+/// The time and size of a file. If they change, another program has written to it.
+pub type Stamp = (SystemTime, u64);
+
+pub fn stamp(path: &Path) -> Option<Stamp> {
+    let metadata = fs::metadata(path).ok()?;
+    Some((metadata.modified().ok()?, metadata.len()))
 }
 
 /// Writes next to the file first and then puts the result in its place. At any moment,
@@ -62,7 +86,6 @@ fn rename(from: &Path, to: &Path) -> io::Result<()> {
 mod tests {
     use super::*;
     use draftnook_doc::sample;
-    use std::path::PathBuf;
 
     /// An empty folder that only this test uses.
     fn folder(name: &str) -> PathBuf {

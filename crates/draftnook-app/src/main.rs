@@ -60,6 +60,9 @@ fn main() -> eframe::Result {
                     Document::new()
                 };
                 let mut app = EditorApp::new(ctx, tokens::DARK, document);
+                if let Some(folder) = recovery_folder() {
+                    app.start_recovery(&folder);
+                }
                 if let Some(path) = path {
                     app.open(path);
                 }
@@ -67,4 +70,9 @@ fn main() -> eframe::Result {
             })
         }),
     )
+}
+
+fn recovery_folder() -> Option<PathBuf> {
+    let folder = PathBuf::from(std::env::var_os("LOCALAPPDATA")?);
+    Some(folder.join("DraftNook").join("recovery"))
 }
