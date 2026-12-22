@@ -18,3 +18,7 @@ unsafe_code = "forbid"
 
 [workspace.lints.clippy]
 unwrap_used = "warn"
+
+# Pixel work in unoptimized dependencies is too slow to judge how the canvas feels.
+[profile.dev.package."*"]
+opt-level = 2
