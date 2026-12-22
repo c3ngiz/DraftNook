@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
-use draftnook_doc::kurbo::Size;
-use draftnook_doc::{Document, History, Op, PageId};
-use draftnook_scene::Scene;
+use draftnook_doc::kurbo::{Point, Rect, Size};
+use draftnook_doc::{Document, History, NodeId, Op, PageId};
+use draftnook_scene::{Scene, SceneItem};
 
 use crate::View;
 
@@ -15,6 +15,7 @@ pub struct Editor {
     /// Always belongs to the current state of the document.
     scene: Arc<Scene>,
     pub view: View,
+    pub(crate) selection: Vec<NodeId>,
     /// Unknown until the canvas was shown once.
     canvas_size: Option<Size>,
 }
@@ -30,6 +31,7 @@ impl Editor {
             page,
             scene: Arc::default(),
             view: View::default(),
+            selection: vec![],
             canvas_size: None,
         };
         editor.refresh();
@@ -38,6 +40,17 @@ impl Editor {
 
     pub fn scene(&self) -> &Arc<Scene> {
         &self.scene
+    }
+
+    /// The selected layers as they are shown.
+    pub fn selected_items(&self) -> impl Iterator<Item = &SceneItem> {
+        self.selection.iter().filter_map(|id| self.scene.item(*id))
+    }
+
+    /// Selects the layer in front at this point of the canvas, or nothing.
+    pub fn pointer_down(&mut self, screen: Point) {
+        let hit = self.scene.hit_test(self.view.to_page(screen));
+        self.selection = Vec::from_iter(hit);
     }
 
     pub(crate) fn canvas_size(&self) -> Size {
@@ -55,6 +68,12 @@ impl Editor {
         self.view = View::fit(self.scene.bounds(), self.canvas_size());
     }
 
+    pub(crate) fn zoom_to_selection(&mut self) {
+        let bounds = self.selected_items().map(SceneItem::bounds);
+        let bounds = bounds.reduce(|all, item: Rect| all.union(item));
+        self.view = View::fit(bounds, self.canvas_size());
+    }
+
     /// Changes the document as one undo step. An impossible change does nothing.
     pub fn commit(&mut self, ops: Vec<Op>) {
         if let Err(error) = self.history.commit(&mut self.document, ops) {
@@ -66,6 +85,9 @@ impl Editor {
     /// Everything that depends on the document is updated here.
     pub(crate) fn refresh(&mut self) {
         self.scene = Arc::new(draftnook_scene::build(&self.document, self.page));
+        // Undo, for example, can remove a selected layer.
+        self.selection
+            .retain(|id| self.document.node(*id).is_some());
     }
 }
 
@@ -86,6 +108,21 @@ mod tests {
         editor.run(Command::Undo);
         editor.run(Command::Redo);
         assert_eq!(editor.scene().items.len(), 9);
+    }
+
+    #[test]
+    fn clicking_selects_and_removed_layers_leave_the_selection() {
+        let mut editor = Editor::new(sample::cards(1));
+        let node = editor.scene().items[0].node;
+        editor.view = View::default().pan_by((500.0, 0.0).into());
+        editor.pointer_down(Point::new(505.0, 5.0));
+        assert_eq!(editor.selection, [node]);
+        editor.commit(vec![Op::Remove { node }]);
+        assert!(editor.selection.is_empty());
+        editor.run(Command::Undo);
+        editor.pointer_down(Point::new(505.0, 5.0));
+        editor.pointer_down(Point::new(495.0, 5.0));
+        assert!(editor.selection.is_empty());
     }
 
     #[test]
