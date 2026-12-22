@@ -129,10 +129,7 @@ impl EditorApp {
         let area = ui.max_rect();
         let size = Size::new(area.width().into(), area.height().into());
         self.editor.set_canvas_size(size);
-        // A dialog blocks the mouse by itself, but not the keys.
-        if self.question.is_none() {
-            self.read_keys(ui);
-        }
+        self.read_keys(ui);
         let names = frame_names::layout(ui, &self.theme, &self.editor);
         self.read_pointer(ui, &names);
         self.canvas
@@ -257,8 +254,7 @@ impl EditorApp {
             let escape = input.key_pressed(Key::Escape);
             (input.key_down(Key::Space), escape, modifiers)
         });
-        // In a text field, Esc cancels typing.
-        if escape && !ui.ctx().text_edit_focused() {
+        if escape && !shortcuts::are_blocked(ui) {
             self.editor.cancel();
         }
         if let Some(pointer) = response.hover_pos()
