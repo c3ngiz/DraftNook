@@ -9,7 +9,7 @@
 use std::path::Path;
 
 use draftnook_doc::kurbo::{Affine, Rect};
-use draftnook_doc::{Color, Document, Fill, Node, Parent};
+use draftnook_doc::{Color, Document, Fill, Node, NodeKind, Parent};
 use draftnook_render::{Pixmap, render};
 
 /// Processors can round differently. Nobody sees a difference of 2 out of 255.
@@ -71,6 +71,36 @@ fn frames_clip_their_content() {
         document.add_node(node).unwrap();
     }
     compare("clipped", &document, Affine::IDENTITY);
+}
+
+#[test]
+fn ellipses() {
+    let mut document = Document::new();
+    let page = document.add_page("Page 1");
+    for (index, (start, sweep, inner_radius)) in [
+        (0.0, 360.0, 0.0),
+        (-90.0, 270.0, 0.0),
+        (0.0, 360.0, 0.6),
+        (180.0, 180.0, 0.6),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let origin = (
+            (index % 2) as f64 * 55.0 + 5.0,
+            (index / 2) as f64 * 43.0 + 4.0,
+        );
+        let rect = Rect::from_origin_size(origin, (50.0, 38.0));
+        let kind = NodeKind::Ellipse {
+            start,
+            sweep,
+            inner_radius,
+        };
+        let color = Color::hex(0x0F766E);
+        let node = Node::shape(Parent::Page(page), "Ellipse", rect, color, kind);
+        document.add_node(node).unwrap();
+    }
+    compare("ellipses", &document, Affine::IDENTITY);
 }
 
 fn compare(name: &str, document: &Document, view: Affine) {

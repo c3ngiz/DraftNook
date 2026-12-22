@@ -17,12 +17,15 @@ const HANDLE_REACH: f64 = 6.0;
 /// A click with a drawing tool creates a layer of this size.
 const CLICK_SIZE: Size = Size::new(100.0, 100.0);
 
+const NEW_FILL: Color = Color::hex(0xBDB8AE);
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Tool {
     #[default]
     Move,
     Frame,
     Rectangle,
+    Ellipse,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -391,9 +394,8 @@ impl Editor {
 fn new_layer(tool: Tool, parent: Parent, rect: Rect) -> Node {
     match tool {
         Tool::Frame => Node::frame(parent, "Frame", rect),
-        Tool::Move | Tool::Rectangle => {
-            Node::rectangle(parent, "Rectangle", rect, Color::hex(0xBDB8AE))
-        }
+        Tool::Move | Tool::Rectangle => Node::rectangle(parent, "Rectangle", rect, NEW_FILL),
+        Tool::Ellipse => Node::shape(parent, "Ellipse", rect, NEW_FILL, NodeKind::FULL_ELLIPSE),
     }
 }
 

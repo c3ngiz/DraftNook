@@ -16,6 +16,7 @@ pub enum Command {
     MoveTool,
     FrameTool,
     RectangleTool,
+    EllipseTool,
 }
 
 pub struct CommandInfo {
@@ -38,6 +39,7 @@ pub const COMMANDS: &[CommandInfo] = &[
     info(Command::MoveTool, "Move", &["V"]),
     info(Command::FrameTool, "Frame", &["F"]),
     info(Command::RectangleTool, "Rectangle", &["R"]),
+    info(Command::EllipseTool, "Ellipse", &["O"]),
 ];
 
 const fn info(
@@ -69,7 +71,8 @@ impl Editor {
             | Command::ZoomFit
             | Command::MoveTool
             | Command::FrameTool
-            | Command::RectangleTool => true,
+            | Command::RectangleTool
+            | Command::EllipseTool => true,
             Command::SelectChildren => !self.selected_children().is_empty(),
             Command::SelectParent => !self.selected_parents().is_empty(),
             Command::Delete | Command::ZoomSelection => !self.selection.is_empty(),
@@ -106,6 +109,7 @@ impl Editor {
             Command::MoveTool => self.tool = Tool::Move,
             Command::FrameTool => self.tool = Tool::Frame,
             Command::RectangleTool => self.tool = Tool::Rectangle,
+            Command::EllipseTool => self.tool = Tool::Ellipse,
         }
     }
 
@@ -141,8 +145,8 @@ mod tests {
 
     #[test]
     fn every_command_is_in_the_table_once() {
-        // `RectangleTool` is the last command of the enum.
-        assert_eq!(COMMANDS.len(), Command::RectangleTool as usize + 1);
+        // `EllipseTool` is the last command of the enum.
+        assert_eq!(COMMANDS.len(), Command::EllipseTool as usize + 1);
         for info in COMMANDS {
             assert_eq!(info.command.info().name, info.name);
         }
