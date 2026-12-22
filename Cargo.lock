@@ -789,6 +789,9 @@ version = "0.1.0"
 [[package]]
 name = "draftnook-scene"
 version = "0.1.0"
+dependencies = [
+ "draftnook-doc",
+]
 
 [[package]]
 name = "draftnook-text"
