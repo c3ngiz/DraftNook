@@ -1,5 +1,6 @@
 //! Editing without a user interface: tools, selection, snapping, commands and prototype playback.
 
+mod arrange;
 mod command;
 mod editor;
 mod gesture;
