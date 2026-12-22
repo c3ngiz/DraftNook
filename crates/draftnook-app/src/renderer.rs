@@ -8,6 +8,7 @@ use draftnook_doc::kurbo::Affine;
 use draftnook_scene::Scene;
 use eframe::egui::{ColorImage, Context};
 
+#[derive(Clone)]
 pub struct Request {
     /// Both threads read the same scene. That is safe because nobody can change it.
     pub scene: Arc<Scene>,
