@@ -54,6 +54,31 @@ pub fn text_field(
     .inner
 }
 
+/// A field that opens to change one text in place. Returns `true` when it should close,
+/// because the text was accepted with Enter, cancelled with Esc, or left.
+pub fn rename_field(
+    ui: &mut Ui,
+    theme: &Theme,
+    name: &str,
+    value: &mut String,
+    rect: Rect,
+) -> bool {
+    let id = ui.make_persistent_id((name, "rename"));
+    let is_open = id.with("open");
+    let was_open = ui.data(|data| data.get_temp(is_open).unwrap_or(false));
+    if !was_open {
+        ui.data_mut(|data| data.insert_temp(is_open, true));
+        ui.memory_mut(|memory| memory.request_focus(id));
+    }
+    paint::frame(ui, rect, theme.surface_field, theme.accent);
+    text_input(ui, theme, id, name, value, rect);
+    let done = !ui.memory(|memory| memory.has_focus(id));
+    if done {
+        ui.data_mut(|data| data.remove_temp::<bool>(is_open));
+    }
+    done
+}
+
 /// The editable text of a field, without its frame.
 pub(crate) fn text_input(
     ui: &mut Ui,
@@ -191,6 +216,24 @@ mod tests {
             screen.press(Key::Enter, &mut show);
         });
         assert_eq!((value.as_str(), results), ("old", vec![]));
+    }
+
+    #[test]
+    fn a_rename_field_starts_selected_and_closes_once() {
+        let mut value = "old".to_owned();
+        let mut open = true;
+        let mut show = |ui: &mut Ui| {
+            let rect = Rect::from_min_size(pos2(10.0, 10.0), vec2(200.0, 28.0));
+            if open && rename_field(ui, &DARK, "Name", &mut value, rect) {
+                open = false;
+            }
+        };
+        let mut screen = Screen::new();
+        screen.frame(vec![], &mut show);
+        screen.frame(typed("new"), &mut show);
+        screen.press(Key::Enter, &mut show);
+        assert!(!open);
+        assert_eq!(value, "new");
     }
 
     #[test]

@@ -1,11 +1,12 @@
 //! The design editor (S-2): rail, left panel, inspector, and the canvas with its toolbar.
 
-use draftnook_doc::Document;
 use draftnook_doc::kurbo::{Point, Size, Vec2};
+use draftnook_doc::{Document, NodeId};
 use draftnook_editor::{Command, Editor, Modifiers, Tool};
 use draftnook_ui::tokens::{height, radius, space};
 use draftnook_ui::{
-    ButtonKind, Icon, MenuItem, Theme, button, fonts, icon_button, menu_button, tool_button,
+    ButtonKind, Icon, MenuItem, Theme, button, fonts, icon_button, menu_button, rename_field,
+    tool_button,
 };
 use eframe::egui::{
     Align, CentralPanel, Context, CursorIcon, Frame, Key, Layout, Margin, Panel, PointerButton,
@@ -13,6 +14,7 @@ use eframe::egui::{
 };
 
 use crate::canvas::Canvas;
+use crate::frame_names::{self, FrameName};
 use crate::{overlay, shortcuts};
 
 const RAIL_WIDTH: f32 = 56.0;
@@ -31,6 +33,13 @@ pub struct EditorApp {
     canvas: Canvas,
     editor: Editor,
     show_left_panel: bool,
+    renaming: Option<Renaming>,
+}
+
+/// The layer whose name is being typed.
+struct Renaming {
+    node: NodeId,
+    name: String,
 }
 
 impl EditorApp {
@@ -40,6 +49,7 @@ impl EditorApp {
             canvas: Canvas::new(ctx),
             editor: Editor::new(document),
             show_left_panel: true,
+            renaming: None,
         }
     }
 
@@ -63,16 +73,37 @@ impl EditorApp {
         if distance != Vec2::ZERO {
             self.editor.nudge(distance);
         }
-        self.read_pointer(ui);
+        let names = frame_names::layout(ui, &self.theme, &self.editor);
+        self.read_pointer(ui, &names);
         self.canvas
             .show(ui, self.editor.scene(), self.editor.view.to_affine());
+        frame_names::show(ui, &self.theme, &names);
         overlay::show(ui, &self.theme, &self.editor);
+        self.rename_on_canvas(ui, &names);
 
         if self.editor.scene().items.is_empty() {
             self.pill(ui, area.center(), "Press F to draw a frame");
         }
 
         self.toolbar(ui);
+    }
+
+    fn rename_on_canvas(&mut self, ui: &mut Ui, names: &[FrameName]) {
+        let Some(Renaming { node, name }) = &mut self.renaming else {
+            return;
+        };
+        let done = match names.iter().find(|name| name.node == *node) {
+            Some(label) => {
+                let size = vec2(label.rect.width().max(120.0), height::CONTROL);
+                let rect = Rect::from_min_size(label.rect.left_bottom() - vec2(0.0, size.y), size);
+                rename_field(ui, &self.theme, "Frame name", name, rect)
+            }
+            // For example after switching to another page.
+            None => true,
+        };
+        if done && let Some(Renaming { node, name }) = self.renaming.take() {
+            self.editor.rename(node, &name);
+        }
     }
 
     fn toolbar(&mut self, ui: &mut Ui) {
@@ -137,7 +168,7 @@ impl EditorApp {
         }
     }
 
-    fn read_pointer(&mut self, ui: &Ui) {
+    fn read_pointer(&mut self, ui: &Ui, names: &[FrameName]) {
         // DRAG alone, so that Tab does not stop at the canvas.
         let response = ui.interact(ui.max_rect(), ui.scope_id().with("canvas"), Sense::DRAG);
         self.navigate(ui, &response);
@@ -149,7 +180,8 @@ impl EditorApp {
             let escape = input.key_pressed(Key::Escape);
             (input.key_down(Key::Space), escape, modifiers)
         });
-        if escape {
+        // In a text field, Esc cancels typing.
+        if escape && !ui.ctx().text_edit_focused() {
             self.editor.cancel();
         }
         if let Some(pointer) = response.hover_pos()
@@ -167,9 +199,24 @@ impl EditorApp {
             }
             return;
         };
+        let name = frame_names::at(names, pointer).filter(|_| self.editor.tool == Tool::Move);
+        let double_click =
+            ui.input(|input| input.pointer.button_double_clicked(PointerButton::Primary));
+        if double_click
+            && let Some(name) = name
+            && let Some(node) = self.editor.document().node(name.node)
+        {
+            self.renaming = Some(Renaming {
+                node: name.node,
+                name: node.name.clone(),
+            });
+        }
         let pointer = canvas_point(ui, pointer);
         if response.drag_started_by(PointerButton::Primary) && !space_down {
-            self.editor.pointer_down(pointer, modifiers);
+            match name {
+                Some(name) => self.editor.pick_up(name.node, pointer, modifiers),
+                None => self.editor.pointer_down(pointer, modifiers),
+            }
         }
         self.editor.pointer_move(pointer, modifiers);
         if response.drag_stopped_by(PointerButton::Primary) {

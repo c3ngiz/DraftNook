@@ -25,5 +25,5 @@ pub use fonts::{Icon, icon};
 pub use menu::{MenuItem, menu_button};
 pub use number_field::{NumberResult, number_field};
 pub use style::apply;
-pub use text_field::{FieldResult, text_field};
+pub use text_field::{FieldResult, rename_field, text_field};
 pub use tokens::Theme;

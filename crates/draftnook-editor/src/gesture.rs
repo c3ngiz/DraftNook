@@ -71,6 +71,16 @@ impl Editor {
                 id: self.document.reserve_id(),
             },
         };
+        self.start(action, now, modifiers);
+    }
+
+    /// Selects this layer and starts to move it, no matter what lies in front of it.
+    pub fn pick_up(&mut self, node: NodeId, now: Point, modifiers: Modifiers) {
+        self.select(node);
+        self.start(Action::Move, now, modifiers);
+    }
+
+    fn start(&mut self, action: Action, now: Point, modifiers: Modifiers) {
         self.gesture = Some(Gesture {
             action,
             before: Arc::clone(self.scene()),

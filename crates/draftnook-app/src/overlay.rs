@@ -20,7 +20,7 @@ pub fn show(ui: &Ui, theme: &Theme, editor: &Editor) {
 }
 
 /// Converts a point of the page into a point of the window.
-fn position(ui: &Ui, editor: &Editor, page: Point) -> Pos2 {
+pub fn position(ui: &Ui, editor: &Editor, page: Point) -> Pos2 {
     let point = editor.view.to_screen(page);
     ui.max_rect().min + vec2(point.x as f32, point.y as f32)
 }
