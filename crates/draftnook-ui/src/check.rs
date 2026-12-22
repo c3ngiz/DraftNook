@@ -97,7 +97,7 @@ fn row(
         rect.center().y - text.size().y / 2.0,
     );
     ui.painter().galley(text_position, text, theme.text_primary);
-    paint::focus_ring(ui, theme, rect, response.has_focus());
+    paint::focus_ring(ui, theme, rect, &response);
     (area, response)
 }
 

@@ -64,7 +64,7 @@ fn tab(ui: &mut Ui, theme: &Theme, label: &str, selected: bool) -> Response {
         ui.painter()
             .hline(rect.x_range().shrink(space::S), rect.bottom() - 1.0, line);
     }
-    paint::focus_ring(ui, theme, rect, response.has_focus());
+    paint::focus_ring(ui, theme, rect, &response);
     response
 }
 
@@ -89,7 +89,7 @@ fn segment(ui: &mut Ui, theme: &Theme, label: &str, selected: bool) -> Response 
     // The outline of the selected segment makes the choice visible without color.
     let outline = paint::hover_outline(theme, selected || response.hovered());
     paint::frame(ui, rect, fill, outline);
-    paint::focus_ring(ui, theme, rect, response.has_focus());
+    paint::focus_ring(ui, theme, rect, &response);
     let position = rect.center() - text.size() / 2.0;
     ui.painter().galley(position, text, color);
     response

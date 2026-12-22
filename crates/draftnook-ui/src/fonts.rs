@@ -80,7 +80,7 @@ mod tests {
         let output = ctx.run_ui(egui::RawInput::default(), |ui| {
             widths = [regular(100.0), semibold(100.0)].map(|font| {
                 let text = "Größe ändern".to_owned();
-                let color = egui::Color32::WHITE;
+                let color = crate::tokens::DARK.text_primary;
                 ui.painter().layout_no_wrap(text, font, color).size().x
             });
         });
