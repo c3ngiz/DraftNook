@@ -112,6 +112,8 @@ impl EditorApp {
             (Command::FrameTool, Tool::Frame, Icon::Frame),
             (Command::RectangleTool, Tool::Rectangle, Icon::Square),
             (Command::EllipseTool, Tool::Ellipse, Icon::Circle),
+            (Command::LineTool, Tool::Line, Icon::Minus),
+            (Command::ArrowTool, Tool::Arrow, Icon::ArrowUpRight),
         ];
         let buttons = tools.len() as f32;
         let width = buttons * (height::TOOLBAR_CONTROL + space::XS) + space::XS;

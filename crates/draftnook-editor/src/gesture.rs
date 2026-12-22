@@ -3,12 +3,14 @@
 use std::sync::Arc;
 
 use draftnook_doc::kurbo::{Affine, Point, Rect, Size, Vec2};
-use draftnook_doc::{Color, Node, NodeId, NodeKind, Op, Parent, Prop, Subtree, Transform};
+use draftnook_doc::{
+    Color, Fill, LineEnd, Node, NodeId, NodeKind, Op, Parent, Prop, Stroke, Subtree, Transform,
+};
 use draftnook_scene::{Scene, SceneItem};
 
 use crate::Editor;
 use crate::pick::{PickMode, pick};
-use crate::resize::{Handle, resize};
+use crate::resize::{Handle, line_between, resize};
 
 /// A shorter movement still counts as a click, in screen pixels.
 const DRAG_DISTANCE: f64 = 3.0;
@@ -28,6 +30,8 @@ pub enum Tool {
     Frame,
     Rectangle,
     Ellipse,
+    Line,
+    Arrow,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -206,7 +210,19 @@ impl Editor {
         let item = self.scene().item(id)?;
         let point = item.transform.inverse() * self.view.to_page(screen);
         let reach = HANDLE_REACH / self.view.zoom();
+        if self.is_line(id) {
+            let ends = [(-1, 0.0), (1, item.size.width)];
+            let end = ends
+                .iter()
+                .find(|(_, x)| point.distance(Point::new(*x, 0.0)) <= reach)?;
+            return Some((id, Handle { x: end.0, y: 0 }));
+        }
         Some((id, Handle::at(point, item.size, reach)?))
+    }
+
+    pub fn is_line(&self, id: NodeId) -> bool {
+        let node = self.document.node(id);
+        node.is_some_and(|node| matches!(node.kind, NodeKind::Line { .. }))
     }
 
     /// The direction on the screen in which the pointer could resize the selection here.
@@ -222,12 +238,35 @@ impl Editor {
     }
 
     fn resize(&self, gesture: &Gesture, id: NodeId, handle: Handle) -> Option<Vec<Op>> {
-        let to_layer = gesture.before.item(id)?.transform.inverse();
+        let node = self.document.node(id)?;
+        let item = gesture.before.item(id)?;
         let start = self.view.to_page(gesture.start);
         let distance = (self.view.to_page(gesture.now) - start).round();
-        let distance = to_layer * distance.to_point() - to_layer * Point::ZERO;
-        let (transform, size) =
-            resize(self.document.node(id)?, handle, distance, gesture.modifiers);
+        let (transform, size) = if self.is_line(id) {
+            // The other end stays, and the line may turn in any direction.
+            let mut start = item.transform * Point::ZERO;
+            let mut end = item.transform * Point::new(item.size.width, 0.0);
+            // The dragged point must be the last one, because Shift changes that one.
+            let (line, size) = if handle.x < 0 {
+                start += distance;
+                let (line, size) = line_between(end, start, gesture.modifiers);
+                let affine = line.to_affine(size);
+                let far = affine * Point::new(size.width, 0.0);
+                line_between(far, end, Modifiers::NONE)
+            } else {
+                end += distance;
+                line_between(start, end, gesture.modifiers)
+            };
+            let to_parent = parent_transform(&gesture.before, id, node)?.inverse();
+            (
+                line.with_affine(to_parent * line.to_affine(size), size),
+                size,
+            )
+        } else {
+            let to_layer = item.transform.inverse();
+            let distance = to_layer * distance.to_point() - to_layer * Point::ZERO;
+            resize(node, handle, distance, gesture.modifiers)
+        };
         let set = |prop| Op::Set { node: id, prop };
         Some(vec![set(Prop::Transform(transform)), set(Prop::Size(size))])
     }
@@ -351,7 +390,15 @@ impl Editor {
             Rect::from_origin_size(start, CLICK_SIZE)
         };
         let parent = self.container_at(&gesture.before, start, &[]);
-        let node = new_layer(tool, parent, rect);
+        let mut node = new_layer(tool, parent, rect);
+        if let NodeKind::Line { .. } = node.kind {
+            let end = if gesture.moved {
+                self.page_point(gesture.now)
+            } else {
+                start + Vec2::new(CLICK_SIZE.width, 0.0)
+            };
+            (node.transform, node.size) = line_between(start, end, gesture.modifiers);
+        }
         Vec::from_iter(self.insert(&gesture.before, id, node))
     }
 
@@ -400,6 +447,19 @@ fn new_layer(tool: Tool, parent: Parent, rect: Rect) -> Node {
         Tool::Frame => Node::frame(parent, "Frame", rect),
         Tool::Move | Tool::Rectangle => Node::rectangle(parent, "Rectangle", rect, NEW_FILL),
         Tool::Ellipse => Node::shape(parent, "Ellipse", rect, NEW_FILL, NodeKind::FULL_ELLIPSE),
+        Tool::Line => new_line(parent, "Line", LineEnd::Plain),
+        Tool::Arrow => new_line(parent, "Arrow", LineEnd::Arrow),
+    }
+}
+
+fn new_line(parent: Parent, name: &str, end: LineEnd) -> Node {
+    let start = LineEnd::Plain;
+    Node {
+        strokes: vec![Stroke {
+            fill: Fill::solid(Color::hex(0x1B1A18)),
+            width: 1.0,
+        }],
+        ..Node::new(parent, name, Rect::ZERO, NodeKind::Line { start, end })
     }
 }
 
@@ -629,6 +689,27 @@ mod tests {
         editor.run(Command::Undo);
         editor.run(Command::Undo);
         assert_eq!(editor.document, before);
+    }
+
+    #[test]
+    fn a_line_keeps_one_end_while_the_other_is_dragged() {
+        let mut editor = empty();
+        editor.tool = Tool::Line;
+        drag(&mut editor, (100.0, 100.0), (200.0, 100.0), NONE);
+        let ends = |editor: &Editor| {
+            let item = &editor.scene().items[0];
+            let end = Point::new(item.size.width, 0.0);
+            [item.transform * Point::ZERO, item.transform * end].map(|point| point.round())
+        };
+        drag(&mut editor, (200.0, 100.0), (100.0, 180.0), NONE);
+        assert_eq!(
+            ends(&editor),
+            [(100.0, 100.0).into(), (100.0, 180.0).into()]
+        );
+        drag(&mut editor, (100.0, 100.0), (20.0, 170.0), SHIFT);
+        assert_eq!(ends(&editor)[1], (100.0, 180.0).into());
+        assert_eq!(ends(&editor)[0].y, 180.0, "Shift makes it horizontal");
+        assert!(editor.resize_direction((60.0, 178.0).into()).is_none());
     }
 
     #[test]
