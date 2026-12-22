@@ -11,6 +11,9 @@ name = "draftnook"
 path = "src/main.rs"
 
 [dependencies]
+draftnook-doc.workspace = true
+draftnook-render.workspace = true
+draftnook-scene.workspace = true
 draftnook-ui.workspace = true
 eframe.workspace = true
 

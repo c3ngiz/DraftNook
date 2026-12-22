@@ -1,11 +1,16 @@
 //! The design editor (S-2): rail, left panel, inspector, and the canvas with its toolbar.
 
+use draftnook_doc::Document;
+use draftnook_doc::kurbo::Affine;
+use draftnook_scene::Scene;
 use draftnook_ui::tokens::{height, radius, space};
 use draftnook_ui::{Icon, Theme, fonts, icon_button};
 use eframe::egui::{
     CentralPanel, Frame, Margin, Panel, Pos2, Rect, Role, Sense, Stroke, StrokeKind, Ui,
     WidgetInfo, vec2,
 };
+
+use crate::canvas::Canvas;
 
 const RAIL_WIDTH: f32 = 56.0;
 const PANEL_WIDTH: f32 = 240.0;
@@ -14,13 +19,20 @@ const PANEL_WIDTHS: std::ops::RangeInclusive<f32> = 200.0..=320.0;
 
 pub struct EditorApp {
     theme: Theme,
+    canvas: Canvas,
     show_left_panel: bool,
 }
 
 impl EditorApp {
-    pub fn new(theme: Theme) -> Self {
+    /// Opens the first page of the document.
+    pub fn new(theme: Theme, document: &Document) -> Self {
+        let scene = match document.pages().first() {
+            Some(page) => draftnook_scene::build(document, page.id),
+            None => Scene::default(),
+        };
         Self {
             theme,
+            canvas: Canvas::new(scene),
             show_left_panel: true,
         }
     }
@@ -34,9 +46,13 @@ impl EditorApp {
         });
     }
 
-    fn canvas(&self, ui: &Ui) {
+    fn canvas(&mut self, ui: &mut Ui) {
+        self.canvas.show(ui, Affine::translate((40.0, 40.0)));
+
         let area = ui.max_rect();
-        self.pill(ui, area.center(), "Press F to draw a frame");
+        if self.canvas.is_empty() {
+            self.pill(ui, area.center(), "Press F to draw a frame");
+        }
 
         // The toolbar is empty until the first tool exists.
         let size = vec2(PANEL_WIDTH, height::TOOLBAR_CONTROL + 2.0 * space::XS);
