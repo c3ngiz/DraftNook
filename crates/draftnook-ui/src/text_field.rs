@@ -54,6 +54,42 @@ pub fn text_field(
     .inner
 }
 
+/// A field that changes `value` with every key, for filtering a list.
+pub fn search_field(ui: &mut Ui, theme: &Theme, name: &str, value: &mut String) {
+    let size = vec2(ui.available_width(), height::CONTROL);
+    let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+    let id = ui.make_persistent_id(name);
+    let outline = paint::hover_outline(theme, ui.rect_contains_pointer(rect));
+    paint::frame(ui, rect, theme.surface_field, outline);
+    let margin = Margin {
+        left: (space::S + fonts::size::ICON + space::XS) as i8,
+        right: space::S as i8,
+        top: 0,
+        bottom: 0,
+    };
+    ui.painter().text(
+        rect.left_center() + vec2(space::S, 0.0),
+        Align2::LEFT_CENTER,
+        char::from(Icon::Search),
+        fonts::icon_font(fonts::size::BODY),
+        theme.text_muted,
+    );
+    ui.scope_builder(UiBuilder::new().max_rect(rect), |ui| {
+        let field = TextEdit::singleline(value)
+            .id(id)
+            .hint_text(name)
+            .frame(Frame::NONE.inner_margin(margin))
+            .text_color(theme.text_primary)
+            .align(Align2::LEFT_CENTER)
+            .desired_width(rect.width())
+            .min_size(rect.size());
+        ui.add(field);
+    });
+    ui.ctx()
+        .accesskit_node_builder(id, |node| node.set_label(name));
+    paint::ring(ui, theme, rect, ui.memory(|memory| memory.has_focus(id)));
+}
+
 /// A field that opens to change one text in place. Returns `true` when it should close,
 /// because the text was accepted with Enter, cancelled with Esc, or left.
 pub fn rename_field(

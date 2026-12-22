@@ -15,6 +15,7 @@ mod style;
 mod testing;
 mod text_field;
 pub mod tokens;
+mod tree;
 
 pub use button::{ButtonKind, button, icon_button, tool_button};
 pub use check::{checkbox, toggle};
@@ -25,5 +26,6 @@ pub use fonts::{Icon, icon};
 pub use menu::{ARROW_WIDTH, MenuItem, arrow_menu, menu_button};
 pub use number_field::{NumberResult, number_field};
 pub use style::apply;
-pub use text_field::{FieldResult, rename_field, text_field};
+pub use text_field::{FieldResult, rename_field, search_field, text_field};
 pub use tokens::Theme;
+pub use tree::{TreeRow, TreeRowResponse, tree_row};

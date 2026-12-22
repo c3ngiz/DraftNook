@@ -15,6 +15,7 @@ use eframe::egui::{
 
 use crate::canvas::Canvas;
 use crate::frame_names::{self, FrameName};
+use crate::layer_tree::LayerTree;
 use crate::{overlay, shortcuts};
 
 const RAIL_WIDTH: f32 = 56.0;
@@ -43,6 +44,7 @@ pub struct EditorApp {
     canvas: Canvas,
     editor: Editor,
     show_left_panel: bool,
+    layer_tree: LayerTree,
     renaming: Option<Renaming>,
     /// An index in `SHAPES`.
     last_shape: usize,
@@ -61,6 +63,7 @@ impl EditorApp {
             canvas: Canvas::new(ctx),
             editor: Editor::new(document),
             show_left_panel: true,
+            layer_tree: LayerTree::default(),
             renaming: None,
             last_shape: 0,
         }
@@ -342,7 +345,9 @@ impl eframe::App for EditorApp {
                 .default_size(PANEL_WIDTH)
                 .size_range(PANEL_WIDTHS)
                 .frame(panel)
-                .show(ui, |ui| ui.take_available_space());
+                .show(ui, |ui| {
+                    self.layer_tree.show(ui, &self.theme, &mut self.editor)
+                });
         }
         Panel::right("inspector")
             .default_size(PANEL_WIDTH)

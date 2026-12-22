@@ -47,6 +47,14 @@ impl Editor {
         &self.document
     }
 
+    pub fn page(&self) -> PageId {
+        self.page
+    }
+
+    pub fn selection(&self) -> &[NodeId] {
+        &self.selection
+    }
+
     pub fn select(&mut self, node: NodeId) {
         self.selection = vec![node];
     }
