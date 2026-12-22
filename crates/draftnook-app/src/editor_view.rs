@@ -19,8 +19,9 @@ use crate::canvas::Canvas;
 use crate::frame_names::{self, FrameName};
 use crate::layer_tree::LayerTree;
 use crate::page_list::PageList;
+use crate::saver::{Saver, Timer};
 use crate::{overlay, shortcuts};
-use files::{CurrentFile, Next};
+use files::{CurrentFile, Message, Next};
 
 const RAIL_WIDTH: f32 = 56.0;
 const PANEL_WIDTH: f32 = 240.0;
@@ -52,7 +53,9 @@ pub struct EditorApp {
     file_command: Option<Command>,
     /// Set while the app asks what to do with unsaved changes.
     question: Option<Next>,
-    message: Option<String>,
+    message: Option<Message>,
+    saver: Saver,
+    save_timer: Timer,
     /// The title that the window has now.
     title: String,
     quitting: bool,
@@ -80,6 +83,8 @@ impl EditorApp {
             file_command: None,
             question: None,
             message: None,
+            saver: Saver::new(ctx),
+            save_timer: Timer::default(),
             title: String::new(),
             quitting: false,
             show_left_panel: true,
