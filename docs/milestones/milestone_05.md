@@ -1,6 +1,6 @@
 # Milestone 5: files
 
-**Status:** built  
+**Status:** done, merged on 2026-12-23  
 **Branch:** `m05-files`  
 **Based on:** [MVP.md](../../MVP.md), section 9, M5  
 **Features:** FIL-1, FIL-2, S-14  
@@ -155,8 +155,8 @@ Code and names in this plan are a design, not finished code. Compare them with t
 - [x] No file in the hostile test set crashes the app
 - [x] The file documentation in MVP.md section 3.6 matches the code
 - [x] MVP.md section 11 is fulfilled: old files open, gallery and command list are up to date, MVP.md matches the result
-- [ ] You have read the commits, tried the app and agreed to merge
-- [ ] `m05-files` is merged into `main` with `git merge --no-ff`
+- [ ] You have read the commits and tried the app (merged before that, as you asked)
+- [x] `m05-files` is merged into `main` with `git merge --no-ff`
 
 ## Questions to check your understanding
 
