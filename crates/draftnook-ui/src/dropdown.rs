@@ -7,16 +7,21 @@ use crate::paint;
 use crate::tokens::{Theme, height, space};
 
 /// Shows the chosen option and opens a list of all of them. Returns whether the value
-/// changed. `name` is what screen readers say.
+/// changed. `None` is shown as "Mixed". `name` is what screen readers say.
 pub fn dropdown<T: PartialEq + Copy>(
     ui: &mut Ui,
     theme: &Theme,
     name: &str,
-    value: &mut T,
+    value: &mut Option<T>,
     options: &[(T, &str)],
 ) -> bool {
-    let selected = options.iter().position(|(option, _)| option == value);
-    let label = selected.map_or("", |index| options[index].1);
+    let selected = options
+        .iter()
+        .position(|(option, _)| Some(*option) == *value);
+    let (label, label_color) = match selected {
+        Some(index) => (options[index].1, theme.text_primary),
+        None => ("Mixed", theme.text_muted),
+    };
 
     let size = vec2(ui.available_width(), height::CONTROL);
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
@@ -25,7 +30,7 @@ pub fn dropdown<T: PartialEq + Copy>(
         .widget_info(|| WidgetInfo::labeled(Role::ComboBox, enabled, format!("{name}: {label}")));
     paint::control(ui, theme, &response, theme.surface_field);
     let area = rect.shrink2(vec2(space::S, 0.0));
-    draw_text(ui, area, label, theme.text_primary);
+    draw_text(ui, area, label, label_color);
     draw_icon(ui, area, Icon::ChevronDown, theme.text_muted);
 
     let was_open = Popup::is_id_open(ui.ctx(), Popup::default_response_id(&response));
@@ -55,7 +60,7 @@ pub fn dropdown<T: PartialEq + Copy>(
     }
     match chosen {
         Some(index) if chosen != selected => {
-            *value = options[index].0;
+            *value = Some(options[index].0);
             true
         }
         _ => false,
@@ -110,9 +115,9 @@ mod tests {
 
     const OPTIONS: [(u8, &str); 3] = [(1, "One"), (2, "Two"), (3, "Three")];
 
-    /// Starts with 2, presses the keys, and returns the value and how often it changed.
-    fn press(keys: &[Key]) -> (u8, u32) {
-        let mut value = 2;
+    /// Presses the keys, and returns the value and how often it changed.
+    fn press(start: Option<u8>, keys: &[Key]) -> (Option<u8>, u32) {
+        let mut value = start;
         let mut changes = 0;
         let mut show = |ui: &mut Ui| {
             changes += u32::from(dropdown(ui, &DARK, "Number", &mut value, &OPTIONS));
@@ -127,18 +132,25 @@ mod tests {
     #[test]
     fn works_with_the_keyboard() {
         use Key::{ArrowDown, ArrowUp, Enter, Escape, Tab};
-        assert_eq!(press(&[Tab, Enter, ArrowDown, Enter]), (3, 1));
-        assert_eq!(press(&[Tab, Enter, ArrowUp, Enter]), (1, 1));
-        assert_eq!(press(&[Tab, Enter, Enter]), (2, 0));
-        assert_eq!(press(&[Tab, Enter, ArrowDown, Escape]), (2, 0));
+        assert_eq!(
+            press(Some(2), &[Tab, Enter, ArrowDown, Enter]),
+            (Some(3), 1)
+        );
+        assert_eq!(press(Some(2), &[Tab, Enter, ArrowUp, Enter]), (Some(1), 1));
+        assert_eq!(press(Some(2), &[Tab, Enter, Enter]), (Some(2), 0));
+        assert_eq!(press(None, &[Tab, Enter, Enter]), (Some(1), 1));
+        assert_eq!(
+            press(Some(2), &[Tab, Enter, ArrowDown, Escape]),
+            (Some(2), 0)
+        );
         // After Esc the dropdown has the focus again, so Enter opens it.
         let again = [Tab, Enter, Escape, Enter, ArrowDown, Enter];
-        assert_eq!(press(&again), (3, 1));
+        assert_eq!(press(Some(2), &again), (Some(3), 1));
     }
 
     #[test]
     fn works_with_the_mouse() {
-        let mut value = 2;
+        let mut value = Some(2);
         let mut show = |ui: &mut Ui| {
             dropdown(ui, &DARK, "Number", &mut value, &OPTIONS);
         };
@@ -146,6 +158,6 @@ mod tests {
         screen.click(pos2(100.0, 20.0), &mut show);
         screen.frame(vec![], &mut show);
         screen.click(pos2(100.0, 60.0), &mut show);
-        assert_eq!(value, 1);
+        assert_eq!(value, Some(1));
     }
 }
