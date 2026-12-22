@@ -1,3 +1,5 @@
+use draftnook_doc::Op;
+
 use crate::{Editor, Tool};
 
 /// Everything that can be started with a shortcut or from a menu.
@@ -5,6 +7,7 @@ use crate::{Editor, Tool};
 pub enum Command {
     Undo,
     Redo,
+    Delete,
     ZoomActual,
     ZoomFit,
     ZoomSelection,
@@ -23,6 +26,7 @@ pub struct CommandInfo {
 pub const COMMANDS: &[CommandInfo] = &[
     info(Command::Undo, "Undo", &["Ctrl+Z"]),
     info(Command::Redo, "Redo", &["Ctrl+Shift+Z", "Ctrl+Y"]),
+    info(Command::Delete, "Delete", &["Delete", "Backspace"]),
     info(Command::ZoomActual, "Zoom to 100%", &["Ctrl+0"]),
     info(Command::ZoomFit, "Fit all", &["Shift+1"]),
     info(Command::ZoomSelection, "Zoom to selection", &["Shift+2"]),
@@ -58,7 +62,7 @@ impl Editor {
             Command::ZoomActual | Command::ZoomFit | Command::MoveTool | Command::RectangleTool => {
                 true
             }
-            Command::ZoomSelection => !self.selection.is_empty(),
+            Command::Delete | Command::ZoomSelection => !self.selection.is_empty(),
         }
     }
 
@@ -76,6 +80,10 @@ impl Editor {
             Command::Redo => {
                 self.history.redo(&mut self.document);
                 self.refresh();
+            }
+            Command::Delete => {
+                let ops = self.selection.iter().map(|id| Op::Remove { node: *id });
+                self.commit(ops.collect());
             }
             Command::ZoomActual => {
                 let center = self.canvas_size().to_rect().center();

@@ -140,6 +140,18 @@ mod tests {
     }
 
     #[test]
+    fn a_deleted_layer_returns_to_its_place() {
+        let mut editor = Editor::new(sample::cards(10));
+        let before = editor.document.clone();
+        editor.selection = vec![editor.scene().items[4].node];
+        editor.run(Command::Delete);
+        assert_eq!(editor.scene().items.len(), 9);
+        assert!(!editor.is_enabled(Command::Delete));
+        editor.run(Command::Undo);
+        assert_eq!(editor.document, before);
+    }
+
+    #[test]
     fn everything_is_visible_at_the_start_only() {
         let mut editor = Editor::new(sample::cards(10));
         editor.set_canvas_size(Size::new(800.0, 600.0));
