@@ -6,6 +6,7 @@
 mod canvas;
 mod editor_view;
 mod gallery;
+mod overlay;
 mod renderer;
 mod shortcuts;
 

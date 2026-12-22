@@ -1,7 +1,11 @@
 //! Turns a document into a scene: resolving, auto layout, constraints and hit testing.
 
-use draftnook_doc::kurbo::{Affine, Rect, Size};
-use draftnook_doc::{Document, Fill, NodeId, NodeKind, PageId};
+use draftnook_doc::kurbo::{Affine, BezPath, Point, Rect, RoundedRectRadii, Shape, Size};
+use draftnook_doc::{Document, Fill, Node, NodeId, NodeKind, PageId};
+
+/// How far curves may differ from the exact shape. At the largest zoom of 6400% this is
+/// a sixteenth of a pixel.
+const TOLERANCE: f64 = 0.001;
 
 /// A page as a flat list with final positions, from back to front. Drawing, export and
 /// hit testing all read this list, so they cannot disagree.
@@ -13,23 +17,23 @@ pub struct Scene {
 #[derive(Debug, Clone, PartialEq)]
 pub struct SceneItem {
     pub node: NodeId,
-    /// Converts a point of the shape into a point of the page.
+    /// Converts a point of the layer, where (0, 0) is its top left corner, into a point
+    /// of the page.
     pub transform: Affine,
-    pub shape: Shape,
+    pub size: Size,
+    pub path: BezPath,
     pub fills: Vec<Fill>,
-}
-
-/// An outline that starts at (0, 0).
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum Shape {
-    Rectangle(Size),
 }
 
 impl SceneItem {
     /// The smallest upright rectangle around the item, in page coordinates.
     pub fn bounds(&self) -> Rect {
-        let Shape::Rectangle(size) = self.shape;
-        self.transform.transform_rect_bbox(size.to_rect())
+        self.transform.transform_rect_bbox(self.size.to_rect())
+    }
+
+    /// Moving the point into the layer is easier than rotating the shape.
+    fn contains(&self, page: Point) -> bool {
+        self.path.contains(self.transform.inverse() * page)
     }
 }
 
@@ -40,6 +44,17 @@ impl Scene {
             .iter()
             .map(SceneItem::bounds)
             .reduce(|all, item| all.union(item))
+    }
+
+    pub fn item(&self, node: NodeId) -> Option<&SceneItem> {
+        self.items.iter().find(|item| item.node == node)
+    }
+
+    /// The layer in front at this point of the page. Only its shape counts, so the
+    /// corners cut off by rounding are not part of it.
+    pub fn hit_test(&self, page: Point) -> Option<NodeId> {
+        let item = self.items.iter().rev().find(|item| item.contains(page))?;
+        Some(item.node)
     }
 }
 
@@ -58,16 +73,27 @@ fn add(scene: &mut Scene, document: &Document, nodes: &[NodeId], parent: Affine)
             continue;
         };
         let transform = parent * node.transform.to_affine(node.size);
-        let shape = match node.kind {
-            NodeKind::Rectangle => Shape::Rectangle(node.size),
-        };
         scene.items.push(SceneItem {
             node: *id,
             transform,
-            shape,
+            size: node.size,
+            path: path(node),
             fills: node.fills.clone(),
         });
         add(scene, document, &node.children, transform);
+    }
+}
+
+fn path(node: &Node) -> BezPath {
+    let rect = node.size.to_rect();
+    match node.kind {
+        NodeKind::Rectangle if node.corner_radii == [0.0; 4] => rect.to_path(TOLERANCE),
+        NodeKind::Rectangle => {
+            let [top_left, top_right, bottom_right, bottom_left] = node.corner_radii;
+            let radii = RoundedRectRadii::new(top_left, top_right, bottom_right, bottom_left);
+            // This also limits radii that are too large for the rectangle.
+            rect.to_rounded_rect(radii).to_path(TOLERANCE)
+        }
     }
 }
 
@@ -124,6 +150,36 @@ mod tests {
         let expected = Rect::new(30.0, -30.0, 70.0, 70.0);
         assert!((bounds.x0 - expected.x0).abs() < 1e-9, "{bounds:?}");
         assert!((bounds.y1 - expected.y1).abs() < 1e-9, "{bounds:?}");
+    }
+
+    #[test]
+    fn hit_test_finds_the_front_layer_by_its_exact_shape() {
+        let mut document = Document::new();
+        let page = Parent::Page(document.add_page("Page 1"));
+        let back = rectangle(page, (0.0, 0.0, 100.0, 100.0));
+        let back = document.add_node(back).unwrap();
+        let mut round = rectangle(page, (50.0, 50.0, 100.0, 100.0));
+        round.corner_radii = [20.0, 0.0, 0.0, 0.0];
+        let round = document.add_node(round).unwrap();
+        // Turned by 45 degrees, the corners reach 70.7 from the center at (300, 50).
+        let mut turned = rectangle(page, (250.0, 0.0, 100.0, 100.0));
+        turned.transform.rotation = 45.0;
+        let turned = document.add_node(turned).unwrap();
+
+        let scene = build(&document, document.pages()[0].id);
+        for (point, expected) in [
+            ((10.0, 10.0), Some(back)),
+            ((75.0, 75.0), Some(round)),
+            // In the corner that the rounding cuts off, the back layer is visible.
+            ((52.0, 52.0), Some(back)),
+            ((148.0, 52.0), Some(round)),
+            ((150.5, 100.0), None),
+            ((300.0, -19.0), Some(turned)),
+            ((300.0, -22.0), None),
+            ((252.0, 2.0), None),
+        ] {
+            assert_eq!(scene.hit_test(point.into()), expected, "{point:?}");
+        }
     }
 
     #[test]

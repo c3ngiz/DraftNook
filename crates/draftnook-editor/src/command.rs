@@ -7,6 +7,7 @@ pub enum Command {
     Redo,
     ZoomActual,
     ZoomFit,
+    ZoomSelection,
 }
 
 pub struct CommandInfo {
@@ -22,6 +23,7 @@ pub const COMMANDS: &[CommandInfo] = &[
     info(Command::Redo, "Redo", &["Ctrl+Shift+Z", "Ctrl+Y"]),
     info(Command::ZoomActual, "Zoom to 100%", &["Ctrl+0"]),
     info(Command::ZoomFit, "Fit all", &["Shift+1"]),
+    info(Command::ZoomSelection, "Zoom to selection", &["Shift+2"]),
 ];
 
 const fn info(
@@ -42,6 +44,7 @@ impl Editor {
             Command::Undo => self.history.can_undo(),
             Command::Redo => self.history.can_redo(),
             Command::ZoomActual | Command::ZoomFit => true,
+            Command::ZoomSelection => !self.selection.is_empty(),
         }
     }
 
@@ -64,6 +67,7 @@ impl Editor {
                 self.view = self.view.zoom_at(center, 1.0 / self.view.zoom());
             }
             Command::ZoomFit => self.zoom_to_fit(),
+            Command::ZoomSelection => self.zoom_to_selection(),
         }
     }
 }
