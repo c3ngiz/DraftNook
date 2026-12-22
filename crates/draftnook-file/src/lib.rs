@@ -1,1 +1,108 @@
 //! Reads and writes .dnk files, including upgrades and recovery.
+
+mod error;
+
+use std::io::{Read, Seek, Write};
+
+use draftnook_doc::Document;
+use serde::{Deserialize, Serialize};
+use zip::write::SimpleFileOptions;
+use zip::{ZipArchive, ZipWriter};
+
+pub use error::FileError;
+
+/// Increase this when old versions of DraftNook could misunderstand new files, and add a
+/// step to `UPGRADES`.
+const FORMAT_VERSION: u32 = 1;
+
+const MANIFEST: &str = "manifest.json";
+const DOCUMENT: &str = "document.json";
+
+#[derive(Serialize, Deserialize)]
+struct Manifest {
+    format_version: u32,
+    app_version: String,
+}
+
+/// Writes a zip archive with JSON files inside.
+pub fn write(document: &Document, target: impl Write + Seek) -> Result<(), FileError> {
+    let manifest = Manifest {
+        format_version: FORMAT_VERSION,
+        app_version: env!("CARGO_PKG_VERSION").to_owned(),
+    };
+    let mut zip = ZipWriter::new(target);
+    write_json(&mut zip, MANIFEST, &manifest)?;
+    write_json(&mut zip, DOCUMENT, document)?;
+    zip.finish()?;
+    Ok(())
+}
+
+/// JSON with line breaks. The archive is compressed anyway, and people can read it.
+fn write_json(
+    zip: &mut ZipWriter<impl Write + Seek>,
+    name: &str,
+    value: &impl Serialize,
+) -> Result<(), FileError> {
+    zip.start_file(name, SimpleFileOptions::default())?;
+    let json = serde_json::to_vec_pretty(value).map_err(|error| FileError::Io(error.into()))?;
+    zip.write_all(&json)?;
+    Ok(())
+}
+
+pub fn read(source: impl Read + Seek) -> Result<Document, FileError> {
+    let mut zip = ZipArchive::new(source)?;
+    let manifest: Manifest = serde_json::from_slice(&read_entry(&mut zip, MANIFEST)?)?;
+    if manifest.format_version > FORMAT_VERSION {
+        return Err(FileError::TooNew);
+    }
+    Ok(serde_json::from_slice(&read_entry(&mut zip, DOCUMENT)?)?)
+}
+
+/// Entries are only found by names that we know, and are never written to the disk. So
+/// a manipulated path inside the archive has no effect.
+fn read_entry(zip: &mut ZipArchive<impl Read + Seek>, name: &str) -> Result<Vec<u8>, FileError> {
+    let mut content = vec![];
+    zip.by_name(name)?.read_to_end(&mut content)?;
+    Ok(content)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use draftnook_doc::sample;
+    use std::io::Cursor;
+
+    pub fn bytes(document: &Document) -> Vec<u8> {
+        let mut file = Cursor::new(vec![]);
+        write(document, &mut file).unwrap();
+        file.into_inner()
+    }
+
+    #[test]
+    fn a_saved_document_is_equal_when_it_is_read() {
+        let original = read(Cursor::new(bytes(&sample::cards(60)))).unwrap();
+        // The first time, colors were rounded to 256 steps. Now everything must be exact.
+        let again = read(Cursor::new(bytes(&original))).unwrap();
+        assert_eq!(again, original);
+        assert_eq!(original.pages(), sample::cards(60).pages());
+    }
+
+    #[test]
+    fn a_newer_version_is_refused() {
+        let mut file = Cursor::new(vec![]);
+        let mut zip = ZipWriter::new(&mut file);
+        let manifest = Manifest {
+            format_version: FORMAT_VERSION + 1,
+            app_version: String::new(),
+        };
+        write_json(&mut zip, MANIFEST, &manifest).unwrap();
+        zip.finish().unwrap();
+        assert!(matches!(read(file), Err(FileError::TooNew)));
+    }
+
+    #[test]
+    fn something_else_is_refused() {
+        let text = Cursor::new(b"This is not a zip archive.");
+        assert!(matches!(read(text), Err(FileError::Damaged(_))));
+    }
+}
