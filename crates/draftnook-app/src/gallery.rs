@@ -4,8 +4,8 @@
 
 use draftnook_ui::tokens::space;
 use draftnook_ui::{
-    ButtonKind, Icon, NumberResult, Theme, button, checkbox, dropdown, fonts, icon_button,
-    number_field, segmented_control, tabs, text_field, toggle,
+    ButtonKind, Icon, MenuItem, NumberResult, Theme, button, checkbox, dropdown, fonts,
+    icon_button, menu_button, number_field, segmented_control, tabs, text_field, toggle,
 };
 use eframe::egui::{self, RichText, ScrollArea, Ui};
 
@@ -159,6 +159,22 @@ impl GalleryApp {
         });
     }
 
+    fn menu(&mut self, ui: &mut Ui) {
+        let item = |action, label, shortcut| MenuItem {
+            action,
+            label,
+            shortcut,
+        };
+        let items = [
+            item(0, "Reset the clicks", "Ctrl+0"),
+            item(self.clicks + 1, "Add a click", ""),
+        ];
+        let label = format!("{} clicks", self.clicks);
+        if let Some(clicks) = menu_button(ui, &self.theme, "Clicks", &label, &items) {
+            self.clicks = clicks;
+        }
+    }
+
     fn checks(&mut self, ui: &mut Ui) {
         ui.horizontal(|ui| {
             checkbox(ui, &self.theme, "Clip content", &mut self.checked);
@@ -202,6 +218,7 @@ impl eframe::App for GalleryApp {
                 section(ui, "Text field", |ui| self.text_fields(ui));
                 section(ui, "Number field", |ui| self.number_fields(ui));
                 section(ui, "Dropdown and segmented control", |ui| self.choices(ui));
+                section(ui, "Menu", |ui| self.menu(ui));
                 section(ui, "Checkbox and toggle", |ui| self.checks(ui));
                 section(ui, "Tabs", |ui| self.tabs(ui));
                 ui.add_space(space::L);
