@@ -1,0 +1,106 @@
+//! One choice from a few options that are all visible.
+
+use egui::{Color32, Margin, Response, Role, Sense, Ui, WidgetInfo, vec2};
+
+use crate::fonts;
+use crate::paint;
+use crate::tokens::{Theme, height, radius, space};
+
+/// Options next to each other in one field. Returns whether the value changed.
+pub fn segmented_control<T: PartialEq + Copy>(
+    ui: &mut Ui,
+    theme: &Theme,
+    value: &mut T,
+    options: &[(T, &str)],
+) -> bool {
+    egui::Frame::new()
+        .fill(theme.surface_field)
+        .corner_radius(radius::CONTROL)
+        .inner_margin(Margin::same(space::XXS as i8))
+        .show(ui, |ui| {
+            choose(ui, value, options, |ui, label, selected| {
+                segment(ui, theme, label, selected)
+            })
+        })
+        .inner
+}
+
+fn segment(ui: &mut Ui, theme: &Theme, label: &str, selected: bool) -> Response {
+    let color = if selected {
+        theme.text_primary
+    } else {
+        theme.text_muted
+    };
+    let font = fonts::regular(fonts::size::BODY);
+    let text = ui.painter().layout_no_wrap(label.to_owned(), font, color);
+    let size = vec2(
+        text.size().x + 2.0 * space::S,
+        height::CONTROL - 2.0 * space::XXS,
+    );
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+    let fill = if selected {
+        theme.surface_panel
+    } else {
+        Color32::TRANSPARENT
+    };
+    // The outline of the selected segment makes the choice visible without color.
+    let outline = paint::hover_outline(theme, selected || response.hovered());
+    paint::frame(ui, rect, fill, outline);
+    paint::focus_ring(ui, theme, rect, response.has_focus());
+    let position = rect.center() - text.size() / 2.0;
+    ui.painter().galley(position, text, color);
+    response
+}
+
+/// Shows every option with `show` and stores the one that was clicked.
+fn choose<T: PartialEq + Copy>(
+    ui: &mut Ui,
+    value: &mut T,
+    options: &[(T, &str)],
+    show: impl Fn(&mut Ui, &str, bool) -> Response,
+) -> bool {
+    let old = *value;
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = space::XXS;
+        for (option, label) in options {
+            let selected = old == *option;
+            let response = show(ui, label, selected);
+            let enabled = ui.is_enabled();
+            response
+                .widget_info(|| WidgetInfo::selected(Role::RadioButton, enabled, selected, label));
+            if response.clicked() {
+                *value = *option;
+            }
+        }
+    });
+    *value != old
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::Screen;
+    use crate::tokens::DARK;
+    use egui::Key;
+
+    #[test]
+    fn reports_only_real_changes() {
+        let mut value = 'a';
+        let mut changes = 0;
+        let mut show = |ui: &mut Ui| {
+            let options = [('a', "Left"), ('b', "Right")];
+            changes += u32::from(segmented_control(ui, &DARK, &mut value, &options));
+        };
+        let mut screen = Screen::new();
+        for key in [
+            Key::Tab,
+            Key::Space,
+            Key::ArrowRight,
+            Key::Space,
+            Key::Space,
+        ] {
+            screen.press(key, &mut show);
+        }
+        assert_eq!((value, changes), ('b', 1));
+    }
+}
