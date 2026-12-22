@@ -1,6 +1,6 @@
 # Milestone 2: rectangles on a canvas
 
-**Status:** planned  
+**Status:** built, waiting for review  
 **Branch:** `m02-rectangles-on-a-canvas`  
 **Based on:** [MVP.md](../../MVP.md), section 9, M2  
 **Features:** CAN-1, CAN-2  
@@ -181,6 +181,33 @@ Not tested: the render thread, and how the moved image feels while zooming.
 
 Code and names in this plan are a design, not finished code. Compare them with the real code of the milestones before it when you start.
 
+## Result
+
+All checks passed before every commit, and there are 49 tests. The speed was measured in release builds with 1,000 layers on this computer:
+
+| What | Median | Budget |
+|---|---|---|
+| Build the scene | 0.09 ms | none |
+| Draw one picture, 2560x1440 | 7.7 ms | none, it runs on its own thread |
+| Work of the window thread per frame, while panning or zooming | 2.0 ms | 16 ms |
+| Time between two frames in a 2560x1440 window | 6.9 ms, the limit of the 144 Hz screen | 16 ms |
+
+The slowest of 560 frames took 14 ms while panning and 9 ms while zooming. The canvas was 2024 pixels wide in that window, because the panels take the rest.
+
+Drawing is faster than the 22 ms of the advance test, because these are plain rectangles without round corners, outlines or text. The second thread stays useful: later features make drawing slower.
+
+What differs from the plan:
+
+| Change | Reason |
+|---|---|
+| `Node` does not contain its ID | The document already files it under its ID, so the two cannot disagree |
+| The menu button became an extra commit | It is a widget of its own and shares its list with the dropdown |
+| `--many-layers` opens 1,000 layers | Otherwise there was no way to try them in the app |
+| The app starts with everything visible | At 100% you would only see a corner |
+| Four commits have more than 200 lines of Rust, and the first has 348 | They include their tests, and the parts of the document model need each other |
+
+Not done or tested: panning was checked with simulated input, not with a real touchpad. If the drawing thread ever crashed, the canvas would keep showing the last picture without a message.
+
 ## Risks
 
 | Risk | Response |
@@ -190,10 +217,10 @@ Code and names in this plan are a design, not finished code. Compare them with t
 
 ## Done when
 
-- [ ] All 9 commits exist, and the app runs at each one
-- [ ] The benchmark result is written into this file
-- [ ] Panning 1,000 layers in a release build has no visible stutter
-- [ ] MVP.md section 11 is fulfilled: old files open, gallery and command list are up to date, MVP.md matches the result
+- [x] All 9 commits exist, plus one for the menu button, and the app runs at each one
+- [x] The benchmark result is written into this file
+- [x] Panning 1,000 layers in a release build has no visible stutter
+- [x] MVP.md section 11 is fulfilled as far as it applies: the menu button is in the gallery, and MVP.md matches the result. There are no files or commands yet
 - [ ] You have read the commits, tried the app and agreed to merge
 - [ ] `m02-rectangles-on-a-canvas` is merged into `main` with `git merge --no-ff`
 
