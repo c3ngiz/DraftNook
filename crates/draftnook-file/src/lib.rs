@@ -1,19 +1,26 @@
 //! Reads and writes .dnk files, including upgrades and recovery.
 
+mod disk;
 mod error;
 
 use std::io::{Read, Seek, Write};
 
 use draftnook_doc::Document;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use zip::write::SimpleFileOptions;
 use zip::{ZipArchive, ZipWriter};
 
+pub use disk::{open, save};
 pub use error::FileError;
 
 /// Increase this when old versions of DraftNook could misunderstand new files, and add a
 /// step to `UPGRADES`.
-const FORMAT_VERSION: u32 = 1;
+const FORMAT_VERSION: u32 = UPGRADES.len() as u32 + 1;
+
+/// Each step turns the JSON of one version into that of the next. The first one starts
+/// at version 1. They work on JSON, because the structs only know the newest version.
+const UPGRADES: &[fn(&mut Value)] = &[];
 
 const MANIFEST: &str = "manifest.json";
 const DOCUMENT: &str = "document.json";
@@ -55,7 +62,12 @@ pub fn read(source: impl Read + Seek) -> Result<Document, FileError> {
     if manifest.format_version > FORMAT_VERSION {
         return Err(FileError::TooNew);
     }
-    Ok(serde_json::from_slice(&read_entry(&mut zip, DOCUMENT)?)?)
+    let mut json: Value = serde_json::from_slice(&read_entry(&mut zip, DOCUMENT)?)?;
+    let first = manifest.format_version.saturating_sub(1) as usize;
+    for upgrade in UPGRADES.iter().skip(first) {
+        upgrade(&mut json);
+    }
+    Ok(serde_json::from_value(json)?)
 }
 
 /// Entries are only found by names that we know, and are never written to the disk. So
