@@ -3,7 +3,9 @@
 //! Start it with `cargo run -- --gallery`.
 
 use draftnook_ui::tokens::space;
-use draftnook_ui::{ButtonKind, Icon, Theme, button, fonts, icon_button, text_field};
+use draftnook_ui::{
+    ButtonKind, Icon, NumberResult, Theme, button, fonts, icon_button, number_field, text_field,
+};
 use eframe::egui::{self, RichText, ScrollArea, Ui};
 
 const FIELD_WIDTH: f32 = 200.0;
@@ -13,6 +15,8 @@ pub struct GalleryApp {
     clicks: u32,
     tool: &'static str,
     text: String,
+    width: f64,
+    commits: u32,
 }
 
 impl GalleryApp {
@@ -22,6 +26,8 @@ impl GalleryApp {
             clicks: 0,
             tool: "Move",
             text: "Card".to_owned(),
+            width: 320.0,
+            commits: 0,
         }
     }
 
@@ -93,6 +99,18 @@ impl GalleryApp {
             );
         });
     }
+
+    fn number_fields(&mut self, ui: &mut Ui) {
+        ui.set_max_width(FIELD_WIDTH);
+        let result = number_field(ui, &self.theme, "W", &mut self.width, 0.0..=1000.0, "px");
+        if result == NumberResult::Committed {
+            self.commits += 1;
+        }
+        ui.label(format!("Value: {}, {} commits", self.width, self.commits));
+        ui.add_enabled_ui(false, |ui| {
+            number_field(ui, &self.theme, "H", &mut 200.0, 0.0..=1000.0, "");
+        });
+    }
 }
 
 impl eframe::App for GalleryApp {
@@ -107,6 +125,7 @@ impl eframe::App for GalleryApp {
                 section(ui, "Button", |ui| self.buttons(ui));
                 section(ui, "Icon button", |ui| self.icon_buttons(ui));
                 section(ui, "Text field", |ui| self.text_fields(ui));
+                section(ui, "Number field", |ui| self.number_fields(ui));
             });
         });
     }

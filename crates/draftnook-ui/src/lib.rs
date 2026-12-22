@@ -3,6 +3,7 @@
 mod button;
 mod expression;
 pub mod fonts;
+mod number_field;
 mod paint;
 mod style;
 #[cfg(test)]
@@ -13,6 +14,7 @@ pub mod tokens;
 pub use button::{ButtonKind, button, icon_button};
 pub use expression::{ExpressionError, evaluate};
 pub use fonts::{Icon, icon};
+pub use number_field::{NumberResult, number_field};
 pub use style::apply;
 pub use text_field::{FieldResult, text_field};
 pub use tokens::Theme;
