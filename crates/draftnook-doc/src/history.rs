@@ -3,8 +3,16 @@ use crate::{Document, Op, OpError};
 /// Undo and redo. Each step holds the operations that lead back, or forward again.
 #[derive(Debug, Clone, Default)]
 pub struct History {
-    done: Vec<Vec<Op>>,
-    undone: Vec<Vec<Op>>,
+    done: Vec<Step>,
+    undone: Vec<Step>,
+    last_number: u64,
+}
+
+#[derive(Debug, Clone)]
+struct Step {
+    /// Never used twice, so it identifies the state after this step.
+    number: u64,
+    ops: Vec<Op>,
 }
 
 impl History {
@@ -13,10 +21,20 @@ impl History {
     pub fn commit(&mut self, document: &mut Document, ops: Vec<Op>) -> Result<(), OpError> {
         let reverse = apply_all(document, ops)?;
         if !reverse.is_empty() {
-            self.done.push(reverse);
+            self.last_number += 1;
+            self.done.push(Step {
+                number: self.last_number,
+                ops: reverse,
+            });
             self.undone.clear();
         }
         Ok(())
+    }
+
+    /// Identifies the current state. After undo and redo it is the same again. A file is
+    /// unsaved if this differs from the position when it was saved.
+    pub fn position(&self) -> u64 {
+        self.done.last().map_or(0, |step| step.number)
     }
 
     pub fn can_undo(&self) -> bool {
@@ -37,11 +55,11 @@ impl History {
 }
 
 /// Takes the last step from one stack, applies it, and puts its reverse on the other.
-fn step(document: &mut Document, from: &mut Vec<Vec<Op>>, to: &mut Vec<Vec<Op>>) {
-    if let Some(ops) = from.pop() {
+fn step(document: &mut Document, from: &mut Vec<Step>, to: &mut Vec<Step>) {
+    if let Some(Step { number, ops }) = from.pop() {
         let reverse = apply_all(document, ops);
         debug_assert!(reverse.is_ok(), "undo failed: {reverse:?}");
-        to.extend(reverse);
+        to.extend(reverse.map(|ops| Step { number, ops }));
     }
 }
 

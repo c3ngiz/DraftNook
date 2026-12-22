@@ -2,10 +2,12 @@ use std::ops::RangeInclusive;
 
 use kurbo::{Affine, Point, Rect, Size, Vec2};
 
+use serde::{Deserialize, Serialize};
+
 use crate::{Color, NodeId, PageId};
 
 /// One layer. Its ID is not stored here, because the document already files it there.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Node {
     pub name: String,
     pub parent: Parent,
@@ -71,13 +73,13 @@ impl Node {
 }
 
 /// Where a layer lies: directly on a page, or inside another layer.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Parent {
     Page(PageId),
     Node(NodeId),
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub enum NodeKind {
     /// Holds other layers. With `clip`, everything outside its shape is hidden.
     Frame {
@@ -109,10 +111,19 @@ pub enum NodeKind {
     },
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum LineEnd {
     Plain,
     Arrow,
+}
+
+/// Positions and sizes must stay below this. The canvas is still larger than anyone needs,
+/// and no calculation can grow so large that drawing fails.
+pub(crate) const MAX_LENGTH: f64 = 10_000_000.0;
+
+/// False for infinite numbers and for "not a number", too.
+pub(crate) fn is_length(value: f64) -> bool {
+    (0.0..=MAX_LENGTH).contains(&value)
 }
 
 impl NodeKind {
@@ -137,13 +148,17 @@ impl NodeKind {
                 start,
                 sweep,
                 inner_radius,
-            } => start.is_finite() && sweep.abs() <= 360.0 && (0.0..=1.0).contains(&inner_radius),
+            } => {
+                is_length(start.abs())
+                    && sweep.abs() <= 360.0
+                    && (0.0..=1.0).contains(&inner_radius)
+            }
         }
     }
 }
 
 /// A layer of paint. A layer can have several, one on top of the other.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Fill {
     pub paint: Paint,
     /// From 0 to 1, in addition to the transparency of the paint itself.
@@ -151,7 +166,7 @@ pub struct Fill {
     pub visible: bool,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum Paint {
     Solid(Color),
 }
@@ -172,7 +187,7 @@ impl Fill {
 }
 
 /// A line along the outline of a layer.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Stroke {
     pub fill: Fill,
     pub width: f64,
@@ -180,12 +195,12 @@ pub struct Stroke {
 
 impl Stroke {
     pub(crate) fn is_valid(&self) -> bool {
-        self.fill.is_valid() && self.width.is_finite() && self.width >= 0.0
+        self.fill.is_valid() && is_length(self.width)
     }
 }
 
 /// Position, rotation and flip of a layer inside its parent.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct Transform {
     /// The top left corner before rotating.
     pub position: Point,
@@ -205,8 +220,9 @@ impl Transform {
         }
     }
 
-    pub(crate) fn is_finite(&self) -> bool {
-        self.position.is_finite() && self.rotation.is_finite()
+    pub(crate) fn is_valid(&self) -> bool {
+        let numbers = [self.position.x, self.position.y, self.rotation];
+        numbers.iter().all(|number| is_length(number.abs()))
     }
 
     /// The reverse of `to_affine`. Different flips and rotations can look the same, so

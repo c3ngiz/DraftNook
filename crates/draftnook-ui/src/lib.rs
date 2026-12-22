@@ -3,6 +3,7 @@
 mod button;
 mod check;
 mod choice;
+mod dialog;
 mod dropdown;
 mod expression;
 pub mod fonts;
@@ -20,6 +21,7 @@ mod tree;
 pub use button::{ButtonKind, button, icon_button, tool_button};
 pub use check::{checkbox, toggle};
 pub use choice::{segmented_control, tabs};
+pub use dialog::{MessageResult, dialog, message};
 pub use dropdown::dropdown;
 pub use expression::{ExpressionError, evaluate};
 pub use fonts::{Icon, icon};

@@ -4,10 +4,14 @@ use draftnook_doc::kurbo::Vec2;
 use draftnook_editor::{COMMANDS, Command};
 use eframe::egui::{Event, Key, Modifiers, Ui};
 
+/// Keys belong to a text field while someone types in it, or to an open dialog.
+pub fn are_blocked(ui: &Ui) -> bool {
+    ui.ctx().text_edit_focused() || ui.memory(|memory| memory.top_modal_layer().is_some())
+}
+
 /// The commands whose shortcuts were pressed since the last frame, in order.
 pub fn pressed(ui: &Ui) -> Vec<Command> {
-    // Keys belong to a text field while someone types in it.
-    if ui.ctx().text_edit_focused() {
+    if are_blocked(ui) {
         return vec![];
     }
     // A focused button reacts to Enter itself.
