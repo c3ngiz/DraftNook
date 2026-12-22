@@ -10,8 +10,11 @@ use eframe::egui::{CornerRadius, Pos2, Rect, Stroke, StrokeKind, Ui, Vec2, pos2,
 const HANDLE_SIZE: f32 = 8.0;
 
 pub fn show(ui: &Ui, theme: &Theme, editor: &Editor) {
+    if let Some(frame) = editor.drop_target() {
+        outline(ui, theme, editor, frame, 3.0);
+    }
     for item in editor.selected_items() {
-        outline(ui, theme, editor, item);
+        outline(ui, theme, editor, item, 1.0);
         if !editor.is_dragging() {
             handles(ui, theme, editor, item);
         }
@@ -25,11 +28,11 @@ pub fn position(ui: &Ui, editor: &Editor, page: Point) -> Pos2 {
     ui.max_rect().min + vec2(point.x as f32, point.y as f32)
 }
 
-fn outline(ui: &Ui, theme: &Theme, editor: &Editor, item: &SceneItem) {
+fn outline(ui: &Ui, theme: &Theme, editor: &Editor, item: &SceneItem, width: f32) {
     let PageRect { x0, y0, x1, y1 } = item.size.to_rect();
     let corners = [(x0, y0), (x1, y0), (x1, y1), (x0, y1), (x0, y0)]
         .map(|corner| position(ui, editor, item.transform * Point::from(corner)));
-    let stroke = Stroke::new(1.0, theme.canvas_selection);
+    let stroke = Stroke::new(width, theme.canvas_selection);
     ui.painter().line(corners.to_vec(), stroke);
 }
 

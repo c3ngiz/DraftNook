@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use draftnook_doc::kurbo::{Affine, Point, Rect, Size, Vec2};
 use draftnook_doc::{Color, Node, NodeId, NodeKind, Op, Parent, Prop, Subtree, Transform};
-use draftnook_scene::Scene;
+use draftnook_scene::{Scene, SceneItem};
 
 use crate::Editor;
 use crate::pick::{PickMode, pick};
@@ -185,7 +185,7 @@ impl Editor {
                 } else {
                     Vec2::new(0.0, distance.y)
                 };
-                self.move_selection(&gesture.before, distance)
+                self.drag_selection(gesture, distance)
             }
             Action::Resize { id, handle } => self.resize(gesture, id, handle).unwrap_or_default(),
         }
@@ -225,6 +225,83 @@ impl Editor {
         Some(vec![set(Prop::Transform(transform)), set(Prop::Size(size))])
     }
 
+    /// Moves the selection, and puts it into the frame under the pointer.
+    fn drag_selection(&self, gesture: &Gesture, distance: Vec2) -> Vec<Op> {
+        let mut ops = self.move_selection(&gesture.before, distance);
+        let Some(target) = self.new_container(gesture) else {
+            return ops;
+        };
+        let to_page = match target {
+            Parent::Page(_) => Affine::IDENTITY,
+            Parent::Node(id) => match gesture.before.item(id) {
+                Some(item) => item.transform,
+                None => return ops,
+            },
+        };
+        let mut index = self.document.children(target).map_or(0, <[_]>::len);
+        for id in self.top_selection() {
+            let (Some(node), Some(item)) = (self.document.node(id), gesture.before.item(id)) else {
+                continue;
+            };
+            if node.parent == target {
+                continue;
+            }
+            ops.push(Op::Move {
+                node: id,
+                parent: target,
+                index,
+            });
+            index += 1;
+            // The same place on the screen has other coordinates in the new parent.
+            let affine = to_page.inverse() * Affine::translate(distance) * item.transform;
+            let transform = node.transform.with_affine(affine, node.size);
+            ops.push(Op::Set {
+                node: id,
+                prop: Prop::Transform(transform),
+            });
+        }
+        ops
+    }
+
+    /// Where a drag puts the selection. `None` if it ends in the frame where it started.
+    fn new_container(&self, gesture: &Gesture) -> Option<Parent> {
+        let at = |screen| {
+            let page = self.view.to_page(screen);
+            self.container_at(&gesture.before, page, &self.selection)
+        };
+        let target = at(gesture.now);
+        (target != at(gesture.start)).then_some(target)
+    }
+
+    /// The frame that would receive the layers if the current drag ended now.
+    pub fn drop_target(&self) -> Option<&SceneItem> {
+        let gesture = self.gesture.as_ref()?;
+        if !gesture.moved || !matches!(gesture.action, Action::Move) {
+            return None;
+        }
+        match self.new_container(gesture)? {
+            Parent::Page(_) => None,
+            Parent::Node(id) => self.scene().item(id),
+        }
+    }
+
+    /// The selection without layers whose parent is selected too, because everything
+    /// that happens to the parent already includes them.
+    pub(crate) fn top_selection(&self) -> Vec<NodeId> {
+        let inside = |id: NodeId| {
+            let mut node = self.document.node(id);
+            while let Some(Parent::Node(parent)) = node.map(|node| node.parent) {
+                if self.selection.contains(&parent) {
+                    return true;
+                }
+                node = self.document.node(parent);
+            }
+            false
+        };
+        let ids = self.selection.iter().copied();
+        ids.filter(|id| !inside(*id)).collect()
+    }
+
     /// Moves the selection by a distance on the page, for example with the arrow keys.
     pub fn nudge(&mut self, distance: Vec2) {
         if !self.is_dragging() {
@@ -236,17 +313,17 @@ impl Editor {
         if distance == Vec2::ZERO {
             return vec![];
         }
-        let moved = self.selection.iter().filter_map(|id| {
-            let node = self.document.node(*id)?;
+        let moved = self.top_selection().into_iter().filter_map(|id| {
+            let node = self.document.node(id)?;
             // Inside a rotated parent, "right on the page" is another direction.
-            let to_parent = parent_transform(scene, *id, node)?.inverse();
+            let to_parent = parent_transform(scene, id, node)?.inverse();
             let distance = to_parent * distance.to_point() - to_parent * Point::ZERO;
             let transform = Transform {
                 position: node.transform.position + distance,
                 ..node.transform
             };
             Some(Op::Set {
-                node: *id,
+                node: id,
                 prop: Prop::Transform(transform),
             })
         });
@@ -506,6 +583,46 @@ mod tests {
             let bounds = editor.scene().item(id).unwrap().bounds();
             assert_eq!(bounds, Rect::from_points(from, to));
         }
+    }
+
+    #[test]
+    fn dragging_into_a_rotated_frame_keeps_the_place_on_the_screen() {
+        let mut document = Document::new();
+        let page = Parent::Page(document.add_page("Page 1"));
+        let mut frame = Node::frame(page, "Frame", Rect::new(200.0, 0.0, 400.0, 200.0));
+        frame.transform.rotation = 30.0;
+        let frame = document.add_node(frame).unwrap();
+        let mut add = |rect| {
+            let node = Node::rectangle(page, "Rectangle", rect, Color::hex(0));
+            document.add_node(node).unwrap()
+        };
+        let layer = add(Rect::new(0.0, 80.0, 40.0, 120.0));
+        add(Rect::new(0.0, 0.0, 10.0, 10.0));
+        let before = document.clone();
+        let mut editor = Editor::new(document);
+
+        editor.pointer_down((20.0, 100.0).into(), NONE);
+        editor.pointer_move((320.0, 100.0).into(), NONE);
+        assert_eq!(editor.drop_target().map(|item| item.node), Some(frame));
+        editor.pointer_up();
+        let node = editor.document.node(layer).unwrap();
+        assert_eq!(node.parent, Parent::Node(frame));
+        assert_eq!(node.transform.rotation, -30.0);
+        let bounds = editor.scene().item(layer).unwrap().bounds();
+        let expected = Rect::new(300.0, 80.0, 340.0, 120.0);
+        assert!(bounds.origin().distance(expected.origin()) < 1e-6);
+
+        // Dragging it back out must also find the page again.
+        drag(
+            &mut editor,
+            (320.0, 100.0),
+            (20.0, 100.0),
+            Modifiers { ctrl: true, ..NONE },
+        );
+        assert_eq!(editor.document.node(layer).unwrap().parent, page);
+        editor.run(Command::Undo);
+        editor.run(Command::Undo);
+        assert_eq!(editor.document, before);
     }
 
     #[test]

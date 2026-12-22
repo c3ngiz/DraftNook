@@ -92,8 +92,8 @@ impl Editor {
                 self.refresh();
             }
             Command::Delete => {
-                let ops = self.selection.iter().map(|id| Op::Remove { node: *id });
-                self.commit(ops.collect());
+                let ids = self.top_selection().into_iter();
+                self.commit(ids.map(|node| Op::Remove { node }).collect());
             }
             Command::SelectChildren => self.selection = self.selected_children(),
             Command::SelectParent => self.selection = self.selected_parents(),
