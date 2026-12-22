@@ -55,7 +55,32 @@ pub fn icon_button(
     shortcut: Option<&str>,
     selected: bool,
 ) -> Response {
-    let (rect, response) = ui.allocate_exact_size(Vec2::splat(height::CONTROL), Sense::click());
+    square_button(ui, theme, icon, name, shortcut, selected, height::CONTROL)
+}
+
+/// Like `icon_button`, in the larger size of the toolbar.
+pub fn tool_button(
+    ui: &mut Ui,
+    theme: &Theme,
+    icon: Icon,
+    name: &str,
+    shortcut: Option<&str>,
+    selected: bool,
+) -> Response {
+    let side = height::TOOLBAR_CONTROL;
+    square_button(ui, theme, icon, name, shortcut, selected, side)
+}
+
+fn square_button(
+    ui: &mut Ui,
+    theme: &Theme,
+    icon: Icon,
+    name: &str,
+    shortcut: Option<&str>,
+    selected: bool,
+    side: f32,
+) -> Response {
+    let (rect, response) = ui.allocate_exact_size(Vec2::splat(side), Sense::click());
     let enabled = ui.is_enabled();
     response.widget_info(|| WidgetInfo::selected(Role::Button, enabled, selected, name));
 

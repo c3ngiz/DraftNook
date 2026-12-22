@@ -1,4 +1,4 @@
-use crate::Editor;
+use crate::{Editor, Tool};
 
 /// Everything that can be started with a shortcut or from a menu.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -8,6 +8,8 @@ pub enum Command {
     ZoomActual,
     ZoomFit,
     ZoomSelection,
+    MoveTool,
+    RectangleTool,
 }
 
 pub struct CommandInfo {
@@ -24,6 +26,8 @@ pub const COMMANDS: &[CommandInfo] = &[
     info(Command::ZoomActual, "Zoom to 100%", &["Ctrl+0"]),
     info(Command::ZoomFit, "Fit all", &["Shift+1"]),
     info(Command::ZoomSelection, "Zoom to selection", &["Shift+2"]),
+    info(Command::MoveTool, "Move", &["V"]),
+    info(Command::RectangleTool, "Rectangle", &["R"]),
 ];
 
 const fn info(
@@ -38,19 +42,30 @@ const fn info(
     }
 }
 
+impl Command {
+    pub fn info(self) -> &'static CommandInfo {
+        // A test makes sure that every command is in the table.
+        let found = COMMANDS.iter().find(|info| info.command == self);
+        found.unwrap_or(&COMMANDS[0])
+    }
+}
+
 impl Editor {
     pub fn is_enabled(&self, command: Command) -> bool {
         match command {
             Command::Undo => self.history.can_undo(),
             Command::Redo => self.history.can_redo(),
-            Command::ZoomActual | Command::ZoomFit => true,
+            Command::ZoomActual | Command::ZoomFit | Command::MoveTool | Command::RectangleTool => {
+                true
+            }
             Command::ZoomSelection => !self.selection.is_empty(),
         }
     }
 
     /// Does nothing if the command is not possible at the moment.
     pub fn run(&mut self, command: Command) {
-        if !self.is_enabled(command) {
+        // During a gesture, the document must not change under it.
+        if self.is_dragging() || !self.is_enabled(command) {
             return;
         }
         match command {
@@ -68,6 +83,8 @@ impl Editor {
             }
             Command::ZoomFit => self.zoom_to_fit(),
             Command::ZoomSelection => self.zoom_to_selection(),
+            Command::MoveTool => self.tool = Tool::Move,
+            Command::RectangleTool => self.tool = Tool::Rectangle,
         }
     }
 }
@@ -76,6 +93,15 @@ impl Editor {
 mod tests {
     use super::*;
     use std::collections::HashSet;
+
+    #[test]
+    fn every_command_is_in_the_table_once() {
+        // `RectangleTool` is the last command of the enum.
+        assert_eq!(COMMANDS.len(), Command::RectangleTool as usize + 1);
+        for info in COMMANDS {
+            assert_eq!(info.command.info().name, info.name);
+        }
+    }
 
     #[test]
     fn no_shortcut_is_used_twice() {

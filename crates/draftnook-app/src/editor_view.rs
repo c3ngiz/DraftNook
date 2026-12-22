@@ -2,12 +2,12 @@
 
 use draftnook_doc::Document;
 use draftnook_doc::kurbo::{Point, Size, Vec2};
-use draftnook_editor::{COMMANDS, Command, Editor};
+use draftnook_editor::{Command, Editor, Modifiers, Tool};
 use draftnook_ui::tokens::{height, radius, space};
-use draftnook_ui::{Icon, MenuItem, Theme, fonts, icon_button, menu_button};
+use draftnook_ui::{Icon, MenuItem, Theme, fonts, icon_button, menu_button, tool_button};
 use eframe::egui::{
     Align, CentralPanel, Context, CursorIcon, Frame, Key, Layout, Margin, Panel, PointerButton,
-    Pos2, Rect, Response, Role, Sense, Stroke, StrokeKind, Ui, WidgetInfo, vec2,
+    Pos2, Rect, Response, Role, Sense, Stroke, StrokeKind, Ui, UiBuilder, WidgetInfo, vec2,
 };
 
 use crate::canvas::Canvas;
@@ -57,13 +57,39 @@ impl EditorApp {
         overlay::show(ui, &self.theme, &self.editor);
 
         if self.editor.scene().items.is_empty() {
-            self.pill(ui, area.center(), "Press F to draw a frame");
+            self.pill(ui, area.center(), "Press R to draw a rectangle");
         }
 
-        // The toolbar is empty until the first tool exists.
-        let size = vec2(PANEL_WIDTH, height::TOOLBAR_CONTROL + 2.0 * space::XS);
-        let position = area.center_bottom() - vec2(0.0, space::L + size.y / 2.0);
-        self.floating(ui, Rect::from_center_size(position, size));
+        self.toolbar(ui);
+    }
+
+    fn toolbar(&mut self, ui: &mut Ui) {
+        let tools = [
+            (Command::MoveTool, Tool::Move, Icon::MousePointer2),
+            (Command::RectangleTool, Tool::Rectangle, Icon::Square),
+        ];
+        let buttons = tools.len() as f32;
+        let width = buttons * (height::TOOLBAR_CONTROL + space::XS) + space::XS;
+        let size = vec2(width, height::TOOLBAR_CONTROL + 2.0 * space::XS);
+        let center = ui.max_rect().center_bottom() - vec2(0.0, space::L + size.y / 2.0);
+        let rect = Rect::from_center_size(center, size);
+        self.floating(ui, rect);
+        let inside = UiBuilder::new()
+            .max_rect(rect.shrink(space::XS))
+            .layout(Layout::left_to_right(Align::Center));
+        ui.scope_builder(inside, |ui| {
+            // The free space between two buttons must not start a gesture on the canvas.
+            ui.interact(rect, ui.scope_id().with("toolbar"), Sense::DRAG);
+            ui.spacing_mut().item_spacing.x = space::XS;
+            for (command, tool, icon) in tools {
+                let info = command.info();
+                let shortcut = info.shortcuts.first().copied();
+                let selected = self.editor.tool == tool;
+                if tool_button(ui, &self.theme, icon, info.name, shortcut, selected).clicked() {
+                    self.editor.run(command);
+                }
+            }
+        });
     }
 
     fn inspector(&mut self, ui: &mut Ui) {
@@ -72,15 +98,11 @@ impl EditorApp {
             Command::ZoomFit,
             Command::ZoomSelection,
         ];
-        let items: Vec<_> = COMMANDS
-            .iter()
-            .filter(|info| zoom.contains(&info.command))
-            .map(|info| MenuItem {
-                action: info.command,
-                label: info.name,
-                shortcut: info.shortcuts[0],
-            })
-            .collect();
+        let items = zoom.map(|command| MenuItem {
+            action: command,
+            label: command.info().name,
+            shortcut: command.info().shortcuts[0],
+        });
         let label = format!("{:.0}%", self.editor.view.zoom() * 100.0);
         ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
             if let Some(command) = menu_button(ui, &self.theme, "Zoom", &label, &items) {
@@ -93,12 +115,34 @@ impl EditorApp {
         // DRAG alone, so that Tab does not stop at the canvas.
         let response = ui.interact(ui.max_rect(), ui.scope_id().with("canvas"), Sense::DRAG);
         self.navigate(ui, &response);
-        let space_down = ui.input(|input| input.key_down(Key::Space));
-        if response.drag_started_by(PointerButton::Primary)
-            && !space_down
-            && let Some(pointer) = response.interact_pointer_pos()
-        {
-            self.editor.pointer_down(canvas_point(ui, pointer));
+        let (space_down, escape, modifiers) = ui.input(|input| {
+            let modifiers = Modifiers {
+                shift: input.modifiers.shift,
+                alt: input.modifiers.alt,
+            };
+            let escape = input.key_pressed(Key::Escape);
+            (input.key_down(Key::Space), escape, modifiers)
+        });
+        if escape {
+            self.editor.cancel();
+        }
+        let Some(pointer) = response.interact_pointer_pos() else {
+            // The window can lose the pointer without a release, for example to a dialog.
+            if self.editor.is_dragging() {
+                self.editor.cancel();
+            }
+            if response.hovered() && self.editor.tool != Tool::Move && !space_down {
+                ui.ctx().set_cursor_icon(CursorIcon::Crosshair);
+            }
+            return;
+        };
+        let pointer = canvas_point(ui, pointer);
+        if response.drag_started_by(PointerButton::Primary) && !space_down {
+            self.editor.pointer_down(pointer, modifiers);
+        }
+        self.editor.pointer_move(pointer, modifiers);
+        if response.drag_stopped_by(PointerButton::Primary) {
+            self.editor.pointer_up();
         }
     }
 

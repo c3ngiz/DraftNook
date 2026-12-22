@@ -2,8 +2,10 @@
 
 mod command;
 mod editor;
+mod gesture;
 mod view;
 
 pub use command::{COMMANDS, Command, CommandInfo};
 pub use editor::Editor;
+pub use gesture::{Modifiers, Tool};
 pub use view::View;
