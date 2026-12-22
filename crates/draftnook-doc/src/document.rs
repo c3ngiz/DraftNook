@@ -117,8 +117,8 @@ impl Document {
         id.0 < self.next_id
     }
 
-    pub(crate) fn is_free_page_id(&self, id: PageId) -> bool {
-        id.0 < self.next_id && self.page(id).is_none()
+    pub(crate) fn is_reserved_page_id(&self, id: PageId) -> bool {
+        id.0 < self.next_id
     }
 
     /// Copies a layer with everything inside it. All copies get new IDs.

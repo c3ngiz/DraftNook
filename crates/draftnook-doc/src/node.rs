@@ -117,6 +117,15 @@ pub enum LineEnd {
     Arrow,
 }
 
+/// Positions and sizes must stay below this. The canvas is still larger than anyone needs,
+/// and no calculation can grow so large that drawing fails.
+pub(crate) const MAX_LENGTH: f64 = 10_000_000.0;
+
+/// False for infinite numbers and for "not a number", too.
+pub(crate) fn is_length(value: f64) -> bool {
+    (0.0..=MAX_LENGTH).contains(&value)
+}
+
 impl NodeKind {
     /// How many points polygons and stars can have.
     pub const POINTS: RangeInclusive<u32> = 3..=60;
@@ -139,7 +148,11 @@ impl NodeKind {
                 start,
                 sweep,
                 inner_radius,
-            } => start.is_finite() && sweep.abs() <= 360.0 && (0.0..=1.0).contains(&inner_radius),
+            } => {
+                is_length(start.abs())
+                    && sweep.abs() <= 360.0
+                    && (0.0..=1.0).contains(&inner_radius)
+            }
         }
     }
 }
@@ -182,7 +195,7 @@ pub struct Stroke {
 
 impl Stroke {
     pub(crate) fn is_valid(&self) -> bool {
-        self.fill.is_valid() && self.width.is_finite() && self.width >= 0.0
+        self.fill.is_valid() && is_length(self.width)
     }
 }
 
@@ -207,8 +220,9 @@ impl Transform {
         }
     }
 
-    pub(crate) fn is_finite(&self) -> bool {
-        self.position.is_finite() && self.rotation.is_finite()
+    pub(crate) fn is_valid(&self) -> bool {
+        let numbers = [self.position.x, self.position.y, self.rotation];
+        numbers.iter().all(|number| is_length(number.abs()))
     }
 
     /// The reverse of `to_affine`. Different flips and rotations can look the same, so
