@@ -1,0 +1,193 @@
+use draftnook_doc::kurbo::{Point, Rect, Size, Vec2};
+use draftnook_doc::{Node, Transform};
+
+use crate::Modifiers;
+
+/// One of the eight places where a layer can be resized. -1 is left or top, 1 is right
+/// or bottom, and 0 means that this direction does not change.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Handle {
+    pub x: i8,
+    pub y: i8,
+}
+
+impl Handle {
+    /// `reach` is how far away the pointer may be. All coordinates are those of the layer.
+    pub fn at(point: Point, size: Size, reach: f64) -> Option<Self> {
+        if !size.to_rect().inflate(reach, reach).contains(point) {
+            return None;
+        }
+        let side = |value: f64, length: f64| {
+            // A small layer keeps some space in the middle, so it can still be moved.
+            let inside = reach.min(length / 4.0);
+            if value >= length - inside {
+                1
+            } else if value <= inside {
+                -1
+            } else {
+                0
+            }
+        };
+        let x = side(point.x, size.width);
+        let y = side(point.y, size.height);
+        ((x, y) != (0, 0)).then_some(Self { x, y })
+    }
+}
+
+/// Moves a handle by a distance in the coordinates of the layer. The opposite side stays
+/// in place, or with Alt the center. Shift keeps the proportions. Dragging past the
+/// opposite side flips the layer, so its size never becomes negative.
+pub(crate) fn resize(
+    start: &Node,
+    handle: Handle,
+    distance: Vec2,
+    modifiers: Modifiers,
+) -> (Transform, Size) {
+    let Size { width, height } = start.size;
+    // From the center, both sides move, so the size changes twice as fast.
+    let speed = if modifiers.alt { 2.0 } else { 1.0 };
+    let mut new_width = width + f64::from(handle.x) * distance.x * speed;
+    let mut new_height = height + f64::from(handle.y) * distance.y * speed;
+    if modifiers.shift && width > 0.0 && height > 0.0 {
+        let (x, y) = (new_width / width, new_height / height);
+        let factor = match (handle.x, handle.y) {
+            (0, _) => y.abs(),
+            (_, 0) => x.abs(),
+            _ => x.abs().max(y.abs()),
+        };
+        new_width = width * factor.copysign(x);
+        new_height = height * factor.copysign(y);
+    }
+    let (x0, x1) = side(width, new_width, handle.x, modifiers.alt);
+    let (y0, y1) = side(height, new_height, handle.y, modifiers.alt);
+    let rect = Rect::new(x0, y0, x1, y1).abs();
+    let size = rect.size();
+    // Rotation turns around the center, so the new center decides about the position.
+    let center = start.transform.to_affine(start.size) * rect.center();
+    let transform = Transform {
+        position: center - size.to_vec2() / 2.0,
+        flip_x: start.transform.flip_x ^ (x1 < x0),
+        flip_y: start.transform.flip_y ^ (y1 < y0),
+        ..start.transform
+    };
+    (transform, size)
+}
+
+/// Where a side from 0 to `old` starts and ends when it gets a new length.
+fn side(old: f64, new: f64, handle: i8, from_center: bool) -> (f64, f64) {
+    match handle {
+        1 if !from_center => (0.0, new),
+        -1 if !from_center => (old - new, old),
+        _ => ((old - new) / 2.0, f64::midpoint(old, new)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use draftnook_doc::{Color, Document, Parent};
+
+    const NONE: Modifiers = Modifiers {
+        shift: false,
+        alt: false,
+    };
+
+    fn layer() -> Node {
+        let page = Parent::Page(Document::new().add_page("Page 1"));
+        let rect = Rect::new(10.0, 20.0, 110.0, 60.0);
+        Node::rectangle(page, "Rectangle", rect, Color::hex(0))
+    }
+
+    fn handle(x: i8, y: i8) -> Handle {
+        Handle { x, y }
+    }
+
+    #[test]
+    fn every_handle_moves_only_its_sides() {
+        let distance = Vec2::new(5.0, 7.0);
+        for (x, y, expected) in [
+            (-1, -1, Rect::new(15.0, 27.0, 110.0, 60.0)),
+            (0, -1, Rect::new(10.0, 27.0, 110.0, 60.0)),
+            (1, -1, Rect::new(10.0, 27.0, 115.0, 60.0)),
+            (1, 0, Rect::new(10.0, 20.0, 115.0, 60.0)),
+            (1, 1, Rect::new(10.0, 20.0, 115.0, 67.0)),
+            (0, 1, Rect::new(10.0, 20.0, 110.0, 67.0)),
+            (-1, 1, Rect::new(15.0, 20.0, 110.0, 67.0)),
+            (-1, 0, Rect::new(15.0, 20.0, 110.0, 60.0)),
+        ] {
+            let (transform, size) = resize(&layer(), handle(x, y), distance, NONE);
+            let rect = Rect::from_origin_size(transform.position, size);
+            assert_eq!(rect, expected, "handle {x}, {y}");
+        }
+    }
+
+    #[test]
+    fn dragging_past_the_opposite_side_flips() {
+        let (transform, size) = resize(&layer(), handle(1, 0), Vec2::new(-130.0, 0.0), NONE);
+        assert_eq!(size, Size::new(30.0, 40.0));
+        assert_eq!(transform.position, Point::new(-20.0, 20.0));
+        assert!(transform.flip_x && !transform.flip_y);
+    }
+
+    #[test]
+    fn the_opposite_corner_of_a_rotated_layer_stays() {
+        let mut start = layer();
+        start.transform.rotation = 30.0;
+        start.transform.flip_x = true;
+        let before = start.transform.to_affine(start.size) * Point::ZERO;
+        let (transform, size) = resize(&start, handle(1, 1), Vec2::new(40.0, 25.0), NONE);
+        assert_eq!(size, Size::new(140.0, 65.0));
+        let after = transform.to_affine(size) * Point::ZERO;
+        assert!(before.distance(after) < 1e-9, "{before:?} {after:?}");
+    }
+
+    #[test]
+    fn shift_and_alt_work_alone_and_together() {
+        let shift = Modifiers {
+            shift: true,
+            alt: false,
+        };
+        let alt = Modifiers {
+            shift: false,
+            alt: true,
+        };
+        let both = Modifiers {
+            shift: true,
+            alt: true,
+        };
+        // The layer goes from (10, 20) to (110, 60).
+        for (modifiers, x, y, expected) in [
+            (shift, 1, 1, Rect::new(10.0, 20.0, 130.0, 68.0)),
+            (alt, 1, 1, Rect::new(-10.0, 18.0, 130.0, 62.0)),
+            (both, 1, 1, Rect::new(-10.0, 12.0, 130.0, 68.0)),
+            (shift, 1, 0, Rect::new(10.0, 16.0, 130.0, 64.0)),
+            (alt, 1, 0, Rect::new(-10.0, 20.0, 130.0, 60.0)),
+            (both, 1, 0, Rect::new(-10.0, 12.0, 130.0, 68.0)),
+        ] {
+            let distance = Vec2::new(20.0, 2.0);
+            let (transform, size) = resize(&layer(), handle(x, y), distance, modifiers);
+            let rect = Rect::from_origin_size(transform.position, size);
+            let difference = (rect.x0 - expected.x0).abs()
+                + (rect.y0 - expected.y0).abs()
+                + (rect.x1 - expected.x1).abs()
+                + (rect.y1 - expected.y1).abs();
+            assert!(difference < 1e-9, "{modifiers:?} {x} {y}: {rect:?}");
+        }
+    }
+
+    #[test]
+    fn handles_are_found_near_the_edges() {
+        let size = Size::new(100.0, 40.0);
+        for (x, y, expected) in [
+            (-3.0, -3.0, Some(handle(-1, -1))),
+            (50.0, 3.0, Some(handle(0, -1))),
+            (103.0, 20.0, Some(handle(1, 0))),
+            (50.0, 20.0, None),
+            (50.0, 50.0, None),
+        ] {
+            assert_eq!(Handle::at(Point::new(x, y), size, 6.0), expected);
+        }
+        let tiny = Handle::at(Point::new(5.0, 5.0), Size::new(10.0, 10.0), 6.0);
+        assert_eq!(tiny, None, "the middle still moves the layer");
+    }
+}

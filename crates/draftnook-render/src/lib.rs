@@ -1,8 +1,8 @@
 //! Draws a scene into pixels.
 
-use draftnook_doc::kurbo::{Affine, Point, Rect, Size};
+use draftnook_doc::kurbo::{Affine, BezPath, PathEl, Point, Rect};
 use draftnook_doc::{Color, Fill};
-use draftnook_scene::{Scene, Shape};
+use draftnook_scene::Scene;
 use tiny_skia::{FillRule, Paint, Path, PathBuilder, Transform};
 
 /// The picture type. Its colors are already multiplied by their alpha.
@@ -18,7 +18,7 @@ pub fn render(scene: &Scene, view: Affine, width: u32, height: u32) -> Option<Pi
         if !view.transform_rect_bbox(item.bounds()).overlaps(visible) {
             continue;
         }
-        let Some(path) = outline(item.shape, view * item.transform) else {
+        let Some(path) = outline(&item.path, view * item.transform) else {
             continue;
         };
         for Fill::Solid(color) in &item.fills {
@@ -35,23 +35,33 @@ pub fn render(scene: &Scene, view: Affine, width: u32, height: u32) -> Option<Pi
 
 /// kurbo calculates with f64 and tiny-skia with f32. Transforming first keeps layers
 /// sharp that are far away from the origin and zoomed in.
-fn outline(shape: Shape, transform: Affine) -> Option<Path> {
-    let Shape::Rectangle(Size { width, height }) = shape;
-    let corner = |x, y| {
-        let point = transform * Point::new(x, y);
+fn outline(shape: &BezPath, transform: Affine) -> Option<Path> {
+    let pixel = |point: Point| {
+        let point = transform * point;
         (point.x as f32, point.y as f32)
     };
     let mut path = PathBuilder::new();
-    let (x, y) = corner(0.0, 0.0);
-    path.move_to(x, y);
-    for (x, y) in [
-        corner(width, 0.0),
-        corner(width, height),
-        corner(0.0, height),
-    ] {
-        path.line_to(x, y);
+    for element in shape.elements() {
+        match *element {
+            PathEl::MoveTo(to) => {
+                let (x, y) = pixel(to);
+                path.move_to(x, y);
+            }
+            PathEl::LineTo(to) => {
+                let (x, y) = pixel(to);
+                path.line_to(x, y);
+            }
+            PathEl::QuadTo(control, to) => {
+                let ((x1, y1), (x, y)) = (pixel(control), pixel(to));
+                path.quad_to(x1, y1, x, y);
+            }
+            PathEl::CurveTo(first, second, to) => {
+                let ((x1, y1), (x2, y2), (x, y)) = (pixel(first), pixel(second), pixel(to));
+                path.cubic_to(x1, y1, x2, y2, x, y);
+            }
+            PathEl::ClosePath => path.close(),
+        }
     }
-    path.close();
     path.finish()
 }
 

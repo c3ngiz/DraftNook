@@ -13,6 +13,9 @@ pub struct Node {
     pub size: Size,
     /// From back to front.
     pub fills: Vec<Fill>,
+    /// Top left, top right, bottom right, bottom left. They may be larger than the layer
+    /// has room for. Drawing limits them, so they return when the layer grows.
+    pub corner_radii: [f64; 4],
     pub kind: NodeKind,
 }
 
@@ -25,6 +28,7 @@ impl Node {
             transform: Transform::at(rect.origin()),
             size: rect.size(),
             fills: vec![Fill::Solid(color)],
+            corner_radii: [0.0; 4],
             kind: NodeKind::Rectangle,
         }
     }
@@ -47,6 +51,15 @@ pub enum Fill {
     Solid(Color),
 }
 
+impl Fill {
+    pub(crate) fn is_finite(&self) -> bool {
+        let Self::Solid(color) = self;
+        [color.red, color.green, color.blue, color.alpha]
+            .iter()
+            .all(|part| part.is_finite())
+    }
+}
+
 /// Position, rotation and flip of a layer inside its parent.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Transform {
@@ -66,6 +79,10 @@ impl Transform {
             flip_x: false,
             flip_y: false,
         }
+    }
+
+    pub(crate) fn is_finite(&self) -> bool {
+        self.position.is_finite() && self.rotation.is_finite()
     }
 
     /// Converts a point inside the layer, where (0, 0) is its top left corner, into a

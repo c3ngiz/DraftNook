@@ -1,0 +1,355 @@
+use std::collections::BTreeMap;
+use std::fmt;
+use std::mem;
+
+use kurbo::Size;
+
+use crate::{Document, Fill, Node, NodeId, Parent, Transform};
+
+/// A change of the document. There is no other way to change one, so undo, saving and
+/// checks need to be right in one place only.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Op {
+    Insert {
+        subtree: Subtree,
+        parent: Parent,
+        /// The place among the children of the parent. 0 is the back.
+        index: usize,
+    },
+    Remove {
+        node: NodeId,
+    },
+    Move {
+        node: NodeId,
+        parent: Parent,
+        index: usize,
+    },
+    Set {
+        node: NodeId,
+        prop: Prop,
+    },
+}
+
+/// A property with its new value.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Prop {
+    Name(String),
+    Transform(Transform),
+    Size(Size),
+    Fills(Vec<Fill>),
+    CornerRadii([f64; 4]),
+}
+
+/// A layer together with everything inside it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Subtree {
+    pub root: NodeId,
+    pub nodes: BTreeMap<NodeId, Node>,
+}
+
+impl Subtree {
+    pub fn single(id: NodeId, node: Node) -> Self {
+        Self {
+            root: id,
+            nodes: BTreeMap::from([(id, node)]),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OpError {
+    MissingNode,
+    MissingParent,
+    IndexTooLarge,
+    /// The ID is taken, or it was not reserved with `Document::reserve_id`.
+    InvalidId,
+    /// The parents and children inside a new subtree do not fit together.
+    BrokenSubtree,
+    MoveIntoItself,
+    /// A number is infinite, not a number, or negative where that makes no sense.
+    InvalidNumber,
+}
+
+impl fmt::Display for OpError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::MissingNode => "the layer does not exist",
+            Self::MissingParent => "the parent does not exist",
+            Self::IndexTooLarge => "the position in the parent does not exist",
+            Self::InvalidId => "the ID of a new layer is not usable",
+            Self::BrokenSubtree => "the new layers do not fit together",
+            Self::MoveIntoItself => "a layer cannot be moved into itself",
+            Self::InvalidNumber => "a number is not usable",
+        })
+    }
+}
+
+impl std::error::Error for OpError {}
+
+impl Document {
+    /// Applies the operation and returns the one that undoes it. If the operation is not
+    /// possible, nothing changes.
+    pub fn apply(&mut self, op: Op) -> Result<Op, OpError> {
+        match op {
+            Op::Insert {
+                subtree,
+                parent,
+                index,
+            } => self.insert(subtree, parent, index),
+            Op::Remove { node } => self.remove(node),
+            Op::Move {
+                node,
+                parent,
+                index,
+            } => self.move_node(node, parent, index),
+            Op::Set { node, prop } => {
+                prop.check()?;
+                let target = self.nodes.get_mut(&node).ok_or(OpError::MissingNode)?;
+                let old = prop.swap(target);
+                Ok(Op::Set { node, prop: old })
+            }
+        }
+    }
+
+    fn insert(&mut self, subtree: Subtree, parent: Parent, index: usize) -> Result<Op, OpError> {
+        self.check_subtree(&subtree)?;
+        let siblings = self.children_mut(parent).ok_or(OpError::MissingParent)?;
+        if index > siblings.len() {
+            return Err(OpError::IndexTooLarge);
+        }
+        let Subtree { root, mut nodes } = subtree;
+        siblings.insert(index, root);
+        if let Some(node) = nodes.get_mut(&root) {
+            node.parent = parent;
+        }
+        self.nodes.append(&mut nodes);
+        Ok(Op::Remove { node: root })
+    }
+
+    fn check_subtree(&self, subtree: &Subtree) -> Result<(), OpError> {
+        let mut waiting = vec![subtree.root];
+        let mut found = 0;
+        while let Some(id) = waiting.pop() {
+            let node = subtree.nodes.get(&id).ok_or(OpError::BrokenSubtree)?;
+            if !self.is_reserved(id) || self.nodes.contains_key(&id) {
+                return Err(OpError::InvalidId);
+            }
+            node.check()?;
+            found += 1;
+            if found > subtree.nodes.len() {
+                return Err(OpError::BrokenSubtree);
+            }
+            for child in &node.children {
+                let parent = subtree.nodes.get(child).map(|child| child.parent);
+                if parent != Some(Parent::Node(id)) {
+                    return Err(OpError::BrokenSubtree);
+                }
+                waiting.push(*child);
+            }
+        }
+        if found == subtree.nodes.len() {
+            Ok(())
+        } else {
+            Err(OpError::BrokenSubtree)
+        }
+    }
+
+    fn remove(&mut self, node: NodeId) -> Result<Op, OpError> {
+        let (parent, index) = self.place(node).ok_or(OpError::MissingNode)?;
+        let mut nodes = BTreeMap::new();
+        for id in self.with_descendants(node) {
+            if let Some(node) = self.nodes.remove(&id) {
+                nodes.insert(id, node);
+            }
+        }
+        if let Some(siblings) = self.children_mut(parent) {
+            siblings.remove(index);
+        }
+        Ok(Op::Insert {
+            subtree: Subtree { root: node, nodes },
+            parent,
+            index,
+        })
+    }
+
+    /// `index` counts without the moved layer.
+    fn move_node(&mut self, node: NodeId, parent: Parent, index: usize) -> Result<Op, OpError> {
+        let (old_parent, old_index) = self.place(node).ok_or(OpError::MissingNode)?;
+        if let Parent::Node(parent) = parent
+            && self.with_descendants(node).contains(&parent)
+        {
+            return Err(OpError::MoveIntoItself);
+        }
+        let siblings = self.children(parent).ok_or(OpError::MissingParent)?;
+        let others = siblings.len() - usize::from(parent == old_parent);
+        if index > others {
+            return Err(OpError::IndexTooLarge);
+        }
+        if let Some(siblings) = self.children_mut(old_parent) {
+            siblings.remove(old_index);
+        }
+        if let Some(siblings) = self.children_mut(parent) {
+            siblings.insert(index, node);
+        }
+        if let Some(node) = self.nodes.get_mut(&node) {
+            node.parent = parent;
+        }
+        Ok(Op::Move {
+            node,
+            parent: old_parent,
+            index: old_index,
+        })
+    }
+}
+
+impl Prop {
+    /// Puts the value into the layer and returns the old one.
+    fn swap(self, node: &mut Node) -> Self {
+        match self {
+            Self::Name(new) => Self::Name(mem::replace(&mut node.name, new)),
+            Self::Transform(new) => Self::Transform(mem::replace(&mut node.transform, new)),
+            Self::Size(new) => Self::Size(mem::replace(&mut node.size, new)),
+            Self::Fills(new) => Self::Fills(mem::replace(&mut node.fills, new)),
+            Self::CornerRadii(new) => Self::CornerRadii(mem::replace(&mut node.corner_radii, new)),
+        }
+    }
+
+    fn check(&self) -> Result<(), OpError> {
+        let valid = match self {
+            Self::Name(_) => true,
+            Self::Transform(transform) => transform.is_finite(),
+            Self::Size(size) => is_length(size.width) && is_length(size.height),
+            Self::Fills(fills) => fills.iter().all(Fill::is_finite),
+            Self::CornerRadii(radii) => radii.iter().copied().all(is_length),
+        };
+        if valid {
+            Ok(())
+        } else {
+            Err(OpError::InvalidNumber)
+        }
+    }
+}
+
+impl Node {
+    /// Checks everything that `Prop::check` checks for single properties.
+    fn check(&self) -> Result<(), OpError> {
+        Prop::Transform(self.transform).check()?;
+        Prop::Size(self.size).check()?;
+        Prop::Fills(self.fills.clone()).check()?;
+        Prop::CornerRadii(self.corner_radii).check()
+    }
+}
+
+fn is_length(value: f64) -> bool {
+    value.is_finite() && value >= 0.0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Color, sample};
+    use kurbo::{Point, Rect};
+
+    /// Page 1 with the layers a and b. The layer c is inside a.
+    fn example() -> (Document, Parent, [NodeId; 3]) {
+        let mut document = Document::new();
+        let page = Parent::Page(document.add_page("Page 1"));
+        let mut add = |parent, name| document.add_node(rectangle(parent, name)).unwrap();
+        let a = add(page, "a");
+        let b = add(page, "b");
+        let c = add(Parent::Node(a), "c");
+        (document, page, [a, b, c])
+    }
+
+    fn rectangle(parent: Parent, name: &str) -> Node {
+        let rect = Rect::new(0.0, 0.0, 10.0, 10.0);
+        Node::rectangle(parent, name, rect, Color::hex(0))
+    }
+
+    #[test]
+    fn every_operation_can_be_undone() {
+        let (mut document, page, [a, b, c]) = example();
+        let new = document.reserve_id();
+        let node = rectangle(Parent::Node(b), "new");
+        let set = |prop| Op::Set { node: c, prop };
+        let ops = [
+            Op::Insert {
+                subtree: Subtree::single(new, node),
+                parent: Parent::Node(b),
+                index: 0,
+            },
+            Op::Remove { node: a },
+            Op::Move {
+                node: a,
+                parent: page,
+                index: 1,
+            },
+            Op::Move {
+                node: c,
+                parent: page,
+                index: 0,
+            },
+            set(Prop::Name("other".to_owned())),
+            set(Prop::Transform(Transform::at(Point::new(5.0, 6.0)))),
+            set(Prop::Size(Size::new(1.0, 2.0))),
+            set(Prop::Fills(vec![])),
+            set(Prop::CornerRadii([1.0, 2.0, 3.0, 4.0])),
+        ];
+        let before = document.clone();
+        for op in ops {
+            let reverse = document.apply(op.clone()).unwrap();
+            assert_ne!(document, before, "{op:?} did nothing");
+            assert_eq!(document.apply(reverse), Ok(op));
+            assert_eq!(document, before);
+        }
+    }
+
+    #[test]
+    fn impossible_operations_change_nothing() {
+        let (mut document, page, [a, b, c]) = example();
+        let reserved = document.reserve_id();
+        let gone = document.add_node(rectangle(page, "gone")).unwrap();
+        document.apply(Op::Remove { node: gone }).unwrap();
+        let insert = |id, node, parent, index| Op::Insert {
+            subtree: Subtree::single(id, node),
+            parent,
+            index,
+        };
+        let good = rectangle(page, "new");
+        let mut with_missing_child = good.clone();
+        with_missing_child.children = vec![b];
+        let mut endless = good.clone();
+        endless.size.width = f64::INFINITY;
+        let set = |node, prop| Op::Set { node, prop };
+        let move_to = |node, parent, index| Op::Move {
+            node,
+            parent,
+            index,
+        };
+        let foreign = sample::cards(100);
+        let unknown = *foreign.pages()[0].children.last().unwrap();
+
+        use OpError::*;
+        let cases = [
+            (insert(a, good.clone(), page, 0), InvalidId),
+            (insert(unknown, good.clone(), page, 0), InvalidId),
+            (insert(reserved, good.clone(), page, 3), IndexTooLarge),
+            (insert(reserved, good, Parent::Node(gone), 0), MissingParent),
+            (insert(reserved, with_missing_child, page, 0), BrokenSubtree),
+            (insert(reserved, endless, page, 0), InvalidNumber),
+            (Op::Remove { node: gone }, MissingNode),
+            (move_to(a, Parent::Node(c), 0), MoveIntoItself),
+            (move_to(a, Parent::Node(a), 0), MoveIntoItself),
+            (move_to(a, page, 2), IndexTooLarge),
+            (move_to(gone, page, 0), MissingNode),
+            (set(gone, Prop::Fills(vec![])), MissingNode),
+            (set(a, Prop::Size(Size::new(-1.0, 1.0))), InvalidNumber),
+            (set(a, Prop::CornerRadii([f64::NAN; 4])), InvalidNumber),
+        ];
+        let before = document.clone();
+        for (op, error) in cases {
+            assert_eq!(document.apply(op.clone()), Err(error), "{op:?}");
+            assert_eq!(document, before, "{op:?} changed something");
+        }
+    }
+}
