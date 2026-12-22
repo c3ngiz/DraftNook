@@ -2,10 +2,12 @@ use std::ops::RangeInclusive;
 
 use kurbo::{Affine, Point, Rect, Size, Vec2};
 
+use serde::{Deserialize, Serialize};
+
 use crate::{Color, NodeId, PageId};
 
 /// One layer. Its ID is not stored here, because the document already files it there.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Node {
     pub name: String,
     pub parent: Parent,
@@ -71,13 +73,13 @@ impl Node {
 }
 
 /// Where a layer lies: directly on a page, or inside another layer.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Parent {
     Page(PageId),
     Node(NodeId),
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub enum NodeKind {
     /// Holds other layers. With `clip`, everything outside its shape is hidden.
     Frame {
@@ -109,7 +111,7 @@ pub enum NodeKind {
     },
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum LineEnd {
     Plain,
     Arrow,
@@ -143,7 +145,7 @@ impl NodeKind {
 }
 
 /// A layer of paint. A layer can have several, one on top of the other.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Fill {
     pub paint: Paint,
     /// From 0 to 1, in addition to the transparency of the paint itself.
@@ -151,7 +153,7 @@ pub struct Fill {
     pub visible: bool,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum Paint {
     Solid(Color),
 }
@@ -172,7 +174,7 @@ impl Fill {
 }
 
 /// A line along the outline of a layer.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Stroke {
     pub fill: Fill,
     pub width: f64,
@@ -185,7 +187,7 @@ impl Stroke {
 }
 
 /// Position, rotation and flip of a layer inside its parent.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct Transform {
     /// The top left corner before rotating.
     pub position: Point,
