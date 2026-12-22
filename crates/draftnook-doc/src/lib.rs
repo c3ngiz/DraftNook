@@ -6,6 +6,7 @@ mod history;
 mod node;
 mod op;
 pub mod sample;
+mod validate;
 
 pub use color::{Color, InvalidColor};
 pub use document::{Document, NodeId, Page, PageId};

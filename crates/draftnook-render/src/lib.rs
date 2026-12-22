@@ -8,6 +8,11 @@ use tiny_skia::{FillRule, Mask, Path, PathBuilder, PixmapPaint, Transform};
 /// The picture type. Its colors are already multiplied by their alpha.
 pub use tiny_skia::Pixmap;
 
+/// tiny-skia panics if an outline is much farther outside of the picture than this.
+const MAX_PIXELS: f64 = 1e8;
+/// Larger strokes would take seconds, and this already covers every picture.
+const MAX_STROKE: f64 = 1e5;
+
 /// Draws the part of the page that `view` moves into a picture of this size, on a
 /// transparent background. Returns `None` if the picture would have no pixels or is too
 /// large for the memory.
@@ -36,7 +41,7 @@ fn draw(pixmap: &mut Pixmap, scene: &Scene, items: Siblings, view: Affine) {
                 if let Some(paint) = paint(&stroke.fill) {
                     let width = stroke.width * view.determinant().abs().sqrt();
                     let stroke = tiny_skia::Stroke {
-                        width: width as f32,
+                        width: width.min(MAX_STROKE) as f32,
                         ..Default::default()
                     };
                     pixmap.stroke_path(path, &paint, &stroke, transform, None);
@@ -107,7 +112,8 @@ fn draw_clipped(
 fn outline(shape: &BezPath, transform: Affine) -> Option<Path> {
     let pixel = |point: Point| {
         let point = transform * point;
-        (point.x as f32, point.y as f32)
+        let limit = |value: f64| value.clamp(-MAX_PIXELS, MAX_PIXELS) as f32;
+        (limit(point.x), limit(point.y))
     };
     let mut path = PathBuilder::new();
     for element in shape.elements() {
@@ -155,7 +161,7 @@ fn paint(fill: &Fill) -> Option<tiny_skia::Paint<'static>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use draftnook_doc::{Color, Document, Node, Parent};
+    use draftnook_doc::{Color, Document, Fill, Node, Parent, Stroke};
 
     fn draw(rect: Rect, view: Affine) -> Pixmap {
         let mut document = Document::new();
@@ -191,6 +197,29 @@ mod tests {
         let pixmap = draw(rect, Affine::scale(64.0));
         assert_eq!(alpha(&pixmap, 0, 0), 255);
         assert_eq!(alpha(&pixmap, 99, 99), 255);
+    }
+
+    #[test]
+    fn the_largest_layers_can_be_drawn() {
+        let mut document = Document::new();
+        let page = document.add_page("Page 1");
+        let mut parent = Parent::Page(page);
+        // Each one moves the next one farther away.
+        for _ in 0..20 {
+            let rect = Rect::new(-1e7, -1e7, 0.0, 0.0);
+            let mut node = Node::rectangle(parent, "Rectangle", rect, Color::hex(0));
+            node.transform.rotation = 30.0;
+            node.corner_radii = [1e7; 4];
+            node.strokes = vec![Stroke {
+                fill: Fill::solid(Color::hex(0)),
+                width: 1e7,
+            }];
+            parent = Parent::Node(document.add_node(node).unwrap());
+        }
+        let scene = draftnook_scene::build(&document, page);
+        for zoom in [0.02, 1.0, 64.0] {
+            assert!(render(&scene, Affine::scale(zoom), 100, 100).is_some());
+        }
     }
 
     #[test]
