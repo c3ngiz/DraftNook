@@ -101,16 +101,23 @@ pub fn rename_field(
 ) -> bool {
     let id = ui.make_persistent_id((name, "rename"));
     let is_open = id.with("open");
-    let was_open = ui.data(|data| data.get_temp(is_open).unwrap_or(false));
-    if !was_open {
-        ui.data_mut(|data| data.insert_temp(is_open, true));
+    let step = ui.data(|data| data.get_temp(is_open).unwrap_or(0_u8));
+    paint::frame(ui, rect, theme.surface_field, theme.accent);
+    if step == 0 {
+        // The click that opened the field is still being handled. egui would see it as a
+        // click somewhere else and close the field, so it starts with the next frame.
+        ui.data_mut(|data| data.insert_temp(is_open, 1_u8));
+        ui.ctx().request_repaint();
+        return false;
+    }
+    if step == 1 {
+        ui.data_mut(|data| data.insert_temp(is_open, 2_u8));
         ui.memory_mut(|memory| memory.request_focus(id));
     }
-    paint::frame(ui, rect, theme.surface_field, theme.accent);
     text_input(ui, theme, id, name, value, rect);
     let done = !ui.memory(|memory| memory.has_focus(id));
     if done {
-        ui.data_mut(|data| data.remove_temp::<bool>(is_open));
+        ui.data_mut(|data| data.remove_temp::<u8>(is_open));
     }
     done
 }
@@ -257,14 +264,17 @@ mod tests {
     #[test]
     fn a_rename_field_starts_selected_and_closes_once() {
         let mut value = "old".to_owned();
-        let mut open = true;
+        let mut open = false;
         let mut show = |ui: &mut Ui| {
+            // Like a double-click on a name: the field opens with the release.
+            open |= ui.input(|input| input.pointer.any_click());
             let rect = Rect::from_min_size(pos2(10.0, 10.0), vec2(200.0, 28.0));
             if open && rename_field(ui, &DARK, "Name", &mut value, rect) {
                 open = false;
             }
         };
         let mut screen = Screen::new();
+        screen.click(pos2(20.0, 20.0), &mut show);
         screen.frame(vec![], &mut show);
         screen.frame(typed("new"), &mut show);
         screen.press(Key::Enter, &mut show);
