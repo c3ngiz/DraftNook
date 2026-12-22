@@ -275,40 +275,12 @@ impl Editor {
 
     /// Moves the selection, and puts it into the frame under the pointer.
     fn drag_selection(&self, gesture: &Gesture, distance: Vec2) -> Vec<Op> {
-        let mut ops = self.move_selection(&gesture.before, distance);
         let Some(target) = self.new_container(gesture) else {
-            return ops;
+            return self.move_selection(&gesture.before, distance);
         };
-        let to_page = match target {
-            Parent::Page(_) => Affine::IDENTITY,
-            Parent::Node(id) => match gesture.before.item(id) {
-                Some(item) => item.transform,
-                None => return ops,
-            },
-        };
-        let mut index = self.document.children(target).map_or(0, <[_]>::len);
-        for id in self.top_selection() {
-            let (Some(node), Some(item)) = (self.document.node(id), gesture.before.item(id)) else {
-                continue;
-            };
-            if node.parent == target {
-                continue;
-            }
-            ops.push(Op::Move {
-                node: id,
-                parent: target,
-                index,
-            });
-            index += 1;
-            // The same place on the screen has other coordinates in the new parent.
-            let affine = to_page.inverse() * Affine::translate(distance) * item.transform;
-            let transform = node.transform.with_affine(affine, node.size);
-            ops.push(Op::Set {
-                node: id,
-                prop: Prop::Transform(transform),
-            });
-        }
-        ops
+        let front = self.document.children(target).map_or(0, <[_]>::len);
+        let nodes = self.top_selection();
+        self.move_into(&gesture.before, &nodes, target, front, distance)
     }
 
     /// Where a drag puts the selection. `None` if it ends in the frame where it started.

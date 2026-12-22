@@ -6,7 +6,8 @@ use crate::fonts::{self, Icon};
 use crate::paint;
 use crate::tokens::{Theme, height, space};
 
-const ARROW_WIDTH: f32 = 16.0;
+/// How much further right each level starts.
+pub const INDENT: f32 = 16.0;
 
 pub struct TreeRow<'a> {
     pub name: &'a str,
@@ -38,10 +39,10 @@ pub fn tree_row(ui: &mut Ui, theme: &Theme, row: &TreeRow) -> TreeRowResponse {
     paint::frame(ui, rect, fill, Color32::TRANSPARENT);
     paint::focus_ring(ui, theme, rect.shrink(3.0), &response);
 
-    let left = rect.left() + row.depth as f32 * ARROW_WIDTH;
+    let left = rect.left() + row.depth as f32 * INDENT;
     let mut toggled = false;
     if let Some(open) = row.open {
-        let arrow = Rect::from_min_size(pos2(left, rect.top()), vec2(ARROW_WIDTH, rect.height()));
+        let arrow = Rect::from_min_size(pos2(left, rect.top()), vec2(INDENT, rect.height()));
         let icon = if open {
             Icon::ChevronDown
         } else {
@@ -59,7 +60,7 @@ pub fn tree_row(ui: &mut Ui, theme: &Theme, row: &TreeRow) -> TreeRowResponse {
             arrow.clicked() || (response.has_focus() && ui.input(|input| input.key_pressed(key)));
     }
     let icon = Rect::from_min_size(
-        pos2(left + ARROW_WIDTH, rect.top()),
+        pos2(left + INDENT, rect.top()),
         vec2(fonts::size::ICON, rect.height()),
     );
     draw_icon(ui, icon, row.icon, theme.text_muted);

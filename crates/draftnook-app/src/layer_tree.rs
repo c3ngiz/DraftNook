@@ -4,9 +4,9 @@ use std::collections::HashSet;
 
 use draftnook_doc::{Document, NodeId, NodeKind, PageId, Parent};
 use draftnook_editor::Editor;
-use draftnook_ui::tokens::height;
-use draftnook_ui::{Icon, Theme, TreeRow, search_field, tree_row};
-use eframe::egui::{ScrollArea, Ui};
+use draftnook_ui::tokens::{height, radius};
+use draftnook_ui::{INDENT, Icon, Theme, TreeRow, search_field, tree_row};
+use eframe::egui::{CursorIcon, Key, Rect, ScrollArea, Stroke, StrokeKind, Ui};
 
 /// What only the panel knows. It is not part of the document.
 #[derive(Default)]
@@ -15,12 +15,15 @@ pub struct LayerTree {
     filter: String,
     /// To notice when something was selected elsewhere.
     last_selection: Vec<NodeId>,
+    /// The layer whose row is being dragged.
+    dragged: Option<NodeId>,
     /// The scroll position and the height of the visible part, from the last frame.
     visible: (f32, f32),
 }
 
 #[derive(Debug, Clone, PartialEq)]
 struct Row {
+    parent: Parent,
     node: NodeId,
     depth: usize,
     /// `None` for a layer without children.
@@ -52,8 +55,14 @@ impl LayerTree {
         }
         // Only the visible rows are drawn, so a thousand layers cost nothing extra.
         let output = area.show_rows(ui, height::CONTROL, rows.len(), |ui, visible| {
+            let top = ui.max_rect().top();
+            let first = visible.start;
             for row in &rows[visible] {
                 self.row(ui, theme, editor, row);
+            }
+            if self.dragged.is_some() {
+                let offset = first as f32 * height::CONTROL;
+                self.drop(ui, theme, editor, &rows, top - offset);
             }
         });
         self.visible = (output.state.clamped_offset().y, output.inner_rect.height());
@@ -76,10 +85,67 @@ impl LayerTree {
         if result.toggled && !self.open.remove(&row.node) {
             self.open.insert(row.node);
         }
+        if result.response.drag_started() {
+            self.dragged = Some(row.node);
+        }
         if result.response.clicked() {
             editor.select(row.node);
             // The row is visible already, so nothing has to scroll.
             self.last_selection = editor.selection().to_vec();
+        }
+    }
+
+    /// Shows where the dragged layer would go, and puts it there when it is released.
+    /// `top` is where the first row starts, even if it is scrolled out of view.
+    fn drop(&mut self, ui: &Ui, theme: &Theme, editor: &mut Editor, rows: &[Row], top: f32) {
+        let (pointer, down) =
+            ui.input(|input| (input.pointer.latest_pos(), input.pointer.primary_down()));
+        let (Some(node), Some(pointer)) = (self.dragged, pointer) else {
+            return;
+        };
+        // A row that is part of the selection takes the entire selection with it.
+        let nodes = if editor.selection().contains(&node) {
+            editor.selection().to_vec()
+        } else {
+            vec![node]
+        };
+        let place = drop_place(editor.document(), rows, pointer.y - top).filter(|place| {
+            let inside = nodes
+                .iter()
+                .flat_map(|id| editor.document().with_descendants(*id));
+            inside
+                .into_iter()
+                .all(|id| place.parent != Parent::Node(id))
+        });
+        let cancelled = ui.input(|input| input.key_pressed(Key::Escape));
+        if !down || cancelled {
+            self.dragged = None;
+            if let Some(place) = place
+                && !cancelled
+            {
+                editor.move_layers(&nodes, place.parent, place.index);
+            }
+            return;
+        }
+        let Some(place) = place else {
+            ui.ctx().set_cursor_icon(CursorIcon::NotAllowed);
+            return;
+        };
+        ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
+        let stroke = Stroke::new(2.0, theme.accent);
+        let area = ui.max_rect().x_range();
+        match place.marker {
+            Marker::Line { row, depth } => {
+                let y = top + row as f32 * height::CONTROL;
+                let left = area.min + depth as f32 * INDENT;
+                ui.painter().hline(left..=area.max, y, stroke);
+            }
+            Marker::Into { row } => {
+                let y = top + row as f32 * height::CONTROL;
+                let rect = Rect::from_x_y_ranges(area, y..=y + height::CONTROL);
+                ui.painter()
+                    .rect_stroke(rect, radius::CONTROL, stroke, StrokeKind::Inside);
+            }
         }
     }
 
@@ -114,12 +180,14 @@ impl LayerTree {
             let open = !node.children.is_empty() && self.open.contains(id);
             if filter.is_empty() {
                 rows.push(Row {
+                    parent,
                     node: *id,
                     depth,
                     open: (!node.children.is_empty()).then_some(open),
                 });
             } else if node.name.to_lowercase().contains(filter) {
                 rows.push(Row {
+                    parent,
                     node: *id,
                     depth: 0,
                     open: None,
@@ -130,6 +198,63 @@ impl LayerTree {
             }
         }
     }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct DropPlace {
+    parent: Parent,
+    index: usize,
+    marker: Marker,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Marker {
+    /// Above the row with this index.
+    Line {
+        row: usize,
+        depth: usize,
+    },
+    Into {
+        row: usize,
+    },
+}
+
+/// `y` counts from the top of the first row. The upper and lower quarter of a frame mean
+/// "next to it", the middle means "into it". Other layers have no middle.
+fn drop_place(document: &Document, rows: &[Row], y: f32) -> Option<DropPlace> {
+    let last = rows.len().checked_sub(1)?;
+    let position = (y / height::CONTROL).clamp(0.0, rows.len() as f32);
+    let index = (position as usize).min(last);
+    let row = &rows[index];
+    let part = position - index as f32;
+    let node = document.node(row.node)?;
+    let into = |marker| DropPlace {
+        parent: Parent::Node(row.node),
+        index: node.children.len(),
+        marker,
+    };
+    let is_frame = matches!(node.kind, NodeKind::Frame { .. });
+    if is_frame && (0.25..0.75).contains(&part) {
+        return Some(into(Marker::Into { row: index }));
+    }
+    let below = part >= 0.5;
+    if below && row.open == Some(true) {
+        // The next row is the front child of this one.
+        return Some(into(Marker::Line {
+            row: index + 1,
+            depth: row.depth + 1,
+        }));
+    }
+    // Rows start with the front layer, but children start with the back one.
+    let (_, place) = document.place(row.node)?;
+    Some(DropPlace {
+        parent: row.parent,
+        index: place + usize::from(!below),
+        marker: Marker::Line {
+            row: index + usize::from(below),
+            depth: row.depth,
+        },
+    })
 }
 
 fn icon(kind: NodeKind) -> Icon {
@@ -177,6 +302,33 @@ mod tests {
         tree.open_parents(&document, title);
         let all = [(banner, 0), (card, 0), (button, 1), (title, 1)];
         assert_eq!(nodes(&tree), all);
+    }
+
+    #[test]
+    fn the_pointer_decides_about_parent_and_order() {
+        let (document, page, [card, title, button, banner]) = example();
+        let mut tree = LayerTree::default();
+        tree.open_parents(&document, title);
+        // The rows are Banner, Card, Button and Title. All of them are frames.
+        let rows = tree.rows(&document, page);
+        let page = Parent::Page(page);
+        for (row, parent, index) in [
+            (0.1, page, 2),
+            (0.5, Parent::Node(banner), 0),
+            (0.9, page, 1),
+            (1.1, page, 1),
+            (1.5, Parent::Node(card), 2),
+            // Below an open row is the place in front of its first child.
+            (1.9, Parent::Node(card), 2),
+            (2.9, Parent::Node(card), 1),
+            (2.5, Parent::Node(button), 0),
+            (3.9, Parent::Node(card), 0),
+            (9.0, Parent::Node(card), 0),
+            (-1.0, page, 2),
+        ] {
+            let place = drop_place(&document, &rows, row * height::CONTROL).unwrap();
+            assert_eq!((place.parent, place.index), (parent, index), "row {row}");
+        }
     }
 
     #[test]
