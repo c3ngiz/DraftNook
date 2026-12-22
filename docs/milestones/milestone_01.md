@@ -1,6 +1,6 @@
 # Milestone 1: the interface shell
 
-**Status:** built, waiting for review  
+**Status:** done, merged on 2026-12-22  
 **Branch:** `m01-interface-shell`  
 **Based on:** [MVP.md](../../MVP.md), section 9, M1  
 **Features:** S-2, S-13  
@@ -242,8 +242,8 @@ Not done: text and number fields cannot show "Mixed" yet. That comes with editin
 - [x] Every widget works with mouse and keyboard and has a visible focus ring
 - [x] No file outside `tokens.rs` contains a raw color value
 - [x] MVP.md section 11 is fulfilled as far as it applies: the gallery is complete and MVP.md matches the result. There are no files or commands yet
-- [ ] You have read the commits, tried the app and agreed to merge
-- [ ] `m01-interface-shell` is merged into `main` with `git merge --no-ff`
+- [x] You have read the commits, tried the app and agreed to merge
+- [x] `m01-interface-shell` is merged into `main` with `git merge --no-ff`
 
 ## Questions to check your understanding
 
