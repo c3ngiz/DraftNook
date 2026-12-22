@@ -254,7 +254,7 @@ fn is_length(value: f64) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Color, sample};
+    use crate::{Color, NodeKind, sample};
     use kurbo::{Point, Rect};
 
     /// Page 1 with the layers a and b. The layer c is inside a.
@@ -329,6 +329,8 @@ mod tests {
         let good = rectangle(page, "new");
         let mut with_missing_child = good.clone();
         with_missing_child.children = vec![b];
+        let mut flat = good.clone();
+        flat.kind = NodeKind::Polygon { points: 2 };
         let mut endless = good.clone();
         endless.size.width = f64::INFINITY;
         let set = |node, prop| Op::Set { node, prop };
@@ -348,6 +350,7 @@ mod tests {
             (insert(reserved, good, Parent::Node(gone), 0), MissingParent),
             (insert(reserved, with_missing_child, page, 0), BrokenSubtree),
             (insert(reserved, endless, page, 0), InvalidNumber),
+            (insert(reserved, flat, page, 0), InvalidNumber),
             (Op::Remove { node: gone }, MissingNode),
             (move_to(a, Parent::Node(c), 0), MoveIntoItself),
             (move_to(a, Parent::Node(a), 0), MoveIntoItself),

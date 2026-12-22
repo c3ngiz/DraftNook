@@ -5,8 +5,8 @@ use draftnook_doc::{Document, NodeId};
 use draftnook_editor::{Command, Editor, Modifiers, Tool};
 use draftnook_ui::tokens::{height, radius, space};
 use draftnook_ui::{
-    ButtonKind, Icon, MenuItem, Theme, button, fonts, icon_button, menu_button, rename_field,
-    tool_button,
+    ARROW_WIDTH, ButtonKind, Icon, MenuItem, Theme, arrow_menu, button, fonts, icon_button,
+    menu_button, rename_field, tool_button,
 };
 use eframe::egui::{
     Align, CentralPanel, Context, CursorIcon, Frame, Key, Layout, Margin, Panel, PointerButton,
@@ -22,6 +22,16 @@ const PANEL_WIDTH: f32 = 240.0;
 /// At the smallest window size the canvas keeps a usable width between both panels.
 const PANEL_WIDTHS: std::ops::RangeInclusive<f32> = 200.0..=320.0;
 
+/// The shapes share one place in the toolbar, which shows the one that was used last.
+const SHAPES: [(Command, Tool, Icon); 6] = [
+    (Command::RectangleTool, Tool::Rectangle, Icon::Square),
+    (Command::EllipseTool, Tool::Ellipse, Icon::Circle),
+    (Command::LineTool, Tool::Line, Icon::Minus),
+    (Command::ArrowTool, Tool::Arrow, Icon::ArrowUpRight),
+    (Command::PolygonTool, Tool::Polygon, Icon::Triangle),
+    (Command::StarTool, Tool::Star, Icon::Star),
+];
+
 const FRAME_PRESETS: [(&str, f64, f64); 3] = [
     ("Phone", 390.0, 844.0),
     ("Tablet", 768.0, 1024.0),
@@ -34,6 +44,8 @@ pub struct EditorApp {
     editor: Editor,
     show_left_panel: bool,
     renaming: Option<Renaming>,
+    /// An index in `SHAPES`.
+    last_shape: usize,
 }
 
 /// The layer whose name is being typed.
@@ -50,6 +62,7 @@ impl EditorApp {
             editor: Editor::new(document),
             show_left_panel: true,
             renaming: None,
+            last_shape: 0,
         }
     }
 
@@ -107,16 +120,17 @@ impl EditorApp {
     }
 
     fn toolbar(&mut self, ui: &mut Ui) {
+        let shape = SHAPES
+            .iter()
+            .position(|(_, tool, _)| *tool == self.editor.tool);
+        self.last_shape = shape.unwrap_or(self.last_shape);
         let tools = [
             (Command::MoveTool, Tool::Move, Icon::MousePointer2),
             (Command::FrameTool, Tool::Frame, Icon::Frame),
-            (Command::RectangleTool, Tool::Rectangle, Icon::Square),
-            (Command::EllipseTool, Tool::Ellipse, Icon::Circle),
-            (Command::LineTool, Tool::Line, Icon::Minus),
-            (Command::ArrowTool, Tool::Arrow, Icon::ArrowUpRight),
+            SHAPES[self.last_shape],
         ];
         let buttons = tools.len() as f32;
-        let width = buttons * (height::TOOLBAR_CONTROL + space::XS) + space::XS;
+        let width = buttons * (height::TOOLBAR_CONTROL + space::XS) + space::XS + ARROW_WIDTH;
         let size = vec2(width, height::TOOLBAR_CONTROL + 2.0 * space::XS);
         let center = ui.max_rect().center_bottom() - vec2(0.0, space::L + size.y / 2.0);
         let rect = Rect::from_center_size(center, size);
@@ -130,11 +144,17 @@ impl EditorApp {
             ui.spacing_mut().item_spacing.x = space::XS;
             for (command, tool, icon) in tools {
                 let info = command.info();
-                let shortcut = info.shortcuts.first().copied();
+                let shortcut = Some(info.shortcut()).filter(|text| !text.is_empty());
                 let selected = self.editor.tool == tool;
                 if tool_button(ui, &self.theme, icon, info.name, shortcut, selected).clicked() {
                     self.editor.run(command);
                 }
+            }
+            ui.spacing_mut().item_spacing.x = 0.0;
+            let shapes = SHAPES.map(|(command, ..)| menu_item(command));
+            let control = height::TOOLBAR_CONTROL;
+            if let Some(command) = arrow_menu(ui, &self.theme, "Shapes", control, &shapes) {
+                self.editor.run(command);
             }
         });
     }
@@ -145,11 +165,7 @@ impl EditorApp {
             Command::ZoomFit,
             Command::ZoomSelection,
         ];
-        let items = zoom.map(|command| MenuItem {
-            action: command,
-            label: command.info().name,
-            shortcut: command.info().shortcuts[0],
-        });
+        let items = zoom.map(menu_item);
         let label = format!("{:.0}%", self.editor.view.zoom() * 100.0);
         ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
             if let Some(command) = menu_button(ui, &self.theme, "Zoom", &label, &items) {
@@ -279,6 +295,15 @@ impl EditorApp {
             Stroke::new(1.0, self.theme.border_subtle),
             StrokeKind::Inside,
         );
+    }
+}
+
+fn menu_item(command: Command) -> MenuItem<'static, Command> {
+    let info = command.info();
+    MenuItem {
+        action: command,
+        label: info.name,
+        shortcut: info.shortcut(),
     }
 }
 

@@ -1,3 +1,5 @@
+use std::ops::RangeInclusive;
+
 use kurbo::{Affine, Point, Rect, Size, Vec2};
 
 use crate::{Color, NodeId, PageId};
@@ -82,6 +84,15 @@ pub enum NodeKind {
         start: LineEnd,
         end: LineEnd,
     },
+    /// Its corners lie on the ellipse that fills the layer, and the first one is at the top.
+    Polygon {
+        points: u32,
+    },
+    Star {
+        points: u32,
+        /// How far the inner corners are from the center, from 0 to 1.
+        inner_ratio: f64,
+    },
     Ellipse {
         /// In degrees, clockwise from the right.
         start: f64,
@@ -99,6 +110,9 @@ pub enum LineEnd {
 }
 
 impl NodeKind {
+    /// How many points polygons and stars can have.
+    pub const POINTS: RangeInclusive<u32> = 3..=60;
+
     pub const FULL_ELLIPSE: Self = Self::Ellipse {
         start: 0.0,
         sweep: 360.0,
@@ -108,6 +122,11 @@ impl NodeKind {
     pub(crate) fn is_valid(self) -> bool {
         match self {
             Self::Frame { .. } | Self::Rectangle | Self::Line { .. } => true,
+            Self::Polygon { points } => Self::POINTS.contains(&points),
+            Self::Star {
+                points,
+                inner_ratio,
+            } => Self::POINTS.contains(&points) && (0.0..=1.0).contains(&inner_ratio),
             Self::Ellipse {
                 start,
                 sweep,
