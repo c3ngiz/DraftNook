@@ -12,3 +12,9 @@ publish = false
 
 [workspace.dependencies]
 eframe = "0.38"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+unwrap_used = "warn"
