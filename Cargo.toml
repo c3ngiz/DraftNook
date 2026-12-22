@@ -16,6 +16,7 @@ egui = "0.38"
 kurbo = "0.13"
 lucide-icons = "1.95"
 
+draftnook-doc = { path = "crates/draftnook-doc" }
 draftnook-ui = { path = "crates/draftnook-ui" }
 
 [workspace.lints.rust]
