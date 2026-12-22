@@ -28,4 +28,4 @@ pub use number_field::{NumberResult, number_field};
 pub use style::apply;
 pub use text_field::{FieldResult, rename_field, search_field, text_field};
 pub use tokens::Theme;
-pub use tree::{INDENT, TreeRow, TreeRowResponse, tree_row};
+pub use tree::{INDENT, RowAction, TreeRow, TreeRowResponse, tree_row};

@@ -39,6 +39,8 @@ pub enum Prop {
     Fills(Vec<Fill>),
     Strokes(Vec<Stroke>),
     CornerRadii([f64; 4]),
+    Visible(bool),
+    Locked(bool),
 }
 
 /// A layer together with everything inside it.
@@ -213,12 +215,14 @@ impl Prop {
             Self::Fills(new) => Self::Fills(mem::replace(&mut node.fills, new)),
             Self::Strokes(new) => Self::Strokes(mem::replace(&mut node.strokes, new)),
             Self::CornerRadii(new) => Self::CornerRadii(mem::replace(&mut node.corner_radii, new)),
+            Self::Visible(new) => Self::Visible(mem::replace(&mut node.visible, new)),
+            Self::Locked(new) => Self::Locked(mem::replace(&mut node.locked, new)),
         }
     }
 
     fn check(&self) -> Result<(), OpError> {
         let valid = match self {
-            Self::Name(_) => true,
+            Self::Name(_) | Self::Visible(_) | Self::Locked(_) => true,
             Self::Transform(transform) => transform.is_finite(),
             Self::Size(size) => is_length(size.width) && is_length(size.height),
             Self::Fills(fills) => fills.iter().all(Fill::is_valid),
@@ -305,6 +309,8 @@ mod tests {
                 width: 2.0,
             }])),
             set(Prop::CornerRadii([1.0, 2.0, 3.0, 4.0])),
+            set(Prop::Visible(false)),
+            set(Prop::Locked(true)),
         ];
         let before = document.clone();
         for op in ops {

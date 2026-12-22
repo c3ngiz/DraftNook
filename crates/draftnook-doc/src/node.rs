@@ -21,6 +21,10 @@ pub struct Node {
     /// has room for. Drawing limits them, so they return when the layer grows.
     pub corner_radii: [f64; 4],
     pub kind: NodeKind,
+    /// A hidden layer also hides everything inside it.
+    pub visible: bool,
+    /// A locked layer and everything inside it cannot be selected on the canvas.
+    pub locked: bool,
 }
 
 impl Node {
@@ -35,6 +39,8 @@ impl Node {
             strokes: vec![],
             corner_radii: [0.0; 4],
             kind,
+            visible: true,
+            locked: false,
         }
     }
 
