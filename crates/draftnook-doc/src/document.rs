@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use crate::{Node, Parent};
+use crate::{Node, Op, Parent, Subtree};
 
 /// Identifies a layer. Unique within a document and never used again after deleting.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -17,13 +17,13 @@ pub struct Page {
     pub children: Vec<NodeId>,
 }
 
-/// Everything that is saved. The fields are private, so that parents and children
-/// always agree with each other.
+/// Everything that is saved. The fields are private, because operations are the only way
+/// to change a document. See `Document::apply`.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Document {
     pages: Vec<Page>,
     // Unlike a HashMap, this always has the same order. Files and tests are repeatable.
-    nodes: BTreeMap<NodeId, Node>,
+    pub(crate) nodes: BTreeMap<NodeId, Node>,
     next_id: u64,
 }
 
@@ -54,24 +54,65 @@ impl Document {
         id
     }
 
-    /// Adds a layer in front of the others in its parent. Returns `None` and changes
-    /// nothing if the parent does not exist or if the layer already lists children.
-    pub fn add_node(&mut self, node: Node) -> Option<NodeId> {
-        if !node.children.is_empty() {
-            return None;
+    /// The layers directly inside a page or layer, from back to front.
+    pub fn children(&self, parent: Parent) -> Option<&[NodeId]> {
+        match parent {
+            Parent::Page(page) => self.page(page).map(|page| page.children.as_slice()),
+            Parent::Node(node) => self.node(node).map(|node| node.children.as_slice()),
         }
-        // Reserved only after the parent was found, so a failure really changes nothing.
-        let id = NodeId(self.next_id);
-        let siblings = match node.parent {
-            Parent::Page(page) => {
-                let page = self.pages.iter_mut().find(|other| other.id == page)?;
-                &mut page.children
+    }
+
+    pub(crate) fn children_mut(&mut self, parent: Parent) -> Option<&mut Vec<NodeId>> {
+        match parent {
+            Parent::Page(id) => {
+                let page = self.pages.iter_mut().find(|page| page.id == id)?;
+                Some(&mut page.children)
             }
-            Parent::Node(parent) => &mut self.nodes.get_mut(&parent)?.children,
-        };
-        siblings.push(id);
-        self.take_id();
-        self.nodes.insert(id, node);
+            Parent::Node(id) => Some(&mut self.nodes.get_mut(&id)?.children),
+        }
+    }
+
+    /// The parent of a layer and its place among the children there.
+    pub fn place(&self, node: NodeId) -> Option<(Parent, usize)> {
+        let parent = self.node(node)?.parent;
+        let index = self.children(parent)?.iter().position(|id| *id == node)?;
+        Some((parent, index))
+    }
+
+    /// The layer itself and everything inside it, each parent before its children.
+    pub fn with_descendants(&self, node: NodeId) -> Vec<NodeId> {
+        let mut found = vec![node];
+        let mut next = 0;
+        while let Some(node) = found.get(next).and_then(|id| self.nodes.get(id)) {
+            found.extend(&node.children);
+            next += 1;
+        }
+        found
+    }
+
+    /// Returns an ID for a new layer. This is not a change that can be undone, so an ID
+    /// is never used twice, not even after undo.
+    pub fn reserve_id(&mut self) -> NodeId {
+        NodeId(self.take_id())
+    }
+
+    pub(crate) fn is_reserved(&self, id: NodeId) -> bool {
+        id.0 < self.next_id
+    }
+
+    /// Adds a layer in front of the others in its parent. This is a shortcut for samples
+    /// and tests. Returns `None` if the operation is refused.
+    pub fn add_node(&mut self, node: Node) -> Option<NodeId> {
+        let parent = node.parent;
+        let index = self.children(parent)?.len();
+        let id = self.reserve_id();
+        let subtree = Subtree::single(id, node);
+        self.apply(Op::Insert {
+            subtree,
+            parent,
+            index,
+        })
+        .ok()?;
         Some(id)
     }
 
