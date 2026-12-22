@@ -4,11 +4,26 @@
 
 use draftnook_ui::tokens::space;
 use draftnook_ui::{
-    ButtonKind, Icon, NumberResult, Theme, button, fonts, icon_button, number_field, text_field,
+    ButtonKind, Icon, NumberResult, Theme, button, dropdown, fonts, icon_button, number_field,
+    segmented_control, text_field,
 };
 use eframe::egui::{self, RichText, ScrollArea, Ui};
 
 const FIELD_WIDTH: f32 = 200.0;
+
+#[derive(Clone, Copy, PartialEq)]
+enum Blend {
+    Normal,
+    Multiply,
+    Screen,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Align {
+    Left,
+    Center,
+    Right,
+}
 
 pub struct GalleryApp {
     theme: Theme,
@@ -17,6 +32,8 @@ pub struct GalleryApp {
     text: String,
     width: f64,
     commits: u32,
+    blend: Blend,
+    align: Align,
 }
 
 impl GalleryApp {
@@ -28,6 +45,8 @@ impl GalleryApp {
             text: "Card".to_owned(),
             width: 320.0,
             commits: 0,
+            blend: Blend::Normal,
+            align: Align::Left,
         }
     }
 
@@ -111,6 +130,26 @@ impl GalleryApp {
             number_field(ui, &self.theme, "H", &mut 200.0, 0.0..=1000.0, "");
         });
     }
+
+    fn choices(&mut self, ui: &mut Ui) {
+        ui.set_max_width(FIELD_WIDTH);
+        let blends = [
+            (Blend::Normal, "Normal"),
+            (Blend::Multiply, "Multiply"),
+            (Blend::Screen, "Screen"),
+        ];
+        let aligns = [
+            (Align::Left, "Left"),
+            (Align::Center, "Center"),
+            (Align::Right, "Right"),
+        ];
+        dropdown(ui, &self.theme, "Blend", &mut self.blend, &blends);
+        segmented_control(ui, &self.theme, &mut self.align, &aligns);
+        ui.add_enabled_ui(false, |ui| {
+            dropdown(ui, &self.theme, "Disabled", &mut self.blend, &blends);
+            segmented_control(ui, &self.theme, &mut self.align, &aligns);
+        });
+    }
 }
 
 impl eframe::App for GalleryApp {
@@ -126,6 +165,7 @@ impl eframe::App for GalleryApp {
                 section(ui, "Icon button", |ui| self.icon_buttons(ui));
                 section(ui, "Text field", |ui| self.text_fields(ui));
                 section(ui, "Number field", |ui| self.number_fields(ui));
+                section(ui, "Dropdown and segmented control", |ui| self.choices(ui));
             });
         });
     }
