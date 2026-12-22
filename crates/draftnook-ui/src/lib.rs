@@ -6,9 +6,11 @@ mod paint;
 mod style;
 #[cfg(test)]
 mod testing;
+mod text_field;
 pub mod tokens;
 
 pub use button::{ButtonKind, button, icon_button};
 pub use fonts::{Icon, icon};
 pub use style::apply;
+pub use text_field::{FieldResult, text_field};
 pub use tokens::Theme;

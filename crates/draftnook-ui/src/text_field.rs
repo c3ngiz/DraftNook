@@ -1,0 +1,205 @@
+//! A text field that reports one change per edit, not one per key.
+
+use egui::text_selection::CCursorRange;
+use egui::{Align2, Frame, Id, Key, Margin, Rect, Sense, TextEdit, Ui, UiBuilder, vec2};
+
+use crate::fonts::{self, Icon};
+use crate::paint;
+use crate::tokens::{Theme, height, space};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FieldResult {
+    Unchanged,
+    /// Enter was pressed or the field was left, and the text is different now.
+    Committed,
+    /// Esc was pressed. The value is the same as before.
+    Cancelled,
+}
+
+/// A field for one line of text, as wide as the space it is given.
+///
+/// `name` is what screen readers say and must be unique within `ui`. `value` changes
+/// only when the result is `Committed`; until then egui remembers what was typed.
+pub fn text_field(
+    ui: &mut Ui,
+    theme: &Theme,
+    name: &str,
+    value: &mut String,
+    error: Option<&str>,
+) -> FieldResult {
+    ui.vertical(|ui| {
+        let size = vec2(ui.available_width(), height::CONTROL);
+        let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+        let id = ui.make_persistent_id(name);
+
+        let outline = if error.is_some() {
+            theme.status_danger
+        } else {
+            paint::hover_outline(theme, ui.is_enabled() && ui.rect_contains_pointer(rect))
+        };
+        paint::frame(ui, rect, theme.surface_field, outline);
+        let result = text_input(ui, theme, id, name, value, rect);
+        paint::focus_ring(ui, theme, rect, ui.memory(|memory| memory.has_focus(id)));
+
+        if let Some(error) = error {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = space::XS;
+                let icon = fonts::icon(Icon::CircleAlert, fonts::size::BODY);
+                ui.label(icon.color(theme.status_danger));
+                ui.colored_label(theme.status_danger, error);
+            });
+        }
+        result
+    })
+    .inner
+}
+
+/// The editable text of a field, without its frame.
+pub(crate) fn text_input(
+    ui: &mut Ui,
+    theme: &Theme,
+    id: Id,
+    name: &str,
+    value: &mut String,
+    rect: Rect,
+) -> FieldResult {
+    let draft = ui.data(|data| data.get_temp::<String>(id));
+    let mut text = draft.unwrap_or_else(|| value.clone());
+
+    let output = ui
+        .scope_builder(UiBuilder::new().max_rect(rect), |ui| {
+            TextEdit::singleline(&mut text)
+                .id(id)
+                .frame(Frame::NONE.inner_margin(Margin::symmetric(space::S as i8, 0)))
+                .text_color(theme.text_primary)
+                .align(Align2::LEFT_CENTER)
+                .desired_width(rect.width())
+                .min_size(rect.size())
+                .show(ui)
+        })
+        .inner;
+    let response = &output.response;
+    ui.ctx()
+        .accesskit_node_builder(id, |node| node.set_label(name));
+
+    // With Tab, the first key replaces the old text. A click places the cursor instead.
+    if response.gained_focus() && !ui.input(|input| input.pointer.any_pressed()) {
+        let mut state = output.state;
+        let everything = CCursorRange::select_all(&output.galley);
+        state.cursor.set_char_range(Some(everything));
+        state.store(ui.ctx(), id);
+    }
+
+    if response.has_focus() {
+        ui.data_mut(|data| data.insert_temp(id, text));
+        return FieldResult::Unchanged;
+    }
+    ui.data_mut(|data| data.remove_temp::<String>(id));
+    // Assistive technology can set a text without giving the field the focus.
+    if response.lost_focus() || response.changed() {
+        let cancelled = ui.input(|input| input.key_pressed(Key::Escape));
+        finish(value, text, cancelled)
+    } else {
+        FieldResult::Unchanged
+    }
+}
+
+fn finish(value: &mut String, text: String, cancelled: bool) -> FieldResult {
+    if cancelled {
+        FieldResult::Cancelled
+    } else if text == *value {
+        FieldResult::Unchanged
+    } else {
+        *value = text;
+        FieldResult::Committed
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::Screen;
+    use crate::tokens::DARK;
+    use egui::{Event, pos2};
+
+    /// Shows a field containing "old", runs the steps, and returns the value and
+    /// every result except `Unchanged`.
+    fn run(steps: impl FnOnce(&mut Screen, &mut dyn FnMut(&mut Ui))) -> (String, Vec<FieldResult>) {
+        let mut value = "old".to_owned();
+        let mut results = vec![];
+        let mut show = |ui: &mut Ui| {
+            let result = text_field(ui, &DARK, "Name", &mut value, None);
+            if result != FieldResult::Unchanged {
+                results.push(result);
+            }
+        };
+        let mut screen = Screen::new();
+        screen.frame(vec![], &mut show);
+        steps(&mut screen, &mut show);
+        screen.frame(vec![], &mut show);
+        (value, results)
+    }
+
+    fn typed(text: &str) -> Vec<Event> {
+        vec![Event::Text(text.to_owned())]
+    }
+
+    #[test]
+    fn enter_commits_once() {
+        let (value, results) = run(|screen, mut show| {
+            screen.press(Key::Tab, &mut show);
+            screen.frame(typed("ne"), &mut show);
+            screen.frame(typed("w"), &mut show);
+            screen.press(Key::Enter, &mut show);
+        });
+        assert_eq!(
+            (value.as_str(), results),
+            ("new", vec![FieldResult::Committed])
+        );
+    }
+
+    #[test]
+    fn leaving_commits_once() {
+        let (value, results) = run(|screen, mut show| {
+            screen.press(Key::Tab, &mut show);
+            screen.frame(typed("new"), &mut show);
+            screen.click(pos2(200.0, 250.0), &mut show);
+        });
+        assert_eq!(
+            (value.as_str(), results),
+            ("new", vec![FieldResult::Committed])
+        );
+    }
+
+    #[test]
+    fn escape_restores_the_value() {
+        let (value, results) = run(|screen, mut show| {
+            screen.press(Key::Tab, &mut show);
+            screen.frame(typed("new"), &mut show);
+            screen.press(Key::Escape, &mut show);
+        });
+        assert_eq!(
+            (value.as_str(), results),
+            ("old", vec![FieldResult::Cancelled])
+        );
+    }
+
+    #[test]
+    fn leaving_without_a_change_reports_nothing() {
+        let (value, results) = run(|screen, mut show| {
+            screen.press(Key::Tab, &mut show);
+            screen.press(Key::Enter, &mut show);
+        });
+        assert_eq!((value.as_str(), results), ("old", vec![]));
+    }
+
+    #[test]
+    fn a_click_places_the_cursor() {
+        let (value, _) = run(|screen, mut show| {
+            screen.click(pos2(300.0, 20.0), &mut show);
+            screen.frame(typed("er"), &mut show);
+            screen.press(Key::Enter, &mut show);
+        });
+        assert_eq!(value, "older");
+    }
+}
