@@ -3,9 +3,12 @@
 // Release builds open without an extra console window. Debug builds keep it for messages.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod canvas;
 mod editor_view;
 mod gallery;
+mod renderer;
 
+use draftnook_doc::sample;
 use draftnook_ui::tokens;
 use eframe::egui;
 
@@ -13,7 +16,10 @@ use editor_view::EditorApp;
 use gallery::GalleryApp;
 
 fn main() -> eframe::Result {
-    let show_gallery = std::env::args().any(|argument| argument == "--gallery");
+    let has_flag = |flag: &str| std::env::args().any(|argument| argument == flag);
+    let show_gallery = has_flag("--gallery");
+    // There is nothing to open yet, so the app starts with made-up content.
+    let layers = if has_flag("--many-layers") { 1000 } else { 60 };
     let title = if show_gallery {
         "DraftNook widget gallery"
     } else {
@@ -29,11 +35,14 @@ fn main() -> eframe::Result {
         title,
         options,
         Box::new(move |creation_context| {
-            draftnook_ui::apply(&creation_context.egui_ctx, &tokens::DARK);
+            let ctx = &creation_context.egui_ctx;
+            draftnook_ui::apply(ctx, &tokens::DARK);
+            // egui would use Ctrl+0 for the size of its texts. Here it zooms the canvas.
+            ctx.options_mut(|options| options.zoom_with_keyboard = false);
             Ok(if show_gallery {
                 Box::new(GalleryApp::new(tokens::DARK))
             } else {
-                Box::new(EditorApp::new(tokens::DARK))
+                Box::new(EditorApp::new(ctx, tokens::DARK, &sample::cards(layers)))
             })
         }),
     )

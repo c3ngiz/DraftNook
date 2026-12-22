@@ -1,0 +1,84 @@
+//! The list that dropdowns and menus open.
+
+use egui::{Align2, Color32, Key, Popup, Rect, Response, Role, Sense, Ui, WidgetInfo, vec2};
+
+use crate::fonts::{self, Icon};
+use crate::paint;
+use crate::tokens::{Theme, height, space};
+
+/// Opens below `button` when it is clicked. `row` draws the row with the given index.
+/// Returns the index that was chosen in this frame.
+pub(crate) fn popup(
+    ui: &Ui,
+    button: &Response,
+    width: f32,
+    rows: usize,
+    first_focus: usize,
+    row: impl Fn(&mut Ui, usize) -> Response,
+) -> Option<usize> {
+    let was_open = Popup::is_id_open(ui.ctx(), Popup::default_response_id(button));
+    let mut chosen = None;
+    Popup::menu(button).width(width).gap(space::XS).show(|ui| {
+        ui.spacing_mut().item_spacing.y = 0.0;
+        for index in 0..rows {
+            let response = row(ui, index);
+            // egui moves through the list with the arrow keys once a row has focus.
+            if !was_open && index == first_focus {
+                response.request_focus();
+            }
+            if response.clicked() {
+                chosen = Some(index);
+                ui.close();
+            }
+        }
+    });
+
+    let escaped = was_open && ui.input(|input| input.key_pressed(Key::Escape));
+    if chosen.is_some() || escaped {
+        button.request_focus();
+    }
+    chosen
+}
+
+/// Draws a row with its label, and returns the area for more content.
+pub(crate) fn row(
+    ui: &mut Ui,
+    theme: &Theme,
+    role: Role,
+    label: &str,
+    selected: bool,
+) -> (Rect, Response) {
+    let size = vec2(ui.available_width(), height::CONTROL);
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+    response.widget_info(|| WidgetInfo::selected(role, true, selected, label));
+    let fill = if response.hovered() {
+        theme.surface_field
+    } else {
+        Color32::TRANSPARENT
+    };
+    paint::frame(ui, rect, fill, Color32::TRANSPARENT);
+    paint::ring(ui, theme, rect.shrink(3.0), response.has_focus());
+    let area = rect.shrink2(vec2(space::S, 0.0));
+    draw_text(ui, area, label, theme.text_primary);
+    (area, response)
+}
+
+/// Draws a label on the left and cuts it off before the icon on the right.
+pub(crate) fn draw_text(ui: &Ui, area: Rect, text: &str, color: Color32) {
+    let mut visible = area;
+    visible.max.x -= fonts::size::ICON + space::XS;
+    let font = fonts::regular(fonts::size::BODY);
+    ui.painter()
+        .with_clip_rect(visible.intersect(ui.clip_rect()))
+        .text(area.left_center(), Align2::LEFT_CENTER, text, font, color);
+}
+
+pub(crate) fn draw_icon(ui: &Ui, area: Rect, icon: Icon, color: Color32) {
+    ui.painter().text(
+        area.right_center(),
+        Align2::RIGHT_CENTER,
+        char::from(icon),
+        fonts::icon_font(fonts::size::ICON),
+        color,
+    );
+}
