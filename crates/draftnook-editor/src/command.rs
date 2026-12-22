@@ -19,6 +19,8 @@ pub enum Command {
     EllipseTool,
     LineTool,
     ArrowTool,
+    PolygonTool,
+    StarTool,
 }
 
 pub struct CommandInfo {
@@ -44,6 +46,8 @@ pub const COMMANDS: &[CommandInfo] = &[
     info(Command::EllipseTool, "Ellipse", &["O"]),
     info(Command::LineTool, "Line", &["L"]),
     info(Command::ArrowTool, "Arrow", &["Shift+L"]),
+    info(Command::PolygonTool, "Polygon", &[]),
+    info(Command::StarTool, "Star", &[]),
 ];
 
 const fn info(
@@ -55,6 +59,13 @@ const fn info(
         command,
         name,
         shortcuts,
+    }
+}
+
+impl CommandInfo {
+    /// The shortcut to show, or an empty text.
+    pub fn shortcut(&self) -> &'static str {
+        self.shortcuts.first().copied().unwrap_or_default()
     }
 }
 
@@ -78,7 +89,9 @@ impl Editor {
             | Command::RectangleTool
             | Command::EllipseTool
             | Command::LineTool
-            | Command::ArrowTool => true,
+            | Command::ArrowTool
+            | Command::PolygonTool
+            | Command::StarTool => true,
             Command::SelectChildren => !self.selected_children().is_empty(),
             Command::SelectParent => !self.selected_parents().is_empty(),
             Command::Delete | Command::ZoomSelection => !self.selection.is_empty(),
@@ -118,6 +131,8 @@ impl Editor {
             Command::EllipseTool => self.tool = Tool::Ellipse,
             Command::LineTool => self.tool = Tool::Line,
             Command::ArrowTool => self.tool = Tool::Arrow,
+            Command::PolygonTool => self.tool = Tool::Polygon,
+            Command::StarTool => self.tool = Tool::Star,
         }
     }
 
@@ -153,8 +168,8 @@ mod tests {
 
     #[test]
     fn every_command_is_in_the_table_once() {
-        // `ArrowTool` is the last command of the enum.
-        assert_eq!(COMMANDS.len(), Command::ArrowTool as usize + 1);
+        // `StarTool` is the last command of the enum.
+        assert_eq!(COMMANDS.len(), Command::StarTool as usize + 1);
         for info in COMMANDS {
             assert_eq!(info.command.info().name, info.name);
         }

@@ -22,7 +22,7 @@ pub use choice::{segmented_control, tabs};
 pub use dropdown::dropdown;
 pub use expression::{ExpressionError, evaluate};
 pub use fonts::{Icon, icon};
-pub use menu::{MenuItem, menu_button};
+pub use menu::{ARROW_WIDTH, MenuItem, arrow_menu, menu_button};
 pub use number_field::{NumberResult, number_field};
 pub use style::apply;
 pub use text_field::{FieldResult, rename_field, text_field};

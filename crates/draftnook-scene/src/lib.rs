@@ -2,7 +2,7 @@
 
 use draftnook_doc::kurbo::{
     Affine, Arc, BezPath, Ellipse, ParamCurveNearest, PathEl, Point, Rect, RoundedRectRadii, Shape,
-    Size,
+    Size, Vec2,
 };
 use draftnook_doc::{Document, Fill, LineEnd, Node, NodeId, NodeKind, PageId, Stroke};
 
@@ -247,6 +247,11 @@ fn path(node: &Node) -> BezPath {
             sweep.to_radians(),
             inner_radius,
         ),
+        NodeKind::Polygon { points } => star(node.size, points, None),
+        NodeKind::Star {
+            points,
+            inner_ratio,
+        } => star(node.size, points, Some(inner_ratio)),
         NodeKind::Line { start, end } => line(node, start, end),
         NodeKind::Frame { .. } | NodeKind::Rectangle if node.corner_radii == [0.0; 4] => {
             rect.to_path(TOLERANCE)
@@ -279,6 +284,30 @@ fn line(node: &Node, start: LineEnd, end: LineEnd) -> BezPath {
             path.line_to((tip + back, head));
         }
     }
+    path
+}
+
+/// Without an inner ratio, this is a polygon.
+fn star(size: Size, points: u32, inner_ratio: Option<f64>) -> BezPath {
+    let center = size.to_rect().center();
+    let step = std::f64::consts::TAU / f64::from(points);
+    let corner = |angle: f64, ratio: f64| {
+        // An angle of 0 is at the top.
+        let direction = Vec2::new(angle.sin() * size.width, -angle.cos() * size.height);
+        center + direction / 2.0 * ratio
+    };
+    let mut path = BezPath::new();
+    path.move_to(corner(0.0, 1.0));
+    for index in 0..points {
+        let angle = f64::from(index) * step;
+        if index > 0 {
+            path.line_to(corner(angle, 1.0));
+        }
+        if let Some(ratio) = inner_ratio {
+            path.line_to(corner(angle + step / 2.0, ratio));
+        }
+    }
+    path.close_path();
     path
 }
 

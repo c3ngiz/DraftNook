@@ -126,6 +126,35 @@ fn lines_and_arrows() {
     compare("lines", &document, Affine::IDENTITY);
 }
 
+#[test]
+fn polygons_and_stars() {
+    let mut document = Document::new();
+    let page = document.add_page("Page 1");
+    let star = |points, inner_ratio| NodeKind::Star {
+        points,
+        inner_ratio,
+    };
+    for (index, kind) in [
+        NodeKind::Polygon { points: 3 },
+        NodeKind::Polygon { points: 6 },
+        star(5, 0.4),
+        star(12, 0.8),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let origin = (
+            (index % 2) as f64 * 55.0 + 5.0,
+            (index / 2) as f64 * 43.0 + 4.0,
+        );
+        let rect = Rect::from_origin_size(origin, (50.0, 38.0));
+        let color = Color::hex(0xB45309);
+        let node = Node::shape(Parent::Page(page), "Shape", rect, color, kind);
+        document.add_node(node).unwrap();
+    }
+    compare("polygons", &document, Affine::IDENTITY);
+}
+
 fn compare(name: &str, document: &Document, view: Affine) {
     let scene = draftnook_scene::build(document, document.pages()[0].id);
     let actual = render(&scene, view, 120, 90).unwrap();

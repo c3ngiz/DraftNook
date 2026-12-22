@@ -1,12 +1,13 @@
 //! A button that opens a list of actions.
 
-use egui::{Align2, Role, Sense, Ui, WidgetInfo, vec2};
+use egui::{Align2, Color32, Response, Role, Sense, Ui, WidgetInfo, vec2};
 
 use crate::fonts::{self, Icon};
 use crate::tokens::{Theme, height, space};
 use crate::{list, paint};
 
 const MENU_WIDTH: f32 = 200.0;
+pub const ARROW_WIDTH: f32 = 20.0;
 
 pub struct MenuItem<'a, T> {
     pub action: T,
@@ -39,7 +40,33 @@ pub fn menu_button<T: Copy>(
     list::draw_text(ui, area, label, theme.text_primary);
     list::draw_icon(ui, area, Icon::ChevronDown, theme.text_muted);
 
-    let chosen = list::popup(ui, &response, MENU_WIDTH, items.len(), 0, |ui, index| {
+    open(ui, theme, &response, items)
+}
+
+/// A narrow button with only an arrow, for more choices next to another button.
+pub fn arrow_menu<T: Copy>(
+    ui: &mut Ui,
+    theme: &Theme,
+    name: &str,
+    height: f32,
+    items: &[MenuItem<T>],
+) -> Option<T> {
+    let (rect, response) = ui.allocate_exact_size(vec2(ARROW_WIDTH, height), Sense::click());
+    let enabled = ui.is_enabled();
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, name));
+    paint::control(ui, theme, &response, Color32::TRANSPARENT);
+    ui.painter().text(
+        rect.center(),
+        Align2::CENTER_CENTER,
+        char::from(Icon::ChevronDown),
+        fonts::icon_font(fonts::size::BODY),
+        theme.text_muted,
+    );
+    open(ui, theme, &response, items)
+}
+
+fn open<T: Copy>(ui: &Ui, theme: &Theme, button: &Response, items: &[MenuItem<T>]) -> Option<T> {
+    let chosen = list::popup(ui, button, MENU_WIDTH, items.len(), 0, |ui, index| {
         let item = &items[index];
         let (area, response) = list::row(ui, theme, Role::MenuItem, item.label, false);
         ui.painter().text(

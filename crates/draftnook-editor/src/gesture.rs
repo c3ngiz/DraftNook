@@ -32,6 +32,8 @@ pub enum Tool {
     Ellipse,
     Line,
     Arrow,
+    Polygon,
+    Star,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -447,6 +449,17 @@ fn new_layer(tool: Tool, parent: Parent, rect: Rect) -> Node {
         Tool::Frame => Node::frame(parent, "Frame", rect),
         Tool::Move | Tool::Rectangle => Node::rectangle(parent, "Rectangle", rect, NEW_FILL),
         Tool::Ellipse => Node::shape(parent, "Ellipse", rect, NEW_FILL, NodeKind::FULL_ELLIPSE),
+        Tool::Polygon => {
+            let kind = NodeKind::Polygon { points: 3 };
+            Node::shape(parent, "Polygon", rect, NEW_FILL, kind)
+        }
+        Tool::Star => {
+            let kind = NodeKind::Star {
+                points: 5,
+                inner_ratio: 0.4,
+            };
+            Node::shape(parent, "Star", rect, NEW_FILL, kind)
+        }
         Tool::Line => new_line(parent, "Line", LineEnd::Plain),
         Tool::Arrow => new_line(parent, "Arrow", LineEnd::Arrow),
     }
