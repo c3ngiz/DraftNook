@@ -17,12 +17,27 @@ pub struct TreeRow<'a> {
     /// `None` for rows that have nothing to open.
     pub open: Option<bool>,
     pub selected: bool,
+    /// Shown in a weaker color, for example because the layer is hidden.
+    pub muted: bool,
+    /// Small buttons on the right.
+    pub actions: &'a [RowAction<'a>],
+}
+
+pub struct RowAction<'a> {
+    pub icon: Icon,
+    pub name: &'a str,
+    /// Visible even when the pointer is somewhere else.
+    pub active: bool,
 }
 
 pub struct TreeRowResponse {
     pub response: Response,
     /// Whether the small arrow was clicked.
     pub toggled: bool,
+    /// The index of the action that was clicked.
+    pub action: Option<usize>,
+    /// The place of the name, for a field to change it.
+    pub text: Rect,
 }
 
 pub fn tree_row(ui: &mut Ui, theme: &Theme, row: &TreeRow) -> TreeRowResponse {
@@ -64,7 +79,36 @@ pub fn tree_row(ui: &mut Ui, theme: &Theme, row: &TreeRow) -> TreeRowResponse {
         vec2(fonts::size::ICON, rect.height()),
     );
     draw_icon(ui, icon, row.icon, theme.text_muted);
-    let text = Rect::from_min_max(pos2(icon.right() + space::S, rect.top()), rect.max);
+    let mut action = None;
+    let mut right = rect.right() - space::XS;
+    let hovered = ui.rect_contains_pointer(rect);
+    for (index, button) in row.actions.iter().enumerate().rev() {
+        if !button.active && !hovered {
+            continue;
+        }
+        let area = Rect::from_min_max(
+            pos2(right - INDENT - space::XS, rect.top()),
+            pos2(right, rect.bottom()),
+        );
+        right = area.left();
+        // Without focus: the commands behind these buttons have shortcuts.
+        let response = ui.interact(area, response.id.with(index), Sense::CLICK);
+        response
+            .widget_info(|| WidgetInfo::selected(Role::Button, true, button.active, button.name));
+        let color = if response.hovered() {
+            theme.text_primary
+        } else {
+            theme.text_muted
+        };
+        draw_icon(ui, area, button.icon, color);
+        if response.on_hover_text(button.name).clicked() {
+            action = Some(index);
+        }
+    }
+    let text = Rect::from_min_max(
+        pos2(icon.right() + space::S, rect.top()),
+        pos2(right.max(icon.right() + space::S), rect.bottom()),
+    );
     ui.painter()
         .with_clip_rect(text.intersect(ui.clip_rect()))
         .text(
@@ -72,9 +116,18 @@ pub fn tree_row(ui: &mut Ui, theme: &Theme, row: &TreeRow) -> TreeRowResponse {
             Align2::LEFT_CENTER,
             row.name,
             fonts::regular(fonts::size::BODY),
-            theme.text_primary,
+            if row.muted {
+                theme.text_muted
+            } else {
+                theme.text_primary
+            },
         );
-    TreeRowResponse { response, toggled }
+    TreeRowResponse {
+        response,
+        toggled,
+        action,
+        text,
+    }
 }
 
 fn draw_icon(ui: &Ui, rect: Rect, icon: Icon, color: Color32) {
@@ -107,6 +160,8 @@ mod tests {
                     depth: 1,
                     open: Some(open),
                     selected: false,
+                    muted: false,
+                    actions: &[],
                 };
                 let result = tree_row(ui, &DARK, &row);
                 clicked += usize::from(result.response.clicked());

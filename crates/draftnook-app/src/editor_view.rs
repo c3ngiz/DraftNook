@@ -69,6 +69,15 @@ impl EditorApp {
         }
     }
 
+    fn run(&mut self, command: Command) {
+        if command == Command::Rename {
+            self.show_left_panel = true;
+            self.layer_tree.rename_selected(&self.editor);
+        } else {
+            self.editor.run(command);
+        }
+    }
+
     fn rail(&mut self, ui: &mut Ui) {
         ui.vertical_centered(|ui| {
             let open = self.show_left_panel;
@@ -83,7 +92,7 @@ impl EditorApp {
         let size = Size::new(area.width().into(), area.height().into());
         self.editor.set_canvas_size(size);
         for command in shortcuts::pressed(ui) {
-            self.editor.run(command);
+            self.run(command);
         }
         let distance = shortcuts::nudge(ui);
         if distance != Vec2::ZERO {
@@ -150,14 +159,14 @@ impl EditorApp {
                 let shortcut = Some(info.shortcut()).filter(|text| !text.is_empty());
                 let selected = self.editor.tool == tool;
                 if tool_button(ui, &self.theme, icon, info.name, shortcut, selected).clicked() {
-                    self.editor.run(command);
+                    self.run(command);
                 }
             }
             ui.spacing_mut().item_spacing.x = 0.0;
             let shapes = SHAPES.map(|(command, ..)| menu_item(command));
             let control = height::TOOLBAR_CONTROL;
             if let Some(command) = arrow_menu(ui, &self.theme, "Shapes", control, &shapes) {
-                self.editor.run(command);
+                self.run(command);
             }
         });
     }
@@ -172,7 +181,7 @@ impl EditorApp {
         let label = format!("{:.0}%", self.editor.view.zoom() * 100.0);
         ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
             if let Some(command) = menu_button(ui, &self.theme, "Zoom", &label, &items) {
-                self.editor.run(command);
+                self.run(command);
             }
         });
         if self.editor.tool == Tool::Frame {

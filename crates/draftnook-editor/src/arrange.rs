@@ -14,6 +14,23 @@ impl Editor {
         self.commit(ops);
     }
 
+    /// Shows or hides layers.
+    pub fn set_visible(&mut self, nodes: &[NodeId], visible: bool) {
+        self.set_all(nodes, &Prop::Visible(visible));
+    }
+
+    pub fn set_locked(&mut self, nodes: &[NodeId], locked: bool) {
+        self.set_all(nodes, &Prop::Locked(locked));
+    }
+
+    fn set_all(&mut self, nodes: &[NodeId], prop: &Prop) {
+        let ops = nodes.iter().map(|node| Op::Set {
+            node: *node,
+            prop: prop.clone(),
+        });
+        self.commit(ops.collect());
+    }
+
     /// The operations for `move_layers`, with an additional movement on the page.
     pub(crate) fn move_into(
         &self,

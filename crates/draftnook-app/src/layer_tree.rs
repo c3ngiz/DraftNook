@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use draftnook_doc::{Document, NodeId, NodeKind, PageId, Parent};
 use draftnook_editor::Editor;
 use draftnook_ui::tokens::{height, radius};
-use draftnook_ui::{INDENT, Icon, Theme, TreeRow, search_field, tree_row};
+use draftnook_ui::{INDENT, Icon, RowAction, Theme, TreeRow, rename_field, search_field, tree_row};
 use eframe::egui::{CursorIcon, Key, Rect, ScrollArea, Stroke, StrokeKind, Ui};
 
 /// What only the panel knows. It is not part of the document.
@@ -17,6 +17,8 @@ pub struct LayerTree {
     last_selection: Vec<NodeId>,
     /// The layer whose row is being dragged.
     dragged: Option<NodeId>,
+    /// The layer whose name is being typed.
+    renaming: Option<(NodeId, String)>,
     /// The scroll position and the height of the visible part, from the last frame.
     visible: (f32, f32),
 }
@@ -31,6 +33,17 @@ struct Row {
 }
 
 impl LayerTree {
+    /// Opens the name of the first selected layer for typing.
+    pub fn rename_selected(&mut self, editor: &Editor) {
+        self.renaming = editor.selection().first().and_then(|id| {
+            let node = editor.document().node(*id)?;
+            Some((*id, node.name.clone()))
+        });
+        // The row must be visible, or else the field is never shown.
+        self.filter.clear();
+        self.last_selection.clear();
+    }
+
     pub fn show(&mut self, ui: &mut Ui, theme: &Theme, editor: &mut Editor) {
         search_field(ui, theme, "Search layers", &mut self.filter);
         let mut scroll_to = None;
@@ -72,18 +85,52 @@ impl LayerTree {
         let Some(node) = editor.document().node(row.node) else {
             return;
         };
+        let (visible, locked) = (node.visible, node.locked);
+        let actions = [
+            RowAction {
+                icon: if locked { Icon::Lock } else { Icon::LockOpen },
+                name: if locked { "Unlock" } else { "Lock" },
+                active: locked,
+            },
+            RowAction {
+                icon: if visible { Icon::Eye } else { Icon::EyeOff },
+                name: if visible { "Hide" } else { "Show" },
+                active: !visible,
+            },
+        ];
         let content = TreeRow {
             name: &node.name,
             icon: icon(node.kind),
             depth: row.depth,
             open: row.open,
             selected: editor.selection().contains(&row.node),
+            muted: !visible,
+            actions: &actions,
         };
         let result = ui
             .push_id(row.node, |ui| tree_row(ui, theme, &content))
             .inner;
         if result.toggled && !self.open.remove(&row.node) {
             self.open.insert(row.node);
+        }
+        match result.action {
+            Some(0) => editor.set_locked(&[row.node], !locked),
+            Some(_) => editor.set_visible(&[row.node], !visible),
+            None => {}
+        }
+        if let Some((node, name)) = &mut self.renaming
+            && *node == row.node
+        {
+            if rename_field(ui, theme, "Layer name", name, result.text)
+                && let Some((node, name)) = self.renaming.take()
+            {
+                editor.rename(node, &name);
+            }
+            return;
+        }
+        if result.response.double_clicked() {
+            editor.select(row.node);
+            self.rename_selected(editor);
         }
         if result.response.drag_started() {
             self.dragged = Some(row.node);

@@ -30,6 +30,8 @@ pub struct SceneItem {
     pub strokes: Vec<Stroke>,
     /// Hides everything inside this layer that is outside of its path.
     pub clip: bool,
+    /// Clicks on the canvas ignore this layer and everything inside it.
+    pub locked: bool,
     /// The items from the next one up to this index lie inside this layer.
     pub end: usize,
     /// Everything that the layer and its content can cover on the page.
@@ -152,7 +154,7 @@ impl Scene {
         found: &mut Vec<NodeId>,
     ) {
         for (index, item) in items {
-            if ignored.contains(&item.node) {
+            if item.locked || ignored.contains(&item.node) {
                 continue;
             }
             parents.push(item.node);
@@ -201,7 +203,7 @@ pub fn build(document: &Document, page: PageId) -> Scene {
 
 fn add(scene: &mut Scene, document: &Document, nodes: &[NodeId], parent: Affine) {
     for id in nodes {
-        let Some(node) = document.node(*id) else {
+        let Some(node) = document.node(*id).filter(|node| node.visible) else {
             continue;
         };
         let transform = parent * node.transform.to_affine(node.size);
@@ -220,6 +222,7 @@ fn add(scene: &mut Scene, document: &Document, nodes: &[NodeId], parent: Affine)
             fills: node.fills.clone(),
             strokes: node.strokes.clone(),
             clip,
+            locked: node.locked,
             end: 0,
             extent,
         });
@@ -344,7 +347,7 @@ fn ellipse(size: Size, start: f64, sweep: f64, inner_radius: f64) -> BezPath {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use draftnook_doc::{Color, Node, Parent};
+    use draftnook_doc::{Color, Node, Op, Parent, Prop};
 
     fn rectangle(parent: Parent, rect: (f64, f64, f64, f64)) -> Node {
         let (x, y, width, height) = rect;
@@ -456,6 +459,24 @@ mod tests {
         assert_eq!(ends, [2, 2, 4, 4]);
         assert!(!scene.items[0].surrounds(Rect::new(80.0, 80.0, 180.0, 100.0)));
         assert!(scene.items[0].surrounds(rect));
+    }
+
+    #[test]
+    fn hidden_and_locked_include_the_content() {
+        let mut document = Document::new();
+        let page = Parent::Page(document.add_page("Page 1"));
+        let rect = Rect::new(0.0, 0.0, 100.0, 100.0);
+        let frame = document.add_node(Node::frame(page, "Frame", rect)).unwrap();
+        let inside = rectangle(Parent::Node(frame), (0.0, 0.0, 50.0, 50.0));
+        document.add_node(inside).unwrap();
+        let mut set = |prop| {
+            document.apply(Op::Set { node: frame, prop }).unwrap();
+            build(&document, document.pages()[0].id)
+        };
+        let locked = set(Prop::Locked(true));
+        assert_eq!(locked.items.len(), 2);
+        assert_eq!(locked.hit_test((10.0, 10.0).into()), None);
+        assert_eq!(set(Prop::Visible(false)), Scene::default());
     }
 
     #[test]
