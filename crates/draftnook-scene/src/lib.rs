@@ -7,8 +7,9 @@ use draftnook_doc::{Document, Fill, Node, NodeId, NodeKind, PageId};
 /// a sixteenth of a pixel.
 const TOLERANCE: f64 = 0.001;
 
-/// A page as a flat list with final positions, from back to front. Drawing, export and
-/// hit testing all read this list, so they cannot disagree.
+/// A page as a flat list with final positions, from back to front. A layer comes right
+/// before everything inside it. Drawing, export and hit testing all read this list, so
+/// they cannot disagree.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Scene {
     pub items: Vec<SceneItem>,
@@ -23,12 +24,37 @@ pub struct SceneItem {
     pub size: Size,
     pub path: BezPath,
     pub fills: Vec<Fill>,
+    /// Hides everything inside this layer that is outside of its path.
+    pub clip: bool,
+    /// The items from the next one up to this index lie inside this layer.
+    pub end: usize,
+    /// Everything that the layer and its content can cover on the page.
+    pub extent: Rect,
 }
 
 impl SceneItem {
     /// The smallest upright rectangle around the item, in page coordinates.
     pub fn bounds(&self) -> Rect {
         self.transform.transform_rect_bbox(self.size.to_rect())
+    }
+
+    /// Whether clipping changes nothing, because the content does not reach the edge.
+    /// `area` is in page coordinates.
+    pub fn surrounds(&self, area: Rect) -> bool {
+        let to_layer = self.transform.inverse();
+        let corners = [
+            (area.x0, area.y0),
+            (area.x1, area.y0),
+            (area.x1, area.y1),
+            (area.x0, area.y1),
+        ];
+        // The path of a layer has no dents, so it contains everything between points
+        // that it contains. The tiny change of size forgives rounding errors.
+        let center = area.center();
+        corners.into_iter().all(|corner| {
+            let corner = center + (Point::from(corner) - center) * (1.0 - 1e-9);
+            self.path.contains(to_layer * corner)
+        })
     }
 
     /// Moving the point into the layer is easier than rotating the shape.
@@ -40,10 +66,27 @@ impl SceneItem {
 impl Scene {
     /// The smallest rectangle around everything, or `None` for an empty page.
     pub fn bounds(&self) -> Option<Rect> {
-        self.items
-            .iter()
-            .map(SceneItem::bounds)
+        self.top_items()
+            .map(|(_, item)| item.extent)
             .reduce(|all, item| all.union(item))
+    }
+
+    /// The items directly on the page.
+    pub fn top_items(&self) -> Siblings<'_> {
+        Siblings {
+            scene: self,
+            next: 0,
+            end: self.items.len(),
+        }
+    }
+
+    /// The items directly inside the item with this index.
+    pub fn children(&self, index: usize) -> Siblings<'_> {
+        Siblings {
+            scene: self,
+            next: index + 1,
+            end: self.items.get(index).map_or(0, |item| item.end),
+        }
     }
 
     pub fn item(&self, node: NodeId) -> Option<&SceneItem> {
@@ -53,8 +96,44 @@ impl Scene {
     /// The layer in front at this point of the page. Only its shape counts, so the
     /// corners cut off by rounding are not part of it.
     pub fn hit_test(&self, page: Point) -> Option<NodeId> {
-        let item = self.items.iter().rev().find(|item| item.contains(page))?;
-        Some(item.node)
+        let mut found = None;
+        self.hit(self.top_items(), page, &mut found);
+        found
+    }
+
+    /// Later items are in front, so the last hit wins.
+    fn hit(&self, items: Siblings, page: Point, found: &mut Option<NodeId>) {
+        for (index, item) in items {
+            let inside = item.contains(page);
+            if inside {
+                *found = Some(item.node);
+            }
+            if inside || !item.clip {
+                self.hit(self.children(index), page, found);
+            }
+        }
+    }
+}
+
+/// Steps from one item to the next in the same parent, with their indexes.
+#[derive(Clone)]
+pub struct Siblings<'a> {
+    scene: &'a Scene,
+    next: usize,
+    end: usize,
+}
+
+impl<'a> Iterator for Siblings<'a> {
+    type Item = (usize, &'a SceneItem);
+
+    fn next(&mut self) -> Option<Self::Item> {
+        if self.next >= self.end {
+            return None;
+        }
+        let index = self.next;
+        let item = &self.scene.items[index];
+        self.next = item.end;
+        Some((index, item))
     }
 }
 
@@ -73,22 +152,35 @@ fn add(scene: &mut Scene, document: &Document, nodes: &[NodeId], parent: Affine)
             continue;
         };
         let transform = parent * node.transform.to_affine(node.size);
+        let index = scene.items.len();
+        let extent = transform.transform_rect_bbox(node.size.to_rect());
+        let clip = matches!(node.kind, NodeKind::Frame { clip: true });
         scene.items.push(SceneItem {
             node: *id,
             transform,
             size: node.size,
             path: path(node),
             fills: node.fills.clone(),
+            clip,
+            end: 0,
+            extent,
         });
         add(scene, document, &node.children, transform);
+
+        // Only now it is known how many items lie inside, and how far they reach.
+        scene.items[index].end = scene.items.len();
+        if !clip {
+            let content = scene.children(index).map(|(_, child)| child.extent);
+            scene.items[index].extent = content.fold(extent, |all, child| all.union(child));
+        }
     }
 }
 
 fn path(node: &Node) -> BezPath {
     let rect = node.size.to_rect();
     match node.kind {
-        NodeKind::Rectangle if node.corner_radii == [0.0; 4] => rect.to_path(TOLERANCE),
-        NodeKind::Rectangle => {
+        _ if node.corner_radii == [0.0; 4] => rect.to_path(TOLERANCE),
+        NodeKind::Frame { .. } | NodeKind::Rectangle => {
             let [top_left, top_right, bottom_right, bottom_left] = node.corner_radii;
             let radii = RoundedRectRadii::new(top_left, top_right, bottom_right, bottom_left);
             // This also limits radii that are too large for the rectangle.
@@ -180,6 +272,33 @@ mod tests {
         ] {
             assert_eq!(scene.hit_test(point.into()), expected, "{point:?}");
         }
+    }
+
+    #[test]
+    fn frames_hide_what_sticks_out() {
+        let mut document = Document::new();
+        let page = Parent::Page(document.add_page("Page 1"));
+        let rect = Rect::new(0.0, 0.0, 100.0, 100.0);
+        let frame = document.add_node(Node::frame(page, "Frame", rect)).unwrap();
+        let inside = rectangle(Parent::Node(frame), (80.0, 80.0, 100.0, 20.0));
+        let inside = document.add_node(inside).unwrap();
+        let open = Node {
+            kind: NodeKind::Frame { clip: false },
+            ..Node::frame(page, "Open", Rect::new(0.0, 200.0, 100.0, 300.0))
+        };
+        let open = document.add_node(open).unwrap();
+        let sticking = rectangle(Parent::Node(open), (80.0, 80.0, 100.0, 20.0));
+        let sticking = document.add_node(sticking).unwrap();
+
+        let scene = build(&document, document.pages()[0].id);
+        assert_eq!(scene.hit_test((90.0, 90.0).into()), Some(inside));
+        assert_eq!(scene.hit_test((150.0, 90.0).into()), None);
+        assert_eq!(scene.hit_test((150.0, 290.0).into()), Some(sticking));
+        assert_eq!(scene.bounds(), Some(Rect::new(0.0, 0.0, 180.0, 300.0)));
+        let ends: Vec<_> = scene.items.iter().map(|item| item.end).collect();
+        assert_eq!(ends, [2, 2, 4, 4]);
+        assert!(!scene.items[0].surrounds(Rect::new(80.0, 80.0, 180.0, 100.0)));
+        assert!(scene.items[0].surrounds(rect));
     }
 
     #[test]

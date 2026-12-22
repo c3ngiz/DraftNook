@@ -9,7 +9,7 @@
 use std::path::Path;
 
 use draftnook_doc::kurbo::{Affine, Rect};
-use draftnook_doc::{Color, Document, Node, Parent};
+use draftnook_doc::{Color, Document, Fill, Node, Parent};
 use draftnook_render::{Pixmap, render};
 
 /// Processors can round differently. Nobody sees a difference of 2 out of 255.
@@ -40,6 +40,37 @@ fn rotated_and_zoomed() {
     node.transform.rotation = 30.0;
     document.add_node(node).unwrap();
     compare("rotated_and_zoomed", &document, Affine::scale(2.0));
+}
+
+#[test]
+fn frames_clip_their_content() {
+    let mut document = Document::new();
+    let page = document.add_page("Page 1");
+    // A round frame inside a turned one, each with a layer that sticks out.
+    let mut turned = Node::frame(
+        Parent::Page(page),
+        "Turned",
+        Rect::new(15.0, 15.0, 95.0, 75.0),
+    );
+    turned.transform.rotation = 10.0;
+    let turned = document.add_node(turned).unwrap();
+    let mut round = Node::frame(
+        Parent::Node(turned),
+        "Round",
+        Rect::new(30.0, 20.0, 100.0, 50.0),
+    );
+    round.corner_radii = [15.0, 0.0, 0.0, 15.0];
+    round.fills = vec![Fill::Solid(Color::hex(0xE4E2DD))];
+    let round = document.add_node(round).unwrap();
+    for (parent, rect, color) in [
+        (turned, Rect::new(-20.0, -10.0, 40.0, 10.0), 0xF2A33A),
+        (round, Rect::new(-20.0, 10.0, 90.0, 60.0), 0x7C3AED),
+    ] {
+        let color = Color::hex(color);
+        let node = Node::rectangle(Parent::Node(parent), "Rectangle", rect, color);
+        document.add_node(node).unwrap();
+    }
+    compare("clipped", &document, Affine::IDENTITY);
 }
 
 fn compare(name: &str, document: &Document, view: Affine) {
