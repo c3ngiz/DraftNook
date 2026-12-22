@@ -751,6 +751,54 @@ dependencies = [
 ]
 
 [[package]]
+name = "draftnook-doc"
+version = "0.1.0"
+
+[[package]]
+name = "draftnook-editor"
+version = "0.1.0"
+
+[[package]]
+name = "draftnook-export"
+version = "0.1.0"
+
+[[package]]
+name = "draftnook-file"
+version = "0.1.0"
+
+[[package]]
+name = "draftnook-import"
+version = "0.1.0"
+
+[[package]]
+name = "draftnook-library"
+version = "0.1.0"
+
+[[package]]
+name = "draftnook-mcp"
+version = "0.1.0"
+
+[[package]]
+name = "draftnook-render"
+version = "0.1.0"
+
+[[package]]
+name = "draftnook-scene"
+version = "0.1.0"
+
+[[package]]
+name = "draftnook-text"
+version = "0.1.0"
+
+[[package]]
+name = "draftnook-ui"
+version = "0.1.0"
+
+[[package]]
+name = "draftnook-vector"
+version = "0.1.0"
+
+[[package]]
 name = "ecolor"
 version = "0.38.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
