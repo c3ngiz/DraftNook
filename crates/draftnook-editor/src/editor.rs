@@ -1,21 +1,24 @@
 use std::sync::Arc;
 
-use draftnook_doc::kurbo::{Point, Rect, Size};
+use draftnook_doc::kurbo::{Rect, Size};
 use draftnook_doc::{Document, History, NodeId, Op, PageId};
 use draftnook_scene::{Scene, SceneItem};
 
-use crate::View;
+use crate::gesture::{Gesture, Tool};
+use crate::view::View;
 
 /// The single owner of everything that is being edited. The app shows it and passes
 /// input on to it.
 pub struct Editor {
     pub(crate) document: Document,
     pub(crate) history: History,
-    page: PageId,
-    /// Always belongs to the current state of the document.
+    pub(crate) page: PageId,
+    /// The current state of the document, or during a gesture its preview.
     scene: Arc<Scene>,
     pub view: View,
     pub(crate) selection: Vec<NodeId>,
+    pub tool: Tool,
+    pub(crate) gesture: Option<Gesture>,
     /// Unknown until the canvas was shown once.
     canvas_size: Option<Size>,
 }
@@ -32,6 +35,8 @@ impl Editor {
             scene: Arc::default(),
             view: View::default(),
             selection: vec![],
+            tool: Tool::default(),
+            gesture: None,
             canvas_size: None,
         };
         editor.refresh();
@@ -45,12 +50,6 @@ impl Editor {
     /// The selected layers as they are shown.
     pub fn selected_items(&self) -> impl Iterator<Item = &SceneItem> {
         self.selection.iter().filter_map(|id| self.scene.item(*id))
-    }
-
-    /// Selects the layer in front at this point of the canvas, or nothing.
-    pub fn pointer_down(&mut self, screen: Point) {
-        let hit = self.scene.hit_test(self.view.to_page(screen));
-        self.selection = Vec::from_iter(hit);
     }
 
     pub(crate) fn canvas_size(&self) -> Size {
@@ -82,6 +81,16 @@ impl Editor {
         self.refresh();
     }
 
+    /// Shows what the operations would do, without doing it.
+    pub(crate) fn preview(&mut self, ops: Vec<Op>) {
+        let mut copy = self.document.clone();
+        for op in ops {
+            let result = copy.apply(op);
+            debug_assert!(result.is_ok(), "impossible preview: {result:?}");
+        }
+        self.scene = Arc::new(draftnook_scene::build(&copy, self.page));
+    }
+
     /// Everything that depends on the document is updated here.
     pub(crate) fn refresh(&mut self) {
         self.scene = Arc::new(draftnook_scene::build(&self.document, self.page));
@@ -94,8 +103,13 @@ impl Editor {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::Command;
+    use crate::{Command, Modifiers};
     use draftnook_doc::sample;
+
+    const NONE: Modifiers = Modifiers {
+        shift: false,
+        alt: false,
+    };
 
     #[test]
     fn undo_and_redo_update_the_scene() {
@@ -115,13 +129,13 @@ mod tests {
         let mut editor = Editor::new(sample::cards(1));
         let node = editor.scene().items[0].node;
         editor.view = View::default().pan_by((500.0, 0.0).into());
-        editor.pointer_down(Point::new(505.0, 5.0));
+        editor.pointer_down((505.0, 5.0).into(), NONE);
         assert_eq!(editor.selection, [node]);
         editor.commit(vec![Op::Remove { node }]);
         assert!(editor.selection.is_empty());
         editor.run(Command::Undo);
-        editor.pointer_down(Point::new(505.0, 5.0));
-        editor.pointer_down(Point::new(495.0, 5.0));
+        editor.pointer_down((505.0, 5.0).into(), NONE);
+        editor.pointer_down((495.0, 5.0).into(), NONE);
         assert!(editor.selection.is_empty());
     }
 
