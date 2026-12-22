@@ -2,7 +2,7 @@
 
 A local, open-source interface design tool for Windows, written in Rust. It is a personal project for designing app and web screens, and for learning Rust and design systems along the way.
 
-**Status:** early development, not usable yet. The app shows its layout, but nothing can be drawn. `cargo run -- --gallery` shows all widgets.
+**Status:** early development, not usable yet. The app shows a sample page that you can pan and zoom, but nothing can be drawn. `cargo run -- --gallery` shows all widgets.
 
 ## Run it
 
