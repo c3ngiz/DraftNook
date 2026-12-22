@@ -5,23 +5,33 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread;
 
 use draftnook_doc::Document;
-use draftnook_file::FileError;
+use draftnook_file::{FileError, Stamp, stamp};
 use eframe::egui::Context;
 
 /// Unsaved changes wait this long, in seconds, so many quick changes lead to one save.
 const DELAY: f64 = 2.0;
 
+pub enum Target {
+    File(PathBuf),
+    /// A copy in case the app crashes.
+    Recovery {
+        path: PathBuf,
+        original: Option<PathBuf>,
+    },
+}
+
 struct Job {
     document: Document,
-    path: PathBuf,
+    target: Target,
     position: u64,
 }
 
 pub struct Saved {
-    pub path: PathBuf,
+    pub target: Target,
     /// The place in the history that was saved.
     pub position: u64,
-    pub result: Result<(), FileError>,
+    /// With the new state of the file on the disk.
+    pub result: Result<Option<Stamp>, FileError>,
 }
 
 /// One thread does all the saving, in order. So two saves never mix, and the newest
@@ -41,13 +51,21 @@ impl Saver {
             // Ends when the app drops its side of the channel.
             for Job {
                 document,
-                path,
+                target,
                 position,
             } in next_job
             {
-                let result = draftnook_file::save(&document, &path);
+                let result = match &target {
+                    Target::File(path) => {
+                        draftnook_file::save(&document, path).map(|()| stamp(path))
+                    }
+                    Target::Recovery { path, original } => {
+                        draftnook_file::save_copy(&document, original.as_deref(), path)
+                            .map(|()| None)
+                    }
+                };
                 let saved = Saved {
-                    path,
+                    target,
                     position,
                     result,
                 };
@@ -64,15 +82,19 @@ impl Saver {
         }
     }
 
-    pub fn save(&mut self, document: Document, path: PathBuf, position: u64) {
+    pub fn save(&mut self, document: Document, target: Target, position: u64) {
         let job = Job {
             document,
-            path,
+            target,
             position,
         };
         if self.jobs.send(job).is_ok() {
             self.pending += 1;
         }
+    }
+
+    pub fn is_busy(&self) -> bool {
+        self.pending > 0
     }
 
     /// A save that is finished, if there is one.
@@ -156,7 +178,8 @@ mod tests {
         let path = std::env::temp_dir().join(format!("draftnook-{}.dnk", std::process::id()));
         let mut saver = Saver::new(&Context::default());
         for cards in [5, 10, 15] {
-            saver.save(sample::cards(cards), path.clone(), cards as u64);
+            let target = Target::File(path.clone());
+            saver.save(sample::cards(cards), target, cards as u64);
         }
         let saved = saver.finish();
         assert_eq!(saved.last().map(|saved| saved.position), Some(15));
