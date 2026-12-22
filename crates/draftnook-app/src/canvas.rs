@@ -14,30 +14,24 @@ use crate::renderer::{Renderer, Request, Target};
 const MARGIN: u32 = 128;
 
 pub struct Canvas {
-    scene: Arc<Scene>,
     renderer: Renderer,
     /// What was requested last. The picture for it may not be finished yet.
-    requested: Option<Target>,
+    requested: Option<Request>,
     shown: Option<(TextureHandle, Target)>,
 }
 
 impl Canvas {
-    pub fn new(ctx: &Context, scene: Scene) -> Self {
+    pub fn new(ctx: &Context) -> Self {
         Self {
-            scene: Arc::new(scene),
             renderer: Renderer::start(ctx.clone()),
             requested: None,
             shown: None,
         }
     }
 
-    pub fn scene(&self) -> &Scene {
-        &self.scene
-    }
-
     /// Fills the available area. `view` converts page coordinates into points of the
     /// area, where (0, 0) is its top left corner.
-    pub fn show(&mut self, ui: &mut Ui, view: Affine) {
+    pub fn show(&mut self, ui: &mut Ui, scene: &Arc<Scene>, view: Affine) {
         // egui measures in points. At 150% Windows scaling, one point is 1.5 pixels.
         // The picture has one pixel for each pixel of the screen, so edges stay sharp.
         let scale = ui.pixels_per_point();
@@ -45,12 +39,18 @@ impl Canvas {
         let view = whole_pixels(Affine::scale(scale.into()) * view);
 
         let target = target(area.size() * scale, view, ui.input(|i| i.max_texture_side));
-        if self.requested != Some(target) {
-            self.requested = Some(target);
-            self.renderer.request(Request {
-                scene: Arc::clone(&self.scene),
+        // The editor builds a new scene for every change, so comparing the address is enough.
+        let is_requested = self
+            .requested
+            .as_ref()
+            .is_some_and(|request| Arc::ptr_eq(&request.scene, scene) && request.target == target);
+        if !is_requested {
+            let request = Request {
+                scene: Arc::clone(scene),
                 target,
-            });
+            };
+            self.renderer.request(request.clone());
+            self.requested = Some(request);
         }
 
         if let Some(picture) = self.renderer.picture() {

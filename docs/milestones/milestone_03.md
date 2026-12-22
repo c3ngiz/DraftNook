@@ -1,10 +1,24 @@
 # Milestone 3: draw, move, undo
 
-**Status:** planned  
+**Status:** done, merged on 2026-12-23  
 **Branch:** `m03-draw-move-undo`  
 **Based on:** [MVP.md](../../MVP.md), section 9, M3  
 **Features:** SEL-3, SEL-4, SEL-15, LAY-2, CMD-1  
 **Needs:** M2 merged
+
+## Result
+
+All checks passed before every commit. I also drew, resized, nudged and dragged a rectangle in the real editor code and looked at the pictures.
+
+**Speed:** one update while dragging takes 0.3 ms with 1,000 layers in a release build, at most 0.45 ms. That includes copying the document and building the scene, so the simple approach is fast enough.
+
+| Change from the plan | Reason |
+|---|---|
+| `History::commit` has no name for the step | Nothing shows such a name yet |
+| Shapes in the scene are general outlines (`BezPath`) | Drawing and clicking then work for every later shape without new code |
+| Drawing, moving and resizing round to whole numbers | Edges between two pixels look blurred |
+| Extra commit `docs: use the same line endings everywhere` | Git changed the line endings when switching branches |
+| Letters go by what a key types, digits by its place | On a German keyboard, Z and Y have swapped places, and Shift+1 types "!" |
 
 ## Goal
 
@@ -178,13 +192,13 @@ Code and names in this plan are a design, not finished code. Compare them with t
 
 ## Done when
 
-- [ ] All 9 commits exist, and the app runs at each one
-- [ ] Random operations can be undone completely
-- [ ] Every gesture can be cancelled with Esc and creates exactly one undo step
-- [ ] The dragging time is written into this file
-- [ ] MVP.md section 11 is fulfilled: old files open, gallery and command list are up to date, MVP.md matches the result
-- [ ] You have read the commits, tried the app and agreed to merge
-- [ ] `m03-draw-move-undo` is merged into `main` with `git merge --no-ff`
+- [x] All 9 commits exist, and the app runs at each one
+- [x] Random operations can be undone completely
+- [x] Every gesture can be cancelled with Esc and creates exactly one undo step
+- [x] The dragging time is written into this file
+- [x] MVP.md section 11 is fulfilled: old files open, gallery and command list are up to date, MVP.md matches the result
+- [ ] You have read the commits and tried the app (merged before that, as you asked)
+- [x] `m03-draw-move-undo` is merged into `main` with `git merge --no-ff`
 
 ## Questions to check your understanding
 

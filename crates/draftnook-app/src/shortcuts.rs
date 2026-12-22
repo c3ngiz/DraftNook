@@ -1,0 +1,109 @@
+//! Connects keys with commands.
+
+use draftnook_doc::kurbo::Vec2;
+use draftnook_editor::{COMMANDS, Command};
+use eframe::egui::{Event, Key, Modifiers, Ui};
+
+/// The commands whose shortcuts were pressed since the last frame, in order.
+pub fn pressed(ui: &Ui) -> Vec<Command> {
+    // Keys belong to a text field while someone types in it.
+    if ui.ctx().text_edit_focused() {
+        return vec![];
+    }
+    ui.input(|input| input.events.iter().filter_map(command).collect())
+}
+
+fn command(event: &Event) -> Option<Command> {
+    let Event::Key {
+        key,
+        physical_key,
+        pressed: true,
+        modifiers,
+        ..
+    } = event
+    else {
+        return None;
+    };
+    let info = COMMANDS.iter().find(|info| {
+        info.shortcuts.iter().any(|shortcut| {
+            parse(shortcut).is_some_and(|(wanted_modifiers, wanted)| {
+                // With Shift, a digit key types "!" or similar, so its place on the
+                // keyboard counts. Letters must go by what they type: on a German
+                // keyboard, Z and Y have swapped places.
+                let is_digit = Key::Num0 <= wanted && wanted <= Key::Num9;
+                let same_key = *key == wanted || (is_digit && *physical_key == Some(wanted));
+                same_key && modifiers.matches_exact(wanted_modifiers)
+            })
+        })
+    })?;
+    Some(info.command)
+}
+
+/// How far the arrow keys move the selection: 1, or 10 with Shift.
+pub fn nudge(ui: &Ui) -> Vec2 {
+    // egui uses the arrow keys to move between widgets while one of them has the focus.
+    if ui.memory(|memory| memory.focused().is_some()) {
+        return Vec2::ZERO;
+    }
+    ui.input(|input| {
+        let times = |key| f64::from(input.num_presses(key) as u32);
+        let direction = Vec2::new(
+            times(Key::ArrowRight) - times(Key::ArrowLeft),
+            times(Key::ArrowDown) - times(Key::ArrowUp),
+        );
+        direction * if input.modifiers.shift { 10.0 } else { 1.0 }
+    })
+}
+
+/// Reads text like "Ctrl+Shift+Z".
+fn parse(shortcut: &str) -> Option<(Modifiers, Key)> {
+    let mut modifiers = Modifiers::NONE;
+    let mut parts = shortcut.split('+');
+    let key = Key::from_name(parts.next_back()?)?;
+    for part in parts {
+        modifiers |= match part {
+            // egui calls the Ctrl key of Windows COMMAND.
+            "Ctrl" => Modifiers::COMMAND,
+            "Shift" => Modifiers::SHIFT,
+            "Alt" => Modifiers::ALT,
+            _ => return None,
+        };
+    }
+    Some((modifiers, key))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn press(key: Key, physical_key: Key, modifiers: Modifiers) -> Option<Command> {
+        command(&Event::Key {
+            key,
+            physical_key: Some(physical_key),
+            pressed: true,
+            repeat: false,
+            modifiers,
+        })
+    }
+
+    #[test]
+    fn every_shortcut_is_understood() {
+        for shortcut in COMMANDS.iter().flat_map(|info| info.shortcuts) {
+            assert!(parse(shortcut).is_some(), "{shortcut}");
+        }
+    }
+
+    #[test]
+    fn letters_go_by_what_they_type() {
+        let ctrl = Modifiers::CTRL | Modifiers::COMMAND;
+        assert_eq!(press(Key::Z, Key::Y, ctrl), Some(Command::Undo));
+        assert_eq!(press(Key::Y, Key::Z, ctrl), Some(Command::Redo));
+        assert_eq!(press(Key::Z, Key::Z, Modifiers::NONE), None);
+    }
+
+    #[test]
+    fn digits_go_by_their_place() {
+        let key = press(Key::Exclamationmark, Key::Num1, Modifiers::SHIFT);
+        assert_eq!(key, Some(Command::ZoomFit));
+    }
+}

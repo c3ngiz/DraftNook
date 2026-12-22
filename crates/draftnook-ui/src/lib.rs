@@ -16,7 +16,7 @@ mod testing;
 mod text_field;
 pub mod tokens;
 
-pub use button::{ButtonKind, button, icon_button};
+pub use button::{ButtonKind, button, icon_button, tool_button};
 pub use check::{checkbox, toggle};
 pub use choice::{segmented_control, tabs};
 pub use dropdown::dropdown;

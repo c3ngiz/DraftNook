@@ -1,0 +1,173 @@
+use crate::{Document, Op, OpError};
+
+/// Undo and redo. Each step holds the operations that lead back, or forward again.
+#[derive(Debug, Clone, Default)]
+pub struct History {
+    done: Vec<Vec<Op>>,
+    undone: Vec<Vec<Op>>,
+}
+
+impl History {
+    /// Applies all operations as one step that can be undone. If one of them is not
+    /// possible, none is applied. No operations make no step.
+    pub fn commit(&mut self, document: &mut Document, ops: Vec<Op>) -> Result<(), OpError> {
+        let reverse = apply_all(document, ops)?;
+        if !reverse.is_empty() {
+            self.done.push(reverse);
+            self.undone.clear();
+        }
+        Ok(())
+    }
+
+    pub fn can_undo(&self) -> bool {
+        !self.done.is_empty()
+    }
+
+    pub fn can_redo(&self) -> bool {
+        !self.undone.is_empty()
+    }
+
+    pub fn undo(&mut self, document: &mut Document) {
+        step(document, &mut self.done, &mut self.undone);
+    }
+
+    pub fn redo(&mut self, document: &mut Document) {
+        step(document, &mut self.undone, &mut self.done);
+    }
+}
+
+/// Takes the last step from one stack, applies it, and puts its reverse on the other.
+fn step(document: &mut Document, from: &mut Vec<Vec<Op>>, to: &mut Vec<Vec<Op>>) {
+    if let Some(ops) = from.pop() {
+        let reverse = apply_all(document, ops);
+        debug_assert!(reverse.is_ok(), "undo failed: {reverse:?}");
+        to.extend(reverse);
+    }
+}
+
+/// Returns the operations that undo everything, already in the order they need.
+fn apply_all(document: &mut Document, ops: Vec<Op>) -> Result<Vec<Op>, OpError> {
+    let mut reverse = Vec::with_capacity(ops.len());
+    for op in ops {
+        match document.apply(op) {
+            Ok(undo) => reverse.push(undo),
+            Err(error) => {
+                for undo in reverse.into_iter().rev() {
+                    let undone = document.apply(undo);
+                    debug_assert!(undone.is_ok(), "rollback failed: {undone:?}");
+                }
+                return Err(error);
+            }
+        }
+    }
+    reverse.reverse();
+    Ok(reverse)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Color, Node, NodeId, Parent, Prop, Subtree, Transform, sample};
+    use kurbo::{Point, Rect};
+
+    /// Numbers that look random but are the same in every run, so failures repeat.
+    struct Numbers(u64);
+
+    impl Numbers {
+        fn below(&mut self, limit: usize) -> usize {
+            self.0 = self.0.wrapping_mul(6_364_136_223_846_793_005) + 1;
+            (self.0 >> 33) as usize % limit
+        }
+    }
+
+    fn random_op(document: &mut Document, numbers: &mut Numbers) -> Op {
+        let page = document.pages()[0].id;
+        let ids: Vec<NodeId> = document.nodes.keys().copied().collect();
+        let node = ids[numbers.below(ids.len())];
+        let parent = match numbers.below(3) {
+            0 => Parent::Page(page),
+            _ => Parent::Node(ids[numbers.below(ids.len())]),
+        };
+        let index = numbers.below(3);
+        match numbers.below(5) {
+            0 | 1 => {
+                let rect = Rect::new(0.0, 0.0, 10.0, 10.0);
+                let new = Node::rectangle(parent, "new", rect, Color::hex(0));
+                let subtree = Subtree::single(document.reserve_id(), new);
+                Op::Insert {
+                    subtree,
+                    parent,
+                    index,
+                }
+            }
+            2 => Op::Remove { node },
+            3 => Op::Move {
+                node,
+                parent,
+                index,
+            },
+            _ => {
+                let position = Point::new(numbers.below(500) as f64, 0.0);
+                let prop = Prop::Transform(Transform::at(position));
+                Op::Set { node, prop }
+            }
+        }
+    }
+
+    #[test]
+    fn many_random_changes_can_be_undone_and_redone() {
+        let mut document = sample::cards(60);
+        let start = document.clone();
+        let mut history = History::default();
+        let mut numbers = Numbers(1);
+        let mut steps = 0;
+        while steps < 200 {
+            let op = random_op(&mut document, &mut numbers);
+            // Some of them are impossible, for example moving a layer into itself.
+            if history.commit(&mut document, vec![op]).is_ok() {
+                steps += 1;
+            }
+        }
+        let end = document.clone();
+        while history.can_undo() {
+            history.undo(&mut document);
+        }
+        assert_eq!(document.nodes, start.nodes);
+        assert_eq!(document.pages(), start.pages());
+        while history.can_redo() {
+            history.redo(&mut document);
+        }
+        assert_eq!(document, end);
+    }
+
+    #[test]
+    fn a_failing_step_changes_nothing() {
+        let mut document = sample::cards(10);
+        let before = document.clone();
+        let mut history = History::default();
+        let node = document.pages()[0].children[0];
+        let ops = vec![Op::Remove { node }, Op::Remove { node }];
+        assert!(history.commit(&mut document, ops).is_err());
+        assert_eq!(document, before);
+        assert!(!history.can_undo());
+    }
+
+    #[test]
+    fn a_new_change_clears_redo() {
+        let mut document = sample::cards(10);
+        let mut history = History::default();
+        let children = document.pages()[0].children.clone();
+        let remove = |index: usize| {
+            vec![Op::Remove {
+                node: children[index],
+            }]
+        };
+        history.commit(&mut document, remove(0)).unwrap();
+        history.undo(&mut document);
+        assert!(history.can_redo());
+        history.commit(&mut document, vec![]).unwrap();
+        assert!(history.can_redo(), "doing nothing keeps redo");
+        history.commit(&mut document, remove(1)).unwrap();
+        assert!(!history.can_redo());
+    }
+}

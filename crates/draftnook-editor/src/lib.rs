@@ -1,5 +1,12 @@
 //! Editing without a user interface: tools, selection, snapping, commands and prototype playback.
 
+mod command;
+mod editor;
+mod gesture;
+mod resize;
 mod view;
 
+pub use command::{COMMANDS, Command, CommandInfo};
+pub use editor::Editor;
+pub use gesture::{Modifiers, Tool};
 pub use view::View;

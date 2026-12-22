@@ -2,49 +2,35 @@
 
 use draftnook_doc::Document;
 use draftnook_doc::kurbo::{Point, Size, Vec2};
-use draftnook_editor::View;
-use draftnook_scene::Scene;
+use draftnook_editor::{Command, Editor, Modifiers, Tool};
 use draftnook_ui::tokens::{height, radius, space};
-use draftnook_ui::{Icon, MenuItem, Theme, fonts, icon_button, menu_button};
+use draftnook_ui::{Icon, MenuItem, Theme, fonts, icon_button, menu_button, tool_button};
 use eframe::egui::{
-    Align, CentralPanel, Context, CursorIcon, Event, Frame, Key, Layout, Margin, Modifiers, Panel,
-    PointerButton, Pos2, Rect, Role, Sense, Stroke, StrokeKind, Ui, WidgetInfo, vec2,
+    Align, CentralPanel, Context, CursorIcon, Frame, Key, Layout, Margin, Panel, PointerButton,
+    Pos2, Rect, Response, Role, Sense, Stroke, StrokeKind, Ui, UiBuilder, WidgetInfo, vec2,
 };
 
 use crate::canvas::Canvas;
+use crate::{overlay, shortcuts};
 
 const RAIL_WIDTH: f32 = 56.0;
 const PANEL_WIDTH: f32 = 240.0;
 /// At the smallest window size the canvas keeps a usable width between both panels.
 const PANEL_WIDTHS: std::ops::RangeInclusive<f32> = 200.0..=320.0;
 
-#[derive(Clone, Copy)]
-enum ZoomCommand {
-    Actual,
-    Fit,
-}
-
 pub struct EditorApp {
     theme: Theme,
     canvas: Canvas,
-    view: View,
-    /// Waits until the size of the canvas is known.
-    zoom_command: Option<ZoomCommand>,
+    editor: Editor,
     show_left_panel: bool,
 }
 
 impl EditorApp {
-    /// Opens the first page of the document.
-    pub fn new(ctx: &Context, theme: Theme, document: &Document) -> Self {
-        let scene = match document.pages().first() {
-            Some(page) => draftnook_scene::build(document, page.id),
-            None => Scene::default(),
-        };
+    pub fn new(ctx: &Context, theme: Theme, document: Document) -> Self {
         Self {
             theme,
-            canvas: Canvas::new(ctx, scene),
-            view: View::default(),
-            zoom_command: Some(ZoomCommand::Fit),
+            canvas: Canvas::new(ctx),
+            editor: Editor::new(document),
             show_left_panel: true,
         }
     }
@@ -59,73 +45,119 @@ impl EditorApp {
     }
 
     fn canvas(&mut self, ui: &mut Ui) {
-        self.read_zoom_shortcuts(ui);
-        self.run_zoom_command(ui);
-        self.navigate(ui);
-        self.canvas.show(ui, self.view.to_affine());
-
         let area = ui.max_rect();
-        if self.canvas.scene().items.is_empty() {
-            self.pill(ui, area.center(), "Press F to draw a frame");
+        let size = Size::new(area.width().into(), area.height().into());
+        self.editor.set_canvas_size(size);
+        for command in shortcuts::pressed(ui) {
+            self.editor.run(command);
+        }
+        let distance = shortcuts::nudge(ui);
+        if distance != Vec2::ZERO {
+            self.editor.nudge(distance);
+        }
+        self.read_pointer(ui);
+        self.canvas
+            .show(ui, self.editor.scene(), self.editor.view.to_affine());
+        overlay::show(ui, &self.theme, &self.editor);
+
+        if self.editor.scene().items.is_empty() {
+            self.pill(ui, area.center(), "Press R to draw a rectangle");
         }
 
-        // The toolbar is empty until the first tool exists.
-        let size = vec2(PANEL_WIDTH, height::TOOLBAR_CONTROL + 2.0 * space::XS);
-        let position = area.center_bottom() - vec2(0.0, space::L + size.y / 2.0);
-        self.floating(ui, Rect::from_center_size(position, size));
+        self.toolbar(ui);
     }
 
-    fn inspector(&mut self, ui: &mut Ui) {
-        let items = [
-            MenuItem {
-                action: ZoomCommand::Actual,
-                label: "Zoom to 100%",
-                shortcut: "Ctrl+0",
-            },
-            MenuItem {
-                action: ZoomCommand::Fit,
-                label: "Fit all",
-                shortcut: "Shift+1",
-            },
+    fn toolbar(&mut self, ui: &mut Ui) {
+        let tools = [
+            (Command::MoveTool, Tool::Move, Icon::MousePointer2),
+            (Command::RectangleTool, Tool::Rectangle, Icon::Square),
         ];
-        let label = format!("{:.0}%", self.view.zoom() * 100.0);
-        ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
-            if let Some(command) = menu_button(ui, &self.theme, "Zoom", &label, &items) {
-                self.zoom_command = Some(command);
+        let buttons = tools.len() as f32;
+        let width = buttons * (height::TOOLBAR_CONTROL + space::XS) + space::XS;
+        let size = vec2(width, height::TOOLBAR_CONTROL + 2.0 * space::XS);
+        let center = ui.max_rect().center_bottom() - vec2(0.0, space::L + size.y / 2.0);
+        let rect = Rect::from_center_size(center, size);
+        self.floating(ui, rect);
+        let inside = UiBuilder::new()
+            .max_rect(rect.shrink(space::XS))
+            .layout(Layout::left_to_right(Align::Center));
+        ui.scope_builder(inside, |ui| {
+            // The free space between two buttons must not start a gesture on the canvas.
+            ui.interact(rect, ui.scope_id().with("toolbar"), Sense::DRAG);
+            ui.spacing_mut().item_spacing.x = space::XS;
+            for (command, tool, icon) in tools {
+                let info = command.info();
+                let shortcut = info.shortcuts.first().copied();
+                let selected = self.editor.tool == tool;
+                if tool_button(ui, &self.theme, icon, info.name, shortcut, selected).clicked() {
+                    self.editor.run(command);
+                }
             }
         });
     }
 
-    fn read_zoom_shortcuts(&mut self, ui: &Ui) {
-        if ui.ctx().text_edit_focused() {
-            return;
-        }
-        if pressed(ui, Modifiers::COMMAND, Key::Num0) {
-            self.zoom_command = Some(ZoomCommand::Actual);
-        }
-        if pressed(ui, Modifiers::SHIFT, Key::Num1) {
-            self.zoom_command = Some(ZoomCommand::Fit);
-        }
+    fn inspector(&mut self, ui: &mut Ui) {
+        let zoom = [
+            Command::ZoomActual,
+            Command::ZoomFit,
+            Command::ZoomSelection,
+        ];
+        let items = zoom.map(|command| MenuItem {
+            action: command,
+            label: command.info().name,
+            shortcut: command.info().shortcuts[0],
+        });
+        let label = format!("{:.0}%", self.editor.view.zoom() * 100.0);
+        ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
+            if let Some(command) = menu_button(ui, &self.theme, "Zoom", &label, &items) {
+                self.editor.run(command);
+            }
+        });
     }
 
-    fn run_zoom_command(&mut self, ui: &Ui) {
-        let size = ui.max_rect().size();
-        let size = Size::new(size.x.into(), size.y.into());
-        self.view = match self.zoom_command.take() {
-            Some(ZoomCommand::Actual) => {
-                let center = size.to_rect().center();
-                self.view.zoom_at(center, 1.0 / self.view.zoom())
+    fn read_pointer(&mut self, ui: &Ui) {
+        // DRAG alone, so that Tab does not stop at the canvas.
+        let response = ui.interact(ui.max_rect(), ui.scope_id().with("canvas"), Sense::DRAG);
+        self.navigate(ui, &response);
+        let (space_down, escape, modifiers) = ui.input(|input| {
+            let modifiers = Modifiers {
+                shift: input.modifiers.shift,
+                alt: input.modifiers.alt,
+            };
+            let escape = input.key_pressed(Key::Escape);
+            (input.key_down(Key::Space), escape, modifiers)
+        });
+        if escape {
+            self.editor.cancel();
+        }
+        if let Some(pointer) = response.hover_pos()
+            && let Some(direction) = self.editor.resize_direction(canvas_point(ui, pointer))
+        {
+            ui.ctx().set_cursor_icon(resize_cursor(direction));
+        }
+        let Some(pointer) = response.interact_pointer_pos() else {
+            // The window can lose the pointer without a release, for example to a dialog.
+            if self.editor.is_dragging() {
+                self.editor.cancel();
             }
-            Some(ZoomCommand::Fit) => View::fit(self.canvas.scene().bounds(), size),
-            None => self.view,
+            if response.hovered() && self.editor.tool != Tool::Move && !space_down {
+                ui.ctx().set_cursor_icon(CursorIcon::Crosshair);
+            }
+            return;
         };
+        let pointer = canvas_point(ui, pointer);
+        if response.drag_started_by(PointerButton::Primary) && !space_down {
+            self.editor.pointer_down(pointer, modifiers);
+        }
+        self.editor.pointer_move(pointer, modifiers);
+        if response.drag_stopped_by(PointerButton::Primary) {
+            self.editor.pointer_up();
+        }
     }
 
     /// Pans with the scroll wheel, the middle mouse button, or Space and dragging.
     /// Zooms with Ctrl and the scroll wheel, or by pinching on a touchpad.
-    fn navigate(&mut self, ui: &Ui) {
-        // DRAG alone, so that Tab does not stop at the canvas.
-        let response = ui.interact(ui.max_rect(), ui.scope_id().with("canvas"), Sense::DRAG);
+    fn navigate(&mut self, ui: &Ui, response: &Response) {
         let space_down = ui.input(|input| input.key_down(Key::Space));
         let mut distance = eframe::egui::Vec2::ZERO;
         if response.dragged_by(PointerButton::Middle)
@@ -139,15 +171,12 @@ impl EditorApp {
         if response.hovered() {
             distance += ui.input(|input| input.smooth_scroll_delta());
         }
-        self.view = self
-            .view
-            .pan_by(Vec2::new(distance.x.into(), distance.y.into()));
+        let view = &mut self.editor.view;
+        *view = view.pan_by(Vec2::new(distance.x.into(), distance.y.into()));
 
         if let Some(pointer) = response.hover_pos() {
-            let pointer = pointer - ui.max_rect().min;
-            let pointer = Point::new(pointer.x.into(), pointer.y.into());
             let factor = ui.input(|input| input.zoom_delta());
-            self.view = self.view.zoom_at(pointer, factor.into());
+            *view = view.zoom_at(canvas_point(ui, pointer), factor.into());
         }
     }
 
@@ -177,21 +206,21 @@ impl EditorApp {
     }
 }
 
-/// Whether a shortcut was pressed. egui calls the Ctrl key of Windows COMMAND. Shift+1 types "!", so the place of the key on the
-/// keyboard counts too.
-fn pressed(ui: &Ui, wanted: Modifiers, key: Key) -> bool {
-    ui.input(|input| {
-        input.events.iter().any(|event| match event {
-            Event::Key {
-                key: logical,
-                physical_key,
-                pressed: true,
-                modifiers,
-                ..
-            } => (*logical == key || *physical_key == Some(key)) && modifiers.matches_exact(wanted),
-            _ => false,
-        })
-    })
+/// The editor counts from the top left corner of the canvas.
+fn canvas_point(ui: &Ui, pointer: Pos2) -> Point {
+    let point = pointer - ui.max_rect().min;
+    Point::new(point.x.into(), point.y.into())
+}
+
+fn resize_cursor(direction: Vec2) -> CursorIcon {
+    // Opposite directions share a cursor. Each of the four covers 45 degrees.
+    let angle = direction.atan2().to_degrees().rem_euclid(180.0);
+    match (angle / 45.0).round() as u8 {
+        1 => CursorIcon::ResizeNwSe,
+        2 => CursorIcon::ResizeVertical,
+        3 => CursorIcon::ResizeNeSw,
+        _ => CursorIcon::ResizeHorizontal,
+    }
 }
 
 impl eframe::App for EditorApp {
