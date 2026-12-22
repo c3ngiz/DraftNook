@@ -13,6 +13,7 @@ publish = false
 [workspace.dependencies]
 eframe = "0.38"
 egui = "0.38"
+kurbo = "0.13"
 lucide-icons = "1.95"
 
 draftnook-ui = { path = "crates/draftnook-ui" }
