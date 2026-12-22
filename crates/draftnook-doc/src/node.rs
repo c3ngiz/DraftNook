@@ -34,9 +34,19 @@ impl Node {
     }
 
     pub fn rectangle(parent: Parent, name: impl Into<String>, rect: Rect, color: Color) -> Self {
+        Self::shape(parent, name, rect, color, NodeKind::Rectangle)
+    }
+
+    pub fn shape(
+        parent: Parent,
+        name: impl Into<String>,
+        rect: Rect,
+        color: Color,
+        kind: NodeKind,
+    ) -> Self {
         Self {
             fills: vec![Fill::Solid(color)],
-            ..Self::new(parent, name, rect, NodeKind::Rectangle)
+            ..Self::new(parent, name, rect, kind)
         }
     }
 
@@ -56,13 +66,40 @@ pub enum Parent {
     Node(NodeId),
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub enum NodeKind {
     /// Holds other layers. With `clip`, everything outside its shape is hidden.
     Frame {
         clip: bool,
     },
     Rectangle,
+    Ellipse {
+        /// In degrees, clockwise from the right.
+        start: f64,
+        /// 360 is the full ellipse. Less leaves out a piece, like a pie.
+        sweep: f64,
+        /// The size of the hole, from 0 (none) to 1.
+        inner_radius: f64,
+    },
+}
+
+impl NodeKind {
+    pub const FULL_ELLIPSE: Self = Self::Ellipse {
+        start: 0.0,
+        sweep: 360.0,
+        inner_radius: 0.0,
+    };
+
+    pub(crate) fn is_valid(self) -> bool {
+        match self {
+            Self::Frame { .. } | Self::Rectangle => true,
+            Self::Ellipse {
+                start,
+                sweep,
+                inner_radius,
+            } => start.is_finite() && sweep.abs() <= 360.0 && (0.0..=1.0).contains(&inner_radius),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]

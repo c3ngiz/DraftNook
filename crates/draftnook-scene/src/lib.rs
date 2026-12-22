@@ -1,6 +1,8 @@
 //! Turns a document into a scene: resolving, auto layout, constraints and hit testing.
 
-use draftnook_doc::kurbo::{Affine, BezPath, Point, Rect, RoundedRectRadii, Shape, Size};
+use draftnook_doc::kurbo::{
+    Affine, Arc, BezPath, Ellipse, PathEl, Point, Rect, RoundedRectRadii, Shape, Size,
+};
 use draftnook_doc::{Document, Fill, Node, NodeId, NodeKind, PageId};
 
 /// How far curves may differ from the exact shape. At the largest zoom of 6400% this is
@@ -197,7 +199,19 @@ fn add(scene: &mut Scene, document: &Document, nodes: &[NodeId], parent: Affine)
 fn path(node: &Node) -> BezPath {
     let rect = node.size.to_rect();
     match node.kind {
-        _ if node.corner_radii == [0.0; 4] => rect.to_path(TOLERANCE),
+        NodeKind::Ellipse {
+            start,
+            sweep,
+            inner_radius,
+        } => ellipse(
+            node.size,
+            start.to_radians(),
+            sweep.to_radians(),
+            inner_radius,
+        ),
+        NodeKind::Frame { .. } | NodeKind::Rectangle if node.corner_radii == [0.0; 4] => {
+            rect.to_path(TOLERANCE)
+        }
         NodeKind::Frame { .. } | NodeKind::Rectangle => {
             let [top_left, top_right, bottom_right, bottom_left] = node.corner_radii;
             let radii = RoundedRectRadii::new(top_left, top_right, bottom_right, bottom_left);
@@ -207,6 +221,36 @@ fn path(node: &Node) -> BezPath {
     }
 }
 
+fn ellipse(size: Size, start: f64, sweep: f64, inner_radius: f64) -> BezPath {
+    let center = size.to_rect().center();
+    let radii = size.to_vec2() / 2.0;
+    let full = sweep.abs() >= std::f64::consts::TAU;
+    if full && inner_radius == 0.0 {
+        return Ellipse::new(center, radii, 0.0).to_path(TOLERANCE);
+    }
+    let outer = Arc::new(center, radii, start, sweep, 0.0);
+    // The inner edge runs backwards. That is what makes it a hole.
+    let inner = Arc::new(center, radii * inner_radius, start + sweep, -sweep, 0.0);
+    let inner = inner.to_path(TOLERANCE);
+    let mut path = outer.to_path(TOLERANCE);
+    if full {
+        path.close_path();
+        path.extend(inner.elements().iter().copied());
+    } else if inner_radius == 0.0 {
+        path.line_to(center);
+    } else {
+        // One outline that goes there on the outside and comes back on the inside.
+        let mut elements = inner.elements().iter().copied();
+        if let Some(PathEl::MoveTo(start)) = elements.next() {
+            path.line_to(start);
+        }
+        path.extend(elements);
+    }
+    path.close_path();
+    path
+}
+
+#[cfg(test)]
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -319,6 +363,22 @@ mod tests {
         assert_eq!(ends, [2, 2, 4, 4]);
         assert!(!scene.items[0].surrounds(Rect::new(80.0, 80.0, 180.0, 100.0)));
         assert!(scene.items[0].surrounds(rect));
+    }
+
+    #[test]
+    fn ellipses_can_be_pies_and_rings() {
+        let hits = |start, sweep, inner_radius| {
+            let path = ellipse(Size::new(100.0, 100.0), start, sweep, inner_radius);
+            // Top left and bottom right of the center, and almost the center itself.
+            [(30.0, 30.0), (70.0, 70.0), (49.9, 49.9)].map(|point| path.contains(point.into()))
+        };
+        let full = std::f64::consts::TAU;
+        assert_eq!(hits(0.0, full, 0.0), [true, true, true]);
+        assert_eq!(hits(0.0, full, 0.5), [true, true, false]);
+        // A quarter from the right to the bottom.
+        assert_eq!(hits(0.0, full / 4.0, 0.0), [false, true, false]);
+        assert_eq!(hits(0.0, full / 4.0, 0.6), [false, false, false]);
+        assert_eq!(hits(0.0, full / 4.0, 0.5), [false, true, false]);
     }
 
     #[test]

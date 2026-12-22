@@ -233,6 +233,9 @@ impl Prop {
 impl Node {
     /// Checks everything that `Prop::check` checks for single properties.
     fn check(&self) -> Result<(), OpError> {
+        if !self.kind.is_valid() {
+            return Err(OpError::InvalidNumber);
+        }
         Prop::Transform(self.transform).check()?;
         Prop::Size(self.size).check()?;
         Prop::Fills(self.fills.clone()).check()?;
