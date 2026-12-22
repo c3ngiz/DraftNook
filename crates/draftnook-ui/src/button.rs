@@ -1,0 +1,127 @@
+//! Buttons with text and buttons with an icon.
+
+use egui::{Align2, Color32, Response, Role, Sense, Ui, Vec2, WidgetInfo, vec2};
+
+use crate::fonts::{self, Icon};
+use crate::paint;
+use crate::tokens::{Theme, height, space};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ButtonKind {
+    /// The one action a dialog or screen is about.
+    Primary,
+    /// Every other action.
+    Secondary,
+    /// An action that destroys something.
+    Danger,
+}
+
+pub fn button(ui: &mut Ui, theme: &Theme, label: &str, kind: ButtonKind) -> Response {
+    let text_color = match kind {
+        ButtonKind::Primary => theme.text_on_accent,
+        ButtonKind::Secondary => theme.text_primary,
+        ButtonKind::Danger => theme.status_danger,
+    };
+    let font = fonts::semibold(fonts::size::BODY);
+    let text = ui
+        .painter()
+        .layout_no_wrap(label.to_owned(), font, text_color);
+
+    let size = vec2(text.size().x + 2.0 * space::M, height::CONTROL);
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+    let enabled = ui.is_enabled();
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, label));
+
+    let pressed = response.is_pointer_button_down_on();
+    let fill = match kind {
+        ButtonKind::Primary if response.hovered() && !pressed => theme.accent_hover,
+        ButtonKind::Primary => theme.accent,
+        ButtonKind::Secondary | ButtonKind::Danger if pressed => theme.border_subtle,
+        ButtonKind::Secondary | ButtonKind::Danger => theme.surface_field,
+    };
+    paint::control(ui, theme, &response, fill);
+    let position = Align2::CENTER_CENTER.align_size_within_rect(text.size(), rect);
+    ui.painter().galley(position.min, text, text_color);
+    response
+}
+
+/// A square button with an icon. `name` is required: it is the tooltip, and screen
+/// readers say it. The tooltip also shows the keyboard shortcut if there is one.
+pub fn icon_button(
+    ui: &mut Ui,
+    theme: &Theme,
+    icon: Icon,
+    name: &str,
+    shortcut: Option<&str>,
+    selected: bool,
+) -> Response {
+    let (rect, response) = ui.allocate_exact_size(Vec2::splat(height::CONTROL), Sense::click());
+    let enabled = ui.is_enabled();
+    response.widget_info(|| WidgetInfo::selected(Role::Button, enabled, selected, name));
+
+    let (fill, icon_color) = if selected {
+        (theme.accent, theme.text_on_accent)
+    } else if response.is_pointer_button_down_on() {
+        (theme.border_subtle, theme.text_primary)
+    } else if response.hovered() {
+        (theme.surface_field, theme.text_primary)
+    } else {
+        (Color32::TRANSPARENT, theme.text_muted)
+    };
+    paint::control(ui, theme, &response, fill);
+    ui.painter().text(
+        rect.center(),
+        Align2::CENTER_CENTER,
+        char::from(icon),
+        fonts::icon_font(fonts::size::ICON),
+        icon_color,
+    );
+
+    response.on_hover_ui(|ui| {
+        ui.horizontal(|ui| {
+            ui.label(name);
+            if let Some(shortcut) = shortcut {
+                ui.weak(shortcut);
+            }
+        });
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::Screen;
+    use crate::tokens::DARK;
+    use egui::Key;
+
+    #[test]
+    fn works_with_the_keyboard() {
+        let mut screen = Screen::new();
+        let mut clicks = 0;
+        for key in [Key::Tab, Key::Space, Key::Enter] {
+            screen.press(key, |ui| {
+                if button(ui, &DARK, "Save", ButtonKind::Primary).clicked() {
+                    clicks += 1;
+                }
+            });
+        }
+        assert_eq!(clicks, 2);
+    }
+
+    #[test]
+    fn disabled_buttons_ignore_clicks() {
+        let mut screen = Screen::new();
+        let mut clicked = false;
+        let mut rect = egui::Rect::NOTHING;
+        let mut show = |ui: &mut Ui| {
+            ui.disable();
+            let response = button(ui, &DARK, "Save", ButtonKind::Primary);
+            rect = response.rect;
+            clicked |= response.clicked();
+        };
+        screen.frame(vec![], &mut show);
+        screen.click(egui::pos2(20.0, 20.0), &mut show);
+        assert!(rect.contains(egui::pos2(20.0, 20.0)), "{rect:?}");
+        assert!(!clicked);
+    }
+}
