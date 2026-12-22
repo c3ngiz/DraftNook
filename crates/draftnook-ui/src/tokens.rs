@@ -12,7 +12,7 @@ mod primitive {
     pub const GRAPHITE_800: Color32 = Color32::from_rgb(0x24, 0x23, 0x21);
     pub const GRAPHITE_700: Color32 = Color32::from_rgb(0x30, 0x2E, 0x2B);
     pub const GRAPHITE_600: Color32 = Color32::from_rgb(0x39, 0x36, 0x32);
-    pub const GRAPHITE_400: Color32 = Color32::from_rgb(0x7A, 0x76, 0x6F);
+    pub const GRAPHITE_400: Color32 = Color32::from_rgb(0x7E, 0x7A, 0x73);
     pub const SAND_400: Color32 = Color32::from_rgb(0xA8, 0xA4, 0x9C);
     pub const SAND_200: Color32 = Color32::from_rgb(0xE4, 0xE2, 0xDD);
     pub const SAND_50: Color32 = Color32::from_rgb(0xF2, 0xF0, 0xEC);
@@ -144,6 +144,7 @@ mod tests {
     fn outlines_are_visible() {
         let pairs = [
             ("control", DARK.border_strong, DARK.surface_panel),
+            ("control on field", DARK.border_strong, DARK.surface_field),
             ("focus", DARK.accent, DARK.surface_panel),
             ("selection", DARK.canvas_selection, DARK.canvas_background),
             ("component", DARK.canvas_component, DARK.canvas_background),
