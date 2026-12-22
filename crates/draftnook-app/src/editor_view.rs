@@ -1,5 +1,7 @@
 //! The design editor (S-2): rail, left panel, inspector, and the canvas with its toolbar.
 
+mod files;
+
 use draftnook_doc::kurbo::{Point, Size, Vec2};
 use draftnook_doc::{Document, NodeId};
 use draftnook_editor::{Command, Editor, Modifiers, Tool};
@@ -18,6 +20,7 @@ use crate::frame_names::{self, FrameName};
 use crate::layer_tree::LayerTree;
 use crate::page_list::PageList;
 use crate::{overlay, shortcuts};
+use files::{CurrentFile, Next};
 
 const RAIL_WIDTH: f32 = 56.0;
 const PANEL_WIDTH: f32 = 240.0;
@@ -44,6 +47,15 @@ pub struct EditorApp {
     theme: Theme,
     canvas: Canvas,
     editor: Editor,
+    file: CurrentFile,
+    /// A command for a file that waits for the end of the frame.
+    file_command: Option<Command>,
+    /// Set while the app asks what to do with unsaved changes.
+    question: Option<Next>,
+    message: Option<String>,
+    /// The title that the window has now.
+    title: String,
+    quitting: bool,
     show_left_panel: bool,
     page_list: PageList,
     layer_tree: LayerTree,
@@ -64,6 +76,12 @@ impl EditorApp {
             theme,
             canvas: Canvas::new(ctx),
             editor: Editor::new(document),
+            file: CurrentFile::default(),
+            file_command: None,
+            question: None,
+            message: None,
+            title: String::new(),
+            quitting: false,
             show_left_panel: true,
             page_list: PageList::default(),
             layer_tree: LayerTree::default(),
@@ -73,11 +91,15 @@ impl EditorApp {
     }
 
     fn run(&mut self, command: Command) {
-        if command == Command::Rename {
-            self.show_left_panel = true;
-            self.layer_tree.rename_selected(&self.editor);
-        } else {
-            self.editor.run(command);
+        match command {
+            Command::Rename => {
+                self.show_left_panel = true;
+                self.layer_tree.rename_selected(&self.editor);
+            }
+            Command::NewFile | Command::OpenFile | Command::Save | Command::SaveAs => {
+                self.file_command = Some(command);
+            }
+            _ => self.editor.run(command),
         }
     }
 
@@ -90,16 +112,26 @@ impl EditorApp {
         });
     }
 
+    fn file_menu(&mut self, ui: &mut Ui) {
+        let items = [
+            Command::NewFile,
+            Command::OpenFile,
+            Command::Save,
+            Command::SaveAs,
+        ];
+        let items = items.map(menu_item);
+        if let Some(command) = menu_button(ui, &self.theme, "File", &self.file.name(), &items) {
+            self.run(command);
+        }
+    }
+
     fn canvas(&mut self, ui: &mut Ui) {
         let area = ui.max_rect();
         let size = Size::new(area.width().into(), area.height().into());
         self.editor.set_canvas_size(size);
-        for command in shortcuts::pressed(ui) {
-            self.run(command);
-        }
-        let distance = shortcuts::nudge(ui);
-        if distance != Vec2::ZERO {
-            self.editor.nudge(distance);
+        // A dialog blocks the mouse by itself, but not the keys.
+        if self.question.is_none() {
+            self.read_keys(ui);
         }
         let names = frame_names::layout(ui, &self.theme, &self.editor);
         self.read_pointer(ui, &names);
@@ -114,6 +146,16 @@ impl EditorApp {
         }
 
         self.toolbar(ui);
+    }
+
+    fn read_keys(&mut self, ui: &Ui) {
+        for command in shortcuts::pressed(ui) {
+            self.run(command);
+        }
+        let distance = shortcuts::nudge(ui);
+        if distance != Vec2::ZERO {
+            self.editor.nudge(distance);
+        }
     }
 
     fn rename_on_canvas(&mut self, ui: &mut Ui, names: &[FrameName]) {
@@ -342,7 +384,7 @@ fn resize_cursor(direction: Vec2) -> CursorIcon {
 impl eframe::App for EditorApp {
     // The order matters: each panel takes its part of the space that is left, and the
     // canvas gets the rest.
-    fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut Ui, frame: &mut eframe::Frame) {
         let panel = Frame::new()
             .fill(self.theme.surface_panel)
             .inner_margin(Margin::same(space::S as i8));
@@ -358,6 +400,8 @@ impl eframe::App for EditorApp {
                 .size_range(PANEL_WIDTHS)
                 .frame(panel)
                 .show(ui, |ui| {
+                    self.file_menu(ui);
+                    ui.separator();
                     self.page_list.show(ui, &self.theme, &mut self.editor);
                     ui.separator();
                     self.layer_tree.show(ui, &self.theme, &mut self.editor)
@@ -378,5 +422,6 @@ impl eframe::App for EditorApp {
         CentralPanel::no_frame()
             .frame(Frame::new().fill(background))
             .show(ui, |ui| self.canvas(ui));
+        self.handle_files(ui.ctx(), frame);
     }
 }
