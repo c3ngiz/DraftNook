@@ -1,6 +1,7 @@
 //! The interface design system: tokens, icons and widgets.
 
 mod button;
+mod check;
 mod choice;
 mod dropdown;
 mod expression;
@@ -14,7 +15,8 @@ mod text_field;
 pub mod tokens;
 
 pub use button::{ButtonKind, button, icon_button};
-pub use choice::segmented_control;
+pub use check::{checkbox, toggle};
+pub use choice::{segmented_control, tabs};
 pub use dropdown::dropdown;
 pub use expression::{ExpressionError, evaluate};
 pub use fonts::{Icon, icon};

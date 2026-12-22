@@ -1,6 +1,6 @@
 //! One choice from a few options that are all visible.
 
-use egui::{Color32, Margin, Response, Role, Sense, Ui, WidgetInfo, vec2};
+use egui::{Color32, Margin, Response, Role, Sense, Stroke, Ui, WidgetInfo, vec2};
 
 use crate::fonts;
 use crate::paint;
@@ -23,6 +23,45 @@ pub fn segmented_control<T: PartialEq + Copy>(
             })
         })
         .inner
+}
+
+/// Switches between the parts of a panel. Returns whether the value changed.
+pub fn tabs<T: PartialEq + Copy>(
+    ui: &mut Ui,
+    theme: &Theme,
+    value: &mut T,
+    options: &[(T, &str)],
+) -> bool {
+    choose(ui, value, options, |ui, label, selected| {
+        tab(ui, theme, label, selected)
+    })
+}
+
+fn tab(ui: &mut Ui, theme: &Theme, label: &str, selected: bool) -> Response {
+    let font = fonts::semibold(fonts::size::BODY);
+    let color = if selected {
+        theme.text_primary
+    } else {
+        theme.text_muted
+    };
+    let text = ui.painter().layout_no_wrap(label.to_owned(), font, color);
+    let size = vec2(text.size().x + 2.0 * space::S, height::CONTROL);
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+    let color = if response.hovered() {
+        theme.text_primary
+    } else {
+        color
+    };
+    let position = rect.center() - text.size() / 2.0;
+    ui.painter()
+        .galley_with_override_text_color(position, text, color);
+    if selected {
+        let line = Stroke::new(2.0, theme.accent);
+        ui.painter()
+            .hline(rect.x_range().shrink(space::S), rect.bottom() - 1.0, line);
+    }
+    paint::focus_ring(ui, theme, rect, response.has_focus());
+    response
 }
 
 fn segment(ui: &mut Ui, theme: &Theme, label: &str, selected: bool) -> Response {
@@ -85,22 +124,24 @@ mod tests {
 
     #[test]
     fn reports_only_real_changes() {
-        let mut value = 'a';
-        let mut changes = 0;
-        let mut show = |ui: &mut Ui| {
-            let options = [('a', "Left"), ('b', "Right")];
-            changes += u32::from(segmented_control(ui, &DARK, &mut value, &options));
-        };
-        let mut screen = Screen::new();
-        for key in [
-            Key::Tab,
-            Key::Space,
-            Key::ArrowRight,
-            Key::Space,
-            Key::Space,
-        ] {
-            screen.press(key, &mut show);
+        for control in [segmented_control::<char>, tabs::<char>] {
+            let mut value = 'a';
+            let mut changes = 0;
+            let mut show = |ui: &mut Ui| {
+                let options = [('a', "Left"), ('b', "Right")];
+                changes += u32::from(control(ui, &DARK, &mut value, &options));
+            };
+            let mut screen = Screen::new();
+            for key in [
+                Key::Tab,
+                Key::Space,
+                Key::ArrowRight,
+                Key::Space,
+                Key::Space,
+            ] {
+                screen.press(key, &mut show);
+            }
+            assert_eq!((value, changes), ('b', 1));
         }
-        assert_eq!((value, changes), ('b', 1));
     }
 }

@@ -4,8 +4,8 @@
 
 use draftnook_ui::tokens::space;
 use draftnook_ui::{
-    ButtonKind, Icon, NumberResult, Theme, button, dropdown, fonts, icon_button, number_field,
-    segmented_control, text_field,
+    ButtonKind, Icon, NumberResult, Theme, button, checkbox, dropdown, fonts, icon_button,
+    number_field, segmented_control, tabs, text_field, toggle,
 };
 use eframe::egui::{self, RichText, ScrollArea, Ui};
 
@@ -34,6 +34,8 @@ pub struct GalleryApp {
     commits: u32,
     blend: Blend,
     align: Align,
+    checked: Option<bool>,
+    enabled: Option<bool>,
 }
 
 impl GalleryApp {
@@ -47,6 +49,8 @@ impl GalleryApp {
             commits: 0,
             blend: Blend::Normal,
             align: Align::Left,
+            checked: Some(true),
+            enabled: Some(true),
         }
     }
 
@@ -150,6 +154,34 @@ impl GalleryApp {
             segmented_control(ui, &self.theme, &mut self.align, &aligns);
         });
     }
+
+    fn checks(&mut self, ui: &mut Ui) {
+        ui.horizontal(|ui| {
+            checkbox(ui, &self.theme, "Clip content", &mut self.checked);
+            checkbox(ui, &self.theme, "Off", &mut Some(false));
+            checkbox(ui, &self.theme, "Mixed", &mut None);
+            ui.add_enabled_ui(false, |ui| {
+                checkbox(ui, &self.theme, "Disabled", &mut Some(true));
+            });
+        });
+        ui.horizontal(|ui| {
+            toggle(ui, &self.theme, "Snapping", &mut self.enabled);
+            toggle(ui, &self.theme, "Off", &mut Some(false));
+            toggle(ui, &self.theme, "Mixed", &mut None);
+            ui.add_enabled_ui(false, |ui| {
+                toggle(ui, &self.theme, "Disabled", &mut Some(true));
+            });
+        });
+    }
+
+    fn tabs(&mut self, ui: &mut Ui) {
+        let aligns = [
+            (Align::Left, "Left"),
+            (Align::Center, "Center"),
+            (Align::Right, "Right"),
+        ];
+        tabs(ui, &self.theme, &mut self.align, &aligns);
+    }
 }
 
 impl eframe::App for GalleryApp {
@@ -166,6 +198,8 @@ impl eframe::App for GalleryApp {
                 section(ui, "Text field", |ui| self.text_fields(ui));
                 section(ui, "Number field", |ui| self.number_fields(ui));
                 section(ui, "Dropdown and segmented control", |ui| self.choices(ui));
+                section(ui, "Checkbox and toggle", |ui| self.checks(ui));
+                section(ui, "Tabs", |ui| self.tabs(ui));
             });
         });
     }
