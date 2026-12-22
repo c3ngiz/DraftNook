@@ -9,7 +9,7 @@
 use std::path::Path;
 
 use draftnook_doc::kurbo::{Affine, Rect};
-use draftnook_doc::{Color, Document, Fill, Node, NodeKind, Parent};
+use draftnook_doc::{Color, Document, Fill, LineEnd, Node, NodeKind, Parent, Stroke};
 use draftnook_render::{Pixmap, render};
 
 /// Processors can round differently. Nobody sees a difference of 2 out of 255.
@@ -101,6 +101,29 @@ fn ellipses() {
         document.add_node(node).unwrap();
     }
     compare("ellipses", &document, Affine::IDENTITY);
+}
+
+#[test]
+fn lines_and_arrows() {
+    let mut document = Document::new();
+    let page = document.add_page("Page 1");
+    let (plain, arrow) = (LineEnd::Plain, LineEnd::Arrow);
+    for (y, rotation, width, start, end) in [
+        (15.0, 0.0, 1.0, plain, plain),
+        (30.0, 0.0, 2.0, plain, arrow),
+        (65.0, -20.0, 3.0, arrow, arrow),
+    ] {
+        let rect = Rect::new(15.0, y, 105.0, y);
+        let kind = NodeKind::Line { start, end };
+        let mut line = Node::new(Parent::Page(page), "Line", rect, kind);
+        line.transform.rotation = rotation;
+        line.strokes = vec![Stroke {
+            fill: Fill::solid(Color::hex(0x7C3AED)),
+            width,
+        }];
+        document.add_node(line).unwrap();
+    }
+    compare("lines", &document, Affine::IDENTITY);
 }
 
 fn compare(name: &str, document: &Document, view: Affine) {

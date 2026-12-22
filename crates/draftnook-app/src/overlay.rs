@@ -39,7 +39,8 @@ fn outline(ui: &Ui, theme: &Theme, editor: &Editor, item: &SceneItem, width: f32
 fn handles(ui: &Ui, theme: &Theme, editor: &Editor, item: &SceneItem) {
     let steps = [0.0, 0.5, 1.0];
     for (x, y) in steps.into_iter().flat_map(|x| steps.map(|y| (x, y))) {
-        if (x, y) == (0.5, 0.5) {
+        let is_end = y == 0.0 && x != 0.5;
+        if (x, y) == (0.5, 0.5) || (editor.is_line(item.node) && !is_end) {
             continue;
         }
         let place = Point::new(x * item.size.width, y * item.size.height);
@@ -55,7 +56,10 @@ fn handles(ui: &Ui, theme: &Theme, editor: &Editor, item: &SceneItem) {
 }
 
 fn size_label(ui: &Ui, theme: &Theme, editor: &Editor, item: &SceneItem) {
-    let text = format!("{} × {}", number(item.size.width), number(item.size.height));
+    let mut text = number(item.size.width);
+    if !editor.is_line(item.node) {
+        text = format!("{text} × {}", number(item.size.height));
+    }
     let font = fonts::semibold(fonts::size::LABEL);
     let text = ui.painter().layout_no_wrap(text, font, theme.text_primary);
     let bounds = item.bounds();
