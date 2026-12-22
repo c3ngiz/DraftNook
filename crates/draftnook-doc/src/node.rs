@@ -20,16 +20,31 @@ pub struct Node {
 }
 
 impl Node {
-    pub fn rectangle(parent: Parent, name: impl Into<String>, rect: Rect, color: Color) -> Self {
+    pub fn new(parent: Parent, name: impl Into<String>, rect: Rect, kind: NodeKind) -> Self {
         Self {
             name: name.into(),
             parent,
             children: vec![],
             transform: Transform::at(rect.origin()),
             size: rect.size(),
-            fills: vec![Fill::Solid(color)],
+            fills: vec![],
             corner_radii: [0.0; 4],
-            kind: NodeKind::Rectangle,
+            kind,
+        }
+    }
+
+    pub fn rectangle(parent: Parent, name: impl Into<String>, rect: Rect, color: Color) -> Self {
+        Self {
+            fills: vec![Fill::Solid(color)],
+            ..Self::new(parent, name, rect, NodeKind::Rectangle)
+        }
+    }
+
+    /// A white frame that hides what sticks out of it.
+    pub fn frame(parent: Parent, name: impl Into<String>, rect: Rect) -> Self {
+        Self {
+            fills: vec![Fill::Solid(Color::hex(0xFFFFFF))],
+            ..Self::new(parent, name, rect, NodeKind::Frame { clip: true })
         }
     }
 }
@@ -43,6 +58,10 @@ pub enum Parent {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NodeKind {
+    /// Holds other layers. With `clip`, everything outside its shape is hidden.
+    Frame {
+        clip: bool,
+    },
     Rectangle,
 }
 
