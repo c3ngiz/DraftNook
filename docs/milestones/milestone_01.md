@@ -1,6 +1,6 @@
 # Milestone 1: the interface shell
 
-**Status:** planned  
+**Status:** built, waiting for review  
 **Branch:** `m01-interface-shell`  
 **Based on:** [MVP.md](../../MVP.md), section 9, M1  
 **Features:** S-2, S-13  
@@ -206,9 +206,28 @@ Every commit message follows MVP.md section 8 with What, Why, Rust, Read and Try
 - A test window displayed Lucide icons from the crate's font.
 - The Inter 4.1 release exists. Its download is 33 MB, of which we keep only the variable font.
 
-Not tested: whether egui shows the Inter weights 400 and 600 well from the variable font. If not, use the two static files from the same download.
-
 Code and names in this plan are a design, not finished code. Compare them with the real code of the milestones before it when you start.
+
+## Result
+
+- All checks passed before every commit, and both windows opened and closed without an error. There are 24 tests, and they press keys and click without a window.
+- Inter's weights 400 and 600 both work from the one variable font file.
+- With the keyboard, 27 controls of the gallery can be reached, each with a visible focus ring.
+- At the smallest window size, with both panels at their widest, the canvas is still 264 wide.
+- The release build works. The program is 17 MB.
+
+What differs from the plan:
+
+| Change | Reason |
+|---|---|
+| Text field, number field and dropdown need a name | Screen readers would otherwise say only "text field" |
+| Checkbox, toggle, dropdown and segmented control take an `Option` | `None` means mixed, so the type covers it. This became an extra commit |
+| `border.strong` is `#7E7A73` and `accent.hover` is new | The old border was just below 3:1 on a field, and buttons need a hover color |
+| "File" shows or hides the left panel | A button without a function is not allowed |
+| An extra commit scrolls to the focused control | egui does not, so the focus could move out of view |
+| Six commits have more than 200 lines of Rust | Each is one or two widgets with their tests. Splitting them would separate code from its test |
+
+Not done: text and number fields cannot show "Mixed" yet. That comes with editing several layers in M6. No screen reader was tried, only the names and roles are set.
 
 ## Risks
 
@@ -219,10 +238,10 @@ Code and names in this plan are a design, not finished code. Compare them with t
 
 ## Done when
 
-- [ ] All 10 commits exist, and the app runs at each one
-- [ ] Every widget works with mouse and keyboard and has a visible focus ring
-- [ ] No file outside `tokens.rs` contains a raw color value
-- [ ] MVP.md section 11 is fulfilled: old files open, gallery and command list are up to date, MVP.md matches the result
+- [x] All 10 commits exist, plus two extra ones, and the app runs at each one
+- [x] Every widget works with mouse and keyboard and has a visible focus ring
+- [x] No file outside `tokens.rs` contains a raw color value
+- [x] MVP.md section 11 is fulfilled as far as it applies: the gallery is complete and MVP.md matches the result. There are no files or commands yet
 - [ ] You have read the commits, tried the app and agreed to merge
 - [ ] `m01-interface-shell` is merged into `main` with `git merge --no-ff`
 
