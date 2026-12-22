@@ -3,7 +3,7 @@
 // Release builds open without an extra console window. Debug builds keep it for messages.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use draftnook_ui::tokens;
+use draftnook_ui::{Icon, fonts, icon, tokens};
 use eframe::egui;
 
 fn main() -> eframe::Result {
@@ -28,6 +28,14 @@ struct DraftNookApp;
 
 impl eframe::App for DraftNookApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
-        egui::CentralPanel::default().show(ui, |_ui| {});
+        egui::CentralPanel::default().show(ui, |ui| {
+            ui.heading("DraftNook");
+            ui.horizontal(|ui| {
+                for symbol in [Icon::Frame, Icon::Square, Icon::Type] {
+                    ui.label(icon(symbol, fonts::size::ICON));
+                }
+                ui.label("Größe ändern");
+            });
+        });
     }
 }
