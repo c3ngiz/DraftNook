@@ -13,10 +13,12 @@ path = "src/main.rs"
 [dependencies]
 draftnook-doc.workspace = true
 draftnook-editor.workspace = true
+draftnook-file.workspace = true
 draftnook-render.workspace = true
 draftnook-scene.workspace = true
 draftnook-ui.workspace = true
 eframe.workspace = true
+rfd.workspace = true
 
 [lints]
 workspace = true

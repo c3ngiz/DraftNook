@@ -13,7 +13,9 @@ mod page_list;
 mod renderer;
 mod shortcuts;
 
-use draftnook_doc::sample;
+use std::path::PathBuf;
+
+use draftnook_doc::{Document, sample};
 use draftnook_ui::tokens;
 use eframe::egui;
 
@@ -23,8 +25,12 @@ use gallery::GalleryApp;
 fn main() -> eframe::Result {
     let has_flag = |flag: &str| std::env::args().any(|argument| argument == flag);
     let show_gallery = has_flag("--gallery");
-    // There is nothing to open yet, so the app starts with made-up content.
-    let layers = if has_flag("--many-layers") { 1000 } else { 60 };
+    let many_layers = has_flag("--many-layers");
+    // Not as text, because the name of a file can contain characters that are not valid.
+    let path = std::env::args_os()
+        .skip(1)
+        .map(PathBuf::from)
+        .find(|path| !path.as_os_str().as_encoded_bytes().starts_with(b"--"));
     let title = if show_gallery {
         "DraftNook widget gallery"
     } else {
@@ -47,7 +53,16 @@ fn main() -> eframe::Result {
             Ok(if show_gallery {
                 Box::new(GalleryApp::new(tokens::DARK))
             } else {
-                Box::new(EditorApp::new(ctx, tokens::DARK, sample::cards(layers)))
+                let document = if many_layers {
+                    sample::cards(1000)
+                } else {
+                    Document::new()
+                };
+                let mut app = EditorApp::new(ctx, tokens::DARK, document);
+                if let Some(path) = path {
+                    app.open(path);
+                }
+                Box::new(app)
             })
         }),
     )

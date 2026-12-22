@@ -32,6 +32,7 @@ pub fn menu_button<T: Copy>(
         .size()
         .x;
     let width = space::S + text_width + space::XS + fonts::size::ICON + space::S;
+    let width = width.min(ui.available_width());
     let (rect, response) = ui.allocate_exact_size(vec2(width, height::CONTROL), Sense::click());
     let enabled = ui.is_enabled();
     response.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, format!("{name}: {label}")));

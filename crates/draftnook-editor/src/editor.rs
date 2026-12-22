@@ -50,6 +50,11 @@ impl Editor {
         &self.document
     }
 
+    /// See `History::position`.
+    pub fn position(&self) -> u64 {
+        self.history.position()
+    }
+
     pub fn page(&self) -> PageId {
         self.page
     }
