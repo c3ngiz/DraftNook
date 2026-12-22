@@ -13,8 +13,14 @@ publish = false
 [workspace.dependencies]
 eframe = "0.38"
 egui = "0.38"
+kurbo = "0.13"
+tiny-skia = "0.12"
 lucide-icons = "1.95"
 
+draftnook-doc = { path = "crates/draftnook-doc" }
+draftnook-editor = { path = "crates/draftnook-editor" }
+draftnook-render = { path = "crates/draftnook-render" }
+draftnook-scene = { path = "crates/draftnook-scene" }
 draftnook-ui = { path = "crates/draftnook-ui" }
 
 [workspace.lints.rust]

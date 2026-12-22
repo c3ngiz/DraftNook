@@ -1,0 +1,89 @@
+//! Compares small pictures with saved ones in `tests/reference/`.
+//!
+//! After an intended change, write new ones and look at them before committing:
+//! `$env:UPDATE_REFERENCE=1; cargo test -p draftnook-render; $env:UPDATE_REFERENCE=$null`
+
+// Clippy only knows that functions marked #[test] are tests, not their helpers.
+#![allow(clippy::unwrap_used)]
+
+use std::path::Path;
+
+use draftnook_doc::kurbo::{Affine, Rect};
+use draftnook_doc::{Color, Document, Node, Parent};
+use draftnook_render::{Pixmap, render};
+
+/// Processors can round differently. Nobody sees a difference of 2 out of 255.
+const TOLERANCE: u8 = 2;
+
+#[test]
+fn overlapping_transparent_rectangles() {
+    let mut document = Document::new();
+    let page = document.add_page("Page 1");
+    for (rect, color) in [
+        (Rect::new(10.0, 10.0, 80.0, 60.0), 0xF2A33A),
+        (Rect::new(40.0, 30.0, 110.0, 80.0), 0x7C3AED),
+    ] {
+        let color = Color::hex(color).with_alpha(0.5);
+        let node = Node::rectangle(Parent::Page(page), "Rectangle", rect, color);
+        document.add_node(node).unwrap();
+    }
+    compare("overlapping", &document, Affine::IDENTITY);
+}
+
+#[test]
+fn rotated_and_zoomed() {
+    let mut document = Document::new();
+    let page = document.add_page("Page 1");
+    let rect = Rect::new(10.0, 15.0, 50.0, 30.0);
+    let color = Color::hex(0x0F766E);
+    let mut node = Node::rectangle(Parent::Page(page), "Rectangle", rect, color);
+    node.transform.rotation = 30.0;
+    document.add_node(node).unwrap();
+    compare("rotated_and_zoomed", &document, Affine::scale(2.0));
+}
+
+fn compare(name: &str, document: &Document, view: Affine) {
+    let scene = draftnook_scene::build(document, document.pages()[0].id);
+    let actual = render(&scene, view, 120, 90).unwrap();
+    let reference = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/reference");
+    let reference = reference.join(format!("{name}.png"));
+    if std::env::var_os("UPDATE_REFERENCE").is_some() {
+        actual.save_png(&reference).unwrap();
+        return;
+    }
+
+    let expected = Pixmap::load_png(&reference).unwrap();
+    assert_eq!(
+        (actual.width(), actual.height()),
+        (expected.width(), expected.height())
+    );
+    let mut difference = actual.clone();
+    let mut different = 0;
+    let pixels = actual.data().chunks(4).zip(expected.data().chunks(4));
+    for ((actual, expected), result) in pixels.zip(difference.data_mut().chunks_mut(4)) {
+        let same = actual
+            .iter()
+            .zip(expected)
+            .all(|(a, b)| a.abs_diff(*b) <= TOLERANCE);
+        // Red where the pictures differ, black everywhere else.
+        result.copy_from_slice(if same {
+            &[0, 0, 0, 255]
+        } else {
+            &[255, 0, 0, 255]
+        });
+        different += usize::from(!same);
+    }
+    if different > 0 {
+        let folder = Path::new(env!("CARGO_TARGET_TMPDIR"));
+        let save = |pixmap: &Pixmap, kind| {
+            let path = folder.join(format!("{name}_{kind}.png"));
+            pixmap.save_png(path).unwrap();
+        };
+        save(&actual, "actual");
+        save(&difference, "difference");
+        panic!(
+            "{name}: {different} pixels differ, see {}",
+            folder.display()
+        );
+    }
+}
