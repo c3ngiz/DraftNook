@@ -12,7 +12,7 @@ You need Windows and [Rust](https://rustup.rs) 1.100 or newer.
 cargo run
 ```
 
-The first build takes about a minute and needs about 2 GB of disk space. `cargo clean` frees it again.
+The first build takes about a minute and needs about 2 GB of disk space, and more once you also make release builds. `cargo clean` frees it again.
 
 ## Work on it
 
