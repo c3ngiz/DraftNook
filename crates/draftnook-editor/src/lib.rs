@@ -3,6 +3,7 @@
 mod command;
 mod editor;
 mod gesture;
+mod pick;
 mod resize;
 mod view;
 

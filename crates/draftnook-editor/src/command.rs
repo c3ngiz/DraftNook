@@ -1,4 +1,4 @@
-use draftnook_doc::Op;
+use draftnook_doc::{NodeId, Op, Parent};
 
 use crate::{Editor, Tool};
 
@@ -8,6 +8,8 @@ pub enum Command {
     Undo,
     Redo,
     Delete,
+    SelectChildren,
+    SelectParent,
     ZoomActual,
     ZoomFit,
     ZoomSelection,
@@ -28,6 +30,8 @@ pub const COMMANDS: &[CommandInfo] = &[
     info(Command::Undo, "Undo", &["Ctrl+Z"]),
     info(Command::Redo, "Redo", &["Ctrl+Shift+Z", "Ctrl+Y"]),
     info(Command::Delete, "Delete", &["Delete", "Backspace"]),
+    info(Command::SelectChildren, "Select children", &["Enter"]),
+    info(Command::SelectParent, "Select parent", &["Shift+Enter"]),
     info(Command::ZoomActual, "Zoom to 100%", &["Ctrl+0"]),
     info(Command::ZoomFit, "Fit all", &["Shift+1"]),
     info(Command::ZoomSelection, "Zoom to selection", &["Shift+2"]),
@@ -66,6 +70,8 @@ impl Editor {
             | Command::MoveTool
             | Command::FrameTool
             | Command::RectangleTool => true,
+            Command::SelectChildren => !self.selected_children().is_empty(),
+            Command::SelectParent => !self.selected_parents().is_empty(),
             Command::Delete | Command::ZoomSelection => !self.selection.is_empty(),
         }
     }
@@ -89,6 +95,8 @@ impl Editor {
                 let ops = self.selection.iter().map(|id| Op::Remove { node: *id });
                 self.commit(ops.collect());
             }
+            Command::SelectChildren => self.selection = self.selected_children(),
+            Command::SelectParent => self.selection = self.selected_parents(),
             Command::ZoomActual => {
                 let center = self.canvas_size().to_rect().center();
                 self.view = self.view.zoom_at(center, 1.0 / self.view.zoom());
@@ -99,6 +107,30 @@ impl Editor {
             Command::FrameTool => self.tool = Tool::Frame,
             Command::RectangleTool => self.tool = Tool::Rectangle,
         }
+    }
+
+    fn selected_children(&self) -> Vec<NodeId> {
+        let nodes = self
+            .selection
+            .iter()
+            .filter_map(|id| self.document.node(*id));
+        nodes.flat_map(|node| node.children.clone()).collect()
+    }
+
+    fn selected_parents(&self) -> Vec<NodeId> {
+        let mut parents = vec![];
+        for node in self
+            .selection
+            .iter()
+            .filter_map(|id| self.document.node(*id))
+        {
+            if let Parent::Node(parent) = node.parent
+                && !parents.contains(&parent)
+            {
+                parents.push(parent);
+            }
+        }
+        parents
     }
 }
 

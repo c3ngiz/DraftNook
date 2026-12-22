@@ -10,7 +10,21 @@ pub fn pressed(ui: &Ui) -> Vec<Command> {
     if ui.ctx().text_edit_focused() {
         return vec![];
     }
-    ui.input(|input| input.events.iter().filter_map(command).collect())
+    // A focused button reacts to Enter itself.
+    let has_focus = ui.memory(|memory| memory.focused().is_some());
+    ui.input(|input| {
+        let events = input.events.iter().filter(|event| {
+            !(has_focus
+                && matches!(
+                    event,
+                    Event::Key {
+                        key: Key::Enter,
+                        ..
+                    }
+                ))
+        });
+        events.filter_map(command).collect()
+    })
 }
 
 fn command(event: &Event) -> Option<Command> {

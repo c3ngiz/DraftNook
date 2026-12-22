@@ -7,6 +7,7 @@ use draftnook_doc::{Color, Node, NodeId, NodeKind, Op, Parent, Prop, Subtree, Tr
 use draftnook_scene::Scene;
 
 use crate::Editor;
+use crate::pick::{PickMode, pick};
 use crate::resize::{Handle, resize};
 
 /// A shorter movement still counts as a click, in screen pixels.
@@ -28,6 +29,15 @@ pub enum Tool {
 pub struct Modifiers {
     pub shift: bool,
     pub alt: bool,
+    pub ctrl: bool,
+}
+
+impl Modifiers {
+    pub const NONE: Self = Self {
+        shift: false,
+        alt: false,
+        ctrl: false,
+    };
 }
 
 /// The state between pressing and releasing. The real document stays as it is until the
@@ -59,7 +69,12 @@ impl Editor {
         let action = match self.tool {
             Tool::Move if let Some((id, handle)) = handle => Action::Resize { id, handle },
             Tool::Move => {
-                let hit = self.scene().hit_test(self.view.to_page(now));
+                let mode = if modifiers.ctrl {
+                    PickMode::Deepest
+                } else {
+                    PickMode::Click
+                };
+                let hit = self.pick(now, mode);
                 self.selection = Vec::from_iter(hit);
                 if hit.is_none() {
                     return;
@@ -72,6 +87,18 @@ impl Editor {
             },
         };
         self.start(action, now, modifiers);
+    }
+
+    /// Selects one level deeper. The two clicks before have already selected something.
+    pub fn double_click(&mut self, screen: Point) {
+        if self.tool == Tool::Move && !self.is_dragging() {
+            self.selection = Vec::from_iter(self.pick(screen, PickMode::DoubleClick));
+        }
+    }
+
+    fn pick(&self, screen: Point, mode: PickMode) -> Option<NodeId> {
+        let path = self.scene().hit_path(self.view.to_page(screen), &[]);
+        pick(&self.document, &path, mode, &self.selection)
     }
 
     /// Selects this layer and starts to move it, no matter what lies in front of it.
@@ -320,10 +347,7 @@ mod tests {
     use crate::Command;
     use draftnook_doc::Document;
 
-    const NONE: Modifiers = Modifiers {
-        shift: false,
-        alt: false,
-    };
+    const NONE: Modifiers = Modifiers::NONE;
     const SHIFT: Modifiers = Modifiers {
         shift: true,
         ..NONE
@@ -373,6 +397,7 @@ mod tests {
         let both = Modifiers {
             shift: true,
             alt: true,
+            ..NONE
         };
         for (modifiers, expected) in [
             (SHIFT, Rect::new(70.0, 100.0, 100.0, 130.0)),
