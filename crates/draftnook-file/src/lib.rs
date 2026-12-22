@@ -22,6 +22,9 @@ const FORMAT_VERSION: u32 = UPGRADES.len() as u32 + 1;
 /// at version 1. They work on JSON, because the structs only know the newest version.
 const UPGRADES: &[fn(&mut Value)] = &[];
 
+/// A normal file is far below this. It stops a small file that unpacks to something huge.
+const MAX_ENTRY_BYTES: u64 = 200_000_000;
+
 const MANIFEST: &str = "manifest.json";
 const DOCUMENT: &str = "document.json";
 
@@ -62,19 +65,33 @@ pub fn read(source: impl Read + Seek) -> Result<Document, FileError> {
     if manifest.format_version > FORMAT_VERSION {
         return Err(FileError::TooNew);
     }
-    let mut json: Value = serde_json::from_slice(&read_entry(&mut zip, DOCUMENT)?)?;
-    let first = manifest.format_version.saturating_sub(1) as usize;
-    for upgrade in UPGRADES.iter().skip(first) {
+    let json = read_entry(&mut zip, DOCUMENT)?;
+    let document = parse(&json, manifest.format_version)?;
+    document.validate()?;
+    Ok(document)
+}
+
+fn parse(json: &[u8], version: u32) -> Result<Document, FileError> {
+    if version == FORMAT_VERSION {
+        return Ok(serde_json::from_slice(json)?);
+    }
+    let mut json: Value = serde_json::from_slice(json)?;
+    for upgrade in UPGRADES.iter().skip(version.saturating_sub(1) as usize) {
         upgrade(&mut json);
     }
     Ok(serde_json::from_value(json)?)
 }
 
 /// Entries are only found by names that we know, and are never written to the disk. So
-/// a manipulated path inside the archive has no effect.
+/// a manipulated path inside the archive has no effect. The limit counts what really
+/// comes out, because the size that the archive states can be a lie.
 fn read_entry(zip: &mut ZipArchive<impl Read + Seek>, name: &str) -> Result<Vec<u8>, FileError> {
     let mut content = vec![];
-    zip.by_name(name)?.read_to_end(&mut content)?;
+    let mut entry = zip.by_name(name)?.take(MAX_ENTRY_BYTES + 1);
+    entry.read_to_end(&mut content)?;
+    if content.len() as u64 > MAX_ENTRY_BYTES {
+        return Err(FileError::Damaged("it is too large".to_owned()));
+    }
     Ok(content)
 }
 

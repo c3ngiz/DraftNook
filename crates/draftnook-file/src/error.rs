@@ -1,5 +1,6 @@
 use std::{fmt, io};
 
+use draftnook_doc::OpError;
 use zip::result::ZipError;
 
 #[derive(Debug)]
@@ -50,6 +51,12 @@ impl From<ZipError> for FileError {
 
 impl From<serde_json::Error> for FileError {
     fn from(error: serde_json::Error) -> Self {
+        Self::Damaged(error.to_string())
+    }
+}
+
+impl From<OpError> for FileError {
+    fn from(error: OpError) -> Self {
         Self::Damaged(error.to_string())
     }
 }
