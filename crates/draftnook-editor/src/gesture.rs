@@ -7,9 +7,12 @@ use draftnook_doc::{Color, Node, NodeId, Op, Parent, Prop, Subtree, Transform};
 use draftnook_scene::Scene;
 
 use crate::Editor;
+use crate::resize::{Handle, resize};
 
 /// A shorter movement still counts as a click, in screen pixels.
 const DRAG_DISTANCE: f64 = 3.0;
+/// How close the pointer must be to an edge to resize, in screen pixels.
+const HANDLE_REACH: f64 = 6.0;
 /// A click with a drawing tool creates a layer of this size.
 const CLICK_SIZE: Size = Size::new(100.0, 100.0);
 
@@ -45,12 +48,15 @@ pub(crate) struct Gesture {
 enum Action {
     Draw { id: NodeId },
     Move,
+    Resize { id: NodeId, handle: Handle },
 }
 
 impl Editor {
     /// All points count from the top left corner of the canvas.
     pub fn pointer_down(&mut self, now: Point, modifiers: Modifiers) {
+        let handle = self.handle_at(now);
         let action = match self.tool {
+            Tool::Move if let Some((id, handle)) = handle => Action::Resize { id, handle },
             Tool::Move => {
                 let hit = self.scene().hit_test(self.view.to_page(now));
                 self.selection = Vec::from_iter(hit);
@@ -102,7 +108,7 @@ impl Editor {
                 self.selection = vec![id];
                 self.tool = Tool::Move;
             }
-            Action::Move => {}
+            Action::Move | Action::Resize { .. } => {}
         }
     }
 
@@ -129,7 +135,7 @@ impl Editor {
         };
         match gesture.action {
             Action::Draw { id } => self.draw(gesture, id),
-            Action::Move if !gesture.moved => vec![],
+            _ if !gesture.moved => vec![],
             Action::Move => {
                 let start = self.view.to_page(gesture.start);
                 let distance = (self.view.to_page(gesture.now) - start).round();
@@ -142,7 +148,41 @@ impl Editor {
                 };
                 self.move_selection(&gesture.before, distance)
             }
+            Action::Resize { id, handle } => self.resize(gesture, id, handle).unwrap_or_default(),
         }
+    }
+
+    fn handle_at(&self, screen: Point) -> Option<(NodeId, Handle)> {
+        // Several selected layers get handles together with multi-selection.
+        let [id] = self.selection[..] else {
+            return None;
+        };
+        let item = self.scene().item(id)?;
+        let point = item.transform.inverse() * self.view.to_page(screen);
+        let reach = HANDLE_REACH / self.view.zoom();
+        Some((id, Handle::at(point, item.size, reach)?))
+    }
+
+    /// The direction on the screen in which the pointer could resize the selection here.
+    pub fn resize_direction(&self, screen: Point) -> Option<Vec2> {
+        let (id, handle) = match &self.gesture {
+            None if self.tool == Tool::Move => self.handle_at(screen)?,
+            Some(gesture) if let Action::Resize { id, handle } = gesture.action => (id, handle),
+            _ => return None,
+        };
+        let transform = self.scene().item(id)?.transform;
+        let direction = Point::new(handle.x.into(), handle.y.into());
+        Some(transform * direction - transform * Point::ZERO)
+    }
+
+    fn resize(&self, gesture: &Gesture, id: NodeId, handle: Handle) -> Option<Vec<Op>> {
+        let to_layer = gesture.before.item(id)?.transform.inverse();
+        let start = self.view.to_page(gesture.start);
+        let distance = (self.view.to_page(gesture.now) - start).round();
+        let distance = to_layer * distance.to_point() - to_layer * Point::ZERO;
+        let (transform, size) = resize(self.document.node(id)?, handle, distance);
+        let set = |prop| Op::Set { node: id, prop };
+        Some(vec![set(Prop::Transform(transform)), set(Prop::Size(size))])
     }
 
     /// Moves the selection by a distance on the page, for example with the arrow keys.
@@ -350,6 +390,20 @@ mod tests {
         editor.nudge(Vec2::new(10.0, 0.0));
         let moved = bounds(&editor)[1].origin() - before.origin();
         assert!((moved - Vec2::new(10.0, 0.0)).hypot() < 1e-9, "{moved:?}");
+    }
+
+    #[test]
+    fn dragging_a_corner_resizes_in_one_step() {
+        let mut editor = one_layer(2.0);
+        editor.pointer_down((50.0, 50.0).into(), NONE);
+        editor.pointer_up();
+        assert!(editor.resize_direction((50.0, 50.0).into()).is_none());
+        let direction = editor.resize_direction((201.0, 199.0).into());
+        assert_eq!(direction, Some(Vec2::new(1.0, 1.0)));
+        drag(&mut editor, (201.0, 199.0), (241.0, 179.0), NONE);
+        assert_eq!(bounds(&editor), [Rect::new(0.0, 0.0, 120.0, 90.0)]);
+        editor.run(Command::Undo);
+        assert!(!editor.is_enabled(Command::Undo));
     }
 
     #[test]

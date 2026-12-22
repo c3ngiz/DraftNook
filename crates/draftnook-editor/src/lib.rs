@@ -3,6 +3,7 @@
 mod command;
 mod editor;
 mod gesture;
+mod resize;
 mod view;
 
 pub use command::{COMMANDS, Command, CommandInfo};
