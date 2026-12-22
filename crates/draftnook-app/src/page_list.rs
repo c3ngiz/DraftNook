@@ -1,0 +1,110 @@
+//! The pages of the document (CAN-6).
+
+use draftnook_doc::PageId;
+use draftnook_editor::Editor;
+use draftnook_ui::tokens::height;
+use draftnook_ui::{Icon, RowAction, Theme, TreeRow, icon_button, rename_field, tree_row};
+use eframe::egui::{Align, Layout, Stroke, Ui};
+
+#[derive(Default)]
+pub struct PageList {
+    renaming: Option<(PageId, String)>,
+    dragged: Option<PageId>,
+}
+
+impl PageList {
+    pub fn show(&mut self, ui: &mut Ui, theme: &Theme, editor: &mut Editor) {
+        ui.horizontal(|ui| {
+            ui.weak("Pages");
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if icon_button(ui, theme, Icon::Plus, "Add page", None, false).clicked() {
+                    editor.add_page();
+                }
+            });
+        });
+        ui.scope(|ui| {
+            ui.spacing_mut().item_spacing.y = 0.0;
+            let top = ui.cursor().top();
+            // A copy, because clicking a row can change the list.
+            let pages: Vec<_> = editor
+                .document()
+                .pages()
+                .iter()
+                .map(|page| page.id)
+                .collect();
+            for page in &pages {
+                self.row(ui, theme, editor, *page);
+            }
+            self.drop(ui, theme, editor, &pages, top);
+        });
+    }
+
+    fn row(&mut self, ui: &mut Ui, theme: &Theme, editor: &mut Editor, id: PageId) {
+        let Some(page) = editor.document().page(id) else {
+            return;
+        };
+        let action = |icon, name| RowAction {
+            icon,
+            name,
+            active: false,
+        };
+        let actions = [
+            action(Icon::Copy, "Duplicate page"),
+            action(Icon::Trash2, "Delete page"),
+        ];
+        // The last page cannot be deleted.
+        let count = if editor.document().pages().len() > 1 {
+            2
+        } else {
+            1
+        };
+        let content = TreeRow {
+            name: &page.name,
+            icon: Icon::File,
+            depth: 0,
+            open: None,
+            selected: editor.page() == id,
+            muted: false,
+            actions: &actions[..count],
+        };
+        let name = page.name.clone();
+        let result = ui.push_id(id, |ui| tree_row(ui, theme, &content)).inner;
+        if let Some((page, name)) = &mut self.renaming
+            && *page == id
+        {
+            if rename_field(ui, theme, "Page name", name, result.text)
+                && let Some((page, name)) = self.renaming.take()
+            {
+                editor.rename_page(page, &name);
+            }
+            return;
+        }
+        match result.action {
+            Some(0) => editor.duplicate_page(id),
+            Some(_) => editor.delete_page(id),
+            None if result.response.double_clicked() => self.renaming = Some((id, name)),
+            None if result.response.clicked() => editor.show_page(id),
+            None if result.response.drag_started() => self.dragged = Some(id),
+            None => {}
+        }
+    }
+
+    fn drop(&mut self, ui: &Ui, theme: &Theme, editor: &mut Editor, pages: &[PageId], top: f32) {
+        let (Some(page), Some(pointer)) = (self.dragged, ui.input(|i| i.pointer.latest_pos()))
+        else {
+            return;
+        };
+        let gap = ((pointer.y - top) / height::CONTROL).round();
+        let gap = gap.clamp(0.0, pages.len() as f32) as usize;
+        if ui.input(|input| input.pointer.primary_down()) {
+            let y = top + gap as f32 * height::CONTROL;
+            let stroke = Stroke::new(2.0, theme.accent);
+            ui.painter().hline(ui.max_rect().x_range(), y, stroke);
+            return;
+        }
+        self.dragged = None;
+        // Behind its old place, everything moves up by one.
+        let old = pages.iter().position(|other| *other == page).unwrap_or(0);
+        editor.move_page(page, gap - usize::from(gap > old));
+    }
+}

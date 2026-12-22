@@ -4,6 +4,7 @@ mod arrange;
 mod command;
 mod editor;
 mod gesture;
+mod pages;
 mod pick;
 mod resize;
 mod view;
