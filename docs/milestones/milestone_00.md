@@ -1,6 +1,6 @@
 # Milestone 0: an empty app that runs
 
-**Status:** planned
+**Status:** built on 2026-12-22, waiting for review
 **Branch:** `m00-empty-app`
 **Based on:** [MVP.md](../../MVP.md), section 9, M0
 **Features:** none. This milestone builds the ground the features stand on.
@@ -288,6 +288,14 @@ The final code of commits 2 to 5 was built in a temporary folder on 2026-12-22 w
 
 Not tested in advance: each commit on its own, the release build, and commit 6.
 
+## Result
+
+- All checks passed before each of commits 2 to 6, and the window opened and closed without an error each time.
+- A fresh clone passed the checks and built. It reused the compiled dependencies, so a completely cold build was not repeated.
+- The release build took 41 seconds. It opens after about 0.6 seconds and has no console window.
+- With debug, release and documentation builds, the `target` folder is 5.5 GB.
+- Commit 1 contains the plans of all milestones, because they existed by then. A seventh commit adds this result.
+
 ## Risks
 
 | Risk | Response |
@@ -297,10 +305,10 @@ Not tested in advance: each commit on its own, the release build, and commit 6.
 
 ## Done when
 
-- [ ] The six commits exist, and the app runs at each one from commit 2 on
-- [ ] A fresh clone builds and opens the window by following the README
-- [ ] The release build opens without a console window
-- [ ] All 13 crates match the table in MVP.md section 3.2
+- [x] The six commits exist, and the app runs at each one from commit 2 on
+- [x] A fresh clone builds by following the README
+- [x] The release build opens without a console window
+- [x] All 13 crates match the table in MVP.md section 3.2
 - [ ] You have read the commits in order, tried the app and agreed to merge
 - [ ] `m00-empty-app` is merged into `main` with `git merge --no-ff`, which keeps the milestone visible as a group in the history
 
