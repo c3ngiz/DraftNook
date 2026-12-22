@@ -1,9 +1,9 @@
 //! Draws a scene into pixels.
 
 use draftnook_doc::kurbo::{Affine, BezPath, PathEl, Point, Rect};
-use draftnook_doc::{Color, Fill};
-use draftnook_scene::Scene;
-use tiny_skia::{FillRule, Paint, Path, PathBuilder, Transform};
+use draftnook_doc::{Fill, Paint};
+use draftnook_scene::{Scene, SceneItem, Siblings};
+use tiny_skia::{FillRule, Mask, Path, PathBuilder, PixmapPaint, Transform};
 
 /// The picture type. Its colors are already multiplied by their alpha.
 pub use tiny_skia::Pixmap;
@@ -13,24 +13,93 @@ pub use tiny_skia::Pixmap;
 /// large for the memory.
 pub fn render(scene: &Scene, view: Affine, width: u32, height: u32) -> Option<Pixmap> {
     let mut pixmap = Pixmap::new(width, height)?;
-    let visible = Rect::new(0.0, 0.0, width.into(), height.into());
-    for item in &scene.items {
-        if !view.transform_rect_bbox(item.bounds()).overlaps(visible) {
+    draw(&mut pixmap, scene, scene.top_items(), view);
+    Some(pixmap)
+}
+
+/// `view` converts page coordinates into pixels of this picture.
+fn draw(pixmap: &mut Pixmap, scene: &Scene, items: Siblings, view: Affine) {
+    let visible = Rect::new(0.0, 0.0, pixmap.width().into(), pixmap.height().into());
+    for (index, item) in items {
+        let extent = view.transform_rect_bbox(item.extent);
+        if !extent.overlaps(visible) {
             continue;
         }
-        let Some(path) = outline(&item.path, view * item.transform) else {
-            continue;
-        };
-        for Fill::Solid(color) in &item.fills {
-            let Some(paint) = solid(*color) else {
-                continue;
-            };
-            // The corners are already in pixels, so there is nothing left to transform.
+        let path = outline(&item.path, view * item.transform);
+        if let Some(path) = &path {
+            // The points are already in pixels, so nothing is left to transform.
             let transform = Transform::identity();
-            pixmap.fill_path(&path, &paint, FillRule::Winding, transform, None);
+            for paint in item.fills.iter().filter_map(paint) {
+                pixmap.fill_path(path, &paint, FillRule::Winding, transform, None);
+            }
+            for stroke in &item.strokes {
+                if let Some(paint) = paint(&stroke.fill) {
+                    let width = stroke.width * view.determinant().abs().sqrt();
+                    let stroke = tiny_skia::Stroke {
+                        width: width as f32,
+                        ..Default::default()
+                    };
+                    pixmap.stroke_path(path, &paint, &stroke, transform, None);
+                }
+            }
+        }
+
+        let children = scene.children(index);
+        if !item.clip || !needs_clip(item, children.clone(), view, visible) {
+            draw(pixmap, scene, children, view);
+        } else if let Some(path) = path {
+            draw_clipped(
+                pixmap,
+                scene,
+                children,
+                view,
+                &path,
+                extent.intersect(visible),
+            );
         }
     }
-    Some(pixmap)
+}
+
+/// Clipping costs time, and usually nothing sticks out of the frame, or its edges are
+/// not visible.
+fn needs_clip(item: &SceneItem, children: Siblings, view: Affine, visible: Rect) -> bool {
+    let extents = children.map(|(_, child)| child.extent);
+    let Some(content) = extents.reduce(|all, child| all.union(child)) else {
+        return false;
+    };
+    let on_page = view.inverse().transform_rect_bbox(visible);
+    !item.surrounds(content.intersect(on_page))
+}
+
+/// Draws the content into a picture of its own, cuts away what is outside of the path,
+/// and puts the rest back. `area` is the part that can be visible at all, in pixels.
+fn draw_clipped(
+    pixmap: &mut Pixmap,
+    scene: &Scene,
+    items: Siblings,
+    view: Affine,
+    path: &Path,
+    area: Rect,
+) {
+    let area = area.expand();
+    let offset = area.origin().to_vec2();
+    let (width, height) = (area.width() as u32, area.height() as u32);
+    let (Some(mut layer), Some(mut mask)) = (Pixmap::new(width, height), Mask::new(width, height))
+    else {
+        return;
+    };
+    draw(&mut layer, scene, items, Affine::translate(-offset) * view);
+    let to_layer = Transform::from_translate(-offset.x as f32, -offset.y as f32);
+    mask.fill_path(path, FillRule::Winding, true, to_layer);
+    layer.apply_mask(&mask);
+    pixmap.draw_pixmap(
+        offset.x as i32,
+        offset.y as i32,
+        layer.as_ref(),
+        &PixmapPaint::default(),
+        Transform::identity(),
+        None,
+    );
 }
 
 /// kurbo calculates with f64 and tiny-skia with f32. Transforming first keeps layers
@@ -65,15 +134,20 @@ fn outline(shape: &BezPath, transform: Affine) -> Option<Path> {
     path.finish()
 }
 
-fn solid(color: Color) -> Option<Paint<'static>> {
+/// `None` for a fill that cannot be seen.
+fn paint(fill: &Fill) -> Option<tiny_skia::Paint<'static>> {
+    if !fill.visible || fill.opacity <= 0.0 {
+        return None;
+    }
+    let Paint::Solid(color) = &fill.paint;
     let part = |value: f32| value.clamp(0.0, 1.0);
     let color = tiny_skia::Color::from_rgba(
         part(color.red),
         part(color.green),
         part(color.blue),
-        part(color.alpha),
+        part(color.alpha * fill.opacity as f32),
     )?;
-    let mut paint = Paint::default();
+    let mut paint = tiny_skia::Paint::default();
     paint.set_color(color);
     Some(paint)
 }
@@ -81,7 +155,7 @@ fn solid(color: Color) -> Option<Paint<'static>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use draftnook_doc::{Document, Node, Parent};
+    use draftnook_doc::{Color, Document, Node, Parent};
 
     fn draw(rect: Rect, view: Affine) -> Pixmap {
         let mut document = Document::new();

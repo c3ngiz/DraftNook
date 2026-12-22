@@ -1,10 +1,11 @@
 use std::sync::Arc;
 
 use draftnook_doc::kurbo::{Rect, Size};
-use draftnook_doc::{Document, History, NodeId, Op, PageId};
+use draftnook_doc::{Document, History, NodeId, Op, PageId, Prop};
 use draftnook_scene::{Scene, SceneItem};
 
 use crate::gesture::{Gesture, Tool};
+use crate::pages::OtherPages;
 use crate::view::View;
 
 /// The single owner of everything that is being edited. The app shows it and passes
@@ -13,6 +14,7 @@ pub struct Editor {
     pub(crate) document: Document,
     pub(crate) history: History,
     pub(crate) page: PageId,
+    pub(crate) other_pages: OtherPages,
     /// The current state of the document, or during a gesture its preview.
     scene: Arc<Scene>,
     pub view: View,
@@ -32,6 +34,7 @@ impl Editor {
             document,
             history: History::default(),
             page,
+            other_pages: OtherPages::default(),
             scene: Arc::default(),
             view: View::default(),
             selection: vec![],
@@ -41,6 +44,32 @@ impl Editor {
         };
         editor.refresh();
         editor
+    }
+
+    pub fn document(&self) -> &Document {
+        &self.document
+    }
+
+    pub fn page(&self) -> PageId {
+        self.page
+    }
+
+    pub fn selection(&self) -> &[NodeId] {
+        &self.selection
+    }
+
+    pub fn select(&mut self, node: NodeId) {
+        self.selection = vec![node];
+    }
+
+    /// An empty name changes nothing.
+    pub fn rename(&mut self, node: NodeId, name: &str) {
+        let name = name.trim();
+        let old = self.document.node(node).map(|node| node.name.as_str());
+        if !name.is_empty() && old.is_some_and(|old| old != name) {
+            let prop = Prop::Name(name.to_owned());
+            self.commit(vec![Op::Set { node, prop }]);
+        }
     }
 
     pub fn scene(&self) -> &Arc<Scene> {
@@ -93,6 +122,7 @@ impl Editor {
 
     /// Everything that depends on the document is updated here.
     pub(crate) fn refresh(&mut self) {
+        self.leave_missing_page();
         self.scene = Arc::new(draftnook_scene::build(&self.document, self.page));
         // Undo, for example, can remove a selected layer.
         self.selection
@@ -106,10 +136,7 @@ mod tests {
     use crate::{Command, Modifiers};
     use draftnook_doc::sample;
 
-    const NONE: Modifiers = Modifiers {
-        shift: false,
-        alt: false,
-    };
+    const NONE: Modifiers = Modifiers::NONE;
 
     #[test]
     fn undo_and_redo_update_the_scene() {

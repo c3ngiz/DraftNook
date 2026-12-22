@@ -4,7 +4,7 @@ use std::mem;
 
 use kurbo::Size;
 
-use crate::{Document, Fill, Node, NodeId, Parent, Transform};
+use crate::{Color, Document, Fill, Node, NodeId, Page, PageId, Parent, Stroke, Transform};
 
 /// A change of the document. There is no other way to change one, so undo, saving and
 /// checks need to be right in one place only.
@@ -28,6 +28,29 @@ pub enum Op {
         node: NodeId,
         prop: Prop,
     },
+    /// The new page must be empty. Its layers are inserted afterwards.
+    InsertPage {
+        page: Page,
+        index: usize,
+    },
+    /// The page must be empty, and it cannot be the last one.
+    RemovePage {
+        page: PageId,
+    },
+    MovePage {
+        page: PageId,
+        index: usize,
+    },
+    SetPage {
+        page: PageId,
+        prop: PageProp,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum PageProp {
+    Name(String),
+    Background(Color),
 }
 
 /// A property with its new value.
@@ -37,7 +60,10 @@ pub enum Prop {
     Transform(Transform),
     Size(Size),
     Fills(Vec<Fill>),
+    Strokes(Vec<Stroke>),
     CornerRadii([f64; 4]),
+    Visible(bool),
+    Locked(bool),
 }
 
 /// A layer together with everything inside it.
@@ -60,6 +86,9 @@ impl Subtree {
 pub enum OpError {
     MissingNode,
     MissingParent,
+    MissingPage,
+    PageNotEmpty,
+    LastPage,
     IndexTooLarge,
     /// The ID is taken, or it was not reserved with `Document::reserve_id`.
     InvalidId,
@@ -75,6 +104,9 @@ impl fmt::Display for OpError {
         f.write_str(match self {
             Self::MissingNode => "the layer does not exist",
             Self::MissingParent => "the parent does not exist",
+            Self::MissingPage => "the page does not exist",
+            Self::PageNotEmpty => "the page still has layers",
+            Self::LastPage => "a document needs at least one page",
             Self::IndexTooLarge => "the position in the parent does not exist",
             Self::InvalidId => "the ID of a new layer is not usable",
             Self::BrokenSubtree => "the new layers do not fit together",
@@ -108,7 +140,53 @@ impl Document {
                 let old = prop.swap(target);
                 Ok(Op::Set { node, prop: old })
             }
+            Op::InsertPage { page, index } => {
+                if index > self.pages.len() {
+                    return Err(OpError::IndexTooLarge);
+                }
+                if !self.is_free_page_id(page.id) {
+                    return Err(OpError::InvalidId);
+                }
+                if !page.children.is_empty() {
+                    return Err(OpError::PageNotEmpty);
+                }
+                PageProp::Background(page.background).check()?;
+                let id = page.id;
+                self.pages.insert(index, page);
+                Ok(Op::RemovePage { page: id })
+            }
+            Op::RemovePage { page } => {
+                let index = self.page_index(page)?;
+                if !self.pages[index].children.is_empty() {
+                    return Err(OpError::PageNotEmpty);
+                }
+                if self.pages.len() == 1 {
+                    return Err(OpError::LastPage);
+                }
+                let page = self.pages.remove(index);
+                Ok(Op::InsertPage { page, index })
+            }
+            Op::MovePage { page, index } => {
+                let old = self.page_index(page)?;
+                if index >= self.pages.len() {
+                    return Err(OpError::IndexTooLarge);
+                }
+                let moved = self.pages.remove(old);
+                self.pages.insert(index, moved);
+                Ok(Op::MovePage { page, index: old })
+            }
+            Op::SetPage { page, prop } => {
+                prop.check()?;
+                let index = self.page_index(page)?;
+                let prop = prop.swap(&mut self.pages[index]);
+                Ok(Op::SetPage { page, prop })
+            }
         }
+    }
+
+    fn page_index(&self, page: PageId) -> Result<usize, OpError> {
+        let index = self.pages.iter().position(|other| other.id == page);
+        index.ok_or(OpError::MissingPage)
     }
 
     fn insert(&mut self, subtree: Subtree, parent: Parent, index: usize) -> Result<Op, OpError> {
@@ -202,6 +280,22 @@ impl Document {
     }
 }
 
+impl PageProp {
+    fn swap(self, page: &mut Page) -> Self {
+        match self {
+            Self::Name(new) => Self::Name(mem::replace(&mut page.name, new)),
+            Self::Background(new) => Self::Background(mem::replace(&mut page.background, new)),
+        }
+    }
+
+    fn check(&self) -> Result<(), OpError> {
+        match self {
+            Self::Background(color) if !color.is_finite() => Err(OpError::InvalidNumber),
+            _ => Ok(()),
+        }
+    }
+}
+
 impl Prop {
     /// Puts the value into the layer and returns the old one.
     fn swap(self, node: &mut Node) -> Self {
@@ -210,16 +304,20 @@ impl Prop {
             Self::Transform(new) => Self::Transform(mem::replace(&mut node.transform, new)),
             Self::Size(new) => Self::Size(mem::replace(&mut node.size, new)),
             Self::Fills(new) => Self::Fills(mem::replace(&mut node.fills, new)),
+            Self::Strokes(new) => Self::Strokes(mem::replace(&mut node.strokes, new)),
             Self::CornerRadii(new) => Self::CornerRadii(mem::replace(&mut node.corner_radii, new)),
+            Self::Visible(new) => Self::Visible(mem::replace(&mut node.visible, new)),
+            Self::Locked(new) => Self::Locked(mem::replace(&mut node.locked, new)),
         }
     }
 
     fn check(&self) -> Result<(), OpError> {
         let valid = match self {
-            Self::Name(_) => true,
+            Self::Name(_) | Self::Visible(_) | Self::Locked(_) => true,
             Self::Transform(transform) => transform.is_finite(),
             Self::Size(size) => is_length(size.width) && is_length(size.height),
-            Self::Fills(fills) => fills.iter().all(Fill::is_finite),
+            Self::Fills(fills) => fills.iter().all(Fill::is_valid),
+            Self::Strokes(strokes) => strokes.iter().all(Stroke::is_valid),
             Self::CornerRadii(radii) => radii.iter().copied().all(is_length),
         };
         if valid {
@@ -233,9 +331,13 @@ impl Prop {
 impl Node {
     /// Checks everything that `Prop::check` checks for single properties.
     fn check(&self) -> Result<(), OpError> {
+        if !self.kind.is_valid() {
+            return Err(OpError::InvalidNumber);
+        }
         Prop::Transform(self.transform).check()?;
         Prop::Size(self.size).check()?;
         Prop::Fills(self.fills.clone()).check()?;
+        Prop::Strokes(self.strokes.clone()).check()?;
         Prop::CornerRadii(self.corner_radii).check()
     }
 }
@@ -247,7 +349,7 @@ fn is_length(value: f64) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Color, sample};
+    use crate::{NodeKind, sample};
     use kurbo::{Point, Rect};
 
     /// Page 1 with the layers a and b. The layer c is inside a.
@@ -270,6 +372,9 @@ mod tests {
     fn every_operation_can_be_undone() {
         let (mut document, page, [a, b, c]) = example();
         let new = document.reserve_id();
+        let second = document.add_page("Page 2");
+        let third = document.reserve_page_id();
+        let set_page = |prop| Op::SetPage { page: second, prop };
         let node = rectangle(Parent::Node(b), "new");
         let set = |prop| Op::Set { node: c, prop };
         let ops = [
@@ -293,7 +398,24 @@ mod tests {
             set(Prop::Transform(Transform::at(Point::new(5.0, 6.0)))),
             set(Prop::Size(Size::new(1.0, 2.0))),
             set(Prop::Fills(vec![])),
+            set(Prop::Strokes(vec![Stroke {
+                fill: Fill::solid(Color::hex(0)),
+                width: 2.0,
+            }])),
             set(Prop::CornerRadii([1.0, 2.0, 3.0, 4.0])),
+            set(Prop::Visible(false)),
+            set(Prop::Locked(true)),
+            Op::InsertPage {
+                page: Page::new(third, "Page 3"),
+                index: 1,
+            },
+            Op::RemovePage { page: second },
+            Op::MovePage {
+                page: second,
+                index: 0,
+            },
+            set_page(PageProp::Name("other".to_owned())),
+            set_page(PageProp::Background(Color::hex(0))),
         ];
         let before = document.clone();
         for op in ops {
@@ -302,6 +424,14 @@ mod tests {
             assert_eq!(document.apply(reverse), Ok(op));
             assert_eq!(document, before);
         }
+    }
+
+    #[test]
+    fn the_last_page_stays() {
+        let mut document = Document::new();
+        let page = document.add_page("Page 1");
+        let result = document.apply(Op::RemovePage { page });
+        assert_eq!(result, Err(OpError::LastPage));
     }
 
     #[test]
@@ -318,6 +448,8 @@ mod tests {
         let good = rectangle(page, "new");
         let mut with_missing_child = good.clone();
         with_missing_child.children = vec![b];
+        let mut flat = good.clone();
+        flat.kind = NodeKind::Polygon { points: 2 };
         let mut endless = good.clone();
         endless.size.width = f64::INFINITY;
         let set = |node, prop| Op::Set { node, prop };
@@ -337,7 +469,14 @@ mod tests {
             (insert(reserved, good, Parent::Node(gone), 0), MissingParent),
             (insert(reserved, with_missing_child, page, 0), BrokenSubtree),
             (insert(reserved, endless, page, 0), InvalidNumber),
+            (insert(reserved, flat, page, 0), InvalidNumber),
             (Op::Remove { node: gone }, MissingNode),
+            (
+                Op::RemovePage {
+                    page: document.pages()[0].id,
+                },
+                PageNotEmpty,
+            ),
             (move_to(a, Parent::Node(c), 0), MoveIntoItself),
             (move_to(a, Parent::Node(a), 0), MoveIntoItself),
             (move_to(a, page, 2), IndexTooLarge),

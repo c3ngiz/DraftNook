@@ -1,4 +1,4 @@
-use draftnook_doc::Op;
+use draftnook_doc::{Node, NodeId, Op, Parent};
 
 use crate::{Editor, Tool};
 
@@ -8,11 +8,22 @@ pub enum Command {
     Undo,
     Redo,
     Delete,
+    Rename,
+    ToggleVisible,
+    ToggleLocked,
+    SelectChildren,
+    SelectParent,
     ZoomActual,
     ZoomFit,
     ZoomSelection,
     MoveTool,
+    FrameTool,
     RectangleTool,
+    EllipseTool,
+    LineTool,
+    ArrowTool,
+    PolygonTool,
+    StarTool,
 }
 
 pub struct CommandInfo {
@@ -27,11 +38,22 @@ pub const COMMANDS: &[CommandInfo] = &[
     info(Command::Undo, "Undo", &["Ctrl+Z"]),
     info(Command::Redo, "Redo", &["Ctrl+Shift+Z", "Ctrl+Y"]),
     info(Command::Delete, "Delete", &["Delete", "Backspace"]),
+    info(Command::Rename, "Rename", &["Ctrl+R"]),
+    info(Command::ToggleVisible, "Show or hide", &["Ctrl+Shift+H"]),
+    info(Command::ToggleLocked, "Lock or unlock", &["Ctrl+Shift+L"]),
+    info(Command::SelectChildren, "Select children", &["Enter"]),
+    info(Command::SelectParent, "Select parent", &["Shift+Enter"]),
     info(Command::ZoomActual, "Zoom to 100%", &["Ctrl+0"]),
     info(Command::ZoomFit, "Fit all", &["Shift+1"]),
     info(Command::ZoomSelection, "Zoom to selection", &["Shift+2"]),
     info(Command::MoveTool, "Move", &["V"]),
+    info(Command::FrameTool, "Frame", &["F"]),
     info(Command::RectangleTool, "Rectangle", &["R"]),
+    info(Command::EllipseTool, "Ellipse", &["O"]),
+    info(Command::LineTool, "Line", &["L"]),
+    info(Command::ArrowTool, "Arrow", &["Shift+L"]),
+    info(Command::PolygonTool, "Polygon", &[]),
+    info(Command::StarTool, "Star", &[]),
 ];
 
 const fn info(
@@ -43,6 +65,13 @@ const fn info(
         command,
         name,
         shortcuts,
+    }
+}
+
+impl CommandInfo {
+    /// The shortcut to show, or an empty text.
+    pub fn shortcut(&self) -> &'static str {
+        self.shortcuts.first().copied().unwrap_or_default()
     }
 }
 
@@ -59,10 +88,23 @@ impl Editor {
         match command {
             Command::Undo => self.history.can_undo(),
             Command::Redo => self.history.can_redo(),
-            Command::ZoomActual | Command::ZoomFit | Command::MoveTool | Command::RectangleTool => {
-                true
-            }
-            Command::Delete | Command::ZoomSelection => !self.selection.is_empty(),
+            Command::ZoomActual
+            | Command::ZoomFit
+            | Command::MoveTool
+            | Command::FrameTool
+            | Command::RectangleTool
+            | Command::EllipseTool
+            | Command::LineTool
+            | Command::ArrowTool
+            | Command::PolygonTool
+            | Command::StarTool => true,
+            Command::SelectChildren => !self.selected_children().is_empty(),
+            Command::SelectParent => !self.selected_parents().is_empty(),
+            Command::Delete
+            | Command::Rename
+            | Command::ToggleVisible
+            | Command::ToggleLocked
+            | Command::ZoomSelection => !self.selection.is_empty(),
         }
     }
 
@@ -82,9 +124,21 @@ impl Editor {
                 self.refresh();
             }
             Command::Delete => {
-                let ops = self.selection.iter().map(|id| Op::Remove { node: *id });
-                self.commit(ops.collect());
+                let ids = self.top_selection().into_iter();
+                self.commit(ids.map(|node| Op::Remove { node }).collect());
             }
+            // The app opens a text field and then calls `Editor::rename`.
+            Command::Rename => {}
+            Command::ToggleVisible => {
+                let all_hidden = self.selected_nodes().all(|node| !node.visible);
+                self.set_visible(&self.selection.clone(), all_hidden);
+            }
+            Command::ToggleLocked => {
+                let all_locked = self.selected_nodes().all(|node| node.locked);
+                self.set_locked(&self.selection.clone(), !all_locked);
+            }
+            Command::SelectChildren => self.selection = self.selected_children(),
+            Command::SelectParent => self.selection = self.selected_parents(),
             Command::ZoomActual => {
                 let center = self.canvas_size().to_rect().center();
                 self.view = self.view.zoom_at(center, 1.0 / self.view.zoom());
@@ -92,8 +146,38 @@ impl Editor {
             Command::ZoomFit => self.zoom_to_fit(),
             Command::ZoomSelection => self.zoom_to_selection(),
             Command::MoveTool => self.tool = Tool::Move,
+            Command::FrameTool => self.tool = Tool::Frame,
             Command::RectangleTool => self.tool = Tool::Rectangle,
+            Command::EllipseTool => self.tool = Tool::Ellipse,
+            Command::LineTool => self.tool = Tool::Line,
+            Command::ArrowTool => self.tool = Tool::Arrow,
+            Command::PolygonTool => self.tool = Tool::Polygon,
+            Command::StarTool => self.tool = Tool::Star,
         }
+    }
+
+    fn selected_nodes(&self) -> impl Iterator<Item = &Node> {
+        self.selection
+            .iter()
+            .filter_map(|id| self.document.node(*id))
+    }
+
+    fn selected_children(&self) -> Vec<NodeId> {
+        self.selected_nodes()
+            .flat_map(|node| node.children.clone())
+            .collect()
+    }
+
+    fn selected_parents(&self) -> Vec<NodeId> {
+        let mut parents = vec![];
+        for node in self.selected_nodes() {
+            if let Parent::Node(parent) = node.parent
+                && !parents.contains(&parent)
+            {
+                parents.push(parent);
+            }
+        }
+        parents
     }
 }
 
@@ -104,11 +188,29 @@ mod tests {
 
     #[test]
     fn every_command_is_in_the_table_once() {
-        // `RectangleTool` is the last command of the enum.
-        assert_eq!(COMMANDS.len(), Command::RectangleTool as usize + 1);
+        // `StarTool` is the last command of the enum.
+        assert_eq!(COMMANDS.len(), Command::StarTool as usize + 1);
         for info in COMMANDS {
             assert_eq!(info.command.info().name, info.name);
         }
+    }
+
+    #[test]
+    fn hiding_and_locking_can_be_undone() {
+        let mut editor = Editor::new(draftnook_doc::sample::cards(2));
+        let ids = editor.document().pages()[0].children.clone();
+        let count = |editor: &Editor| editor.scene().items.len();
+        editor.set_visible(&ids[..1], false);
+        editor.selection = ids.clone();
+        // One of the two is still visible, so the first press hides both.
+        editor.run(Command::ToggleVisible);
+        assert_eq!(count(&editor), 0);
+        editor.run(Command::ToggleVisible);
+        assert_eq!(count(&editor), 2);
+        editor.run(Command::ToggleLocked);
+        assert!(editor.scene().items.iter().all(|item| item.locked));
+        editor.run(Command::Undo);
+        assert!(editor.scene().items.iter().all(|item| !item.locked));
     }
 
     #[test]

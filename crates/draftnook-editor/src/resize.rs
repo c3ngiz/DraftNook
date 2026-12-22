@@ -34,6 +34,24 @@ impl Handle {
     }
 }
 
+/// A line between two points. Shift allows only steps of 45 degrees.
+pub(crate) fn line_between(start: Point, end: Point, modifiers: Modifiers) -> (Transform, Size) {
+    let mut vector = end - start;
+    if modifiers.shift {
+        let step = std::f64::consts::FRAC_PI_4;
+        let angle = (vector.atan2() / step).round() * step;
+        vector = Vec2::from_angle(angle) * vector.hypot();
+    }
+    let size = Size::new(vector.hypot(), 0.0);
+    // Rotation turns around the center.
+    let center = start + vector / 2.0;
+    let transform = Transform {
+        rotation: vector.atan2().to_degrees(),
+        ..Transform::at(center - size.to_vec2() / 2.0)
+    };
+    (transform, size)
+}
+
 /// Moves a handle by a distance in the coordinates of the layer. The opposite side stays
 /// in place, or with Alt the center. Shift keeps the proportions. Dragging past the
 /// opposite side flips the layer, so its size never becomes negative.
@@ -87,10 +105,7 @@ mod tests {
     use super::*;
     use draftnook_doc::{Color, Document, Parent};
 
-    const NONE: Modifiers = Modifiers {
-        shift: false,
-        alt: false,
-    };
+    const NONE: Modifiers = Modifiers::NONE;
 
     fn layer() -> Node {
         let page = Parent::Page(Document::new().add_page("Page 1"));
@@ -145,15 +160,13 @@ mod tests {
     fn shift_and_alt_work_alone_and_together() {
         let shift = Modifiers {
             shift: true,
-            alt: false,
+            ..NONE
         };
-        let alt = Modifiers {
-            shift: false,
-            alt: true,
-        };
+        let alt = Modifiers { alt: true, ..NONE };
         let both = Modifiers {
             shift: true,
             alt: true,
+            ..NONE
         };
         // The layer goes from (10, 20) to (110, 60).
         for (modifiers, x, y, expected) in [
@@ -173,6 +186,23 @@ mod tests {
                 + (rect.y1 - expected.y1).abs();
             assert!(difference < 1e-9, "{modifiers:?} {x} {y}: {rect:?}");
         }
+    }
+
+    #[test]
+    fn lines_connect_their_points() {
+        let start = Point::new(10.0, 10.0);
+        let end = Point::new(40.0, 50.0);
+        let (transform, size) = line_between(start, end, NONE);
+        assert_eq!(size, Size::new(50.0, 0.0));
+        let affine = transform.to_affine(size);
+        assert!((affine * Point::ZERO).distance(start) < 1e-9);
+        assert!((affine * Point::new(50.0, 0.0)).distance(end) < 1e-9);
+
+        let shift = Modifiers {
+            shift: true,
+            ..NONE
+        };
+        assert_eq!(line_between(start, end, shift).0.rotation, 45.0);
     }
 
     #[test]

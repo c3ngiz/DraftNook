@@ -3,30 +3,52 @@
 use std::sync::Arc;
 
 use draftnook_doc::kurbo::{Affine, Point, Rect, Size, Vec2};
-use draftnook_doc::{Color, Node, NodeId, Op, Parent, Prop, Subtree, Transform};
-use draftnook_scene::Scene;
+use draftnook_doc::{
+    Color, Fill, LineEnd, Node, NodeId, NodeKind, Op, Parent, Prop, Stroke, Subtree, Transform,
+};
+use draftnook_scene::{Scene, SceneItem};
 
 use crate::Editor;
-use crate::resize::{Handle, resize};
+use crate::pick::{PickMode, pick};
+use crate::resize::{Handle, line_between, resize};
 
 /// A shorter movement still counts as a click, in screen pixels.
 const DRAG_DISTANCE: f64 = 3.0;
 /// How close the pointer must be to an edge to resize, in screen pixels.
 const HANDLE_REACH: f64 = 6.0;
+/// How close a click must be to a thin line, in screen pixels.
+const HIT_REACH: f64 = 4.0;
 /// A click with a drawing tool creates a layer of this size.
 const CLICK_SIZE: Size = Size::new(100.0, 100.0);
+
+const NEW_FILL: Color = Color::hex(0xBDB8AE);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Tool {
     #[default]
     Move,
+    Frame,
     Rectangle,
+    Ellipse,
+    Line,
+    Arrow,
+    Polygon,
+    Star,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Modifiers {
     pub shift: bool,
     pub alt: bool,
+    pub ctrl: bool,
+}
+
+impl Modifiers {
+    pub const NONE: Self = Self {
+        shift: false,
+        alt: false,
+        ctrl: false,
+    };
 }
 
 /// The state between pressing and releasing. The real document stays as it is until the
@@ -46,7 +68,7 @@ pub(crate) struct Gesture {
 
 #[derive(Debug, Clone)]
 enum Action {
-    Draw { id: NodeId },
+    Draw { tool: Tool, id: NodeId },
     Move,
     Resize { id: NodeId, handle: Handle },
 }
@@ -58,17 +80,47 @@ impl Editor {
         let action = match self.tool {
             Tool::Move if let Some((id, handle)) = handle => Action::Resize { id, handle },
             Tool::Move => {
-                let hit = self.scene().hit_test(self.view.to_page(now));
+                let mode = if modifiers.ctrl {
+                    PickMode::Deepest
+                } else {
+                    PickMode::Click
+                };
+                let hit = self.pick(now, mode);
                 self.selection = Vec::from_iter(hit);
                 if hit.is_none() {
                     return;
                 }
                 Action::Move
             }
-            Tool::Rectangle => Action::Draw {
+            tool => Action::Draw {
+                tool,
                 id: self.document.reserve_id(),
             },
         };
+        self.start(action, now, modifiers);
+    }
+
+    /// Selects one level deeper. The two clicks before have already selected something.
+    pub fn double_click(&mut self, screen: Point) {
+        if self.tool == Tool::Move && !self.is_dragging() {
+            self.selection = Vec::from_iter(self.pick(screen, PickMode::DoubleClick));
+        }
+    }
+
+    fn pick(&self, screen: Point, mode: PickMode) -> Option<NodeId> {
+        let path =
+            self.scene()
+                .hit_path(self.view.to_page(screen), HIT_REACH / self.view.zoom(), &[]);
+        pick(&self.document, &path, mode, &self.selection)
+    }
+
+    /// Selects this layer and starts to move it, no matter what lies in front of it.
+    pub fn pick_up(&mut self, node: NodeId, now: Point, modifiers: Modifiers) {
+        self.select(node);
+        self.start(Action::Move, now, modifiers);
+    }
+
+    fn start(&mut self, action: Action, now: Point, modifiers: Modifiers) {
         self.gesture = Some(Gesture {
             action,
             before: Arc::clone(self.scene()),
@@ -104,7 +156,7 @@ impl Editor {
         };
         self.commit(ops);
         match gesture.action {
-            Action::Draw { id } => {
+            Action::Draw { id, .. } => {
                 self.selection = vec![id];
                 self.tool = Tool::Move;
             }
@@ -115,12 +167,18 @@ impl Editor {
     /// Stops a gesture without a change. Without a gesture, it goes back one level: from
     /// a tool to Move, and then from a selection to none.
     pub fn cancel(&mut self) {
-        if self.gesture.take().is_some() {
-            self.refresh();
+        if self.is_dragging() {
+            self.cancel_gesture();
         } else if self.tool != Tool::Move {
             self.tool = Tool::Move;
         } else {
             self.selection.clear();
+        }
+    }
+
+    pub(crate) fn cancel_gesture(&mut self) {
+        if self.gesture.take().is_some() {
+            self.refresh();
         }
     }
 
@@ -134,7 +192,7 @@ impl Editor {
             return vec![];
         };
         match gesture.action {
-            Action::Draw { id } => self.draw(gesture, id),
+            Action::Draw { tool, id } => self.draw(gesture, tool, id),
             _ if !gesture.moved => vec![],
             Action::Move => {
                 let start = self.view.to_page(gesture.start);
@@ -146,7 +204,7 @@ impl Editor {
                 } else {
                     Vec2::new(0.0, distance.y)
                 };
-                self.move_selection(&gesture.before, distance)
+                self.drag_selection(gesture, distance)
             }
             Action::Resize { id, handle } => self.resize(gesture, id, handle).unwrap_or_default(),
         }
@@ -157,10 +215,22 @@ impl Editor {
         let [id] = self.selection[..] else {
             return None;
         };
-        let item = self.scene().item(id)?;
+        let item = self.scene().item(id).filter(|item| !item.locked)?;
         let point = item.transform.inverse() * self.view.to_page(screen);
         let reach = HANDLE_REACH / self.view.zoom();
+        if self.is_line(id) {
+            let ends = [(-1, 0.0), (1, item.size.width)];
+            let end = ends
+                .iter()
+                .find(|(_, x)| point.distance(Point::new(*x, 0.0)) <= reach)?;
+            return Some((id, Handle { x: end.0, y: 0 }));
+        }
         Some((id, Handle::at(point, item.size, reach)?))
+    }
+
+    pub fn is_line(&self, id: NodeId) -> bool {
+        let node = self.document.node(id);
+        node.is_some_and(|node| matches!(node.kind, NodeKind::Line { .. }))
     }
 
     /// The direction on the screen in which the pointer could resize the selection here.
@@ -176,14 +246,86 @@ impl Editor {
     }
 
     fn resize(&self, gesture: &Gesture, id: NodeId, handle: Handle) -> Option<Vec<Op>> {
-        let to_layer = gesture.before.item(id)?.transform.inverse();
+        let node = self.document.node(id)?;
+        let item = gesture.before.item(id)?;
         let start = self.view.to_page(gesture.start);
         let distance = (self.view.to_page(gesture.now) - start).round();
-        let distance = to_layer * distance.to_point() - to_layer * Point::ZERO;
-        let (transform, size) =
-            resize(self.document.node(id)?, handle, distance, gesture.modifiers);
+        let (transform, size) = if self.is_line(id) {
+            // The other end stays, and the line may turn in any direction.
+            let mut start = item.transform * Point::ZERO;
+            let mut end = item.transform * Point::new(item.size.width, 0.0);
+            // The dragged point must be the last one, because Shift changes that one.
+            let (line, size) = if handle.x < 0 {
+                start += distance;
+                let (line, size) = line_between(end, start, gesture.modifiers);
+                let affine = line.to_affine(size);
+                let far = affine * Point::new(size.width, 0.0);
+                line_between(far, end, Modifiers::NONE)
+            } else {
+                end += distance;
+                line_between(start, end, gesture.modifiers)
+            };
+            let to_parent = parent_transform(&gesture.before, id, node)?.inverse();
+            (
+                line.with_affine(to_parent * line.to_affine(size), size),
+                size,
+            )
+        } else {
+            let to_layer = item.transform.inverse();
+            let distance = to_layer * distance.to_point() - to_layer * Point::ZERO;
+            resize(node, handle, distance, gesture.modifiers)
+        };
         let set = |prop| Op::Set { node: id, prop };
         Some(vec![set(Prop::Transform(transform)), set(Prop::Size(size))])
+    }
+
+    /// Moves the selection, and puts it into the frame under the pointer.
+    fn drag_selection(&self, gesture: &Gesture, distance: Vec2) -> Vec<Op> {
+        let Some(target) = self.new_container(gesture) else {
+            return self.move_selection(&gesture.before, distance);
+        };
+        let front = self.document.children(target).map_or(0, <[_]>::len);
+        let nodes = self.top_selection();
+        self.move_into(&gesture.before, &nodes, target, front, distance)
+    }
+
+    /// Where a drag puts the selection. `None` if it ends in the frame where it started.
+    fn new_container(&self, gesture: &Gesture) -> Option<Parent> {
+        let at = |screen| {
+            let page = self.view.to_page(screen);
+            self.container_at(&gesture.before, page, &self.selection)
+        };
+        let target = at(gesture.now);
+        (target != at(gesture.start)).then_some(target)
+    }
+
+    /// The frame that would receive the layers if the current drag ended now.
+    pub fn drop_target(&self) -> Option<&SceneItem> {
+        let gesture = self.gesture.as_ref()?;
+        if !gesture.moved || !matches!(gesture.action, Action::Move) {
+            return None;
+        }
+        match self.new_container(gesture)? {
+            Parent::Page(_) => None,
+            Parent::Node(id) => self.scene().item(id),
+        }
+    }
+
+    /// The selection without layers whose parent is selected too, because everything
+    /// that happens to the parent already includes them.
+    pub(crate) fn top_selection(&self) -> Vec<NodeId> {
+        let inside = |id: NodeId| {
+            let mut node = self.document.node(id);
+            while let Some(Parent::Node(parent)) = node.map(|node| node.parent) {
+                if self.selection.contains(&parent) {
+                    return true;
+                }
+                node = self.document.node(parent);
+            }
+            false
+        };
+        let ids = self.selection.iter().copied();
+        ids.filter(|id| !inside(*id)).collect()
     }
 
     /// Moves the selection by a distance on the page, for example with the arrow keys.
@@ -197,17 +339,17 @@ impl Editor {
         if distance == Vec2::ZERO {
             return vec![];
         }
-        let moved = self.selection.iter().filter_map(|id| {
-            let node = self.document.node(*id)?;
+        let moved = self.top_selection().into_iter().filter_map(|id| {
+            let node = self.document.node(id)?;
             // Inside a rotated parent, "right on the page" is another direction.
-            let to_parent = parent_transform(scene, *id, node)?.inverse();
+            let to_parent = parent_transform(scene, id, node)?.inverse();
             let distance = to_parent * distance.to_point() - to_parent * Point::ZERO;
             let transform = Transform {
                 position: node.transform.position + distance,
                 ..node.transform
             };
             Some(Op::Set {
-                node: *id,
+                node: id,
                 prop: Prop::Transform(transform),
             })
         });
@@ -219,7 +361,7 @@ impl Editor {
         self.view.to_page(screen).round()
     }
 
-    fn draw(&self, gesture: &Gesture, id: NodeId) -> Vec<Op> {
+    fn draw(&self, gesture: &Gesture, tool: Tool, id: NodeId) -> Vec<Op> {
         let start = self.page_point(gesture.start);
         let rect = if gesture.moved {
             let distance = self.page_point(gesture.now) - start;
@@ -227,13 +369,88 @@ impl Editor {
         } else {
             Rect::from_origin_size(start, CLICK_SIZE)
         };
-        let parent = Parent::Page(self.page);
-        let node = Node::rectangle(parent, "Rectangle", rect, Color::hex(0xBDB8AE));
-        vec![Op::Insert {
+        let parent = self.container_at(&gesture.before, start, &[]);
+        let mut node = new_layer(tool, parent, rect);
+        if let NodeKind::Line { .. } = node.kind {
+            let end = if gesture.moved {
+                self.page_point(gesture.now)
+            } else {
+                start + Vec2::new(CLICK_SIZE.width, 0.0)
+            };
+            (node.transform, node.size) = line_between(start, end, gesture.modifiers);
+        }
+        Vec::from_iter(self.insert(&gesture.before, id, node))
+    }
+
+    /// The deepest frame at this point of the page, or else the page itself.
+    fn container_at(&self, scene: &Scene, page: Point, ignored: &[NodeId]) -> Parent {
+        let path = scene.hit_path(page, 0.0, ignored);
+        let frame = path.into_iter().rev().find(|id| {
+            let node = self.document.node(*id);
+            node.is_some_and(|node| matches!(node.kind, NodeKind::Frame { .. }))
+        });
+        frame.map_or(Parent::Page(self.page), Parent::Node)
+    }
+
+    /// Inserts a layer in front of the others in its parent. Its transform is given for
+    /// the page and is changed here, so that it means the same inside the parent.
+    fn insert(&self, scene: &Scene, id: NodeId, mut node: Node) -> Option<Op> {
+        let parent = node.parent;
+        let to_page = match parent {
+            Parent::Page(_) => Affine::IDENTITY,
+            Parent::Node(parent) => scene.item(parent)?.transform,
+        };
+        let transform = to_page.inverse() * node.transform.to_affine(node.size);
+        node.transform = node.transform.with_affine(transform, node.size);
+        Some(Op::Insert {
             subtree: Subtree::single(id, node),
             parent,
-            index: self.document.children(parent).map_or(0, <[_]>::len),
-        }]
+            index: self.document.children(parent)?.len(),
+        })
+    }
+
+    /// Creates a frame of this size in the middle of the canvas.
+    pub fn add_frame(&mut self, name: &str, size: Size) {
+        let center = self.page_point(self.canvas_size().to_rect().center());
+        let rect = Rect::from_center_size(center, size);
+        let rect = rect.with_origin(rect.origin().round());
+        let id = self.document.reserve_id();
+        let node = Node::frame(Parent::Page(self.page), name, rect);
+        self.commit(Vec::from_iter(self.insert(self.scene(), id, node)));
+        self.selection = vec![id];
+        self.tool = Tool::Move;
+    }
+}
+
+fn new_layer(tool: Tool, parent: Parent, rect: Rect) -> Node {
+    match tool {
+        Tool::Frame => Node::frame(parent, "Frame", rect),
+        Tool::Move | Tool::Rectangle => Node::rectangle(parent, "Rectangle", rect, NEW_FILL),
+        Tool::Ellipse => Node::shape(parent, "Ellipse", rect, NEW_FILL, NodeKind::FULL_ELLIPSE),
+        Tool::Polygon => {
+            let kind = NodeKind::Polygon { points: 3 };
+            Node::shape(parent, "Polygon", rect, NEW_FILL, kind)
+        }
+        Tool::Star => {
+            let kind = NodeKind::Star {
+                points: 5,
+                inner_ratio: 0.4,
+            };
+            Node::shape(parent, "Star", rect, NEW_FILL, kind)
+        }
+        Tool::Line => new_line(parent, "Line", LineEnd::Plain),
+        Tool::Arrow => new_line(parent, "Arrow", LineEnd::Arrow),
+    }
+}
+
+fn new_line(parent: Parent, name: &str, end: LineEnd) -> Node {
+    let start = LineEnd::Plain;
+    Node {
+        strokes: vec![Stroke {
+            fill: Fill::solid(Color::hex(0x1B1A18)),
+            width: 1.0,
+        }],
+        ..Node::new(parent, name, Rect::ZERO, NodeKind::Line { start, end })
     }
 }
 
@@ -264,10 +481,7 @@ mod tests {
     use crate::Command;
     use draftnook_doc::Document;
 
-    const NONE: Modifiers = Modifiers {
-        shift: false,
-        alt: false,
-    };
+    const NONE: Modifiers = Modifiers::NONE;
     const SHIFT: Modifiers = Modifiers {
         shift: true,
         ..NONE
@@ -317,6 +531,7 @@ mod tests {
         let both = Modifiers {
             shift: true,
             alt: true,
+            ..NONE
         };
         for (modifiers, expected) in [
             (SHIFT, Rect::new(70.0, 100.0, 100.0, 130.0)),
@@ -405,6 +620,87 @@ mod tests {
         assert_eq!(bounds(&editor), [Rect::new(0.0, 0.0, 120.0, 90.0)]);
         editor.run(Command::Undo);
         assert!(!editor.is_enabled(Command::Undo));
+    }
+
+    #[test]
+    fn new_layers_belong_to_the_frame_where_they_start() {
+        let mut editor = empty();
+        editor.add_frame("Frame", Size::new(200.0, 100.0));
+        let frame = editor.selection[0];
+        // The frame reaches from (-100, -50) to (100, 50), because the canvas has no size.
+        for (from, to, expected) in [
+            ((0.0, 0.0), (20.0, 20.0), Parent::Node(frame)),
+            ((90.0, 0.0), (300.0, 20.0), Parent::Node(frame)),
+            ((110.0, 0.0), (50.0, 20.0), Parent::Page(editor.page)),
+        ] {
+            editor.tool = Tool::Rectangle;
+            drag(&mut editor, from, to, NONE);
+            let id = editor.selection[0];
+            assert_eq!(editor.document.node(id).unwrap().parent, expected);
+            let bounds = editor.scene().item(id).unwrap().bounds();
+            assert_eq!(bounds, Rect::from_points(from, to));
+        }
+    }
+
+    #[test]
+    fn dragging_into_a_rotated_frame_keeps_the_place_on_the_screen() {
+        let mut document = Document::new();
+        let page = Parent::Page(document.add_page("Page 1"));
+        let mut frame = Node::frame(page, "Frame", Rect::new(200.0, 0.0, 400.0, 200.0));
+        frame.transform.rotation = 30.0;
+        let frame = document.add_node(frame).unwrap();
+        let mut add = |rect| {
+            let node = Node::rectangle(page, "Rectangle", rect, Color::hex(0));
+            document.add_node(node).unwrap()
+        };
+        let layer = add(Rect::new(0.0, 80.0, 40.0, 120.0));
+        add(Rect::new(0.0, 0.0, 10.0, 10.0));
+        let before = document.clone();
+        let mut editor = Editor::new(document);
+
+        editor.pointer_down((20.0, 100.0).into(), NONE);
+        editor.pointer_move((320.0, 100.0).into(), NONE);
+        assert_eq!(editor.drop_target().map(|item| item.node), Some(frame));
+        editor.pointer_up();
+        let node = editor.document.node(layer).unwrap();
+        assert_eq!(node.parent, Parent::Node(frame));
+        assert_eq!(node.transform.rotation, -30.0);
+        let bounds = editor.scene().item(layer).unwrap().bounds();
+        let expected = Rect::new(300.0, 80.0, 340.0, 120.0);
+        assert!(bounds.origin().distance(expected.origin()) < 1e-6);
+
+        // Dragging it back out must also find the page again.
+        drag(
+            &mut editor,
+            (320.0, 100.0),
+            (20.0, 100.0),
+            Modifiers { ctrl: true, ..NONE },
+        );
+        assert_eq!(editor.document.node(layer).unwrap().parent, page);
+        editor.run(Command::Undo);
+        editor.run(Command::Undo);
+        assert_eq!(editor.document, before);
+    }
+
+    #[test]
+    fn a_line_keeps_one_end_while_the_other_is_dragged() {
+        let mut editor = empty();
+        editor.tool = Tool::Line;
+        drag(&mut editor, (100.0, 100.0), (200.0, 100.0), NONE);
+        let ends = |editor: &Editor| {
+            let item = &editor.scene().items[0];
+            let end = Point::new(item.size.width, 0.0);
+            [item.transform * Point::ZERO, item.transform * end].map(|point| point.round())
+        };
+        drag(&mut editor, (200.0, 100.0), (100.0, 180.0), NONE);
+        assert_eq!(
+            ends(&editor),
+            [(100.0, 100.0).into(), (100.0, 180.0).into()]
+        );
+        drag(&mut editor, (100.0, 100.0), (20.0, 170.0), SHIFT);
+        assert_eq!(ends(&editor)[1], (100.0, 180.0).into());
+        assert_eq!(ends(&editor)[0].y, 180.0, "Shift makes it horizontal");
+        assert!(editor.resize_direction((60.0, 178.0).into()).is_none());
     }
 
     #[test]

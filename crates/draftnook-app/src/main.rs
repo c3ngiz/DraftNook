@@ -5,8 +5,11 @@
 
 mod canvas;
 mod editor_view;
+mod frame_names;
 mod gallery;
+mod layer_tree;
 mod overlay;
+mod page_list;
 mod renderer;
 mod shortcuts;
 
