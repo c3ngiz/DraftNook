@@ -39,7 +39,7 @@ pub fn text_field(
         };
         paint::frame(ui, rect, theme.surface_field, outline);
         let result = text_input(ui, theme, id, name, value, rect);
-        paint::focus_ring(ui, theme, rect, ui.memory(|memory| memory.has_focus(id)));
+        paint::ring(ui, theme, rect, ui.memory(|memory| memory.has_focus(id)));
 
         if let Some(error) = error {
             ui.horizontal(|ui| {

@@ -204,6 +204,7 @@ impl eframe::App for GalleryApp {
                 section(ui, "Dropdown and segmented control", |ui| self.choices(ui));
                 section(ui, "Checkbox and toggle", |ui| self.checks(ui));
                 section(ui, "Tabs", |ui| self.tabs(ui));
+                ui.add_space(space::L);
             });
         });
     }

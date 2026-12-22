@@ -62,7 +62,7 @@ pub fn number_field(
     {
         result = NumberResult::Committed;
     }
-    paint::focus_ring(ui, theme, rect, ui.memory(|memory| memory.has_focus(id)));
+    paint::ring(ui, theme, rect, ui.memory(|memory| memory.has_focus(id)));
     result
 }
 

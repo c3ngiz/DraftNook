@@ -2,14 +2,14 @@
 
 use egui::{Color32, Rect, Response, Stroke, StrokeKind, Ui};
 
-use crate::tokens::{Theme, radius};
+use crate::tokens::{Theme, radius, space};
 
 /// Draws the background of a control, with an outline while the pointer is over it
 /// and a ring while it has the keyboard focus.
 pub(crate) fn control(ui: &Ui, theme: &Theme, response: &Response, fill: Color32) {
     let outline = hover_outline(theme, response.hovered());
     frame(ui, response.rect, fill, outline);
-    focus_ring(ui, theme, response.rect, response.has_focus());
+    focus_ring(ui, theme, response.rect, response);
 }
 
 pub(crate) fn hover_outline(theme: &Theme, hovered: bool) -> Color32 {
@@ -26,9 +26,18 @@ pub(crate) fn frame(ui: &Ui, rect: Rect, fill: Color32, outline: Color32) {
         .rect(rect, radius::CONTROL, fill, outline, StrokeKind::Inside);
 }
 
+/// Shows that a control has the keyboard focus, and scrolls to it if it was reached
+/// with the keyboard outside the visible area.
+pub(crate) fn focus_ring(ui: &Ui, theme: &Theme, rect: Rect, response: &Response) {
+    if response.gained_focus() {
+        ui.scroll_to_rect(rect.expand(space::S), None);
+    }
+    ring(ui, theme, rect, response.has_focus());
+}
+
 /// The ring keeps a small distance, so it is also visible around a control that is
 /// filled with the accent color.
-pub(crate) fn focus_ring(ui: &Ui, theme: &Theme, rect: Rect, focused: bool) {
+pub(crate) fn ring(ui: &Ui, theme: &Theme, rect: Rect, focused: bool) {
     if focused {
         ui.painter().rect_stroke(
             rect.expand(1.0),

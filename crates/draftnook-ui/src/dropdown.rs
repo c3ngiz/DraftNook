@@ -77,7 +77,7 @@ fn list_item(ui: &mut Ui, theme: &Theme, label: &str, selected: bool) -> Respons
         Color32::TRANSPARENT
     };
     paint::frame(ui, rect, fill, Color32::TRANSPARENT);
-    paint::focus_ring(ui, theme, rect.shrink(3.0), response.has_focus());
+    paint::ring(ui, theme, rect.shrink(3.0), response.has_focus());
     let area = rect.shrink2(vec2(space::S, 0.0));
     draw_text(ui, area, label, theme.text_primary);
     if selected {

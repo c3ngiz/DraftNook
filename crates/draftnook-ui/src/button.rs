@@ -109,6 +109,23 @@ mod tests {
     }
 
     #[test]
+    fn the_keyboard_scrolls_to_a_hidden_button() {
+        let mut screen = Screen::new();
+        let mut top = 0.0;
+        let mut show = |ui: &mut Ui| {
+            egui::ScrollArea::vertical().show(ui, |ui| {
+                ui.add_space(1000.0);
+                top = button(ui, &DARK, "Save", ButtonKind::Primary).rect.top();
+            });
+        };
+        screen.press(Key::Tab, &mut show);
+        for _ in 0..10 {
+            screen.frame(vec![], &mut show);
+        }
+        assert!(top < 300.0, "the button is at {top}, below the screen");
+    }
+
+    #[test]
     fn disabled_buttons_ignore_clicks() {
         let mut screen = Screen::new();
         let mut clicked = false;
