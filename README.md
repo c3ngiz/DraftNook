@@ -1,0 +1,47 @@
+# DraftNook
+
+A local, open-source interface design tool for Windows, written in Rust. It is a personal project for designing app and web screens, and for learning Rust and design systems along the way.
+
+**Status:** early development, not usable yet. The app opens an empty window.
+
+## Run it
+
+You need Windows and [Rust](https://rustup.rs) 1.100 or newer.
+
+```powershell
+cargo run
+```
+
+The first build takes about a minute and needs about 2 GB of disk space, and more once you also make release builds. `cargo clean` frees it again.
+
+## Work on it
+
+[MVP.md](MVP.md) defines the product and its rules. [docs/milestones](docs/milestones) contains the plan for each step.
+
+These checks must pass before every commit:
+
+```powershell
+cargo fmt --check
+```
+
+```powershell
+cargo clippy --workspace --all-targets -- -D warnings
+```
+
+```powershell
+cargo test --workspace
+```
+
+```powershell
+cargo run
+```
+
+The code is split into 13 crates in `crates/`. `draftnook-app` is the program, and the others each have one responsibility. The table in [MVP.md, section 3.2](MVP.md#32-crates) describes them, and this command opens their documentation:
+
+```powershell
+cargo doc --workspace --no-deps --open
+```
+
+## License
+
+Your choice of [MIT](LICENSE-MIT) or [Apache License 2.0](LICENSE-APACHE).
