@@ -1,7 +1,7 @@
 //! The design editor (S-2): rail, left panel, inspector, and the canvas with its toolbar.
 
 use draftnook_doc::Document;
-use draftnook_doc::kurbo::Vec2;
+use draftnook_doc::kurbo::{Point, Vec2};
 use draftnook_editor::View;
 use draftnook_scene::Scene;
 use draftnook_ui::tokens::{height, radius, space};
@@ -65,6 +65,7 @@ impl EditorApp {
     }
 
     /// Pans with the scroll wheel, the middle mouse button, or Space and dragging.
+    /// Zooms with Ctrl and the scroll wheel, or by pinching on a touchpad.
     fn navigate(&mut self, ui: &Ui) {
         // DRAG alone, so that Tab does not stop at the canvas.
         let response = ui.interact(ui.max_rect(), ui.scope_id().with("canvas"), Sense::DRAG);
@@ -84,6 +85,13 @@ impl EditorApp {
         self.view = self
             .view
             .pan_by(Vec2::new(distance.x.into(), distance.y.into()));
+
+        if let Some(pointer) = response.hover_pos() {
+            let pointer = pointer - ui.max_rect().min;
+            let pointer = Point::new(pointer.x.into(), pointer.y.into());
+            let factor = ui.input(|input| input.zoom_delta());
+            self.view = self.view.zoom_at(pointer, factor.into());
+        }
     }
 
     /// Text on its own background, so it is readable on every canvas color.

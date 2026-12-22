@@ -1,5 +1,8 @@
 use draftnook_doc::kurbo::{Affine, Point, Vec2};
 
+const MIN_ZOOM: f64 = 0.02;
+const MAX_ZOOM: f64 = 64.0;
+
 /// Which part of the page is visible. Screen coordinates start at the top left corner
 /// of the canvas.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -40,6 +43,19 @@ impl View {
             ..self
         }
     }
+
+    /// Zooms from 2% to 6400%. The page point under `pointer` stays where it is.
+    #[must_use]
+    pub fn zoom_at(self, pointer: Point, factor: f64) -> Self {
+        let zoom = (self.zoom * factor).clamp(MIN_ZOOM, MAX_ZOOM);
+        // The limits can make the real factor smaller than the requested one.
+        let factor = zoom / self.zoom;
+        let pointer = pointer.to_vec2();
+        Self {
+            offset: pointer - (pointer - self.offset) * factor,
+            zoom,
+        }
+    }
 }
 
 #[cfg(test)]
@@ -64,5 +80,21 @@ mod tests {
         };
         let moved = view.pan_by(Vec2::new(10.0, 20.0));
         assert_eq!(moved.to_screen(Point::ZERO), Point::new(10.0, 20.0));
+    }
+
+    #[test]
+    fn the_point_under_the_pointer_stays() {
+        let view = View {
+            offset: Vec2::new(30.0, -12.5),
+            zoom: 0.4,
+        };
+        let pointer = Point::new(200.0, 100.0);
+        // The last two would go beyond the limits.
+        for (factor, zoom) in [(2.0, 0.8), (0.5, 0.2), (1e6, MAX_ZOOM), (1e-6, MIN_ZOOM)] {
+            let zoomed = view.zoom_at(pointer, factor);
+            assert!((zoomed.zoom - zoom).abs() < 1e-12, "{zoomed:?}");
+            let moved = zoomed.to_page(pointer).distance(view.to_page(pointer));
+            assert!(moved < 1e-9, "factor {factor} moved the page by {moved}");
+        }
     }
 }
