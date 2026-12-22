@@ -12,6 +12,7 @@ pub enum Command {
     ZoomFit,
     ZoomSelection,
     MoveTool,
+    FrameTool,
     RectangleTool,
 }
 
@@ -31,6 +32,7 @@ pub const COMMANDS: &[CommandInfo] = &[
     info(Command::ZoomFit, "Fit all", &["Shift+1"]),
     info(Command::ZoomSelection, "Zoom to selection", &["Shift+2"]),
     info(Command::MoveTool, "Move", &["V"]),
+    info(Command::FrameTool, "Frame", &["F"]),
     info(Command::RectangleTool, "Rectangle", &["R"]),
 ];
 
@@ -59,9 +61,11 @@ impl Editor {
         match command {
             Command::Undo => self.history.can_undo(),
             Command::Redo => self.history.can_redo(),
-            Command::ZoomActual | Command::ZoomFit | Command::MoveTool | Command::RectangleTool => {
-                true
-            }
+            Command::ZoomActual
+            | Command::ZoomFit
+            | Command::MoveTool
+            | Command::FrameTool
+            | Command::RectangleTool => true,
             Command::Delete | Command::ZoomSelection => !self.selection.is_empty(),
         }
     }
@@ -92,6 +96,7 @@ impl Editor {
             Command::ZoomFit => self.zoom_to_fit(),
             Command::ZoomSelection => self.zoom_to_selection(),
             Command::MoveTool => self.tool = Tool::Move,
+            Command::FrameTool => self.tool = Tool::Frame,
             Command::RectangleTool => self.tool = Tool::Rectangle,
         }
     }
