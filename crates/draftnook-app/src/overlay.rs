@@ -12,7 +12,9 @@ const HANDLE_SIZE: f32 = 8.0;
 pub fn show(ui: &Ui, theme: &Theme, editor: &Editor) {
     for item in editor.selected_items() {
         outline(ui, theme, editor, item);
-        handles(ui, theme, editor, item);
+        if !editor.is_dragging() {
+            handles(ui, theme, editor, item);
+        }
         size_label(ui, theme, editor, item);
     }
 }

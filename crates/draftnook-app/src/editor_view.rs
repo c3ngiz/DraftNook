@@ -51,6 +51,10 @@ impl EditorApp {
         for command in shortcuts::pressed(ui) {
             self.editor.run(command);
         }
+        let distance = shortcuts::nudge(ui);
+        if distance != Vec2::ZERO {
+            self.editor.nudge(distance);
+        }
         self.read_pointer(ui);
         self.canvas
             .show(ui, self.editor.scene(), self.editor.view.to_affine());
