@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use crate::{Node, Op, Parent, Subtree};
+use crate::{Color, Node, Op, Parent, Subtree};
 
 /// Identifies a layer. Unique within a document and never used again after deleting.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -13,15 +13,28 @@ pub struct PageId(u64);
 pub struct Page {
     pub id: PageId,
     pub name: String,
+    /// Shown behind the layers. It is not part of exported pictures.
+    pub background: Color,
     /// The layers directly on the page, from back to front.
     pub children: Vec<NodeId>,
+}
+
+impl Page {
+    pub fn new(id: PageId, name: impl Into<String>) -> Self {
+        Self {
+            id,
+            name: name.into(),
+            background: Color::hex(0xE4E2DD),
+            children: vec![],
+        }
+    }
 }
 
 /// Everything that is saved. The fields are private, because operations are the only way
 /// to change a document. See `Document::apply`.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Document {
-    pages: Vec<Page>,
+    pub(crate) pages: Vec<Page>,
     // Unlike a HashMap, this always has the same order. Files and tests are repeatable.
     pub(crate) nodes: BTreeMap<NodeId, Node>,
     next_id: u64,
@@ -44,13 +57,10 @@ impl Document {
         self.nodes.get(&id)
     }
 
+    /// Adds a page at the end. This is a shortcut for samples and tests.
     pub fn add_page(&mut self, name: impl Into<String>) -> PageId {
         let id = PageId(self.take_id());
-        self.pages.push(Page {
-            id,
-            name: name.into(),
-            children: vec![],
-        });
+        self.pages.push(Page::new(id, name));
         id
     }
 
@@ -96,8 +106,40 @@ impl Document {
         NodeId(self.take_id())
     }
 
+    /// Like `reserve_id`, for a new page.
+    pub fn reserve_page_id(&mut self) -> PageId {
+        PageId(self.take_id())
+    }
+
     pub(crate) fn is_reserved(&self, id: NodeId) -> bool {
         id.0 < self.next_id
+    }
+
+    pub(crate) fn is_free_page_id(&self, id: PageId) -> bool {
+        id.0 < self.next_id && self.page(id).is_none()
+    }
+
+    /// Copies a layer with everything inside it. All copies get new IDs.
+    pub fn copy(&mut self, node: NodeId) -> Option<Subtree> {
+        self.node(node)?;
+        let old_ids = self.with_descendants(node);
+        let new_ids: BTreeMap<_, _> = old_ids.iter().map(|id| (*id, self.reserve_id())).collect();
+        let nodes = old_ids.iter().filter_map(|id| {
+            let mut copy = self.node(*id)?.clone();
+            if let Parent::Node(parent) = &mut copy.parent
+                && let Some(new) = new_ids.get(parent)
+            {
+                *parent = *new;
+            }
+            for child in &mut copy.children {
+                *child = new_ids[child];
+            }
+            Some((new_ids[id], copy))
+        });
+        Some(Subtree {
+            root: new_ids[&node],
+            nodes: nodes.collect(),
+        })
     }
 
     /// Adds a layer in front of the others in its parent. This is a shortcut for samples
@@ -153,6 +195,26 @@ mod tests {
         assert_eq!(document.add_node(rectangle(Parent::Page(PageId(99)))), None);
         assert_eq!(document.add_node(rectangle(Parent::Node(NodeId(99)))), None);
         assert_eq!(document, before);
+    }
+
+    #[test]
+    fn a_copy_has_the_same_shape_and_new_ids() {
+        let mut document = Document::new();
+        let page = document.add_page("Page 1");
+        let outer = document.add_node(rectangle(Parent::Page(page))).unwrap();
+        let inner = document.add_node(rectangle(Parent::Node(outer))).unwrap();
+        document.add_node(rectangle(Parent::Node(inner))).unwrap();
+        let copy = document.copy(outer).unwrap();
+        assert_eq!(copy.nodes.len(), 3);
+        assert!(copy.nodes.keys().all(|id| document.node(*id).is_none()));
+        // Inserting checks that parents and children inside the copy fit together.
+        let insert = Op::Insert {
+            subtree: copy,
+            parent: Parent::Page(page),
+            index: 1,
+        };
+        document.apply(insert).unwrap();
+        assert_eq!(document.nodes.len(), 6);
     }
 
     #[test]
