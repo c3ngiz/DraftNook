@@ -11,6 +11,7 @@ name = "draftnook"
 path = "src/main.rs"
 
 [dependencies]
+draftnook-ui.workspace = true
 eframe.workspace = true
 
 [lints]

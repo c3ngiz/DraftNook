@@ -12,6 +12,9 @@ publish = false
 
 [workspace.dependencies]
 eframe = "0.38"
+egui = "0.38"
+
+draftnook-ui = { path = "crates/draftnook-ui" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
