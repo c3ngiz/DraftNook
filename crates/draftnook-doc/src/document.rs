@@ -1,15 +1,17 @@
 use std::collections::BTreeMap;
 
+use serde::{Deserialize, Serialize};
+
 use crate::{Color, Node, Op, Parent, Subtree};
 
 /// Identifies a layer. Unique within a document and never used again after deleting.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct NodeId(u64);
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct PageId(u64);
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Page {
     pub id: PageId,
     pub name: String,
@@ -32,7 +34,7 @@ impl Page {
 
 /// Everything that is saved. The fields are private, because operations are the only way
 /// to change a document. See `Document::apply`.
-#[derive(Debug, Clone, PartialEq, Default)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct Document {
     pub(crate) pages: Vec<Page>,
     // Unlike a HashMap, this always has the same order. Files and tests are repeatable.
@@ -115,8 +117,8 @@ impl Document {
         id.0 < self.next_id
     }
 
-    pub(crate) fn is_free_page_id(&self, id: PageId) -> bool {
-        id.0 < self.next_id && self.page(id).is_none()
+    pub(crate) fn is_reserved_page_id(&self, id: PageId) -> bool {
+        id.0 < self.next_id
     }
 
     /// Copies a layer with everything inside it. All copies get new IDs.

@@ -6,8 +6,9 @@ mod history;
 mod node;
 mod op;
 pub mod sample;
+mod validate;
 
-pub use color::Color;
+pub use color::{Color, InvalidColor};
 pub use document::{Document, NodeId, Page, PageId};
 pub use history::History;
 pub use node::{Fill, LineEnd, Node, NodeKind, Paint, Parent, Stroke, Transform};

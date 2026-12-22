@@ -5,6 +5,10 @@ use crate::{Editor, Tool};
 /// Everything that can be started with a shortcut or from a menu.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Command {
+    NewFile,
+    OpenFile,
+    Save,
+    SaveAs,
     Undo,
     Redo,
     Delete,
@@ -35,6 +39,10 @@ pub struct CommandInfo {
 
 /// The only place where names and shortcuts are written down.
 pub const COMMANDS: &[CommandInfo] = &[
+    info(Command::NewFile, "New", &["Ctrl+N"]),
+    info(Command::OpenFile, "Open…", &["Ctrl+O"]),
+    info(Command::Save, "Save", &["Ctrl+S"]),
+    info(Command::SaveAs, "Save as…", &["Ctrl+Shift+S"]),
     info(Command::Undo, "Undo", &["Ctrl+Z"]),
     info(Command::Redo, "Redo", &["Ctrl+Shift+Z", "Ctrl+Y"]),
     info(Command::Delete, "Delete", &["Delete", "Backspace"]),
@@ -88,7 +96,11 @@ impl Editor {
         match command {
             Command::Undo => self.history.can_undo(),
             Command::Redo => self.history.can_redo(),
-            Command::ZoomActual
+            Command::NewFile
+            | Command::OpenFile
+            | Command::Save
+            | Command::SaveAs
+            | Command::ZoomActual
             | Command::ZoomFit
             | Command::MoveTool
             | Command::FrameTool
@@ -127,8 +139,13 @@ impl Editor {
                 let ids = self.top_selection().into_iter();
                 self.commit(ids.map(|node| Op::Remove { node }).collect());
             }
-            // The app opens a text field and then calls `Editor::rename`.
-            Command::Rename => {}
+            // The app handles files. For a new name, it opens a text field and then calls
+            // `Editor::rename`.
+            Command::NewFile
+            | Command::OpenFile
+            | Command::Save
+            | Command::SaveAs
+            | Command::Rename => {}
             Command::ToggleVisible => {
                 let all_hidden = self.selected_nodes().all(|node| !node.visible);
                 self.set_visible(&self.selection.clone(), all_hidden);

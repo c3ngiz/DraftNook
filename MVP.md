@@ -164,6 +164,8 @@ my-app.dnk (zip)
 - **Atomic save:** write a temporary file in the same folder, flush it, then replace the original.
 - **Autosave:** 2 seconds after the last change, and when closing. It runs off the interface thread on a copy of the document.
 - **Upgrades:** older versions are upgraded in memory step by step, with a test file kept for every version. A newer version is refused with a clear message.
+- **Recovery:** unsaved work is copied to `%LOCALAPPDATA%\DraftNook\recovery`. A normal exit removes the copy.
+- **Limits:** 200 MB per entry after unpacking, 100 levels of nesting, lengths up to 10 million. Operations have the same limits, so everything that can be drawn can be opened again.
 - **Untrusted input:** `.dnk`, SVG and image files are checked for size and valid references. Zip entries are never unpacked to paths they name. SVGs may not load external files.
 - **Changed on disk:** if another program changed the file, ask before overwriting.
 

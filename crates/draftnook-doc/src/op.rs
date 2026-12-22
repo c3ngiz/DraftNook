@@ -4,6 +4,8 @@ use std::mem;
 
 use kurbo::Size;
 
+use crate::node::is_length;
+use crate::validate::{MAX_DEPTH, check_tree};
 use crate::{Color, Document, Fill, Node, NodeId, Page, PageId, Parent, Stroke, Transform};
 
 /// A change of the document. There is no other way to change one, so undo, saving and
@@ -94,9 +96,18 @@ pub enum OpError {
     InvalidId,
     /// The parents and children inside a new subtree do not fit together.
     BrokenSubtree,
+    TooDeep,
     MoveIntoItself,
-    /// A number is infinite, not a number, or negative where that makes no sense.
+    /// A number is too large, not a number, or negative where that makes no sense.
     InvalidNumber,
+}
+
+impl OpError {
+    /// True if the change makes sense but would be too large. Everything else is a
+    /// mistake in the code that created the operation.
+    pub fn is_limit(self) -> bool {
+        matches!(self, Self::TooDeep | Self::InvalidNumber)
+    }
 }
 
 impl fmt::Display for OpError {
@@ -110,6 +121,7 @@ impl fmt::Display for OpError {
             Self::IndexTooLarge => "the position in the parent does not exist",
             Self::InvalidId => "the ID of a new layer is not usable",
             Self::BrokenSubtree => "the new layers do not fit together",
+            Self::TooDeep => "too many layers are nested inside each other",
             Self::MoveIntoItself => "a layer cannot be moved into itself",
             Self::InvalidNumber => "a number is not usable",
         })
@@ -144,7 +156,7 @@ impl Document {
                 if index > self.pages.len() {
                     return Err(OpError::IndexTooLarge);
                 }
-                if !self.is_free_page_id(page.id) {
+                if !self.is_reserved_page_id(page.id) || self.page(page.id).is_some() {
                     return Err(OpError::InvalidId);
                 }
                 if !page.children.is_empty() {
@@ -184,13 +196,25 @@ impl Document {
         }
     }
 
+    /// How many layers are around the content of this parent, itself included.
+    fn depth(&self, mut parent: Parent) -> usize {
+        let mut depth = 0;
+        while let Parent::Node(id) = parent
+            && let Some(node) = self.nodes.get(&id)
+        {
+            depth += 1;
+            parent = node.parent;
+        }
+        depth
+    }
+
     fn page_index(&self, page: PageId) -> Result<usize, OpError> {
         let index = self.pages.iter().position(|other| other.id == page);
         index.ok_or(OpError::MissingPage)
     }
 
     fn insert(&mut self, subtree: Subtree, parent: Parent, index: usize) -> Result<Op, OpError> {
-        self.check_subtree(&subtree)?;
+        self.check_subtree(&subtree, parent)?;
         let siblings = self.children_mut(parent).ok_or(OpError::MissingParent)?;
         if index > siblings.len() {
             return Err(OpError::IndexTooLarge);
@@ -204,32 +228,12 @@ impl Document {
         Ok(Op::Remove { node: root })
     }
 
-    fn check_subtree(&self, subtree: &Subtree) -> Result<(), OpError> {
-        let mut waiting = vec![subtree.root];
-        let mut found = 0;
-        while let Some(id) = waiting.pop() {
-            let node = subtree.nodes.get(&id).ok_or(OpError::BrokenSubtree)?;
-            if !self.is_reserved(id) || self.nodes.contains_key(&id) {
-                return Err(OpError::InvalidId);
-            }
-            node.check()?;
-            found += 1;
-            if found > subtree.nodes.len() {
-                return Err(OpError::BrokenSubtree);
-            }
-            for child in &node.children {
-                let parent = subtree.nodes.get(child).map(|child| child.parent);
-                if parent != Some(Parent::Node(id)) {
-                    return Err(OpError::BrokenSubtree);
-                }
-                waiting.push(*child);
-            }
+    fn check_subtree(&self, subtree: &Subtree, parent: Parent) -> Result<(), OpError> {
+        let is_free = |id: &NodeId| self.is_reserved(*id) && !self.nodes.contains_key(id);
+        if !subtree.nodes.keys().all(is_free) {
+            return Err(OpError::InvalidId);
         }
-        if found == subtree.nodes.len() {
-            Ok(())
-        } else {
-            Err(OpError::BrokenSubtree)
-        }
+        check_tree(&subtree.nodes, vec![subtree.root], self.depth(parent))
     }
 
     fn remove(&mut self, node: NodeId) -> Result<Op, OpError> {
@@ -257,6 +261,12 @@ impl Document {
             && self.with_descendants(node).contains(&parent)
         {
             return Err(OpError::MoveIntoItself);
+        }
+        let inside = self.with_descendants(node).into_iter();
+        let deepest = inside.map(|id| self.depth(Parent::Node(id))).max();
+        let levels = deepest.unwrap_or(0) - self.depth(old_parent);
+        if self.depth(parent) + levels > MAX_DEPTH {
+            return Err(OpError::TooDeep);
         }
         let siblings = self.children(parent).ok_or(OpError::MissingParent)?;
         let others = siblings.len() - usize::from(parent == old_parent);
@@ -314,7 +324,7 @@ impl Prop {
     fn check(&self) -> Result<(), OpError> {
         let valid = match self {
             Self::Name(_) | Self::Visible(_) | Self::Locked(_) => true,
-            Self::Transform(transform) => transform.is_finite(),
+            Self::Transform(transform) => transform.is_valid(),
             Self::Size(size) => is_length(size.width) && is_length(size.height),
             Self::Fills(fills) => fills.iter().all(Fill::is_valid),
             Self::Strokes(strokes) => strokes.iter().all(Stroke::is_valid),
@@ -330,7 +340,7 @@ impl Prop {
 
 impl Node {
     /// Checks everything that `Prop::check` checks for single properties.
-    fn check(&self) -> Result<(), OpError> {
+    pub(crate) fn check(&self) -> Result<(), OpError> {
         if !self.kind.is_valid() {
             return Err(OpError::InvalidNumber);
         }
@@ -340,10 +350,6 @@ impl Node {
         Prop::Strokes(self.strokes.clone()).check()?;
         Prop::CornerRadii(self.corner_radii).check()
     }
-}
-
-fn is_length(value: f64) -> bool {
-    value.is_finite() && value >= 0.0
 }
 
 #[cfg(test)]
@@ -424,6 +430,25 @@ mod tests {
             assert_eq!(document.apply(reverse), Ok(op));
             assert_eq!(document, before);
         }
+    }
+
+    #[test]
+    fn nesting_has_a_limit() {
+        let mut document = Document::new();
+        let page = Parent::Page(document.add_page("Page 1"));
+        let mut parent = page;
+        while let Some(node) = document.add_node(rectangle(parent, "inside")) {
+            parent = Parent::Node(node);
+        }
+        assert_eq!(document.nodes.len(), MAX_DEPTH);
+        let outer = document.add_node(rectangle(page, "outer")).unwrap();
+        let node = document.pages()[0].children[0];
+        let result = document.apply(Op::Move {
+            node,
+            parent: Parent::Node(outer),
+            index: 0,
+        });
+        assert_eq!(result, Err(OpError::TooDeep));
     }
 
     #[test]
