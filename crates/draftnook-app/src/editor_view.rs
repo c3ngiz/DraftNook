@@ -2,49 +2,35 @@
 
 use draftnook_doc::Document;
 use draftnook_doc::kurbo::{Point, Size, Vec2};
-use draftnook_editor::View;
-use draftnook_scene::Scene;
+use draftnook_editor::{COMMANDS, Command, Editor};
 use draftnook_ui::tokens::{height, radius, space};
 use draftnook_ui::{Icon, MenuItem, Theme, fonts, icon_button, menu_button};
 use eframe::egui::{
-    Align, CentralPanel, Context, CursorIcon, Event, Frame, Key, Layout, Margin, Modifiers, Panel,
-    PointerButton, Pos2, Rect, Role, Sense, Stroke, StrokeKind, Ui, WidgetInfo, vec2,
+    Align, CentralPanel, Context, CursorIcon, Frame, Key, Layout, Margin, Panel, PointerButton,
+    Pos2, Rect, Role, Sense, Stroke, StrokeKind, Ui, WidgetInfo, vec2,
 };
 
 use crate::canvas::Canvas;
+use crate::shortcuts;
 
 const RAIL_WIDTH: f32 = 56.0;
 const PANEL_WIDTH: f32 = 240.0;
 /// At the smallest window size the canvas keeps a usable width between both panels.
 const PANEL_WIDTHS: std::ops::RangeInclusive<f32> = 200.0..=320.0;
 
-#[derive(Clone, Copy)]
-enum ZoomCommand {
-    Actual,
-    Fit,
-}
-
 pub struct EditorApp {
     theme: Theme,
     canvas: Canvas,
-    view: View,
-    /// Waits until the size of the canvas is known.
-    zoom_command: Option<ZoomCommand>,
+    editor: Editor,
     show_left_panel: bool,
 }
 
 impl EditorApp {
-    /// Opens the first page of the document.
-    pub fn new(ctx: &Context, theme: Theme, document: &Document) -> Self {
-        let scene = match document.pages().first() {
-            Some(page) => draftnook_scene::build(document, page.id),
-            None => Scene::default(),
-        };
+    pub fn new(ctx: &Context, theme: Theme, document: Document) -> Self {
         Self {
             theme,
-            canvas: Canvas::new(ctx, scene),
-            view: View::default(),
-            zoom_command: Some(ZoomCommand::Fit),
+            canvas: Canvas::new(ctx),
+            editor: Editor::new(document),
             show_left_panel: true,
         }
     }
@@ -59,13 +45,17 @@ impl EditorApp {
     }
 
     fn canvas(&mut self, ui: &mut Ui) {
-        self.read_zoom_shortcuts(ui);
-        self.run_zoom_command(ui);
-        self.navigate(ui);
-        self.canvas.show(ui, self.view.to_affine());
-
         let area = ui.max_rect();
-        if self.canvas.scene().items.is_empty() {
+        let size = Size::new(area.width().into(), area.height().into());
+        self.editor.set_canvas_size(size);
+        for command in shortcuts::pressed(ui) {
+            self.editor.run(command);
+        }
+        self.navigate(ui);
+        self.canvas
+            .show(ui, self.editor.scene(), self.editor.view.to_affine());
+
+        if self.editor.scene().items.is_empty() {
             self.pill(ui, area.center(), "Press F to draw a frame");
         }
 
@@ -76,49 +66,22 @@ impl EditorApp {
     }
 
     fn inspector(&mut self, ui: &mut Ui) {
-        let items = [
-            MenuItem {
-                action: ZoomCommand::Actual,
-                label: "Zoom to 100%",
-                shortcut: "Ctrl+0",
-            },
-            MenuItem {
-                action: ZoomCommand::Fit,
-                label: "Fit all",
-                shortcut: "Shift+1",
-            },
-        ];
-        let label = format!("{:.0}%", self.view.zoom() * 100.0);
+        let zoom = [Command::ZoomActual, Command::ZoomFit];
+        let items: Vec<_> = COMMANDS
+            .iter()
+            .filter(|info| zoom.contains(&info.command))
+            .map(|info| MenuItem {
+                action: info.command,
+                label: info.name,
+                shortcut: info.shortcuts[0],
+            })
+            .collect();
+        let label = format!("{:.0}%", self.editor.view.zoom() * 100.0);
         ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
             if let Some(command) = menu_button(ui, &self.theme, "Zoom", &label, &items) {
-                self.zoom_command = Some(command);
+                self.editor.run(command);
             }
         });
-    }
-
-    fn read_zoom_shortcuts(&mut self, ui: &Ui) {
-        if ui.ctx().text_edit_focused() {
-            return;
-        }
-        if pressed(ui, Modifiers::COMMAND, Key::Num0) {
-            self.zoom_command = Some(ZoomCommand::Actual);
-        }
-        if pressed(ui, Modifiers::SHIFT, Key::Num1) {
-            self.zoom_command = Some(ZoomCommand::Fit);
-        }
-    }
-
-    fn run_zoom_command(&mut self, ui: &Ui) {
-        let size = ui.max_rect().size();
-        let size = Size::new(size.x.into(), size.y.into());
-        self.view = match self.zoom_command.take() {
-            Some(ZoomCommand::Actual) => {
-                let center = size.to_rect().center();
-                self.view.zoom_at(center, 1.0 / self.view.zoom())
-            }
-            Some(ZoomCommand::Fit) => View::fit(self.canvas.scene().bounds(), size),
-            None => self.view,
-        };
     }
 
     /// Pans with the scroll wheel, the middle mouse button, or Space and dragging.
@@ -139,15 +102,14 @@ impl EditorApp {
         if response.hovered() {
             distance += ui.input(|input| input.smooth_scroll_delta());
         }
-        self.view = self
-            .view
-            .pan_by(Vec2::new(distance.x.into(), distance.y.into()));
+        let view = &mut self.editor.view;
+        *view = view.pan_by(Vec2::new(distance.x.into(), distance.y.into()));
 
         if let Some(pointer) = response.hover_pos() {
             let pointer = pointer - ui.max_rect().min;
             let pointer = Point::new(pointer.x.into(), pointer.y.into());
             let factor = ui.input(|input| input.zoom_delta());
-            self.view = self.view.zoom_at(pointer, factor.into());
+            *view = view.zoom_at(pointer, factor.into());
         }
     }
 
@@ -175,23 +137,6 @@ impl EditorApp {
             StrokeKind::Inside,
         );
     }
-}
-
-/// Whether a shortcut was pressed. egui calls the Ctrl key of Windows COMMAND. Shift+1 types "!", so the place of the key on the
-/// keyboard counts too.
-fn pressed(ui: &Ui, wanted: Modifiers, key: Key) -> bool {
-    ui.input(|input| {
-        input.events.iter().any(|event| match event {
-            Event::Key {
-                key: logical,
-                physical_key,
-                pressed: true,
-                modifiers,
-                ..
-            } => (*logical == key || *physical_key == Some(key)) && modifiers.matches_exact(wanted),
-            _ => false,
-        })
-    })
 }
 
 impl eframe::App for EditorApp {
