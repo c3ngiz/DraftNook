@@ -1,6 +1,6 @@
 # Milestone 3: draw, move, undo
 
-**Status:** built  
+**Status:** done, merged on 2026-12-23  
 **Branch:** `m03-draw-move-undo`  
 **Based on:** [MVP.md](../../MVP.md), section 9, M3  
 **Features:** SEL-3, SEL-4, SEL-15, LAY-2, CMD-1  
@@ -197,8 +197,8 @@ Code and names in this plan are a design, not finished code. Compare them with t
 - [x] Every gesture can be cancelled with Esc and creates exactly one undo step
 - [x] The dragging time is written into this file
 - [x] MVP.md section 11 is fulfilled: old files open, gallery and command list are up to date, MVP.md matches the result
-- [ ] You have read the commits, tried the app and agreed to merge
-- [ ] `m03-draw-move-undo` is merged into `main` with `git merge --no-ff`
+- [ ] You have read the commits and tried the app (merged before that, as you asked)
+- [x] `m03-draw-move-undo` is merged into `main` with `git merge --no-ff`
 
 ## Questions to check your understanding
 
