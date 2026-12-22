@@ -130,6 +130,11 @@ impl EditorApp {
         if escape {
             self.editor.cancel();
         }
+        if let Some(pointer) = response.hover_pos()
+            && let Some(direction) = self.editor.resize_direction(canvas_point(ui, pointer))
+        {
+            ui.ctx().set_cursor_icon(resize_cursor(direction));
+        }
         let Some(pointer) = response.interact_pointer_pos() else {
             // The window can lose the pointer without a release, for example to a dialog.
             if self.editor.is_dragging() {
@@ -205,6 +210,17 @@ impl EditorApp {
 fn canvas_point(ui: &Ui, pointer: Pos2) -> Point {
     let point = pointer - ui.max_rect().min;
     Point::new(point.x.into(), point.y.into())
+}
+
+fn resize_cursor(direction: Vec2) -> CursorIcon {
+    // Opposite directions share a cursor. Each of the four covers 45 degrees.
+    let angle = direction.atan2().to_degrees().rem_euclid(180.0);
+    match (angle / 45.0).round() as u8 {
+        1 => CursorIcon::ResizeNwSe,
+        2 => CursorIcon::ResizeVertical,
+        3 => CursorIcon::ResizeNeSw,
+        _ => CursorIcon::ResizeHorizontal,
+    }
 }
 
 impl eframe::App for EditorApp {
