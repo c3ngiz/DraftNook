@@ -1,11 +1,12 @@
 //! Lines and labels on top of the canvas. They keep their size at every zoom level.
 
+use draftnook_doc::Color;
 use draftnook_doc::kurbo::{Point, Rect as PageRect};
 use draftnook_editor::Editor;
 use draftnook_scene::SceneItem;
 use draftnook_ui::fonts;
 use draftnook_ui::tokens::{Theme, radius, space};
-use eframe::egui::{CornerRadius, Pos2, Rect, Stroke, StrokeKind, Ui, Vec2, pos2, vec2};
+use eframe::egui::{Color32, CornerRadius, Pos2, Rect, Stroke, StrokeKind, Ui, Vec2, pos2, vec2};
 
 const HANDLE_SIZE: f32 = 8.0;
 
@@ -15,11 +16,22 @@ pub fn show(ui: &Ui, theme: &Theme, editor: &Editor) {
     }
     for item in editor.selected_items() {
         outline(ui, theme, editor, item, 1.0);
-        if !editor.is_dragging() {
+        if !editor.is_dragging() && !item.locked {
             handles(ui, theme, editor, item);
         }
         size_label(ui, theme, editor, item);
     }
+}
+
+/// Our colors are independent of the user interface library.
+pub fn color32(color: Color) -> Color32 {
+    let part = |value: f32| (value.clamp(0.0, 1.0) * 255.0).round() as u8;
+    Color32::from_rgba_unmultiplied(
+        part(color.red),
+        part(color.green),
+        part(color.blue),
+        part(color.alpha),
+    )
 }
 
 /// Converts a point of the page into a point of the window.

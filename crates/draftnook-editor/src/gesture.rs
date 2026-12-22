@@ -167,12 +167,18 @@ impl Editor {
     /// Stops a gesture without a change. Without a gesture, it goes back one level: from
     /// a tool to Move, and then from a selection to none.
     pub fn cancel(&mut self) {
-        if self.gesture.take().is_some() {
-            self.refresh();
+        if self.is_dragging() {
+            self.cancel_gesture();
         } else if self.tool != Tool::Move {
             self.tool = Tool::Move;
         } else {
             self.selection.clear();
+        }
+    }
+
+    pub(crate) fn cancel_gesture(&mut self) {
+        if self.gesture.take().is_some() {
+            self.refresh();
         }
     }
 
@@ -209,7 +215,7 @@ impl Editor {
         let [id] = self.selection[..] else {
             return None;
         };
-        let item = self.scene().item(id)?;
+        let item = self.scene().item(id).filter(|item| !item.locked)?;
         let point = item.transform.inverse() * self.view.to_page(screen);
         let reach = HANDLE_REACH / self.view.zoom();
         if self.is_line(id) {

@@ -16,6 +16,7 @@ use eframe::egui::{
 use crate::canvas::Canvas;
 use crate::frame_names::{self, FrameName};
 use crate::layer_tree::LayerTree;
+use crate::page_list::PageList;
 use crate::{overlay, shortcuts};
 
 const RAIL_WIDTH: f32 = 56.0;
@@ -44,6 +45,7 @@ pub struct EditorApp {
     canvas: Canvas,
     editor: Editor,
     show_left_panel: bool,
+    page_list: PageList,
     layer_tree: LayerTree,
     renaming: Option<Renaming>,
     /// An index in `SHAPES`.
@@ -63,6 +65,7 @@ impl EditorApp {
             canvas: Canvas::new(ctx),
             editor: Editor::new(document),
             show_left_panel: true,
+            page_list: PageList::default(),
             layer_tree: LayerTree::default(),
             renaming: None,
             last_shape: 0,
@@ -355,6 +358,8 @@ impl eframe::App for EditorApp {
                 .size_range(PANEL_WIDTHS)
                 .frame(panel)
                 .show(ui, |ui| {
+                    self.page_list.show(ui, &self.theme, &mut self.editor);
+                    ui.separator();
                     self.layer_tree.show(ui, &self.theme, &mut self.editor)
                 });
         }
@@ -366,8 +371,12 @@ impl eframe::App for EditorApp {
                 self.inspector(ui);
                 ui.take_available_space();
             });
+        let page = self.editor.document().page(self.editor.page());
+        let background = page.map_or(self.theme.canvas_background, |page| {
+            overlay::color32(page.background)
+        });
         CentralPanel::no_frame()
-            .frame(Frame::new().fill(self.theme.canvas_background))
+            .frame(Frame::new().fill(background))
             .show(ui, |ui| self.canvas(ui));
     }
 }

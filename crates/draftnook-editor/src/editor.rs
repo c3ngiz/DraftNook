@@ -5,6 +5,7 @@ use draftnook_doc::{Document, History, NodeId, Op, PageId, Prop};
 use draftnook_scene::{Scene, SceneItem};
 
 use crate::gesture::{Gesture, Tool};
+use crate::pages::OtherPages;
 use crate::view::View;
 
 /// The single owner of everything that is being edited. The app shows it and passes
@@ -13,6 +14,7 @@ pub struct Editor {
     pub(crate) document: Document,
     pub(crate) history: History,
     pub(crate) page: PageId,
+    pub(crate) other_pages: OtherPages,
     /// The current state of the document, or during a gesture its preview.
     scene: Arc<Scene>,
     pub view: View,
@@ -32,6 +34,7 @@ impl Editor {
             document,
             history: History::default(),
             page,
+            other_pages: OtherPages::default(),
             scene: Arc::default(),
             view: View::default(),
             selection: vec![],
@@ -119,6 +122,7 @@ impl Editor {
 
     /// Everything that depends on the document is updated here.
     pub(crate) fn refresh(&mut self) {
+        self.leave_missing_page();
         self.scene = Arc::new(draftnook_scene::build(&self.document, self.page));
         // Undo, for example, can remove a selected layer.
         self.selection
