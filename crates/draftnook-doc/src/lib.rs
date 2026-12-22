@@ -3,11 +3,13 @@
 mod color;
 mod document;
 mod node;
+mod op;
 pub mod sample;
 
 pub use color::Color;
 pub use document::{Document, NodeId, Page, PageId};
 pub use node::{Fill, Node, NodeKind, Parent, Transform};
+pub use op::{Op, OpError, Prop, Subtree};
 
 /// Positions, sizes and transforms, so that other crates use the same version.
 pub use kurbo;
