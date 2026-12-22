@@ -1,13 +1,14 @@
 //! The design editor (S-2): rail, left panel, inspector, and the canvas with its toolbar.
 
 use draftnook_doc::Document;
-use draftnook_doc::kurbo::Affine;
+use draftnook_doc::kurbo::Vec2;
+use draftnook_editor::View;
 use draftnook_scene::Scene;
 use draftnook_ui::tokens::{height, radius, space};
 use draftnook_ui::{Icon, Theme, fonts, icon_button};
 use eframe::egui::{
-    CentralPanel, Frame, Margin, Panel, Pos2, Rect, Role, Sense, Stroke, StrokeKind, Ui,
-    WidgetInfo, vec2,
+    CentralPanel, CursorIcon, Frame, Key, Margin, Panel, PointerButton, Pos2, Rect, Role, Sense,
+    Stroke, StrokeKind, Ui, WidgetInfo, vec2,
 };
 
 use crate::canvas::Canvas;
@@ -20,6 +21,7 @@ const PANEL_WIDTHS: std::ops::RangeInclusive<f32> = 200.0..=320.0;
 pub struct EditorApp {
     theme: Theme,
     canvas: Canvas,
+    view: View,
     show_left_panel: bool,
 }
 
@@ -33,6 +35,7 @@ impl EditorApp {
         Self {
             theme,
             canvas: Canvas::new(scene),
+            view: View::default(),
             show_left_panel: true,
         }
     }
@@ -47,7 +50,8 @@ impl EditorApp {
     }
 
     fn canvas(&mut self, ui: &mut Ui) {
-        self.canvas.show(ui, Affine::translate((40.0, 40.0)));
+        self.navigate(ui);
+        self.canvas.show(ui, self.view.to_affine());
 
         let area = ui.max_rect();
         if self.canvas.is_empty() {
@@ -58,6 +62,28 @@ impl EditorApp {
         let size = vec2(PANEL_WIDTH, height::TOOLBAR_CONTROL + 2.0 * space::XS);
         let position = area.center_bottom() - vec2(0.0, space::L + size.y / 2.0);
         self.floating(ui, Rect::from_center_size(position, size));
+    }
+
+    /// Pans with the scroll wheel, the middle mouse button, or Space and dragging.
+    fn navigate(&mut self, ui: &Ui) {
+        // DRAG alone, so that Tab does not stop at the canvas.
+        let response = ui.interact(ui.max_rect(), ui.scope_id().with("canvas"), Sense::DRAG);
+        let space_down = ui.input(|input| input.key_down(Key::Space));
+        let mut distance = eframe::egui::Vec2::ZERO;
+        if response.dragged_by(PointerButton::Middle)
+            || (space_down && response.dragged_by(PointerButton::Primary))
+        {
+            distance += response.drag_delta();
+            ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
+        } else if space_down && response.hovered() {
+            ui.ctx().set_cursor_icon(CursorIcon::Grab);
+        }
+        if response.hovered() {
+            distance += ui.input(|input| input.smooth_scroll_delta());
+        }
+        self.view = self
+            .view
+            .pan_by(Vec2::new(distance.x.into(), distance.y.into()));
     }
 
     /// Text on its own background, so it is readable on every canvas color.

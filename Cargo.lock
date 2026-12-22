@@ -748,6 +748,7 @@ name = "draftnook-app"
 version = "0.1.0"
 dependencies = [
  "draftnook-doc",
+ "draftnook-editor",
  "draftnook-render",
  "draftnook-scene",
  "draftnook-ui",
@@ -764,6 +765,9 @@ dependencies = [
 [[package]]
 name = "draftnook-editor"
 version = "0.1.0"
+dependencies = [
+ "draftnook-doc",
+]
 
 [[package]]
 name = "draftnook-export"
