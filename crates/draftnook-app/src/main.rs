@@ -3,11 +3,13 @@
 // Release builds open without an extra console window. Debug builds keep it for messages.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod editor_view;
 mod gallery;
 
 use draftnook_ui::tokens;
 use eframe::egui;
 
+use editor_view::EditorApp;
 use gallery::GalleryApp;
 
 fn main() -> eframe::Result {
@@ -31,17 +33,8 @@ fn main() -> eframe::Result {
             Ok(if show_gallery {
                 Box::new(GalleryApp::new(tokens::DARK))
             } else {
-                Box::new(DraftNookApp)
+                Box::new(EditorApp::new(tokens::DARK))
             })
         }),
     )
-}
-
-/// Everything the running app remembers. Empty until there is something to remember.
-struct DraftNookApp;
-
-impl eframe::App for DraftNookApp {
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
-        egui::CentralPanel::default().show(ui, |_ui| {});
-    }
 }
