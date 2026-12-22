@@ -6,6 +6,7 @@
 mod canvas;
 mod editor_view;
 mod gallery;
+mod renderer;
 
 use draftnook_doc::sample;
 use draftnook_ui::tokens;
@@ -41,7 +42,7 @@ fn main() -> eframe::Result {
             Ok(if show_gallery {
                 Box::new(GalleryApp::new(tokens::DARK))
             } else {
-                Box::new(EditorApp::new(tokens::DARK, &sample::cards(layers)))
+                Box::new(EditorApp::new(ctx, tokens::DARK, &sample::cards(layers)))
             })
         }),
     )

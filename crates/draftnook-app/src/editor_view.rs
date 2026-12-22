@@ -7,7 +7,7 @@ use draftnook_scene::Scene;
 use draftnook_ui::tokens::{height, radius, space};
 use draftnook_ui::{Icon, MenuItem, Theme, fonts, icon_button, menu_button};
 use eframe::egui::{
-    Align, CentralPanel, CursorIcon, Event, Frame, Key, Layout, Margin, Modifiers, Panel,
+    Align, CentralPanel, Context, CursorIcon, Event, Frame, Key, Layout, Margin, Modifiers, Panel,
     PointerButton, Pos2, Rect, Role, Sense, Stroke, StrokeKind, Ui, WidgetInfo, vec2,
 };
 
@@ -35,14 +35,14 @@ pub struct EditorApp {
 
 impl EditorApp {
     /// Opens the first page of the document.
-    pub fn new(theme: Theme, document: &Document) -> Self {
+    pub fn new(ctx: &Context, theme: Theme, document: &Document) -> Self {
         let scene = match document.pages().first() {
             Some(page) => draftnook_scene::build(document, page.id),
             None => Scene::default(),
         };
         Self {
             theme,
-            canvas: Canvas::new(scene),
+            canvas: Canvas::new(ctx, scene),
             view: View::default(),
             zoom_command: Some(ZoomCommand::Fit),
             show_left_panel: true,
