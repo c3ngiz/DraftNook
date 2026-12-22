@@ -26,8 +26,8 @@ impl Canvas {
         }
     }
 
-    pub fn is_empty(&self) -> bool {
-        self.scene.items.is_empty()
+    pub fn scene(&self) -> &Scene {
+        &self.scene
     }
 
     /// Fills the available area. `view` converts page coordinates into points of the

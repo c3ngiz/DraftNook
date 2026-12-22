@@ -34,7 +34,10 @@ fn main() -> eframe::Result {
         title,
         options,
         Box::new(move |creation_context| {
-            draftnook_ui::apply(&creation_context.egui_ctx, &tokens::DARK);
+            let ctx = &creation_context.egui_ctx;
+            draftnook_ui::apply(ctx, &tokens::DARK);
+            // egui would use Ctrl+0 for the size of its texts. Here it zooms the canvas.
+            ctx.options_mut(|options| options.zoom_with_keyboard = false);
             Ok(if show_gallery {
                 Box::new(GalleryApp::new(tokens::DARK))
             } else {

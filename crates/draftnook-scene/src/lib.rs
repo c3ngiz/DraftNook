@@ -33,6 +33,16 @@ impl SceneItem {
     }
 }
 
+impl Scene {
+    /// The smallest rectangle around everything, or `None` for an empty page.
+    pub fn bounds(&self) -> Option<Rect> {
+        self.items
+            .iter()
+            .map(SceneItem::bounds)
+            .reduce(|all, item| all.union(item))
+    }
+}
+
 /// A page that does not exist gives an empty scene.
 pub fn build(document: &Document, page: PageId) -> Scene {
     let mut scene = Scene::default();
@@ -99,6 +109,7 @@ mod tests {
 
         let scene = build(&document, document.pages()[0].id);
         assert_eq!(scene.items[1].bounds(), Rect::new(110.0, 55.0, 130.0, 85.0));
+        assert_eq!(scene.bounds(), Some(Rect::new(100.0, 50.0, 180.0, 130.0)));
     }
 
     #[test]
