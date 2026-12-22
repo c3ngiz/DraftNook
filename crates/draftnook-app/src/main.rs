@@ -3,9 +3,22 @@
 // Release builds open without an extra console window. Debug builds keep it for messages.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod editor_view;
+mod gallery;
+
+use draftnook_ui::tokens;
 use eframe::egui;
 
+use editor_view::EditorApp;
+use gallery::GalleryApp;
+
 fn main() -> eframe::Result {
+    let show_gallery = std::env::args().any(|argument| argument == "--gallery");
+    let title = if show_gallery {
+        "DraftNook widget gallery"
+    } else {
+        "DraftNook"
+    };
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size([1280.0, 800.0])
@@ -13,17 +26,15 @@ fn main() -> eframe::Result {
         ..Default::default()
     };
     eframe::run_native(
-        "DraftNook",
+        title,
         options,
-        Box::new(|_creation_context| Ok(Box::new(DraftNookApp))),
+        Box::new(move |creation_context| {
+            draftnook_ui::apply(&creation_context.egui_ctx, &tokens::DARK);
+            Ok(if show_gallery {
+                Box::new(GalleryApp::new(tokens::DARK))
+            } else {
+                Box::new(EditorApp::new(tokens::DARK))
+            })
+        }),
     )
-}
-
-/// Everything the running app remembers. Empty until there is something to remember.
-struct DraftNookApp;
-
-impl eframe::App for DraftNookApp {
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
-        egui::CentralPanel::default().show(ui, |_ui| {});
-    }
 }
