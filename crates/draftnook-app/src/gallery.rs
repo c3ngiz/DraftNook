@@ -3,13 +3,16 @@
 //! Start it with `cargo run -- --gallery`.
 
 use draftnook_ui::tokens::space;
-use draftnook_ui::{ButtonKind, Icon, Theme, button, fonts, icon_button};
+use draftnook_ui::{ButtonKind, Icon, Theme, button, fonts, icon_button, text_field};
 use eframe::egui::{self, RichText, ScrollArea, Ui};
+
+const FIELD_WIDTH: f32 = 200.0;
 
 pub struct GalleryApp {
     theme: Theme,
     clicks: u32,
     tool: &'static str,
+    text: String,
 }
 
 impl GalleryApp {
@@ -18,6 +21,7 @@ impl GalleryApp {
             theme,
             clicks: 0,
             tool: "Move",
+            text: "Card".to_owned(),
         }
     }
 
@@ -65,6 +69,30 @@ impl GalleryApp {
             });
         });
     }
+
+    fn text_fields(&mut self, ui: &mut Ui) {
+        ui.set_max_width(FIELD_WIDTH);
+        let error = self.text.is_empty().then_some("Enter a name");
+        text_field(ui, &self.theme, "Name", &mut self.text, error);
+        ui.label(format!("Value: {}", self.text));
+
+        text_field(
+            ui,
+            &self.theme,
+            "Error",
+            &mut String::new(),
+            Some("Enter a name"),
+        );
+        ui.add_enabled_ui(false, |ui| {
+            text_field(
+                ui,
+                &self.theme,
+                "Disabled",
+                &mut "Disabled".to_owned(),
+                None,
+            );
+        });
+    }
 }
 
 impl eframe::App for GalleryApp {
@@ -78,6 +106,7 @@ impl eframe::App for GalleryApp {
 
                 section(ui, "Button", |ui| self.buttons(ui));
                 section(ui, "Icon button", |ui| self.icon_buttons(ui));
+                section(ui, "Text field", |ui| self.text_fields(ui));
             });
         });
     }
@@ -87,5 +116,5 @@ fn section(ui: &mut Ui, title: &str, content: impl FnOnce(&mut Ui)) {
     ui.add_space(space::L);
     ui.separator();
     ui.label(RichText::new(title).font(fonts::semibold(fonts::size::TITLE)));
-    content(ui);
+    ui.push_id(title, |ui| content(ui));
 }
