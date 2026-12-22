@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use draftnook_doc::kurbo::{Rect, Size};
-use draftnook_doc::{Document, History, NodeId, Op, PageId};
+use draftnook_doc::{Document, History, NodeId, Op, PageId, Prop};
 use draftnook_scene::{Scene, SceneItem};
 
 use crate::gesture::{Gesture, Tool};
@@ -41,6 +41,24 @@ impl Editor {
         };
         editor.refresh();
         editor
+    }
+
+    pub fn document(&self) -> &Document {
+        &self.document
+    }
+
+    pub fn select(&mut self, node: NodeId) {
+        self.selection = vec![node];
+    }
+
+    /// An empty name changes nothing.
+    pub fn rename(&mut self, node: NodeId, name: &str) {
+        let name = name.trim();
+        let old = self.document.node(node).map(|node| node.name.as_str());
+        if !name.is_empty() && old.is_some_and(|old| old != name) {
+            let prop = Prop::Name(name.to_owned());
+            self.commit(vec![Op::Set { node, prop }]);
+        }
     }
 
     pub fn scene(&self) -> &Arc<Scene> {
