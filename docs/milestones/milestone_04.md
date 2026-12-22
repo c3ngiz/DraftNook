@@ -1,6 +1,6 @@
 # Milestone 4: structure
 
-**Status:** built  
+**Status:** done, merged on 2026-12-23  
 **Branch:** `m04-structure`  
 **Based on:** [MVP.md](../../MVP.md), section 9, M4  
 **Features:** CAN-3, CAN-6, SEL-1, LAY-1, LAY-3, LAY-4, LAY-5, LAY-8, LAY-9  
@@ -181,8 +181,8 @@ Code and names in this plan are a design, not finished code. Compare them with t
 - [x] A layer never jumps when it changes its parent
 - [x] The tree and the canvas always show the same selection
 - [x] MVP.md section 11 is fulfilled: old files open, gallery and command list are up to date, MVP.md matches the result
-- [ ] You have read the commits, tried the app and agreed to merge
-- [ ] `m04-structure` is merged into `main` with `git merge --no-ff`
+- [ ] You have read the commits and tried the app (merged before that, as you asked)
+- [x] `m04-structure` is merged into `main` with `git merge --no-ff`
 
 ## Questions to check your understanding
 
