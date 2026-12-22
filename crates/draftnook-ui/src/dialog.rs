@@ -1,0 +1,123 @@
+//! A question that must be answered, and a message that can wait.
+
+use egui::{
+    Align, Align2, Area, Context, Frame, Id, Key, Layout, Margin, Modal, RichText, Ui, vec2,
+};
+
+use crate::fonts::{self, Icon};
+use crate::tokens::{Theme, radius, space};
+use crate::{ButtonKind, button, icon_button};
+
+const DIALOG_WIDTH: f32 = 360.0;
+const MESSAGE_WIDTH: f32 = 420.0;
+
+/// Blocks everything else until one of the choices is taken. The first one has the
+/// focus. Esc takes the last one, so that must be the harmless one.
+pub fn dialog<T: Copy>(
+    ctx: &Context,
+    theme: &Theme,
+    title: &str,
+    text: &str,
+    choices: &[(T, &str, ButtonKind)],
+) -> Option<T> {
+    let frame = frame(theme).inner_margin(Margin::same(space::L as i8));
+    let modal = Modal::new(Id::unique("dialog")).frame(frame);
+    let shown = modal.show(ctx, |ui| {
+        ui.set_width(DIALOG_WIDTH);
+        ui.label(RichText::new(title).font(fonts::semibold(fonts::size::DIALOG_TITLE)));
+        ui.add_space(space::S);
+        ui.label(text);
+        ui.add_space(space::L);
+        let mut chosen = None;
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = space::S;
+            let buttons: Vec<_> = choices
+                .iter()
+                .map(|(_, label, kind)| button(ui, theme, label, *kind))
+                .collect();
+            chosen = buttons.iter().position(|button| button.clicked());
+            if !buttons.iter().any(|button| button.has_focus())
+                && let Some(first) = buttons.first()
+            {
+                first.request_focus();
+            }
+        });
+        chosen
+    });
+    let escape = ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, Key::Escape));
+    let last = escape.then(|| choices.len().saturating_sub(1));
+    let index = shown.inner.or(last)?;
+    choices.get(index).map(|(choice, ..)| *choice)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MessageResult {
+    Open,
+    /// The button of the message was clicked.
+    Action,
+    Closed,
+}
+
+/// A message at the top of the window that does not interrupt the work. It stays until
+/// it is closed, so nobody misses that something went wrong.
+pub fn message(ctx: &Context, theme: &Theme, text: &str, action: Option<&str>) -> MessageResult {
+    let mut result = MessageResult::Open;
+    let area = Area::new(Id::unique("message")).anchor(Align2::CENTER_TOP, vec2(0.0, space::L));
+    let content = |ui: &mut Ui| {
+        ui.set_max_width(MESSAGE_WIDTH);
+        ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
+            if icon_button(ui, theme, Icon::X, "Close", None, false).clicked() {
+                result = MessageResult::Closed;
+            }
+            if let Some(action) = action
+                && button(ui, theme, action, ButtonKind::Secondary).clicked()
+            {
+                result = MessageResult::Action;
+            }
+            ui.with_layout(Layout::left_to_right(Align::Min), |ui| {
+                ui.label(
+                    fonts::icon(Icon::TriangleAlert, fonts::size::ICON).color(theme.status_danger),
+                );
+                ui.add(egui::Label::new(text).wrap());
+            });
+        });
+    };
+    area.show(ctx, |ui| {
+        let margin = Margin::same(space::S as i8);
+        frame(theme).inner_margin(margin).show(ui, content);
+    });
+    result
+}
+
+fn frame(theme: &Theme) -> Frame {
+    Frame::new()
+        .fill(theme.surface_panel)
+        .stroke(egui::Stroke::new(1.0, theme.border_subtle))
+        .corner_radius(radius::MENU)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::Screen;
+    use crate::tokens::DARK;
+
+    #[test]
+    fn enter_takes_the_first_choice_and_esc_the_last() {
+        let choices = [
+            ('s', "Save", ButtonKind::Primary),
+            ('c', "Cancel", ButtonKind::Secondary),
+        ];
+        for (key, expected) in [(Key::Enter, 's'), (Key::Escape, 'c')] {
+            let mut chosen = vec![];
+            let mut screen = Screen::new();
+            let mut show = |ui: &mut Ui| {
+                chosen.extend(dialog(ui.ctx(), &DARK, "Save?", "Text", &choices));
+            };
+            screen.frame(vec![], &mut show);
+            screen.frame(vec![], &mut show);
+            screen.press(key, &mut show);
+            assert_eq!(chosen, [expected]);
+        }
+    }
+}

@@ -4,8 +4,9 @@
 
 use draftnook_ui::tokens::space;
 use draftnook_ui::{
-    ButtonKind, Icon, MenuItem, NumberResult, Theme, button, checkbox, dropdown, fonts,
-    icon_button, menu_button, number_field, segmented_control, tabs, text_field, toggle,
+    ButtonKind, Icon, MenuItem, MessageResult, NumberResult, Theme, button, checkbox, dialog,
+    dropdown, fonts, icon_button, menu_button, message, number_field, segmented_control, tabs,
+    text_field, toggle,
 };
 use eframe::egui::{self, RichText, ScrollArea, Ui};
 
@@ -37,6 +38,8 @@ pub struct GalleryApp {
     tab: Align,
     checked: Option<bool>,
     enabled: Option<bool>,
+    show_dialog: bool,
+    show_message: bool,
 }
 
 impl GalleryApp {
@@ -53,6 +56,8 @@ impl GalleryApp {
             tab: Align::Left,
             checked: Some(true),
             enabled: Some(true),
+            show_dialog: false,
+            show_message: false,
         }
     }
 
@@ -194,6 +199,31 @@ impl GalleryApp {
         });
     }
 
+    fn dialogs(&mut self, ui: &mut Ui) {
+        ui.horizontal(|ui| {
+            self.show_dialog |=
+                button(ui, &self.theme, "Show dialog", ButtonKind::Secondary).clicked();
+            self.show_message |=
+                button(ui, &self.theme, "Show message", ButtonKind::Secondary).clicked();
+        });
+        let choices = [
+            ((), "Save", ButtonKind::Primary),
+            ((), "Discard", ButtonKind::Danger),
+            ((), "Cancel", ButtonKind::Secondary),
+        ];
+        let text = "If you do not save, your changes since the last save are lost.";
+        if self.show_dialog
+            && dialog(ui.ctx(), &self.theme, "Save your changes?", text, &choices).is_some()
+        {
+            self.show_dialog = false;
+        }
+        if self.show_message {
+            let text = "The file could not be saved. The disk is full.";
+            let result = message(ui.ctx(), &self.theme, text, Some("Save as"));
+            self.show_message = result == MessageResult::Open;
+        }
+    }
+
     fn tabs(&mut self, ui: &mut Ui) {
         let aligns = [
             (Align::Left, "Left"),
@@ -221,6 +251,7 @@ impl eframe::App for GalleryApp {
                 section(ui, "Menu", |ui| self.menu(ui));
                 section(ui, "Checkbox and toggle", |ui| self.checks(ui));
                 section(ui, "Tabs", |ui| self.tabs(ui));
+                section(ui, "Dialog and message", |ui| self.dialogs(ui));
                 ui.add_space(space::L);
             });
         });
