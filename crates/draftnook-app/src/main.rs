@@ -11,6 +11,7 @@ mod layer_tree;
 mod overlay;
 mod page_list;
 mod renderer;
+mod saver;
 mod shortcuts;
 
 use std::path::PathBuf;

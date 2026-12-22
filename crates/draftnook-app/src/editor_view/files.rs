@@ -1,6 +1,10 @@
 //! Creating, opening and saving files, and the question before unsaved work is left.
+//!
+//! A file that has a place on the disk is saved automatically. The app only asks if
+//! there is no place yet, or if saving failed.
 
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use draftnook_doc::Document;
 use draftnook_editor::{Command, Editor};
@@ -11,6 +15,7 @@ use rfd::FileDialog;
 use super::EditorApp;
 use crate::layer_tree::LayerTree;
 use crate::page_list::PageList;
+use crate::saver::{Saved, Timer};
 
 /// Where the document of the editor belongs on the disk.
 #[derive(Default)]
@@ -37,6 +42,12 @@ impl CurrentFile {
         let marker = if self.is_changed(editor) { "*" } else { "" };
         format!("{}{marker} – DraftNook", self.name())
     }
+}
+
+pub struct Message {
+    text: String,
+    /// Offers to save somewhere else.
+    save_as: bool,
 }
 
 /// What happens after the question about unsaved changes.
@@ -66,18 +77,21 @@ impl EditorApp {
             _ => {}
         }
         let wants_close = ctx.input(|input| input.viewport().close_requested());
-        if wants_close && self.file.is_changed(&self.editor) && !self.quitting {
+        if wants_close && !self.quitting && !self.is_safe_to_leave() {
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
             self.question = Some(Next::Quit);
         }
         if let Some(next) = self.question {
             self.ask(next, ctx, frame);
         }
-        if let Some(text) = &self.message
-            && message(ctx, &self.theme, text, None) == MessageResult::Closed
-        {
-            self.message = None;
+        if let Some(Message { text, save_as }) = &self.message {
+            match message(ctx, &self.theme, text, save_as.then_some("Save as")) {
+                MessageResult::Open => {}
+                MessageResult::Closed => self.message = None,
+                MessageResult::Action => _ = self.save_as(frame),
+            }
         }
+        self.save_automatically(ctx);
         let title = self.file.title(&self.editor);
         if title != self.title {
             ctx.send_viewport_cmd(ViewportCommand::Title(title.clone()));
@@ -85,12 +99,40 @@ impl EditorApp {
         }
     }
 
-    fn leave(&mut self, next: Next, ctx: &Context, frame: &eframe::Frame) {
-        if self.file.is_changed(&self.editor) {
-            self.question = Some(next);
-        } else {
-            self.go_on(next, ctx, frame);
+    fn save_automatically(&mut self, ctx: &Context) {
+        while let Some(saved) = self.saver.next_result() {
+            self.after_saving(saved);
         }
+        let Some(path) = &self.file.path else {
+            return;
+        };
+        let now = ctx.input(|input| input.time);
+        let position = self.editor.position();
+        let is_changed = self.file.is_changed(&self.editor);
+        if self.save_timer.is_due(position, is_changed, now) {
+            let document = self.editor.document().clone();
+            self.saver.save(document, path.clone(), position);
+        } else if let Some(remaining) = self.save_timer.remaining(now) {
+            // Without input, nothing else would wake the window up.
+            ctx.request_repaint_after(Duration::from_secs_f64(remaining));
+        }
+    }
+
+    fn leave(&mut self, next: Next, ctx: &Context, frame: &eframe::Frame) {
+        if self.is_safe_to_leave() {
+            self.go_on(next, ctx, frame);
+        } else {
+            self.question = Some(next);
+        }
+    }
+
+    /// Saves if that is possible without a question.
+    fn is_safe_to_leave(&mut self) -> bool {
+        if !self.file.is_changed(&self.editor) {
+            return true;
+        }
+        let path = self.file.path.clone();
+        path.is_some_and(|path| self.save_to(path))
     }
 
     fn ask(&mut self, next: Next, ctx: &Context, frame: &eframe::Frame) {
@@ -137,12 +179,19 @@ impl EditorApp {
                 self.show_document(document, CurrentFile { path, saved: 0 });
             }
             Err(error) => {
-                self.message = Some(format!("{} could not be opened. {error}", path.display()));
+                let text = format!("{} could not be opened. {error}", path.display());
+                self.message = Some(Message {
+                    text,
+                    save_as: false,
+                });
             }
         }
     }
 
     fn show_document(&mut self, document: Document, file: CurrentFile) {
+        // A late result must not be mistaken for one of the new document.
+        self.saver.finish();
+        self.save_timer = Timer::default();
         self.editor = Editor::new(document);
         self.file = file;
         self.message = None;
@@ -165,20 +214,33 @@ impl EditorApp {
     }
 
     fn save_to(&mut self, path: PathBuf) -> bool {
-        match draftnook_file::save(self.editor.document(), &path) {
+        let document = self.editor.document().clone();
+        self.saver.save(document, path, self.editor.position());
+        for saved in self.saver.finish() {
+            self.after_saving(saved);
+        }
+        !self.file.is_changed(&self.editor)
+    }
+
+    fn after_saving(&mut self, saved: Saved) {
+        let Saved {
+            path,
+            position,
+            result,
+        } = saved;
+        self.message = match result {
             Ok(()) => {
                 self.file = CurrentFile {
                     path: Some(path),
-                    saved: self.editor.position(),
+                    saved: position,
                 };
-                self.message = None;
-                true
+                None
             }
-            Err(error) => {
-                self.message = Some(format!("{} could not be saved. {error}", path.display()));
-                false
-            }
-        }
+            Err(error) => Some(Message {
+                text: format!("{} could not be saved. {error}", path.display()),
+                save_as: true,
+            }),
+        };
     }
 }
 
