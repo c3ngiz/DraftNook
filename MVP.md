@@ -243,6 +243,7 @@ Primitive tokens name raw values. Semantic tokens name a purpose and point to a 
 | `text.primary` | `#F2F0EC` | Text, active icons |
 | `text.muted` | `#A8A49C` | Labels, inactive icons |
 | `accent` | `#F2A33A` | Active tool, primary action, focus ring |
+| `accent.hover` | `#FFBD66` | The accent while the pointer is over it |
 | `text.on-accent` | `#1B1A18` | Text on the accent |
 | `canvas.background` | `#E4E2DD` | Default page background |
 | `canvas.selection` | `#B45309` | Selection, handles, size label |

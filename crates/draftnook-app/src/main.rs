@@ -3,6 +3,7 @@
 // Release builds open without an extra console window. Debug builds keep it for messages.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+use draftnook_ui::tokens;
 use eframe::egui;
 
 fn main() -> eframe::Result {
@@ -15,7 +16,10 @@ fn main() -> eframe::Result {
     eframe::run_native(
         "DraftNook",
         options,
-        Box::new(|_creation_context| Ok(Box::new(DraftNookApp))),
+        Box::new(|creation_context| {
+            draftnook_ui::apply(&creation_context.egui_ctx, &tokens::DARK);
+            Ok(Box::new(DraftNookApp))
+        }),
     )
 }
 
