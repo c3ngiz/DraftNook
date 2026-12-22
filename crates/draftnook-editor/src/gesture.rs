@@ -180,7 +180,8 @@ impl Editor {
         let start = self.view.to_page(gesture.start);
         let distance = (self.view.to_page(gesture.now) - start).round();
         let distance = to_layer * distance.to_point() - to_layer * Point::ZERO;
-        let (transform, size) = resize(self.document.node(id)?, handle, distance);
+        let (transform, size) =
+            resize(self.document.node(id)?, handle, distance, gesture.modifiers);
         let set = |prop| Op::Set { node: id, prop };
         Some(vec![set(Prop::Transform(transform)), set(Prop::Size(size))])
     }
