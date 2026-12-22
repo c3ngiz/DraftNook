@@ -4,7 +4,9 @@ use draftnook_doc::Document;
 use draftnook_doc::kurbo::{Point, Size, Vec2};
 use draftnook_editor::{Command, Editor, Modifiers, Tool};
 use draftnook_ui::tokens::{height, radius, space};
-use draftnook_ui::{Icon, MenuItem, Theme, fonts, icon_button, menu_button, tool_button};
+use draftnook_ui::{
+    ButtonKind, Icon, MenuItem, Theme, button, fonts, icon_button, menu_button, tool_button,
+};
 use eframe::egui::{
     Align, CentralPanel, Context, CursorIcon, Frame, Key, Layout, Margin, Panel, PointerButton,
     Pos2, Rect, Response, Role, Sense, Stroke, StrokeKind, Ui, UiBuilder, WidgetInfo, vec2,
@@ -17,6 +19,12 @@ const RAIL_WIDTH: f32 = 56.0;
 const PANEL_WIDTH: f32 = 240.0;
 /// At the smallest window size the canvas keeps a usable width between both panels.
 const PANEL_WIDTHS: std::ops::RangeInclusive<f32> = 200.0..=320.0;
+
+const FRAME_PRESETS: [(&str, f64, f64); 3] = [
+    ("Phone", 390.0, 844.0),
+    ("Tablet", 768.0, 1024.0),
+    ("Desktop", 1440.0, 1024.0),
+];
 
 pub struct EditorApp {
     theme: Theme,
@@ -61,7 +69,7 @@ impl EditorApp {
         overlay::show(ui, &self.theme, &self.editor);
 
         if self.editor.scene().items.is_empty() {
-            self.pill(ui, area.center(), "Press R to draw a rectangle");
+            self.pill(ui, area.center(), "Press F to draw a frame");
         }
 
         self.toolbar(ui);
@@ -70,6 +78,7 @@ impl EditorApp {
     fn toolbar(&mut self, ui: &mut Ui) {
         let tools = [
             (Command::MoveTool, Tool::Move, Icon::MousePointer2),
+            (Command::FrameTool, Tool::Frame, Icon::Frame),
             (Command::RectangleTool, Tool::Rectangle, Icon::Square),
         ];
         let buttons = tools.len() as f32;
@@ -113,6 +122,19 @@ impl EditorApp {
                 self.editor.run(command);
             }
         });
+        if self.editor.tool == Tool::Frame {
+            self.frame_presets(ui);
+        }
+    }
+
+    fn frame_presets(&mut self, ui: &mut Ui) {
+        ui.add_space(space::S);
+        for (name, width, height) in FRAME_PRESETS {
+            let label = format!("{name}, {width} × {height}");
+            if button(ui, &self.theme, &label, ButtonKind::Secondary).clicked() {
+                self.editor.add_frame(name, Size::new(width, height));
+            }
+        }
     }
 
     fn read_pointer(&mut self, ui: &Ui) {

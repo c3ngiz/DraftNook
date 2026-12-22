@@ -104,6 +104,26 @@ impl Transform {
         self.position.is_finite() && self.rotation.is_finite()
     }
 
+    /// The reverse of `to_affine`. Different flips and rotations can look the same, so
+    /// the vertical flip is taken from `self`. `affine` must not stretch or skew.
+    #[must_use]
+    pub fn with_affine(self, affine: Affine, size: Size) -> Self {
+        let flip_x = (affine.determinant() < 0.0) != self.flip_y;
+        let [a, b, ..] = affine.as_coeffs();
+        let sign = if flip_x { -1.0 } else { 1.0 };
+        let rotation = (sign * b).atan2(sign * a).to_degrees();
+        let half = size.to_vec2() / 2.0;
+        let position = affine * half.to_point() - half;
+        // Many small rounding errors would add up to numbers like 89.99999999999999.
+        let round = |value: f64| (value * 1e9).round() / 1e9;
+        Self {
+            position: Point::new(round(position.x), round(position.y)),
+            rotation: round(rotation),
+            flip_x,
+            flip_y: self.flip_y,
+        }
+    }
+
     /// Converts a point inside the layer, where (0, 0) is its top left corner, into a
     /// point of the parent.
     pub fn to_affine(self, size: Size) -> Affine {
@@ -144,6 +164,23 @@ mod tests {
         // Turned clockwise, the top left corner is now at the top right.
         assert_near(affine * Point::ZERO, (80.0, -10.0));
         assert_near(affine * Point::new(100.0, 0.0), (80.0, 90.0));
+    }
+
+    #[test]
+    fn with_affine_reverses_to_affine() {
+        let size = Size::new(100.0, 40.0);
+        for rotation in [0.0, 30.0, 90.0, -170.0] {
+            for (flip_x, flip_y) in [(false, false), (true, false), (false, true), (true, true)] {
+                let transform = Transform {
+                    position: Point::new(10.0, 20.0),
+                    rotation,
+                    flip_x,
+                    flip_y,
+                };
+                let affine = transform.to_affine(size);
+                assert_eq!(transform.with_affine(affine, size), transform);
+            }
+        }
     }
 
     #[test]

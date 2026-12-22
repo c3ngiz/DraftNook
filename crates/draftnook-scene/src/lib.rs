@@ -96,21 +96,39 @@ impl Scene {
     /// The layer in front at this point of the page. Only its shape counts, so the
     /// corners cut off by rounding are not part of it.
     pub fn hit_test(&self, page: Point) -> Option<NodeId> {
-        let mut found = None;
-        self.hit(self.top_items(), page, &mut found);
+        self.hit_path(page, &[]).last().copied()
+    }
+
+    /// All layers around the one that `hit_test` finds, from the outermost to itself.
+    /// Layers in `ignored` and everything inside them do not count.
+    pub fn hit_path(&self, page: Point, ignored: &[NodeId]) -> Vec<NodeId> {
+        let mut found = vec![];
+        self.hit(self.top_items(), page, ignored, &mut vec![], &mut found);
         found
     }
 
     /// Later items are in front, so the last hit wins.
-    fn hit(&self, items: Siblings, page: Point, found: &mut Option<NodeId>) {
+    fn hit(
+        &self,
+        items: Siblings,
+        page: Point,
+        ignored: &[NodeId],
+        parents: &mut Vec<NodeId>,
+        found: &mut Vec<NodeId>,
+    ) {
         for (index, item) in items {
+            if ignored.contains(&item.node) {
+                continue;
+            }
+            parents.push(item.node);
             let inside = item.contains(page);
             if inside {
-                *found = Some(item.node);
+                found.clone_from(parents);
             }
             if inside || !item.clip {
-                self.hit(self.children(index), page, found);
+                self.hit(self.children(index), page, ignored, parents, found);
             }
+            parents.pop();
         }
     }
 }
@@ -292,6 +310,8 @@ mod tests {
 
         let scene = build(&document, document.pages()[0].id);
         assert_eq!(scene.hit_test((90.0, 90.0).into()), Some(inside));
+        assert_eq!(scene.hit_path((90.0, 90.0).into(), &[]), [frame, inside]);
+        assert_eq!(scene.hit_path((90.0, 90.0).into(), &[inside]), [frame]);
         assert_eq!(scene.hit_test((150.0, 90.0).into()), None);
         assert_eq!(scene.hit_test((150.0, 290.0).into()), Some(sticking));
         assert_eq!(scene.bounds(), Some(Rect::new(0.0, 0.0, 180.0, 300.0)));

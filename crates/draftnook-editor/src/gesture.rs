@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use draftnook_doc::kurbo::{Affine, Point, Rect, Size, Vec2};
-use draftnook_doc::{Color, Node, NodeId, Op, Parent, Prop, Subtree, Transform};
+use draftnook_doc::{Color, Node, NodeId, NodeKind, Op, Parent, Prop, Subtree, Transform};
 use draftnook_scene::Scene;
 
 use crate::Editor;
@@ -20,6 +20,7 @@ const CLICK_SIZE: Size = Size::new(100.0, 100.0);
 pub enum Tool {
     #[default]
     Move,
+    Frame,
     Rectangle,
 }
 
@@ -46,7 +47,7 @@ pub(crate) struct Gesture {
 
 #[derive(Debug, Clone)]
 enum Action {
-    Draw { id: NodeId },
+    Draw { tool: Tool, id: NodeId },
     Move,
     Resize { id: NodeId, handle: Handle },
 }
@@ -65,7 +66,8 @@ impl Editor {
                 }
                 Action::Move
             }
-            Tool::Rectangle => Action::Draw {
+            tool => Action::Draw {
+                tool,
                 id: self.document.reserve_id(),
             },
         };
@@ -104,7 +106,7 @@ impl Editor {
         };
         self.commit(ops);
         match gesture.action {
-            Action::Draw { id } => {
+            Action::Draw { id, .. } => {
                 self.selection = vec![id];
                 self.tool = Tool::Move;
             }
@@ -134,7 +136,7 @@ impl Editor {
             return vec![];
         };
         match gesture.action {
-            Action::Draw { id } => self.draw(gesture, id),
+            Action::Draw { tool, id } => self.draw(gesture, tool, id),
             _ if !gesture.moved => vec![],
             Action::Move => {
                 let start = self.view.to_page(gesture.start);
@@ -219,7 +221,7 @@ impl Editor {
         self.view.to_page(screen).round()
     }
 
-    fn draw(&self, gesture: &Gesture, id: NodeId) -> Vec<Op> {
+    fn draw(&self, gesture: &Gesture, tool: Tool, id: NodeId) -> Vec<Op> {
         let start = self.page_point(gesture.start);
         let rect = if gesture.moved {
             let distance = self.page_point(gesture.now) - start;
@@ -227,13 +229,57 @@ impl Editor {
         } else {
             Rect::from_origin_size(start, CLICK_SIZE)
         };
-        let parent = Parent::Page(self.page);
-        let node = Node::rectangle(parent, "Rectangle", rect, Color::hex(0xBDB8AE));
-        vec![Op::Insert {
+        let parent = self.container_at(&gesture.before, start, &[]);
+        let node = new_layer(tool, parent, rect);
+        Vec::from_iter(self.insert(&gesture.before, id, node))
+    }
+
+    /// The deepest frame at this point of the page, or else the page itself.
+    fn container_at(&self, scene: &Scene, page: Point, ignored: &[NodeId]) -> Parent {
+        let path = scene.hit_path(page, ignored);
+        let frame = path.into_iter().rev().find(|id| {
+            let node = self.document.node(*id);
+            node.is_some_and(|node| matches!(node.kind, NodeKind::Frame { .. }))
+        });
+        frame.map_or(Parent::Page(self.page), Parent::Node)
+    }
+
+    /// Inserts a layer in front of the others in its parent. Its transform is given for
+    /// the page and is changed here, so that it means the same inside the parent.
+    fn insert(&self, scene: &Scene, id: NodeId, mut node: Node) -> Option<Op> {
+        let parent = node.parent;
+        let to_page = match parent {
+            Parent::Page(_) => Affine::IDENTITY,
+            Parent::Node(parent) => scene.item(parent)?.transform,
+        };
+        let transform = to_page.inverse() * node.transform.to_affine(node.size);
+        node.transform = node.transform.with_affine(transform, node.size);
+        Some(Op::Insert {
             subtree: Subtree::single(id, node),
             parent,
-            index: self.document.children(parent).map_or(0, <[_]>::len),
-        }]
+            index: self.document.children(parent)?.len(),
+        })
+    }
+
+    /// Creates a frame of this size in the middle of the canvas.
+    pub fn add_frame(&mut self, name: &str, size: Size) {
+        let center = self.page_point(self.canvas_size().to_rect().center());
+        let rect = Rect::from_center_size(center, size);
+        let rect = rect.with_origin(rect.origin().round());
+        let id = self.document.reserve_id();
+        let node = Node::frame(Parent::Page(self.page), name, rect);
+        self.commit(Vec::from_iter(self.insert(self.scene(), id, node)));
+        self.selection = vec![id];
+        self.tool = Tool::Move;
+    }
+}
+
+fn new_layer(tool: Tool, parent: Parent, rect: Rect) -> Node {
+    match tool {
+        Tool::Frame => Node::frame(parent, "Frame", rect),
+        Tool::Move | Tool::Rectangle => {
+            Node::rectangle(parent, "Rectangle", rect, Color::hex(0xBDB8AE))
+        }
     }
 }
 
@@ -405,6 +451,26 @@ mod tests {
         assert_eq!(bounds(&editor), [Rect::new(0.0, 0.0, 120.0, 90.0)]);
         editor.run(Command::Undo);
         assert!(!editor.is_enabled(Command::Undo));
+    }
+
+    #[test]
+    fn new_layers_belong_to_the_frame_where_they_start() {
+        let mut editor = empty();
+        editor.add_frame("Frame", Size::new(200.0, 100.0));
+        let frame = editor.selection[0];
+        // The frame reaches from (-100, -50) to (100, 50), because the canvas has no size.
+        for (from, to, expected) in [
+            ((0.0, 0.0), (20.0, 20.0), Parent::Node(frame)),
+            ((90.0, 0.0), (300.0, 20.0), Parent::Node(frame)),
+            ((110.0, 0.0), (50.0, 20.0), Parent::Page(editor.page)),
+        ] {
+            editor.tool = Tool::Rectangle;
+            drag(&mut editor, from, to, NONE);
+            let id = editor.selection[0];
+            assert_eq!(editor.document.node(id).unwrap().parent, expected);
+            let bounds = editor.scene().item(id).unwrap().bounds();
+            assert_eq!(bounds, Rect::from_points(from, to));
+        }
     }
 
     #[test]
