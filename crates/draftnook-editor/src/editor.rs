@@ -124,10 +124,7 @@ mod tests {
     use crate::{Command, Modifiers};
     use draftnook_doc::sample;
 
-    const NONE: Modifiers = Modifiers {
-        shift: false,
-        alt: false,
-    };
+    const NONE: Modifiers = Modifiers::NONE;
 
     #[test]
     fn undo_and_redo_update_the_scene() {

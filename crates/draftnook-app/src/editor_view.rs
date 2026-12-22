@@ -176,6 +176,7 @@ impl EditorApp {
             let modifiers = Modifiers {
                 shift: input.modifiers.shift,
                 alt: input.modifiers.alt,
+                ctrl: input.modifiers.ctrl,
             };
             let escape = input.key_pressed(Key::Escape);
             (input.key_down(Key::Space), escape, modifiers)
@@ -221,6 +222,9 @@ impl EditorApp {
         self.editor.pointer_move(pointer, modifiers);
         if response.drag_stopped_by(PointerButton::Primary) {
             self.editor.pointer_up();
+        }
+        if double_click && name.is_none() && !space_down {
+            self.editor.double_click(pointer);
         }
     }
 

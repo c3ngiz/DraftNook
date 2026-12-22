@@ -87,10 +87,7 @@ mod tests {
     use super::*;
     use draftnook_doc::{Color, Document, Parent};
 
-    const NONE: Modifiers = Modifiers {
-        shift: false,
-        alt: false,
-    };
+    const NONE: Modifiers = Modifiers::NONE;
 
     fn layer() -> Node {
         let page = Parent::Page(Document::new().add_page("Page 1"));
@@ -145,15 +142,13 @@ mod tests {
     fn shift_and_alt_work_alone_and_together() {
         let shift = Modifiers {
             shift: true,
-            alt: false,
+            ..NONE
         };
-        let alt = Modifiers {
-            shift: false,
-            alt: true,
-        };
+        let alt = Modifiers { alt: true, ..NONE };
         let both = Modifiers {
             shift: true,
             alt: true,
+            ..NONE
         };
         // The layer goes from (10, 20) to (110, 60).
         for (modifiers, x, y, expected) in [
