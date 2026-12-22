@@ -1,3 +1,5 @@
+use std::ops::RangeInclusive;
+
 use kurbo::{Affine, Point, Rect, Size, Vec2};
 
 use crate::{Color, NodeId, PageId};
@@ -13,23 +15,57 @@ pub struct Node {
     pub size: Size,
     /// From back to front.
     pub fills: Vec<Fill>,
+    /// From back to front, and in front of the fills.
+    pub strokes: Vec<Stroke>,
     /// Top left, top right, bottom right, bottom left. They may be larger than the layer
     /// has room for. Drawing limits them, so they return when the layer grows.
     pub corner_radii: [f64; 4],
     pub kind: NodeKind,
+    /// A hidden layer also hides everything inside it.
+    pub visible: bool,
+    /// A locked layer and everything inside it cannot be selected on the canvas.
+    pub locked: bool,
 }
 
 impl Node {
-    pub fn rectangle(parent: Parent, name: impl Into<String>, rect: Rect, color: Color) -> Self {
+    pub fn new(parent: Parent, name: impl Into<String>, rect: Rect, kind: NodeKind) -> Self {
         Self {
             name: name.into(),
             parent,
             children: vec![],
             transform: Transform::at(rect.origin()),
             size: rect.size(),
-            fills: vec![Fill::Solid(color)],
+            fills: vec![],
+            strokes: vec![],
             corner_radii: [0.0; 4],
-            kind: NodeKind::Rectangle,
+            kind,
+            visible: true,
+            locked: false,
+        }
+    }
+
+    pub fn rectangle(parent: Parent, name: impl Into<String>, rect: Rect, color: Color) -> Self {
+        Self::shape(parent, name, rect, color, NodeKind::Rectangle)
+    }
+
+    pub fn shape(
+        parent: Parent,
+        name: impl Into<String>,
+        rect: Rect,
+        color: Color,
+        kind: NodeKind,
+    ) -> Self {
+        Self {
+            fills: vec![Fill::solid(color)],
+            ..Self::new(parent, name, rect, kind)
+        }
+    }
+
+    /// A white frame that hides what sticks out of it.
+    pub fn frame(parent: Parent, name: impl Into<String>, rect: Rect) -> Self {
+        Self {
+            fills: vec![Fill::solid(Color::hex(0xFFFFFF))],
+            ..Self::new(parent, name, rect, NodeKind::Frame { clip: true })
         }
     }
 }
@@ -41,22 +77,110 @@ pub enum Parent {
     Node(NodeId),
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub enum NodeKind {
+    /// Holds other layers. With `clip`, everything outside its shape is hidden.
+    Frame {
+        clip: bool,
+    },
     Rectangle,
+    /// Runs along the width of the layer, whose height is 0. Its direction is the rotation
+    /// of the layer.
+    Line {
+        start: LineEnd,
+        end: LineEnd,
+    },
+    /// Its corners lie on the ellipse that fills the layer, and the first one is at the top.
+    Polygon {
+        points: u32,
+    },
+    Star {
+        points: u32,
+        /// How far the inner corners are from the center, from 0 to 1.
+        inner_ratio: f64,
+    },
+    Ellipse {
+        /// In degrees, clockwise from the right.
+        start: f64,
+        /// 360 is the full ellipse. Less leaves out a piece, like a pie.
+        sweep: f64,
+        /// The size of the hole, from 0 (none) to 1.
+        inner_radius: f64,
+    },
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum Fill {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LineEnd {
+    Plain,
+    Arrow,
+}
+
+impl NodeKind {
+    /// How many points polygons and stars can have.
+    pub const POINTS: RangeInclusive<u32> = 3..=60;
+
+    pub const FULL_ELLIPSE: Self = Self::Ellipse {
+        start: 0.0,
+        sweep: 360.0,
+        inner_radius: 0.0,
+    };
+
+    pub(crate) fn is_valid(self) -> bool {
+        match self {
+            Self::Frame { .. } | Self::Rectangle | Self::Line { .. } => true,
+            Self::Polygon { points } => Self::POINTS.contains(&points),
+            Self::Star {
+                points,
+                inner_ratio,
+            } => Self::POINTS.contains(&points) && (0.0..=1.0).contains(&inner_ratio),
+            Self::Ellipse {
+                start,
+                sweep,
+                inner_radius,
+            } => start.is_finite() && sweep.abs() <= 360.0 && (0.0..=1.0).contains(&inner_radius),
+        }
+    }
+}
+
+/// A layer of paint. A layer can have several, one on top of the other.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Fill {
+    pub paint: Paint,
+    /// From 0 to 1, in addition to the transparency of the paint itself.
+    pub opacity: f64,
+    pub visible: bool,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Paint {
     Solid(Color),
 }
 
 impl Fill {
-    pub(crate) fn is_finite(&self) -> bool {
-        let Self::Solid(color) = self;
-        [color.red, color.green, color.blue, color.alpha]
-            .iter()
-            .all(|part| part.is_finite())
+    pub fn solid(color: Color) -> Self {
+        Self {
+            paint: Paint::Solid(color),
+            opacity: 1.0,
+            visible: true,
+        }
+    }
+
+    pub(crate) fn is_valid(&self) -> bool {
+        let Paint::Solid(color) = &self.paint;
+        (0.0..=1.0).contains(&self.opacity) && color.is_finite()
+    }
+}
+
+/// A line along the outline of a layer.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Stroke {
+    pub fill: Fill,
+    pub width: f64,
+}
+
+impl Stroke {
+    pub(crate) fn is_valid(&self) -> bool {
+        self.fill.is_valid() && self.width.is_finite() && self.width >= 0.0
     }
 }
 
@@ -83,6 +207,26 @@ impl Transform {
 
     pub(crate) fn is_finite(&self) -> bool {
         self.position.is_finite() && self.rotation.is_finite()
+    }
+
+    /// The reverse of `to_affine`. Different flips and rotations can look the same, so
+    /// the vertical flip is taken from `self`. `affine` must not stretch or skew.
+    #[must_use]
+    pub fn with_affine(self, affine: Affine, size: Size) -> Self {
+        let flip_x = (affine.determinant() < 0.0) != self.flip_y;
+        let [a, b, ..] = affine.as_coeffs();
+        let sign = if flip_x { -1.0 } else { 1.0 };
+        let rotation = (sign * b).atan2(sign * a).to_degrees();
+        let half = size.to_vec2() / 2.0;
+        let position = affine * half.to_point() - half;
+        // Many small rounding errors would add up to numbers like 89.99999999999999.
+        let round = |value: f64| (value * 1e9).round() / 1e9;
+        Self {
+            position: Point::new(round(position.x), round(position.y)),
+            rotation: round(rotation),
+            flip_x,
+            flip_y: self.flip_y,
+        }
     }
 
     /// Converts a point inside the layer, where (0, 0) is its top left corner, into a
@@ -125,6 +269,23 @@ mod tests {
         // Turned clockwise, the top left corner is now at the top right.
         assert_near(affine * Point::ZERO, (80.0, -10.0));
         assert_near(affine * Point::new(100.0, 0.0), (80.0, 90.0));
+    }
+
+    #[test]
+    fn with_affine_reverses_to_affine() {
+        let size = Size::new(100.0, 40.0);
+        for rotation in [0.0, 30.0, 90.0, -170.0] {
+            for (flip_x, flip_y) in [(false, false), (true, false), (false, true), (true, true)] {
+                let transform = Transform {
+                    position: Point::new(10.0, 20.0),
+                    rotation,
+                    flip_x,
+                    flip_y,
+                };
+                let affine = transform.to_affine(size);
+                assert_eq!(transform.with_affine(affine, size), transform);
+            }
+        }
     }
 
     #[test]

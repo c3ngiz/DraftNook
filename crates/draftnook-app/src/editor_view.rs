@@ -1,16 +1,22 @@
 //! The design editor (S-2): rail, left panel, inspector, and the canvas with its toolbar.
 
-use draftnook_doc::Document;
 use draftnook_doc::kurbo::{Point, Size, Vec2};
+use draftnook_doc::{Document, NodeId};
 use draftnook_editor::{Command, Editor, Modifiers, Tool};
 use draftnook_ui::tokens::{height, radius, space};
-use draftnook_ui::{Icon, MenuItem, Theme, fonts, icon_button, menu_button, tool_button};
+use draftnook_ui::{
+    ARROW_WIDTH, ButtonKind, Icon, MenuItem, Theme, arrow_menu, button, fonts, icon_button,
+    menu_button, rename_field, tool_button,
+};
 use eframe::egui::{
     Align, CentralPanel, Context, CursorIcon, Frame, Key, Layout, Margin, Panel, PointerButton,
     Pos2, Rect, Response, Role, Sense, Stroke, StrokeKind, Ui, UiBuilder, WidgetInfo, vec2,
 };
 
 use crate::canvas::Canvas;
+use crate::frame_names::{self, FrameName};
+use crate::layer_tree::LayerTree;
+use crate::page_list::PageList;
 use crate::{overlay, shortcuts};
 
 const RAIL_WIDTH: f32 = 56.0;
@@ -18,11 +24,38 @@ const PANEL_WIDTH: f32 = 240.0;
 /// At the smallest window size the canvas keeps a usable width between both panels.
 const PANEL_WIDTHS: std::ops::RangeInclusive<f32> = 200.0..=320.0;
 
+/// The shapes share one place in the toolbar, which shows the one that was used last.
+const SHAPES: [(Command, Tool, Icon); 6] = [
+    (Command::RectangleTool, Tool::Rectangle, Icon::Square),
+    (Command::EllipseTool, Tool::Ellipse, Icon::Circle),
+    (Command::LineTool, Tool::Line, Icon::Minus),
+    (Command::ArrowTool, Tool::Arrow, Icon::ArrowUpRight),
+    (Command::PolygonTool, Tool::Polygon, Icon::Triangle),
+    (Command::StarTool, Tool::Star, Icon::Star),
+];
+
+const FRAME_PRESETS: [(&str, f64, f64); 3] = [
+    ("Phone", 390.0, 844.0),
+    ("Tablet", 768.0, 1024.0),
+    ("Desktop", 1440.0, 1024.0),
+];
+
 pub struct EditorApp {
     theme: Theme,
     canvas: Canvas,
     editor: Editor,
     show_left_panel: bool,
+    page_list: PageList,
+    layer_tree: LayerTree,
+    renaming: Option<Renaming>,
+    /// An index in `SHAPES`.
+    last_shape: usize,
+}
+
+/// The layer whose name is being typed.
+struct Renaming {
+    node: NodeId,
+    name: String,
 }
 
 impl EditorApp {
@@ -32,6 +65,19 @@ impl EditorApp {
             canvas: Canvas::new(ctx),
             editor: Editor::new(document),
             show_left_panel: true,
+            page_list: PageList::default(),
+            layer_tree: LayerTree::default(),
+            renaming: None,
+            last_shape: 0,
+        }
+    }
+
+    fn run(&mut self, command: Command) {
+        if command == Command::Rename {
+            self.show_left_panel = true;
+            self.layer_tree.rename_selected(&self.editor);
+        } else {
+            self.editor.run(command);
         }
     }
 
@@ -49,31 +95,57 @@ impl EditorApp {
         let size = Size::new(area.width().into(), area.height().into());
         self.editor.set_canvas_size(size);
         for command in shortcuts::pressed(ui) {
-            self.editor.run(command);
+            self.run(command);
         }
         let distance = shortcuts::nudge(ui);
         if distance != Vec2::ZERO {
             self.editor.nudge(distance);
         }
-        self.read_pointer(ui);
+        let names = frame_names::layout(ui, &self.theme, &self.editor);
+        self.read_pointer(ui, &names);
         self.canvas
             .show(ui, self.editor.scene(), self.editor.view.to_affine());
+        frame_names::show(ui, &self.theme, &names);
         overlay::show(ui, &self.theme, &self.editor);
+        self.rename_on_canvas(ui, &names);
 
         if self.editor.scene().items.is_empty() {
-            self.pill(ui, area.center(), "Press R to draw a rectangle");
+            self.pill(ui, area.center(), "Press F to draw a frame");
         }
 
         self.toolbar(ui);
     }
 
+    fn rename_on_canvas(&mut self, ui: &mut Ui, names: &[FrameName]) {
+        let Some(Renaming { node, name }) = &mut self.renaming else {
+            return;
+        };
+        let done = match names.iter().find(|name| name.node == *node) {
+            Some(label) => {
+                let size = vec2(label.rect.width().max(120.0), height::CONTROL);
+                let rect = Rect::from_min_size(label.rect.left_bottom() - vec2(0.0, size.y), size);
+                rename_field(ui, &self.theme, "Frame name", name, rect)
+            }
+            // For example after switching to another page.
+            None => true,
+        };
+        if done && let Some(Renaming { node, name }) = self.renaming.take() {
+            self.editor.rename(node, &name);
+        }
+    }
+
     fn toolbar(&mut self, ui: &mut Ui) {
+        let shape = SHAPES
+            .iter()
+            .position(|(_, tool, _)| *tool == self.editor.tool);
+        self.last_shape = shape.unwrap_or(self.last_shape);
         let tools = [
             (Command::MoveTool, Tool::Move, Icon::MousePointer2),
-            (Command::RectangleTool, Tool::Rectangle, Icon::Square),
+            (Command::FrameTool, Tool::Frame, Icon::Frame),
+            SHAPES[self.last_shape],
         ];
         let buttons = tools.len() as f32;
-        let width = buttons * (height::TOOLBAR_CONTROL + space::XS) + space::XS;
+        let width = buttons * (height::TOOLBAR_CONTROL + space::XS) + space::XS + ARROW_WIDTH;
         let size = vec2(width, height::TOOLBAR_CONTROL + 2.0 * space::XS);
         let center = ui.max_rect().center_bottom() - vec2(0.0, space::L + size.y / 2.0);
         let rect = Rect::from_center_size(center, size);
@@ -87,11 +159,17 @@ impl EditorApp {
             ui.spacing_mut().item_spacing.x = space::XS;
             for (command, tool, icon) in tools {
                 let info = command.info();
-                let shortcut = info.shortcuts.first().copied();
+                let shortcut = Some(info.shortcut()).filter(|text| !text.is_empty());
                 let selected = self.editor.tool == tool;
                 if tool_button(ui, &self.theme, icon, info.name, shortcut, selected).clicked() {
-                    self.editor.run(command);
+                    self.run(command);
                 }
+            }
+            ui.spacing_mut().item_spacing.x = 0.0;
+            let shapes = SHAPES.map(|(command, ..)| menu_item(command));
+            let control = height::TOOLBAR_CONTROL;
+            if let Some(command) = arrow_menu(ui, &self.theme, "Shapes", control, &shapes) {
+                self.run(command);
             }
         });
     }
@@ -102,20 +180,29 @@ impl EditorApp {
             Command::ZoomFit,
             Command::ZoomSelection,
         ];
-        let items = zoom.map(|command| MenuItem {
-            action: command,
-            label: command.info().name,
-            shortcut: command.info().shortcuts[0],
-        });
+        let items = zoom.map(menu_item);
         let label = format!("{:.0}%", self.editor.view.zoom() * 100.0);
         ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
             if let Some(command) = menu_button(ui, &self.theme, "Zoom", &label, &items) {
-                self.editor.run(command);
+                self.run(command);
             }
         });
+        if self.editor.tool == Tool::Frame {
+            self.frame_presets(ui);
+        }
     }
 
-    fn read_pointer(&mut self, ui: &Ui) {
+    fn frame_presets(&mut self, ui: &mut Ui) {
+        ui.add_space(space::S);
+        for (name, width, height) in FRAME_PRESETS {
+            let label = format!("{name}, {width} × {height}");
+            if button(ui, &self.theme, &label, ButtonKind::Secondary).clicked() {
+                self.editor.add_frame(name, Size::new(width, height));
+            }
+        }
+    }
+
+    fn read_pointer(&mut self, ui: &Ui, names: &[FrameName]) {
         // DRAG alone, so that Tab does not stop at the canvas.
         let response = ui.interact(ui.max_rect(), ui.scope_id().with("canvas"), Sense::DRAG);
         self.navigate(ui, &response);
@@ -123,11 +210,13 @@ impl EditorApp {
             let modifiers = Modifiers {
                 shift: input.modifiers.shift,
                 alt: input.modifiers.alt,
+                ctrl: input.modifiers.ctrl,
             };
             let escape = input.key_pressed(Key::Escape);
             (input.key_down(Key::Space), escape, modifiers)
         });
-        if escape {
+        // In a text field, Esc cancels typing.
+        if escape && !ui.ctx().text_edit_focused() {
             self.editor.cancel();
         }
         if let Some(pointer) = response.hover_pos()
@@ -145,13 +234,31 @@ impl EditorApp {
             }
             return;
         };
+        let name = frame_names::at(names, pointer).filter(|_| self.editor.tool == Tool::Move);
+        let double_click =
+            ui.input(|input| input.pointer.button_double_clicked(PointerButton::Primary));
+        if double_click
+            && let Some(name) = name
+            && let Some(node) = self.editor.document().node(name.node)
+        {
+            self.renaming = Some(Renaming {
+                node: name.node,
+                name: node.name.clone(),
+            });
+        }
         let pointer = canvas_point(ui, pointer);
         if response.drag_started_by(PointerButton::Primary) && !space_down {
-            self.editor.pointer_down(pointer, modifiers);
+            match name {
+                Some(name) => self.editor.pick_up(name.node, pointer, modifiers),
+                None => self.editor.pointer_down(pointer, modifiers),
+            }
         }
         self.editor.pointer_move(pointer, modifiers);
         if response.drag_stopped_by(PointerButton::Primary) {
             self.editor.pointer_up();
+        }
+        if double_click && name.is_none() && !space_down {
+            self.editor.double_click(pointer);
         }
     }
 
@@ -206,6 +313,15 @@ impl EditorApp {
     }
 }
 
+fn menu_item(command: Command) -> MenuItem<'static, Command> {
+    let info = command.info();
+    MenuItem {
+        action: command,
+        label: info.name,
+        shortcut: info.shortcut(),
+    }
+}
+
 /// The editor counts from the top left corner of the canvas.
 fn canvas_point(ui: &Ui, pointer: Pos2) -> Point {
     let point = pointer - ui.max_rect().min;
@@ -241,7 +357,11 @@ impl eframe::App for EditorApp {
                 .default_size(PANEL_WIDTH)
                 .size_range(PANEL_WIDTHS)
                 .frame(panel)
-                .show(ui, |ui| ui.take_available_space());
+                .show(ui, |ui| {
+                    self.page_list.show(ui, &self.theme, &mut self.editor);
+                    ui.separator();
+                    self.layer_tree.show(ui, &self.theme, &mut self.editor)
+                });
         }
         Panel::right("inspector")
             .default_size(PANEL_WIDTH)
@@ -251,8 +371,12 @@ impl eframe::App for EditorApp {
                 self.inspector(ui);
                 ui.take_available_space();
             });
+        let page = self.editor.document().page(self.editor.page());
+        let background = page.map_or(self.theme.canvas_background, |page| {
+            overlay::color32(page.background)
+        });
         CentralPanel::no_frame()
-            .frame(Frame::new().fill(self.theme.canvas_background))
+            .frame(Frame::new().fill(background))
             .show(ui, |ui| self.canvas(ui));
     }
 }

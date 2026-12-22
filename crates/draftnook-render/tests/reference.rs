@@ -9,7 +9,7 @@
 use std::path::Path;
 
 use draftnook_doc::kurbo::{Affine, Rect};
-use draftnook_doc::{Color, Document, Node, Parent};
+use draftnook_doc::{Color, Document, Fill, LineEnd, Node, NodeKind, Parent, Stroke};
 use draftnook_render::{Pixmap, render};
 
 /// Processors can round differently. Nobody sees a difference of 2 out of 255.
@@ -40,6 +40,119 @@ fn rotated_and_zoomed() {
     node.transform.rotation = 30.0;
     document.add_node(node).unwrap();
     compare("rotated_and_zoomed", &document, Affine::scale(2.0));
+}
+
+#[test]
+fn frames_clip_their_content() {
+    let mut document = Document::new();
+    let page = document.add_page("Page 1");
+    // A round frame inside a turned one, each with a layer that sticks out.
+    let mut turned = Node::frame(
+        Parent::Page(page),
+        "Turned",
+        Rect::new(15.0, 15.0, 95.0, 75.0),
+    );
+    turned.transform.rotation = 10.0;
+    let turned = document.add_node(turned).unwrap();
+    let mut round = Node::frame(
+        Parent::Node(turned),
+        "Round",
+        Rect::new(30.0, 20.0, 100.0, 50.0),
+    );
+    round.corner_radii = [15.0, 0.0, 0.0, 15.0];
+    round.fills = vec![Fill::solid(Color::hex(0xE4E2DD))];
+    let round = document.add_node(round).unwrap();
+    for (parent, rect, color) in [
+        (turned, Rect::new(-20.0, -10.0, 40.0, 10.0), 0xF2A33A),
+        (round, Rect::new(-20.0, 10.0, 90.0, 60.0), 0x7C3AED),
+    ] {
+        let color = Color::hex(color);
+        let node = Node::rectangle(Parent::Node(parent), "Rectangle", rect, color);
+        document.add_node(node).unwrap();
+    }
+    compare("clipped", &document, Affine::IDENTITY);
+}
+
+#[test]
+fn ellipses() {
+    let mut document = Document::new();
+    let page = document.add_page("Page 1");
+    for (index, (start, sweep, inner_radius)) in [
+        (0.0, 360.0, 0.0),
+        (-90.0, 270.0, 0.0),
+        (0.0, 360.0, 0.6),
+        (180.0, 180.0, 0.6),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let origin = (
+            (index % 2) as f64 * 55.0 + 5.0,
+            (index / 2) as f64 * 43.0 + 4.0,
+        );
+        let rect = Rect::from_origin_size(origin, (50.0, 38.0));
+        let kind = NodeKind::Ellipse {
+            start,
+            sweep,
+            inner_radius,
+        };
+        let color = Color::hex(0x0F766E);
+        let node = Node::shape(Parent::Page(page), "Ellipse", rect, color, kind);
+        document.add_node(node).unwrap();
+    }
+    compare("ellipses", &document, Affine::IDENTITY);
+}
+
+#[test]
+fn lines_and_arrows() {
+    let mut document = Document::new();
+    let page = document.add_page("Page 1");
+    let (plain, arrow) = (LineEnd::Plain, LineEnd::Arrow);
+    for (y, rotation, width, start, end) in [
+        (15.0, 0.0, 1.0, plain, plain),
+        (30.0, 0.0, 2.0, plain, arrow),
+        (65.0, -20.0, 3.0, arrow, arrow),
+    ] {
+        let rect = Rect::new(15.0, y, 105.0, y);
+        let kind = NodeKind::Line { start, end };
+        let mut line = Node::new(Parent::Page(page), "Line", rect, kind);
+        line.transform.rotation = rotation;
+        line.strokes = vec![Stroke {
+            fill: Fill::solid(Color::hex(0x7C3AED)),
+            width,
+        }];
+        document.add_node(line).unwrap();
+    }
+    compare("lines", &document, Affine::IDENTITY);
+}
+
+#[test]
+fn polygons_and_stars() {
+    let mut document = Document::new();
+    let page = document.add_page("Page 1");
+    let star = |points, inner_ratio| NodeKind::Star {
+        points,
+        inner_ratio,
+    };
+    for (index, kind) in [
+        NodeKind::Polygon { points: 3 },
+        NodeKind::Polygon { points: 6 },
+        star(5, 0.4),
+        star(12, 0.8),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let origin = (
+            (index % 2) as f64 * 55.0 + 5.0,
+            (index / 2) as f64 * 43.0 + 4.0,
+        );
+        let rect = Rect::from_origin_size(origin, (50.0, 38.0));
+        let color = Color::hex(0xB45309);
+        let node = Node::shape(Parent::Page(page), "Shape", rect, color, kind);
+        document.add_node(node).unwrap();
+    }
+    compare("polygons", &document, Affine::IDENTITY);
 }
 
 fn compare(name: &str, document: &Document, view: Affine) {

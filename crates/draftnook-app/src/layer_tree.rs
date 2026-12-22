@@ -1,0 +1,391 @@
+//! The layers of the page as a tree (LAY-8). The layer in front is at the top.
+
+use std::collections::HashSet;
+
+use draftnook_doc::{Document, NodeId, NodeKind, PageId, Parent};
+use draftnook_editor::Editor;
+use draftnook_ui::tokens::{height, radius};
+use draftnook_ui::{INDENT, Icon, RowAction, Theme, TreeRow, rename_field, search_field, tree_row};
+use eframe::egui::{CursorIcon, Key, Rect, ScrollArea, Stroke, StrokeKind, Ui};
+
+/// What only the panel knows. It is not part of the document.
+#[derive(Default)]
+pub struct LayerTree {
+    open: HashSet<NodeId>,
+    filter: String,
+    /// To notice when something was selected elsewhere.
+    last_selection: Vec<NodeId>,
+    /// The layer whose row is being dragged.
+    dragged: Option<NodeId>,
+    /// The layer whose name is being typed.
+    renaming: Option<(NodeId, String)>,
+    /// The scroll position and the height of the visible part, from the last frame.
+    visible: (f32, f32),
+}
+
+#[derive(Debug, Clone, PartialEq)]
+struct Row {
+    parent: Parent,
+    node: NodeId,
+    depth: usize,
+    /// `None` for a layer without children.
+    open: Option<bool>,
+}
+
+impl LayerTree {
+    /// Opens the name of the first selected layer for typing.
+    pub fn rename_selected(&mut self, editor: &Editor) {
+        self.renaming = editor.selection().first().and_then(|id| {
+            let node = editor.document().node(*id)?;
+            Some((*id, node.name.clone()))
+        });
+        // The row must be visible, or else the field is never shown.
+        self.filter.clear();
+        self.last_selection.clear();
+    }
+
+    pub fn show(&mut self, ui: &mut Ui, theme: &Theme, editor: &mut Editor) {
+        search_field(ui, theme, "Search layers", &mut self.filter);
+        let mut scroll_to = None;
+        if self.last_selection != editor.selection() {
+            self.last_selection = editor.selection().to_vec();
+            scroll_to = self.last_selection.first().copied();
+            if let Some(node) = scroll_to {
+                self.open_parents(editor.document(), node);
+            }
+        }
+
+        let rows = self.rows(editor.document(), editor.page());
+        ui.spacing_mut().item_spacing.y = 0.0;
+        let mut area = ScrollArea::vertical().auto_shrink(false);
+        let (offset, visible_height) = self.visible;
+        let index = rows.iter().position(|row| Some(row.node) == scroll_to);
+        if let Some(index) = index {
+            let top = index as f32 * height::CONTROL;
+            if top < offset || top + height::CONTROL > offset + visible_height {
+                area = area.vertical_scroll_offset((top - visible_height / 2.0).max(0.0));
+            }
+        }
+        // Only the visible rows are drawn, so a thousand layers cost nothing extra.
+        let output = area.show_rows(ui, height::CONTROL, rows.len(), |ui, visible| {
+            let top = ui.max_rect().top();
+            let first = visible.start;
+            for row in &rows[visible] {
+                self.row(ui, theme, editor, row);
+            }
+            if self.dragged.is_some() {
+                let offset = first as f32 * height::CONTROL;
+                self.drop(ui, theme, editor, &rows, top - offset);
+            }
+        });
+        self.visible = (output.state.clamped_offset().y, output.inner_rect.height());
+    }
+
+    fn row(&mut self, ui: &mut Ui, theme: &Theme, editor: &mut Editor, row: &Row) {
+        let Some(node) = editor.document().node(row.node) else {
+            return;
+        };
+        let (visible, locked) = (node.visible, node.locked);
+        let actions = [
+            RowAction {
+                icon: if locked { Icon::Lock } else { Icon::LockOpen },
+                name: if locked { "Unlock" } else { "Lock" },
+                active: locked,
+            },
+            RowAction {
+                icon: if visible { Icon::Eye } else { Icon::EyeOff },
+                name: if visible { "Hide" } else { "Show" },
+                active: !visible,
+            },
+        ];
+        let content = TreeRow {
+            name: &node.name,
+            icon: icon(node.kind),
+            depth: row.depth,
+            open: row.open,
+            selected: editor.selection().contains(&row.node),
+            muted: !visible,
+            actions: &actions,
+        };
+        let result = ui
+            .push_id(row.node, |ui| tree_row(ui, theme, &content))
+            .inner;
+        if result.toggled && !self.open.remove(&row.node) {
+            self.open.insert(row.node);
+        }
+        match result.action {
+            Some(0) => editor.set_locked(&[row.node], !locked),
+            Some(_) => editor.set_visible(&[row.node], !visible),
+            None => {}
+        }
+        if let Some((node, name)) = &mut self.renaming
+            && *node == row.node
+        {
+            if rename_field(ui, theme, "Layer name", name, result.text)
+                && let Some((node, name)) = self.renaming.take()
+            {
+                editor.rename(node, &name);
+            }
+            return;
+        }
+        if result.response.double_clicked() {
+            editor.select(row.node);
+            self.rename_selected(editor);
+        }
+        if result.response.drag_started() {
+            self.dragged = Some(row.node);
+        }
+        if result.response.clicked() {
+            editor.select(row.node);
+            // The row is visible already, so nothing has to scroll.
+            self.last_selection = editor.selection().to_vec();
+        }
+    }
+
+    /// Shows where the dragged layer would go, and puts it there when it is released.
+    /// `top` is where the first row starts, even if it is scrolled out of view.
+    fn drop(&mut self, ui: &Ui, theme: &Theme, editor: &mut Editor, rows: &[Row], top: f32) {
+        let (pointer, down) =
+            ui.input(|input| (input.pointer.latest_pos(), input.pointer.primary_down()));
+        let (Some(node), Some(pointer)) = (self.dragged, pointer) else {
+            return;
+        };
+        // A row that is part of the selection takes the entire selection with it.
+        let nodes = if editor.selection().contains(&node) {
+            editor.selection().to_vec()
+        } else {
+            vec![node]
+        };
+        let place = drop_place(editor.document(), rows, pointer.y - top).filter(|place| {
+            let inside = nodes
+                .iter()
+                .flat_map(|id| editor.document().with_descendants(*id));
+            inside
+                .into_iter()
+                .all(|id| place.parent != Parent::Node(id))
+        });
+        let cancelled = ui.input(|input| input.key_pressed(Key::Escape));
+        if !down || cancelled {
+            self.dragged = None;
+            if let Some(place) = place
+                && !cancelled
+            {
+                editor.move_layers(&nodes, place.parent, place.index);
+            }
+            return;
+        }
+        let Some(place) = place else {
+            ui.ctx().set_cursor_icon(CursorIcon::NotAllowed);
+            return;
+        };
+        ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
+        let stroke = Stroke::new(2.0, theme.accent);
+        let area = ui.max_rect().x_range();
+        match place.marker {
+            Marker::Line { row, depth } => {
+                let y = top + row as f32 * height::CONTROL;
+                let left = area.min + depth as f32 * INDENT;
+                ui.painter().hline(left..=area.max, y, stroke);
+            }
+            Marker::Into { row } => {
+                let y = top + row as f32 * height::CONTROL;
+                let rect = Rect::from_x_y_ranges(area, y..=y + height::CONTROL);
+                ui.painter()
+                    .rect_stroke(rect, radius::CONTROL, stroke, StrokeKind::Inside);
+            }
+        }
+    }
+
+    fn open_parents(&mut self, document: &Document, node: NodeId) {
+        let mut node = document.node(node);
+        while let Some(Parent::Node(parent)) = node.map(|node| node.parent) {
+            self.open.insert(parent);
+            node = document.node(parent);
+        }
+    }
+
+    fn rows(&self, document: &Document, page: PageId) -> Vec<Row> {
+        let filter = self.filter.trim().to_lowercase();
+        let mut rows = vec![];
+        self.add_rows(document, Parent::Page(page), 0, &filter, &mut rows);
+        rows
+    }
+
+    /// With a filter, the rows are a flat list of all layers with a matching name.
+    fn add_rows(
+        &self,
+        document: &Document,
+        parent: Parent,
+        depth: usize,
+        filter: &str,
+        rows: &mut Vec<Row>,
+    ) {
+        for id in document.children(parent).unwrap_or_default().iter().rev() {
+            let Some(node) = document.node(*id) else {
+                continue;
+            };
+            let open = !node.children.is_empty() && self.open.contains(id);
+            if filter.is_empty() {
+                rows.push(Row {
+                    parent,
+                    node: *id,
+                    depth,
+                    open: (!node.children.is_empty()).then_some(open),
+                });
+            } else if node.name.to_lowercase().contains(filter) {
+                rows.push(Row {
+                    parent,
+                    node: *id,
+                    depth: 0,
+                    open: None,
+                });
+            }
+            if open || !filter.is_empty() {
+                self.add_rows(document, Parent::Node(*id), depth + 1, filter, rows);
+            }
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct DropPlace {
+    parent: Parent,
+    index: usize,
+    marker: Marker,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Marker {
+    /// Above the row with this index.
+    Line {
+        row: usize,
+        depth: usize,
+    },
+    Into {
+        row: usize,
+    },
+}
+
+/// `y` counts from the top of the first row. The upper and lower quarter of a frame mean
+/// "next to it", the middle means "into it". Other layers have no middle.
+fn drop_place(document: &Document, rows: &[Row], y: f32) -> Option<DropPlace> {
+    let last = rows.len().checked_sub(1)?;
+    let position = (y / height::CONTROL).clamp(0.0, rows.len() as f32);
+    let index = (position as usize).min(last);
+    let row = &rows[index];
+    let part = position - index as f32;
+    let node = document.node(row.node)?;
+    let into = |marker| DropPlace {
+        parent: Parent::Node(row.node),
+        index: node.children.len(),
+        marker,
+    };
+    let is_frame = matches!(node.kind, NodeKind::Frame { .. });
+    if is_frame && (0.25..0.75).contains(&part) {
+        return Some(into(Marker::Into { row: index }));
+    }
+    let below = part >= 0.5;
+    if below && row.open == Some(true) {
+        // The next row is the front child of this one.
+        return Some(into(Marker::Line {
+            row: index + 1,
+            depth: row.depth + 1,
+        }));
+    }
+    // Rows start with the front layer, but children start with the back one.
+    let (_, place) = document.place(row.node)?;
+    Some(DropPlace {
+        parent: row.parent,
+        index: place + usize::from(!below),
+        marker: Marker::Line {
+            row: index + usize::from(below),
+            depth: row.depth,
+        },
+    })
+}
+
+fn icon(kind: NodeKind) -> Icon {
+    match kind {
+        NodeKind::Frame { .. } => Icon::Frame,
+        NodeKind::Rectangle => Icon::Square,
+        NodeKind::Ellipse { .. } => Icon::Circle,
+        NodeKind::Line { .. } => Icon::Minus,
+        NodeKind::Polygon { .. } => Icon::Triangle,
+        NodeKind::Star { .. } => Icon::Star,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use draftnook_doc::Node;
+    use draftnook_doc::kurbo::Rect;
+
+    /// A page with the frame "Card", which holds "Title" and "Button", and a "Banner" in
+    /// front of it.
+    fn example() -> (Document, PageId, [NodeId; 4]) {
+        let mut document = Document::new();
+        let page = document.add_page("Page 1");
+        let mut add = |parent, name| {
+            let node = Node::frame(parent, name, Rect::new(0.0, 0.0, 10.0, 10.0));
+            document.add_node(node).unwrap()
+        };
+        let card = add(Parent::Page(page), "Card");
+        let title = add(Parent::Node(card), "Title");
+        let button = add(Parent::Node(card), "Button");
+        let banner = add(Parent::Page(page), "Banner");
+        (document, page, [card, title, button, banner])
+    }
+
+    #[test]
+    fn rows_start_with_the_front_layer_and_show_open_ones() {
+        let (document, page, [card, title, button, banner]) = example();
+        let mut tree = LayerTree::default();
+        let nodes = |tree: &LayerTree| -> Vec<_> {
+            let rows = tree.rows(&document, page);
+            rows.iter().map(|row| (row.node, row.depth)).collect()
+        };
+        assert_eq!(nodes(&tree), [(banner, 0), (card, 0)]);
+        tree.open_parents(&document, title);
+        let all = [(banner, 0), (card, 0), (button, 1), (title, 1)];
+        assert_eq!(nodes(&tree), all);
+    }
+
+    #[test]
+    fn the_pointer_decides_about_parent_and_order() {
+        let (document, page, [card, title, button, banner]) = example();
+        let mut tree = LayerTree::default();
+        tree.open_parents(&document, title);
+        // The rows are Banner, Card, Button and Title. All of them are frames.
+        let rows = tree.rows(&document, page);
+        let page = Parent::Page(page);
+        for (row, parent, index) in [
+            (0.1, page, 2),
+            (0.5, Parent::Node(banner), 0),
+            (0.9, page, 1),
+            (1.1, page, 1),
+            (1.5, Parent::Node(card), 2),
+            // Below an open row is the place in front of its first child.
+            (1.9, Parent::Node(card), 2),
+            (2.9, Parent::Node(card), 1),
+            (2.5, Parent::Node(button), 0),
+            (3.9, Parent::Node(card), 0),
+            (9.0, Parent::Node(card), 0),
+            (-1.0, page, 2),
+        ] {
+            let place = drop_place(&document, &rows, row * height::CONTROL).unwrap();
+            assert_eq!((place.parent, place.index), (parent, index), "row {row}");
+        }
+    }
+
+    #[test]
+    fn the_filter_also_finds_layers_in_closed_parents() {
+        let (document, page, [_, title, ..]) = example();
+        let tree = LayerTree {
+            filter: " TIT".to_owned(),
+            ..Default::default()
+        };
+        let rows = tree.rows(&document, page);
+        assert_eq!(rows.iter().map(|row| row.node).collect::<Vec<_>>(), [title]);
+    }
+}

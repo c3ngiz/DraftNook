@@ -1,14 +1,18 @@
 //! Turns a document into a scene: resolving, auto layout, constraints and hit testing.
 
-use draftnook_doc::kurbo::{Affine, BezPath, Point, Rect, RoundedRectRadii, Shape, Size};
-use draftnook_doc::{Document, Fill, Node, NodeId, NodeKind, PageId};
+use draftnook_doc::kurbo::{
+    Affine, Arc, BezPath, Ellipse, ParamCurveNearest, PathEl, Point, Rect, RoundedRectRadii, Shape,
+    Size, Vec2,
+};
+use draftnook_doc::{Document, Fill, LineEnd, Node, NodeId, NodeKind, PageId, Stroke};
 
 /// How far curves may differ from the exact shape. At the largest zoom of 6400% this is
 /// a sixteenth of a pixel.
 const TOLERANCE: f64 = 0.001;
 
-/// A page as a flat list with final positions, from back to front. Drawing, export and
-/// hit testing all read this list, so they cannot disagree.
+/// A page as a flat list with final positions, from back to front. A layer comes right
+/// before everything inside it. Drawing, export and hit testing all read this list, so
+/// they cannot disagree.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Scene {
     pub items: Vec<SceneItem>,
@@ -23,6 +27,15 @@ pub struct SceneItem {
     pub size: Size,
     pub path: BezPath,
     pub fills: Vec<Fill>,
+    pub strokes: Vec<Stroke>,
+    /// Hides everything inside this layer that is outside of its path.
+    pub clip: bool,
+    /// Clicks on the canvas ignore this layer and everything inside it.
+    pub locked: bool,
+    /// The items from the next one up to this index lie inside this layer.
+    pub end: usize,
+    /// Everything that the layer and its content can cover on the page.
+    pub extent: Rect,
 }
 
 impl SceneItem {
@@ -31,19 +44,77 @@ impl SceneItem {
         self.transform.transform_rect_bbox(self.size.to_rect())
     }
 
+    /// Whether clipping changes nothing, because the content does not reach the edge.
+    /// `area` is in page coordinates.
+    pub fn surrounds(&self, area: Rect) -> bool {
+        let to_layer = self.transform.inverse();
+        let corners = [
+            (area.x0, area.y0),
+            (area.x1, area.y0),
+            (area.x1, area.y1),
+            (area.x0, area.y1),
+        ];
+        // The path of a layer has no dents, so it contains everything between points
+        // that it contains. The tiny change of size forgives rounding errors.
+        let center = area.center();
+        corners.into_iter().all(|corner| {
+            let corner = center + (Point::from(corner) - center) * (1.0 - 1e-9);
+            self.path.contains(to_layer * corner)
+        })
+    }
+
     /// Moving the point into the layer is easier than rotating the shape.
-    fn contains(&self, page: Point) -> bool {
-        self.path.contains(self.transform.inverse() * page)
+    /// `reach` is how far beside a line the pointer still finds it.
+    fn contains(&self, page: Point, reach: f64) -> bool {
+        let point = self.transform.inverse() * page;
+        let is_line = self.size.height == 0.0;
+        if !is_line && self.path.contains(point) {
+            return true;
+        }
+        let width = widest(&self.strokes);
+        let reach = if is_line {
+            reach.max(width / 2.0)
+        } else {
+            width / 2.0
+        };
+        // Finding the closest point is slow, so only do it where it can succeed.
+        reach > 0.0
+            && self
+                .path
+                .bounding_box()
+                .inflate(reach, reach)
+                .contains(point)
+            && self
+                .path
+                .segments()
+                .any(|segment| segment.nearest(point, TOLERANCE).distance_sq <= reach * reach)
     }
 }
 
 impl Scene {
     /// The smallest rectangle around everything, or `None` for an empty page.
     pub fn bounds(&self) -> Option<Rect> {
-        self.items
-            .iter()
-            .map(SceneItem::bounds)
+        self.top_items()
+            .map(|(_, item)| item.extent)
             .reduce(|all, item| all.union(item))
+    }
+
+    /// The items directly on the page.
+    pub fn top_items(&self) -> Siblings<'_> {
+        Siblings {
+            scene: self,
+            next: 0,
+            end: self.items.len(),
+        }
+    }
+
+    /// The items directly inside the item with this index.
+    pub fn children(&self, index: usize) -> Siblings<'_> {
+        Siblings {
+            scene: self,
+            next: index + 1,
+            end: self.items.get(index).map_or(0, |item| item.end),
+        }
     }
 
     pub fn item(&self, node: NodeId) -> Option<&SceneItem> {
@@ -53,8 +124,71 @@ impl Scene {
     /// The layer in front at this point of the page. Only its shape counts, so the
     /// corners cut off by rounding are not part of it.
     pub fn hit_test(&self, page: Point) -> Option<NodeId> {
-        let item = self.items.iter().rev().find(|item| item.contains(page))?;
-        Some(item.node)
+        self.hit_path(page, 0.0, &[]).last().copied()
+    }
+
+    /// All layers around the one that `hit_test` finds, from the outermost to itself.
+    /// `reach` makes thin lines easier to find, in units of the page.
+    /// Layers in `ignored` and everything inside them do not count.
+    pub fn hit_path(&self, page: Point, reach: f64, ignored: &[NodeId]) -> Vec<NodeId> {
+        let mut found = vec![];
+        self.hit(
+            self.top_items(),
+            page,
+            reach,
+            ignored,
+            &mut vec![],
+            &mut found,
+        );
+        found
+    }
+
+    /// Later items are in front, so the last hit wins.
+    fn hit(
+        &self,
+        items: Siblings,
+        page: Point,
+        reach: f64,
+        ignored: &[NodeId],
+        parents: &mut Vec<NodeId>,
+        found: &mut Vec<NodeId>,
+    ) {
+        for (index, item) in items {
+            if item.locked || ignored.contains(&item.node) {
+                continue;
+            }
+            parents.push(item.node);
+            let inside = item.contains(page, reach);
+            if inside {
+                found.clone_from(parents);
+            }
+            if inside || !item.clip {
+                self.hit(self.children(index), page, reach, ignored, parents, found);
+            }
+            parents.pop();
+        }
+    }
+}
+
+/// Steps from one item to the next in the same parent, with their indexes.
+#[derive(Clone)]
+pub struct Siblings<'a> {
+    scene: &'a Scene,
+    next: usize,
+    end: usize,
+}
+
+impl<'a> Iterator for Siblings<'a> {
+    type Item = (usize, &'a SceneItem);
+
+    fn next(&mut self) -> Option<Self::Item> {
+        if self.next >= self.end {
+            return None;
+        }
+        let index = self.next;
+        let item = &self.scene.items[index];
+        self.next = item.end;
+        Some((index, item))
     }
 }
 
@@ -69,26 +203,63 @@ pub fn build(document: &Document, page: PageId) -> Scene {
 
 fn add(scene: &mut Scene, document: &Document, nodes: &[NodeId], parent: Affine) {
     for id in nodes {
-        let Some(node) = document.node(*id) else {
+        let Some(node) = document.node(*id).filter(|node| node.visible) else {
             continue;
         };
         let transform = parent * node.transform.to_affine(node.size);
+        let index = scene.items.len();
+        let path = path(node);
+        let width = widest(&node.strokes);
+        // Sharp corners of a stroke reach up to twice its width beyond the outline.
+        let painted = path.bounding_box().inflate(2.0 * width, 2.0 * width);
+        let extent = transform.transform_rect_bbox(painted);
+        let clip = matches!(node.kind, NodeKind::Frame { clip: true });
         scene.items.push(SceneItem {
             node: *id,
             transform,
             size: node.size,
-            path: path(node),
+            path,
             fills: node.fills.clone(),
+            strokes: node.strokes.clone(),
+            clip,
+            locked: node.locked,
+            end: 0,
+            extent,
         });
         add(scene, document, &node.children, transform);
+
+        // Only now it is known how many items lie inside, and how far they reach.
+        scene.items[index].end = scene.items.len();
+        if !clip {
+            let content = scene.children(index).map(|(_, child)| child.extent);
+            scene.items[index].extent = content.fold(extent, |all, child| all.union(child));
+        }
     }
 }
 
 fn path(node: &Node) -> BezPath {
     let rect = node.size.to_rect();
     match node.kind {
-        NodeKind::Rectangle if node.corner_radii == [0.0; 4] => rect.to_path(TOLERANCE),
-        NodeKind::Rectangle => {
+        NodeKind::Ellipse {
+            start,
+            sweep,
+            inner_radius,
+        } => ellipse(
+            node.size,
+            start.to_radians(),
+            sweep.to_radians(),
+            inner_radius,
+        ),
+        NodeKind::Polygon { points } => star(node.size, points, None),
+        NodeKind::Star {
+            points,
+            inner_ratio,
+        } => star(node.size, points, Some(inner_ratio)),
+        NodeKind::Line { start, end } => line(node, start, end),
+        NodeKind::Frame { .. } | NodeKind::Rectangle if node.corner_radii == [0.0; 4] => {
+            rect.to_path(TOLERANCE)
+        }
+        NodeKind::Frame { .. } | NodeKind::Rectangle => {
             let [top_left, top_right, bottom_right, bottom_left] = node.corner_radii;
             let radii = RoundedRectRadii::new(top_left, top_right, bottom_right, bottom_left);
             // This also limits radii that are too large for the rectangle.
@@ -97,10 +268,86 @@ fn path(node: &Node) -> BezPath {
     }
 }
 
+fn widest(strokes: &[Stroke]) -> f64 {
+    let widths = strokes.iter().map(|stroke| stroke.width);
+    widths.fold(0.0, f64::max)
+}
+
+fn line(node: &Node, start: LineEnd, end: LineEnd) -> BezPath {
+    let length = node.size.width;
+    let head = 4.0 * widest(&node.strokes);
+    let mut path = BezPath::new();
+    path.move_to((0.0, 0.0));
+    path.line_to((length, 0.0));
+    // `back` leads from the tip back along the line.
+    for (kind, tip, back) in [(start, 0.0, head), (end, length, -head)] {
+        if kind == LineEnd::Arrow {
+            path.move_to((tip + back, -head));
+            path.line_to((tip, 0.0));
+            path.line_to((tip + back, head));
+        }
+    }
+    path
+}
+
+/// Without an inner ratio, this is a polygon.
+fn star(size: Size, points: u32, inner_ratio: Option<f64>) -> BezPath {
+    let center = size.to_rect().center();
+    let step = std::f64::consts::TAU / f64::from(points);
+    let corner = |angle: f64, ratio: f64| {
+        // An angle of 0 is at the top.
+        let direction = Vec2::new(angle.sin() * size.width, -angle.cos() * size.height);
+        center + direction / 2.0 * ratio
+    };
+    let mut path = BezPath::new();
+    path.move_to(corner(0.0, 1.0));
+    for index in 0..points {
+        let angle = f64::from(index) * step;
+        if index > 0 {
+            path.line_to(corner(angle, 1.0));
+        }
+        if let Some(ratio) = inner_ratio {
+            path.line_to(corner(angle + step / 2.0, ratio));
+        }
+    }
+    path.close_path();
+    path
+}
+
+fn ellipse(size: Size, start: f64, sweep: f64, inner_radius: f64) -> BezPath {
+    let center = size.to_rect().center();
+    let radii = size.to_vec2() / 2.0;
+    let full = sweep.abs() >= std::f64::consts::TAU;
+    if full && inner_radius == 0.0 {
+        return Ellipse::new(center, radii, 0.0).to_path(TOLERANCE);
+    }
+    let outer = Arc::new(center, radii, start, sweep, 0.0);
+    // The inner edge runs backwards. That is what makes it a hole.
+    let inner = Arc::new(center, radii * inner_radius, start + sweep, -sweep, 0.0);
+    let inner = inner.to_path(TOLERANCE);
+    let mut path = outer.to_path(TOLERANCE);
+    if full {
+        path.close_path();
+        path.extend(inner.elements().iter().copied());
+    } else if inner_radius == 0.0 {
+        path.line_to(center);
+    } else {
+        // One outline that goes there on the outside and comes back on the inside.
+        let mut elements = inner.elements().iter().copied();
+        if let Some(PathEl::MoveTo(start)) = elements.next() {
+            path.line_to(start);
+        }
+        path.extend(elements);
+    }
+    path.close_path();
+    path
+}
+
+#[cfg(test)]
 #[cfg(test)]
 mod tests {
     use super::*;
-    use draftnook_doc::{Color, Node, Parent};
+    use draftnook_doc::{Color, Node, Op, Parent, Prop};
 
     fn rectangle(parent: Parent, rect: (f64, f64, f64, f64)) -> Node {
         let (x, y, width, height) = rect;
@@ -180,6 +427,95 @@ mod tests {
         ] {
             assert_eq!(scene.hit_test(point.into()), expected, "{point:?}");
         }
+    }
+
+    #[test]
+    fn frames_hide_what_sticks_out() {
+        let mut document = Document::new();
+        let page = Parent::Page(document.add_page("Page 1"));
+        let rect = Rect::new(0.0, 0.0, 100.0, 100.0);
+        let frame = document.add_node(Node::frame(page, "Frame", rect)).unwrap();
+        let inside = rectangle(Parent::Node(frame), (80.0, 80.0, 100.0, 20.0));
+        let inside = document.add_node(inside).unwrap();
+        let open = Node {
+            kind: NodeKind::Frame { clip: false },
+            ..Node::frame(page, "Open", Rect::new(0.0, 200.0, 100.0, 300.0))
+        };
+        let open = document.add_node(open).unwrap();
+        let sticking = rectangle(Parent::Node(open), (80.0, 80.0, 100.0, 20.0));
+        let sticking = document.add_node(sticking).unwrap();
+
+        let scene = build(&document, document.pages()[0].id);
+        assert_eq!(scene.hit_test((90.0, 90.0).into()), Some(inside));
+        assert_eq!(
+            scene.hit_path((90.0, 90.0).into(), 0.0, &[]),
+            [frame, inside]
+        );
+        assert_eq!(scene.hit_path((90.0, 90.0).into(), 0.0, &[inside]), [frame]);
+        assert_eq!(scene.hit_test((150.0, 90.0).into()), None);
+        assert_eq!(scene.hit_test((150.0, 290.0).into()), Some(sticking));
+        assert_eq!(scene.bounds(), Some(Rect::new(0.0, 0.0, 180.0, 300.0)));
+        let ends: Vec<_> = scene.items.iter().map(|item| item.end).collect();
+        assert_eq!(ends, [2, 2, 4, 4]);
+        assert!(!scene.items[0].surrounds(Rect::new(80.0, 80.0, 180.0, 100.0)));
+        assert!(scene.items[0].surrounds(rect));
+    }
+
+    #[test]
+    fn hidden_and_locked_include_the_content() {
+        let mut document = Document::new();
+        let page = Parent::Page(document.add_page("Page 1"));
+        let rect = Rect::new(0.0, 0.0, 100.0, 100.0);
+        let frame = document.add_node(Node::frame(page, "Frame", rect)).unwrap();
+        let inside = rectangle(Parent::Node(frame), (0.0, 0.0, 50.0, 50.0));
+        document.add_node(inside).unwrap();
+        let mut set = |prop| {
+            document.apply(Op::Set { node: frame, prop }).unwrap();
+            build(&document, document.pages()[0].id)
+        };
+        let locked = set(Prop::Locked(true));
+        assert_eq!(locked.items.len(), 2);
+        assert_eq!(locked.hit_test((10.0, 10.0).into()), None);
+        assert_eq!(set(Prop::Visible(false)), Scene::default());
+    }
+
+    #[test]
+    fn lines_are_found_within_reach() {
+        let mut document = Document::new();
+        let page = Parent::Page(document.add_page("Page 1"));
+        let rect = Rect::new(0.0, 50.0, 100.0, 50.0);
+        let kind = NodeKind::Line {
+            start: LineEnd::Plain,
+            end: LineEnd::Plain,
+        };
+        let mut line = Node::new(page, "Line", rect, kind);
+        line.strokes = vec![Stroke {
+            fill: Fill::solid(Color::hex(0)),
+            width: 2.0,
+        }];
+        document.add_node(line).unwrap();
+        let scene = build(&document, document.pages()[0].id);
+        let hit = |y, reach| !scene.hit_path((50.0, y).into(), reach, &[]).is_empty();
+        // 4 pixels on the screen are 8 units at 50% and 1 unit at 400%.
+        assert!(hit(57.0, 8.0) && !hit(59.0, 8.0));
+        assert!(hit(50.9, 1.0) && !hit(51.1, 1.0));
+        assert!(hit(50.9, 0.1), "the stroke itself always counts");
+    }
+
+    #[test]
+    fn ellipses_can_be_pies_and_rings() {
+        let hits = |start, sweep, inner_radius| {
+            let path = ellipse(Size::new(100.0, 100.0), start, sweep, inner_radius);
+            // Top left and bottom right of the center, and almost the center itself.
+            [(30.0, 30.0), (70.0, 70.0), (49.9, 49.9)].map(|point| path.contains(point.into()))
+        };
+        let full = std::f64::consts::TAU;
+        assert_eq!(hits(0.0, full, 0.0), [true, true, true]);
+        assert_eq!(hits(0.0, full, 0.5), [true, true, false]);
+        // A quarter from the right to the bottom.
+        assert_eq!(hits(0.0, full / 4.0, 0.0), [false, true, false]);
+        assert_eq!(hits(0.0, full / 4.0, 0.6), [false, false, false]);
+        assert_eq!(hits(0.0, full / 4.0, 0.5), [false, true, false]);
     }
 
     #[test]

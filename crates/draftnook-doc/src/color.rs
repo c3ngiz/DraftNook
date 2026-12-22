@@ -22,4 +22,9 @@ impl Color {
     pub const fn with_alpha(self, alpha: f32) -> Self {
         Self { alpha, ..self }
     }
+
+    pub(crate) fn is_finite(self) -> bool {
+        let parts = [self.red, self.green, self.blue, self.alpha];
+        parts.iter().all(|part| part.is_finite())
+    }
 }

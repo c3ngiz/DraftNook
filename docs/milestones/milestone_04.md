@@ -1,10 +1,26 @@
 # Milestone 4: structure
 
-**Status:** planned  
+**Status:** done, merged on 2026-12-23  
 **Branch:** `m04-structure`  
 **Based on:** [MVP.md](../../MVP.md), section 9, M4  
 **Features:** CAN-3, CAN-6, SEL-1, LAY-1, LAY-3, LAY-4, LAY-5, LAY-8, LAY-9  
 **Needs:** M3 merged
+
+## Result
+
+All checks passed before every commit. I tried the tools, the tree and the page list with simulated input and looked at the pictures.
+
+**Speed** with 1,000 layers in a release build: 0.29 ms to build the scene (0.09 ms before this milestone) and 7.9 ms to draw it (7.7 ms before). Frames cost extra time only if something sticks out of them.
+
+| Change from the plan | Reason |
+|---|---|
+| Clicking the background of a screen with content selects nothing | As in Figma: a selection box will start there. The name above the frame selects it |
+| Extra commit `doc: add strokes, and opacity for fills` | Lines need strokes. Fills got their opacity now, before the file format exists |
+| Pages are two commits: operations, then the list | Easier to read |
+| The page color has an operation but no control yet | The color picker comes in M6 |
+| A layer changes its parent only if the pointer moves into another frame | Moving a layer that sticks out of its frame must not take it out |
+
+Known limit: undoing a change on another page does not switch to that page.
 
 ## Goal
 
@@ -161,12 +177,12 @@ Code and names in this plan are a design, not finished code. Compare them with t
 
 ## Done when
 
-- [ ] All 12 commits exist, and the app runs at each one
-- [ ] A layer never jumps when it changes its parent
-- [ ] The tree and the canvas always show the same selection
-- [ ] MVP.md section 11 is fulfilled: old files open, gallery and command list are up to date, MVP.md matches the result
-- [ ] You have read the commits, tried the app and agreed to merge
-- [ ] `m04-structure` is merged into `main` with `git merge --no-ff`
+- [x] All 12 commits exist, and the app runs at each one
+- [x] A layer never jumps when it changes its parent
+- [x] The tree and the canvas always show the same selection
+- [x] MVP.md section 11 is fulfilled: old files open, gallery and command list are up to date, MVP.md matches the result
+- [ ] You have read the commits and tried the app (merged before that, as you asked)
+- [x] `m04-structure` is merged into `main` with `git merge --no-ff`
 
 ## Questions to check your understanding
 

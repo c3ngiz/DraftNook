@@ -51,6 +51,8 @@ pub struct Theme {
     pub canvas_background: Color32,
     /// Selection, handles and size label.
     pub canvas_selection: Color32,
+    /// Names of frames.
+    pub canvas_text: Color32,
     /// Components and instances.
     pub canvas_component: Color32,
     /// Errors and destructive actions, always together with text or an icon.
@@ -72,6 +74,7 @@ pub const DARK: Theme = Theme {
     text_on_accent: primitive::GRAPHITE_900,
     canvas_background: primitive::SAND_200,
     canvas_selection: primitive::AMBER_700,
+    canvas_text: primitive::GRAPHITE_600,
     canvas_component: primitive::VIOLET_600,
     status_danger: primitive::RED_400,
     status_success: primitive::GREEN_400,
@@ -130,6 +133,7 @@ mod tests {
             ("muted on field", DARK.text_muted, DARK.surface_field),
             ("on accent", DARK.text_on_accent, DARK.accent),
             ("on accent hover", DARK.text_on_accent, DARK.accent_hover),
+            ("name on canvas", DARK.canvas_text, DARK.canvas_background),
             ("danger on panel", DARK.status_danger, DARK.surface_panel),
             ("danger on field", DARK.status_danger, DARK.surface_field),
             ("success on panel", DARK.status_success, DARK.surface_panel),
