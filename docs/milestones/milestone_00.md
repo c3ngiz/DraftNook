@@ -1,6 +1,6 @@
 # Milestone 0: an empty app that runs
 
-**Status:** built on 2026-12-22, waiting for review
+**Status:** done, merged on 2026-12-22
 **Branch:** `m00-empty-app`
 **Based on:** [MVP.md](../../MVP.md), section 9, M0
 **Features:** none. This milestone builds the ground the features stand on.
@@ -309,8 +309,8 @@ Not tested in advance: each commit on its own, the release build, and commit 6.
 - [x] A fresh clone builds by following the README
 - [x] The release build opens without a console window
 - [x] All 13 crates match the table in MVP.md section 3.2
-- [ ] You have read the commits in order, tried the app and agreed to merge
-- [ ] `m00-empty-app` is merged into `main` with `git merge --no-ff`, which keeps the milestone visible as a group in the history
+- [x] You have read the commits in order, tried the app and agreed to merge
+- [x] `m00-empty-app` is merged into `main` with `git merge --no-ff`, which keeps the milestone visible as a group in the history
 
 ## Questions to check your understanding
 
