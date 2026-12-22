@@ -32,8 +32,9 @@ pub struct GalleryApp {
     text: String,
     width: f64,
     commits: u32,
-    blend: Blend,
-    align: Align,
+    blend: Option<Blend>,
+    align: Option<Align>,
+    tab: Align,
     checked: Option<bool>,
     enabled: Option<bool>,
 }
@@ -47,8 +48,9 @@ impl GalleryApp {
             text: "Card".to_owned(),
             width: 320.0,
             commits: 0,
-            blend: Blend::Normal,
-            align: Align::Left,
+            blend: Some(Blend::Normal),
+            align: Some(Align::Left),
+            tab: Align::Left,
             checked: Some(true),
             enabled: Some(true),
         }
@@ -149,6 +151,8 @@ impl GalleryApp {
         ];
         dropdown(ui, &self.theme, "Blend", &mut self.blend, &blends);
         segmented_control(ui, &self.theme, &mut self.align, &aligns);
+        dropdown(ui, &self.theme, "Mixed", &mut None, &blends);
+        segmented_control(ui, &self.theme, &mut None, &aligns);
         ui.add_enabled_ui(false, |ui| {
             dropdown(ui, &self.theme, "Disabled", &mut self.blend, &blends);
             segmented_control(ui, &self.theme, &mut self.align, &aligns);
@@ -180,7 +184,7 @@ impl GalleryApp {
             (Align::Center, "Center"),
             (Align::Right, "Right"),
         ];
-        tabs(ui, &self.theme, &mut self.align, &aligns);
+        tabs(ui, &self.theme, &mut self.tab, &aligns);
     }
 }
 

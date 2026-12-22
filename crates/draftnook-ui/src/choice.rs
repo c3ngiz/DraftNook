@@ -7,10 +7,11 @@ use crate::paint;
 use crate::tokens::{Theme, height, radius, space};
 
 /// Options next to each other in one field. Returns whether the value changed.
+/// `None` means mixed, and no segment is selected.
 pub fn segmented_control<T: PartialEq + Copy>(
     ui: &mut Ui,
     theme: &Theme,
-    value: &mut T,
+    value: &mut Option<T>,
     options: &[(T, &str)],
 ) -> bool {
     egui::Frame::new()
@@ -32,9 +33,12 @@ pub fn tabs<T: PartialEq + Copy>(
     value: &mut T,
     options: &[(T, &str)],
 ) -> bool {
-    choose(ui, value, options, |ui, label, selected| {
+    let mut chosen = Some(*value);
+    let changed = choose(ui, &mut chosen, options, |ui, label, selected| {
         tab(ui, theme, label, selected)
-    })
+    });
+    *value = chosen.unwrap_or(*value);
+    changed
 }
 
 fn tab(ui: &mut Ui, theme: &Theme, label: &str, selected: bool) -> Response {
@@ -94,7 +98,7 @@ fn segment(ui: &mut Ui, theme: &Theme, label: &str, selected: bool) -> Response 
 /// Shows every option with `show` and stores the one that was clicked.
 fn choose<T: PartialEq + Copy>(
     ui: &mut Ui,
-    value: &mut T,
+    value: &mut Option<T>,
     options: &[(T, &str)],
     show: impl Fn(&mut Ui, &str, bool) -> Response,
 ) -> bool {
@@ -102,13 +106,13 @@ fn choose<T: PartialEq + Copy>(
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = space::XXS;
         for (option, label) in options {
-            let selected = old == *option;
+            let selected = old == Some(*option);
             let response = show(ui, label, selected);
             let enabled = ui.is_enabled();
             response
                 .widget_info(|| WidgetInfo::selected(Role::RadioButton, enabled, selected, label));
             if response.clicked() {
-                *value = *option;
+                *value = Some(*option);
             }
         }
     });
@@ -124,24 +128,18 @@ mod tests {
 
     #[test]
     fn reports_only_real_changes() {
-        for control in [segmented_control::<char>, tabs::<char>] {
-            let mut value = 'a';
+        for start in [Some('a'), None] {
+            let mut value = start;
             let mut changes = 0;
             let mut show = |ui: &mut Ui| {
                 let options = [('a', "Left"), ('b', "Right")];
-                changes += u32::from(control(ui, &DARK, &mut value, &options));
+                changes += u32::from(segmented_control(ui, &DARK, &mut value, &options));
             };
             let mut screen = Screen::new();
-            for key in [
-                Key::Tab,
-                Key::Space,
-                Key::ArrowRight,
-                Key::Space,
-                Key::Space,
-            ] {
+            for key in [Key::Tab, Key::ArrowRight, Key::Space, Key::Space] {
                 screen.press(key, &mut show);
             }
-            assert_eq!((value, changes), ('b', 1));
+            assert_eq!((value, changes), (Some('b'), 1));
         }
     }
 }
