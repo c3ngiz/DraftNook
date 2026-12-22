@@ -18,6 +18,7 @@ tiny-skia = "0.12"
 lucide-icons = "1.95"
 
 draftnook-doc = { path = "crates/draftnook-doc" }
+draftnook-render = { path = "crates/draftnook-render" }
 draftnook-scene = { path = "crates/draftnook-scene" }
 draftnook-ui = { path = "crates/draftnook-ui" }
 
