@@ -1,14 +1,14 @@
 //! The design editor (S-2): rail, left panel, inspector, and the canvas with its toolbar.
 
 use draftnook_doc::Document;
-use draftnook_doc::kurbo::{Point, Vec2};
+use draftnook_doc::kurbo::{Point, Size, Vec2};
 use draftnook_editor::View;
 use draftnook_scene::Scene;
 use draftnook_ui::tokens::{height, radius, space};
-use draftnook_ui::{Icon, Theme, fonts, icon_button};
+use draftnook_ui::{Icon, MenuItem, Theme, fonts, icon_button, menu_button};
 use eframe::egui::{
-    CentralPanel, CursorIcon, Frame, Key, Margin, Panel, PointerButton, Pos2, Rect, Role, Sense,
-    Stroke, StrokeKind, Ui, WidgetInfo, vec2,
+    Align, CentralPanel, CursorIcon, Event, Frame, Key, Layout, Margin, Modifiers, Panel,
+    PointerButton, Pos2, Rect, Role, Sense, Stroke, StrokeKind, Ui, WidgetInfo, vec2,
 };
 
 use crate::canvas::Canvas;
@@ -18,10 +18,18 @@ const PANEL_WIDTH: f32 = 240.0;
 /// At the smallest window size the canvas keeps a usable width between both panels.
 const PANEL_WIDTHS: std::ops::RangeInclusive<f32> = 200.0..=320.0;
 
+#[derive(Clone, Copy)]
+enum ZoomCommand {
+    Actual,
+    Fit,
+}
+
 pub struct EditorApp {
     theme: Theme,
     canvas: Canvas,
     view: View,
+    /// Waits until the size of the canvas is known.
+    zoom_command: Option<ZoomCommand>,
     show_left_panel: bool,
 }
 
@@ -36,6 +44,7 @@ impl EditorApp {
             theme,
             canvas: Canvas::new(scene),
             view: View::default(),
+            zoom_command: Some(ZoomCommand::Fit),
             show_left_panel: true,
         }
     }
@@ -50,11 +59,13 @@ impl EditorApp {
     }
 
     fn canvas(&mut self, ui: &mut Ui) {
+        self.read_zoom_shortcuts(ui);
+        self.run_zoom_command(ui);
         self.navigate(ui);
         self.canvas.show(ui, self.view.to_affine());
 
         let area = ui.max_rect();
-        if self.canvas.is_empty() {
+        if self.canvas.scene().items.is_empty() {
             self.pill(ui, area.center(), "Press F to draw a frame");
         }
 
@@ -62,6 +73,52 @@ impl EditorApp {
         let size = vec2(PANEL_WIDTH, height::TOOLBAR_CONTROL + 2.0 * space::XS);
         let position = area.center_bottom() - vec2(0.0, space::L + size.y / 2.0);
         self.floating(ui, Rect::from_center_size(position, size));
+    }
+
+    fn inspector(&mut self, ui: &mut Ui) {
+        let items = [
+            MenuItem {
+                action: ZoomCommand::Actual,
+                label: "Zoom to 100%",
+                shortcut: "Ctrl+0",
+            },
+            MenuItem {
+                action: ZoomCommand::Fit,
+                label: "Fit all",
+                shortcut: "Shift+1",
+            },
+        ];
+        let label = format!("{:.0}%", self.view.zoom() * 100.0);
+        ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
+            if let Some(command) = menu_button(ui, &self.theme, "Zoom", &label, &items) {
+                self.zoom_command = Some(command);
+            }
+        });
+    }
+
+    fn read_zoom_shortcuts(&mut self, ui: &Ui) {
+        if ui.ctx().text_edit_focused() {
+            return;
+        }
+        if pressed(ui, Modifiers::COMMAND, Key::Num0) {
+            self.zoom_command = Some(ZoomCommand::Actual);
+        }
+        if pressed(ui, Modifiers::SHIFT, Key::Num1) {
+            self.zoom_command = Some(ZoomCommand::Fit);
+        }
+    }
+
+    fn run_zoom_command(&mut self, ui: &Ui) {
+        let size = ui.max_rect().size();
+        let size = Size::new(size.x.into(), size.y.into());
+        self.view = match self.zoom_command.take() {
+            Some(ZoomCommand::Actual) => {
+                let center = size.to_rect().center();
+                self.view.zoom_at(center, 1.0 / self.view.zoom())
+            }
+            Some(ZoomCommand::Fit) => View::fit(self.canvas.scene().bounds(), size),
+            None => self.view,
+        };
     }
 
     /// Pans with the scroll wheel, the middle mouse button, or Space and dragging.
@@ -120,6 +177,23 @@ impl EditorApp {
     }
 }
 
+/// Whether a shortcut was pressed. egui calls the Ctrl key of Windows COMMAND. Shift+1 types "!", so the place of the key on the
+/// keyboard counts too.
+fn pressed(ui: &Ui, wanted: Modifiers, key: Key) -> bool {
+    ui.input(|input| {
+        input.events.iter().any(|event| match event {
+            Event::Key {
+                key: logical,
+                physical_key,
+                pressed: true,
+                modifiers,
+                ..
+            } => (*logical == key || *physical_key == Some(key)) && modifiers.matches_exact(wanted),
+            _ => false,
+        })
+    })
+}
+
 impl eframe::App for EditorApp {
     // The order matters: each panel takes its part of the space that is left, and the
     // canvas gets the rest.
@@ -144,7 +218,10 @@ impl eframe::App for EditorApp {
             .default_size(PANEL_WIDTH)
             .size_range(PANEL_WIDTHS)
             .frame(panel)
-            .show(ui, |ui| ui.take_available_space());
+            .show(ui, |ui| {
+                self.inspector(ui);
+                ui.take_available_space();
+            });
         CentralPanel::no_frame()
             .frame(Frame::new().fill(self.theme.canvas_background))
             .show(ui, |ui| self.canvas(ui));
