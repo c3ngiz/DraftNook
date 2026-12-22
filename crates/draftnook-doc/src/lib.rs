@@ -2,12 +2,14 @@
 
 mod color;
 mod document;
+mod history;
 mod node;
 mod op;
 pub mod sample;
 
 pub use color::Color;
 pub use document::{Document, NodeId, Page, PageId};
+pub use history::History;
 pub use node::{Fill, Node, NodeKind, Parent, Transform};
 pub use op::{Op, OpError, Prop, Subtree};
 
