@@ -1,5 +1,6 @@
 //! Connects keys with commands.
 
+use draftnook_doc::kurbo::Vec2;
 use draftnook_editor::{COMMANDS, Command};
 use eframe::egui::{Event, Key, Modifiers, Ui};
 
@@ -36,6 +37,22 @@ fn command(event: &Event) -> Option<Command> {
         })
     })?;
     Some(info.command)
+}
+
+/// How far the arrow keys move the selection: 1, or 10 with Shift.
+pub fn nudge(ui: &Ui) -> Vec2 {
+    // egui uses the arrow keys to move between widgets while one of them has the focus.
+    if ui.memory(|memory| memory.focused().is_some()) {
+        return Vec2::ZERO;
+    }
+    ui.input(|input| {
+        let times = |key| f64::from(input.num_presses(key) as u32);
+        let direction = Vec2::new(
+            times(Key::ArrowRight) - times(Key::ArrowLeft),
+            times(Key::ArrowDown) - times(Key::ArrowUp),
+        );
+        direction * if input.modifiers.shift { 10.0 } else { 1.0 }
+    })
 }
 
 /// Reads text like "Ctrl+Shift+Z".

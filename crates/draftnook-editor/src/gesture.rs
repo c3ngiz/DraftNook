@@ -1,7 +1,10 @@
 //! What happens between pressing and releasing the mouse button.
 
-use draftnook_doc::kurbo::{Point, Rect, Size, Vec2};
-use draftnook_doc::{Color, Node, NodeId, Op, Parent, Subtree};
+use std::sync::Arc;
+
+use draftnook_doc::kurbo::{Affine, Point, Rect, Size, Vec2};
+use draftnook_doc::{Color, Node, NodeId, Op, Parent, Prop, Subtree, Transform};
+use draftnook_scene::Scene;
 
 use crate::Editor;
 
@@ -28,6 +31,8 @@ pub struct Modifiers {
 #[derive(Debug, Clone)]
 pub(crate) struct Gesture {
     action: Action,
+    /// The page before the gesture. What the canvas shows changes with every movement.
+    before: Arc<Scene>,
     /// Screen coordinates, like `now`.
     start: Point,
     now: Point,
@@ -39,6 +44,7 @@ pub(crate) struct Gesture {
 #[derive(Debug, Clone)]
 enum Action {
     Draw { id: NodeId },
+    Move,
 }
 
 impl Editor {
@@ -48,7 +54,10 @@ impl Editor {
             Tool::Move => {
                 let hit = self.scene().hit_test(self.view.to_page(now));
                 self.selection = Vec::from_iter(hit);
-                return;
+                if hit.is_none() {
+                    return;
+                }
+                Action::Move
             }
             Tool::Rectangle => Action::Draw {
                 id: self.document.reserve_id(),
@@ -56,6 +65,7 @@ impl Editor {
         };
         self.gesture = Some(Gesture {
             action,
+            before: Arc::clone(self.scene()),
             start: now,
             now,
             modifiers,
@@ -92,6 +102,7 @@ impl Editor {
                 self.selection = vec![id];
                 self.tool = Tool::Move;
             }
+            Action::Move => {}
         }
     }
 
@@ -118,7 +129,48 @@ impl Editor {
         };
         match gesture.action {
             Action::Draw { id } => self.draw(gesture, id),
+            Action::Move if !gesture.moved => vec![],
+            Action::Move => {
+                let start = self.view.to_page(gesture.start);
+                let distance = (self.view.to_page(gesture.now) - start).round();
+                let distance = if !gesture.modifiers.shift {
+                    distance
+                } else if distance.x.abs() >= distance.y.abs() {
+                    Vec2::new(distance.x, 0.0)
+                } else {
+                    Vec2::new(0.0, distance.y)
+                };
+                self.move_selection(&gesture.before, distance)
+            }
         }
+    }
+
+    /// Moves the selection by a distance on the page, for example with the arrow keys.
+    pub fn nudge(&mut self, distance: Vec2) {
+        if !self.is_dragging() {
+            self.commit(self.move_selection(self.scene(), distance));
+        }
+    }
+
+    fn move_selection(&self, scene: &Scene, distance: Vec2) -> Vec<Op> {
+        if distance == Vec2::ZERO {
+            return vec![];
+        }
+        let moved = self.selection.iter().filter_map(|id| {
+            let node = self.document.node(*id)?;
+            // Inside a rotated parent, "right on the page" is another direction.
+            let to_parent = parent_transform(scene, *id, node)?.inverse();
+            let distance = to_parent * distance.to_point() - to_parent * Point::ZERO;
+            let transform = Transform {
+                position: node.transform.position + distance,
+                ..node.transform
+            };
+            Some(Op::Set {
+                node: *id,
+                prop: Prop::Transform(transform),
+            })
+        });
+        moved.collect()
     }
 
     /// Whole numbers, because edges between two pixels look blurred.
@@ -142,6 +194,12 @@ impl Editor {
             index: self.document.children(parent).map_or(0, <[_]>::len),
         }]
     }
+}
+
+/// Converts coordinates of the layer's parent into coordinates of the page.
+fn parent_transform(scene: &Scene, id: NodeId, node: &Node) -> Option<Affine> {
+    let to_parent = node.transform.to_affine(node.size);
+    Some(scene.item(id)?.transform * to_parent.inverse())
 }
 
 /// Shift draws a square, and Alt draws from the center.
@@ -234,6 +292,64 @@ mod tests {
         editor.tool = Tool::Rectangle;
         drag(&mut editor, (10.2, 20.4), (11.0, 21.0), NONE);
         assert_eq!(bounds(&editor), [Rect::new(10.0, 20.0, 110.0, 120.0)]);
+    }
+
+    /// A layer from (0, 0) to (100, 100), at this zoom.
+    fn one_layer(zoom: f64) -> Editor {
+        let mut document = Document::new();
+        let page = Parent::Page(document.add_page("Page 1"));
+        let rect = Rect::new(0.0, 0.0, 100.0, 100.0);
+        document.add_node(Node::rectangle(page, "Rectangle", rect, Color::hex(0)));
+        let mut editor = Editor::new(document);
+        editor.view = editor.view.zoom_at(Point::ZERO, zoom);
+        editor
+    }
+
+    #[test]
+    fn a_drag_moves_by_the_same_distance_on_the_screen() {
+        for zoom in [0.5, 1.0, 4.0] {
+            let mut editor = one_layer(zoom);
+            drag(&mut editor, (20.0, 20.0), (60.0, 0.0), NONE);
+            let origin = bounds(&editor)[0].origin();
+            assert_eq!(origin, Point::new(40.0 / zoom, -20.0 / zoom));
+            editor.run(Command::Undo);
+            assert_eq!(bounds(&editor)[0].origin(), Point::ZERO);
+            assert!(!editor.is_enabled(Command::Undo));
+        }
+    }
+
+    #[test]
+    fn shift_locks_the_axis_and_small_movements_are_clicks() {
+        let mut editor = one_layer(1.0);
+        drag(&mut editor, (20.0, 20.0), (60.0, 30.0), SHIFT);
+        assert_eq!(bounds(&editor)[0].origin(), Point::new(40.0, 0.0));
+
+        let mut editor = one_layer(1.0);
+        drag(&mut editor, (20.0, 20.0), (22.0, 20.0), NONE);
+        assert!(!editor.is_enabled(Command::Undo));
+        assert_eq!(editor.selection.len(), 1);
+    }
+
+    #[test]
+    fn moving_inside_a_rotated_parent_follows_the_pointer() {
+        let mut editor = one_layer(1.0);
+        let outer = editor.scene().items[0].node;
+        let rect = Rect::new(20.0, 20.0, 40.0, 40.0);
+        let inner = Node::rectangle(Parent::Node(outer), "Inner", rect, Color::hex(0));
+        let inner = editor.document.add_node(inner).unwrap();
+        let turned = Transform {
+            rotation: 90.0,
+            ..Transform::at(Point::ZERO)
+        };
+        editor.commit(vec![Op::Set {
+            node: outer,
+            prop: Prop::Transform(turned),
+        }]);
+        editor.selection = vec![inner];
+        let before = bounds(&editor)[1];
+        editor.nudge(Vec2::new(10.0, 0.0));
+        let moved = bounds(&editor)[1].origin() - before.origin();
+        assert!((moved - Vec2::new(10.0, 0.0)).hypot() < 1e-9, "{moved:?}");
     }
 
     #[test]
