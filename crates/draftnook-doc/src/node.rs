@@ -167,8 +167,7 @@ impl Fill {
 
     pub(crate) fn is_valid(&self) -> bool {
         let Paint::Solid(color) = &self.paint;
-        let parts = [color.red, color.green, color.blue, color.alpha];
-        (0.0..=1.0).contains(&self.opacity) && parts.iter().all(|part| part.is_finite())
+        (0.0..=1.0).contains(&self.opacity) && color.is_finite()
     }
 }
 
