@@ -2,3 +2,4 @@
 * text=auto eol=lf
 *.ttf binary
 *.png binary
+*.dnk binary
