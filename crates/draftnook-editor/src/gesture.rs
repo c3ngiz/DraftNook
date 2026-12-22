@@ -14,6 +14,8 @@ use crate::resize::{Handle, resize};
 const DRAG_DISTANCE: f64 = 3.0;
 /// How close the pointer must be to an edge to resize, in screen pixels.
 const HANDLE_REACH: f64 = 6.0;
+/// How close a click must be to a thin line, in screen pixels.
+const HIT_REACH: f64 = 4.0;
 /// A click with a drawing tool creates a layer of this size.
 const CLICK_SIZE: Size = Size::new(100.0, 100.0);
 
@@ -100,7 +102,9 @@ impl Editor {
     }
 
     fn pick(&self, screen: Point, mode: PickMode) -> Option<NodeId> {
-        let path = self.scene().hit_path(self.view.to_page(screen), &[]);
+        let path =
+            self.scene()
+                .hit_path(self.view.to_page(screen), HIT_REACH / self.view.zoom(), &[]);
         pick(&self.document, &path, mode, &self.selection)
     }
 
@@ -353,7 +357,7 @@ impl Editor {
 
     /// The deepest frame at this point of the page, or else the page itself.
     fn container_at(&self, scene: &Scene, page: Point, ignored: &[NodeId]) -> Parent {
-        let path = scene.hit_path(page, ignored);
+        let path = scene.hit_path(page, 0.0, ignored);
         let frame = path.into_iter().rev().find(|id| {
             let node = self.document.node(*id);
             node.is_some_and(|node| matches!(node.kind, NodeKind::Frame { .. }))
