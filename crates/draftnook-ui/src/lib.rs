@@ -1,6 +1,7 @@
 //! The interface design system: tokens, icons and widgets.
 
 mod button;
+mod expression;
 pub mod fonts;
 mod paint;
 mod style;
@@ -10,6 +11,7 @@ mod text_field;
 pub mod tokens;
 
 pub use button::{ButtonKind, button, icon_button};
+pub use expression::{ExpressionError, evaluate};
 pub use fonts::{Icon, icon};
 pub use style::apply;
 pub use text_field::{FieldResult, text_field};
