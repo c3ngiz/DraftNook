@@ -18,7 +18,7 @@ use draftnook_text::Fonts;
 use draftnook_ui::tokens::{height, radius, space};
 use draftnook_ui::{
     ARROW_WIDTH, ButtonKind, Icon, PaletteResult, Theme, button, context_menu, fonts, icon_button,
-    icon_menu, main_menu, menu_button, palette, rename_field, tool_button,
+    icon_menu, main_menu, menu_button, palette, rename_field, segmented_control, tool_button,
 };
 use eframe::egui::{
     Align, CentralPanel, ColorImage, Context, CursorIcon, Event, Frame, Key, Layout, Margin, Panel,
@@ -727,6 +727,11 @@ impl EditorApp {
                 self.exporter.start(files);
             }
             return;
+        }
+        let mut tab = Some(self.editor.is_prototyping);
+        let tabs = [(false, "Design"), (true, "Prototype")];
+        if segmented_control(ui, &self.theme, &mut tab, &tabs) {
+            self.editor.is_prototyping = tab.unwrap_or_default();
         }
         if self.editor.tool == Tool::Frame {
             self.frame_presets(ui);

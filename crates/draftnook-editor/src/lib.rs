@@ -28,6 +28,7 @@ mod pattern;
 mod pick;
 mod placing;
 mod properties;
+mod prototype;
 mod renaming;
 mod resize;
 mod rulers;
