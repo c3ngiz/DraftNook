@@ -149,3 +149,43 @@ fn canceling_a_marquee_brings_back_the_selection() {
     test.editor.cancel();
     assert_eq!(test.editor.selection(), [test.a]);
 }
+
+#[test]
+fn alt_drags_a_copy() {
+    let alt = Modifiers {
+        alt: true,
+        ..Modifiers::NONE
+    };
+    let mut test = test();
+    let (a, b) = (test.a, test.b);
+    let before = test.editor.document().clone();
+    let screen = |test: &Test, x, y| test.editor.view.to_screen(Point::new(x, y));
+    let (start, over, inside) = (
+        screen(&test, 50.0, 50.0),
+        screen(&test, 50.0, 200.0),
+        screen(&test, 250.0, 250.0),
+    );
+    test.editor.pointer_down(start, Modifiers::NONE);
+    test.editor.pointer_move(over, Modifiers::NONE);
+    assert_eq!(test.bounds(a).y0, 150.0);
+    // Pressing Alt now sends the original back, and releasing it takes it along again.
+    test.editor.pointer_move(over, alt);
+    let copy = test.editor.selection()[0];
+    assert_eq!((test.bounds(a).y0, test.bounds(copy).y0), (0.0, 150.0));
+    test.editor.pointer_move(over, Modifiers::NONE);
+    assert_eq!(test.editor.selection(), [a]);
+    assert!(test.editor.scene().item(copy).is_none());
+    test.editor.pointer_move(inside, alt);
+    test.editor.pointer_up();
+    assert_eq!(test.editor.selection(), [copy]);
+    assert_eq!(test.bounds(copy), Rect::new(200.0, 200.0, 300.0, 300.0));
+    let parent = |id| test.editor.document().node(id).unwrap().parent;
+    assert_eq!(parent(copy), parent(b));
+    // Ctrl+D continues with the same distance.
+    test.editor.run(Command::Duplicate);
+    let next = test.editor.selection()[0];
+    assert_eq!(test.bounds(next), Rect::new(400.0, 400.0, 500.0, 500.0));
+    test.editor.run(Command::Undo);
+    test.editor.run(Command::Undo);
+    assert_eq!(test.editor.document().pages(), before.pages());
+}
