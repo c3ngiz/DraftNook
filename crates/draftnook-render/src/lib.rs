@@ -5,8 +5,8 @@ mod image;
 mod pattern;
 
 use draftnook_doc::kurbo::{Affine, BezPath, PathEl, Point, Rect, Shape, Size};
-use draftnook_doc::{Color, Fill, GradientKind, ImageMode, LineCap, LineJoin, Paint};
-use draftnook_scene::{Scene, SceneItem, Siblings};
+use draftnook_doc::{Color, Fill, GradientKind, ImageMode, LineCap, LineJoin, Paint, Stroke};
+use draftnook_scene::{Scene, SceneItem, Siblings, StrokePart, StrokeShape};
 use tiny_skia::{
     FillRule, FilterQuality, Mask, Path, PathBuilder, Pattern, PixmapPaint, SpreadMode, Transform,
 };
@@ -87,10 +87,7 @@ fn draw_paint(pixmap: &mut Pixmap, scene: &Scene, item: &SceneItem, path: &Path,
     // The points are already in pixels, so nothing is left to transform.
     let transform = Transform::identity();
     let extent = view.transform_rect_bbox(item.extent);
-    let place = Place {
-        view,
-        covered: extent.intersect(visible(pixmap)).expand(),
-    };
+    let place = Place::new(pixmap, item, view);
     let rule = match item.fill_rule {
         draftnook_doc::FillRule::NonZero => FillRule::Winding,
         draftnook_doc::FillRule::EvenOdd => FillRule::EvenOdd,
@@ -111,25 +108,56 @@ fn draw_paint(pixmap: &mut Pixmap, scene: &Scene, item: &SceneItem, path: &Path,
         });
     }
     for stroke in item.strokes.iter().filter(|stroke| stroke.fill.visible) {
-        let width = stroke.width * view.determinant().abs().sqrt();
-        let line = tiny_skia::Stroke {
-            width: width.min(MAX_STROKE) as f32,
-            line_cap: match stroke.cap {
-                LineCap::Butt => tiny_skia::LineCap::Butt,
-                LineCap::Round => tiny_skia::LineCap::Round,
-                LineCap::Square => tiny_skia::LineCap::Square,
-            },
-            line_join: match stroke.join {
-                LineJoin::Miter => tiny_skia::LineJoin::Miter,
-                LineJoin::Round => tiny_skia::LineJoin::Round,
-                LineJoin::Bevel => tiny_skia::LineJoin::Bevel,
-            },
-            ..Default::default()
-        };
-        with_paint(scene, item, &stroke.fill, &place, |paint, _| {
-            pixmap.stroke_path(path, paint, &line, transform, None);
+        let shape = item.stroke_shape(stroke);
+        if shape.part == StrokePart::All {
+            draw_stroke(pixmap, scene, item, stroke, &shape, view);
+            continue;
+        }
+        draw_apart(pixmap, extent, 1.0, view, |layer, view| {
+            draw_stroke(layer, scene, item, stroke, &shape, view);
+            let path = outline(item.painted(), view * item.transform);
+            let mask = Mask::new(layer.width(), layer.height());
+            if let (Some(path), Some(mut mask)) = (path, mask) {
+                mask.fill_path(&path, rule, true, transform);
+                if shape.part == StrokePart::Outside {
+                    mask.invert();
+                }
+                layer.apply_mask(&mask);
+            }
         });
     }
+}
+
+fn draw_stroke(
+    pixmap: &mut Pixmap,
+    scene: &Scene,
+    item: &SceneItem,
+    stroke: &Stroke,
+    shape: &StrokeShape,
+    view: Affine,
+) {
+    let Some(path) = outline(&shape.path, view * item.transform) else {
+        return;
+    };
+    let width = shape.width * view.determinant().abs().sqrt();
+    let line = tiny_skia::Stroke {
+        width: width.min(MAX_STROKE) as f32,
+        line_cap: match stroke.cap {
+            LineCap::Butt => tiny_skia::LineCap::Butt,
+            LineCap::Round => tiny_skia::LineCap::Round,
+            LineCap::Square => tiny_skia::LineCap::Square,
+        },
+        line_join: match stroke.join {
+            LineJoin::Miter => tiny_skia::LineJoin::Miter,
+            LineJoin::Round => tiny_skia::LineJoin::Round,
+            LineJoin::Bevel => tiny_skia::LineJoin::Bevel,
+        },
+        ..Default::default()
+    };
+    let place = Place::new(pixmap, item, view);
+    with_paint(scene, item, &stroke.fill, &place, |paint, _| {
+        pixmap.stroke_path(&path, paint, &line, Transform::identity(), None);
+    });
 }
 
 fn covers(area: Rect, item: &SceneItem) -> bool {
@@ -212,6 +240,14 @@ struct Place {
     view: Affine,
     /// The visible part of what the layer can cover, in whole pixels.
     covered: Rect,
+}
+
+impl Place {
+    fn new(pixmap: &Pixmap, item: &SceneItem, view: Affine) -> Self {
+        let extent = view.transform_rect_bbox(item.extent);
+        let covered = extent.intersect(visible(pixmap)).expand();
+        Self { view, covered }
+    }
 }
 
 /// Calls `draw` with the paint, unless it cannot be seen. For a picture that is not

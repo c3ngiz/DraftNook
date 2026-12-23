@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 use draftnook_doc::kurbo::{Affine, BezPath, Point, Rect, Shape, Size};
 use draftnook_doc::{
     Color, Document, Fill, FillRule, Gradient, GradientKind, GradientStop, ImageMode, LineCap,
-    LineJoin, Node, NodeId, NodeKind, Outline, Paint, Parent, Stroke,
+    LineJoin, Node, NodeId, NodeKind, Outline, Paint, Parent, Stroke, StrokePosition,
 };
 use usvg::tiny_skia_path::PathSegment;
 use usvg::{FontdbResolver, ImageHrefResolver, ImageKind, Options, PaintOrder, Resolvers, Tree};
@@ -317,6 +317,7 @@ impl Converter {
                 usvg::LineJoin::Round => LineJoin::Round,
                 usvg::LineJoin::Bevel => LineJoin::Bevel,
             },
+            position: StrokePosition::Center,
         })
     }
 }
