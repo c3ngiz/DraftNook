@@ -34,6 +34,7 @@ draftnook-doc = { path = "crates/draftnook-doc" }
 draftnook-editor = { path = "crates/draftnook-editor" }
 draftnook-export = { path = "crates/draftnook-export" }
 draftnook-file = { path = "crates/draftnook-file" }
+draftnook-library = { path = "crates/draftnook-library" }
 draftnook-import = { path = "crates/draftnook-import" }
 draftnook-render = { path = "crates/draftnook-render" }
 draftnook-scene = { path = "crates/draftnook-scene" }

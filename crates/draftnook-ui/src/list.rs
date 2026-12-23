@@ -58,6 +58,39 @@ pub(crate) fn row(
     (area, response)
 }
 
+/// A row of a table that can be selected. The name is on the left, and `columns` with
+/// their widths are on the right.
+pub fn table_row(
+    ui: &mut Ui,
+    theme: &Theme,
+    name: &str,
+    columns: &[(&str, f32)],
+    selected: bool,
+) -> Response {
+    let size = vec2(ui.available_width(), height::CONTROL);
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click_and_drag());
+    response.widget_info(|| WidgetInfo::selected(Role::ListBoxOption, true, selected, name));
+    if selected {
+        paint::frame(
+            ui,
+            rect,
+            theme.accent.gamma_multiply(0.25),
+            Color32::TRANSPARENT,
+        );
+    } else {
+        background(ui, theme, rect, response.hovered());
+    }
+    paint::ring(ui, theme, rect.shrink(3.0), response.has_focus());
+    let mut area = rect.shrink2(vec2(space::S, 0.0));
+    for (text, width) in columns.iter().rev() {
+        let left = area.right() - width;
+        draw_text_in(ui, area.with_min_x(left), text, theme.text_muted);
+        area.max.x = left - space::S;
+    }
+    draw_text_in(ui, area, name, theme.text_primary);
+    response
+}
+
 pub(crate) fn background(ui: &Ui, theme: &Theme, rect: Rect, is_marked: bool) {
     if is_marked {
         paint::frame(ui, rect, theme.surface_field, Color32::TRANSPARENT);

@@ -9,6 +9,7 @@ pub enum Command {
     Palette,
     Variables,
     NewFile,
+    ShowLibrary,
     OpenFile,
     Save,
     SaveAs,
@@ -86,6 +87,7 @@ pub const COMMANDS: &[CommandInfo] = &[
     info(Command::Palette, "Actions", &["Ctrl+K"]),
     info(Command::NewFile, "New", &["Ctrl+N"]),
     info(Command::OpenFile, "Open…", &["Ctrl+O"]),
+    info(Command::ShowLibrary, "Back to library", &[]),
     info(Command::Save, "Save", &["Ctrl+S"]),
     info(Command::SaveAs, "Save as…", &["Ctrl+Shift+S"]),
     info(
@@ -275,6 +277,7 @@ impl Editor {
             Command::Palette
             | Command::Variables
             | Command::NewFile
+            | Command::ShowLibrary
             | Command::OpenFile
             | Command::Save
             | Command::SaveAs
@@ -423,6 +426,7 @@ impl Editor {
             Command::Palette
             | Command::Variables
             | Command::NewFile
+            | Command::ShowLibrary
             | Command::OpenFile
             | Command::Save
             | Command::SaveAs
