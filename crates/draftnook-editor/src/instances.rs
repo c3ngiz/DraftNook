@@ -4,12 +4,12 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use draftnook_doc::{
     BindTarget, Component, Document, Node, NodeId, NodeKind, Op, Origin, Override, Page, PageId,
-    Parent, Prop, PropertyValue, Sizing, TextContent,
+    Parent, Prop, Property, PropertyValue, Sizing, TextContent,
 };
 
 use crate::Editor;
 use crate::deletion::hide_linked_colors;
-use crate::properties::change_properties;
+use crate::properties::set_default;
 
 impl Editor {
     /// Frames become components. Everything else gets a frame first.
@@ -68,13 +68,39 @@ impl Editor {
             .iter()
             .filter_map(|id| self.document.origin(*id));
         let instances: BTreeSet<_> = origins.map(|origin| origin.instance).collect();
-        let components = self.source.components().map(|(_, component)| component);
         let is_allowed = |component: &NodeId| {
             let mut instances = instances.iter();
             !instances.any(|instance| self.source.contains(*component, *instance))
         };
+        self.offered(self.selected_component(), is_allowed)
+    }
+
+    /// The components to choose from for a property, the preferred ones first.
+    pub fn property_options(&self, property: &Property, current: Option<NodeId>) -> Vec<NodeId> {
+        let mut places: BTreeSet<_> = self
+            .selection
+            .iter()
+            .filter_map(|id| Some(self.document.origin(*id)?.instance))
+            .collect();
+        if let Some(owner) = self.selected_owner() {
+            places.extend(self.source.layers_with(owner, property.id));
+        }
+        let is_allowed = |component: &NodeId| {
+            let mut places = places.iter();
+            !places.any(|place| self.source.contains(*component, *place))
+        };
+        let mut options = self.offered(current, is_allowed);
+        options.sort_by_key(|id| !property.preferred.contains(id));
+        options
+    }
+
+    fn offered(
+        &self,
+        current: Option<NodeId>,
+        is_allowed: impl Fn(&NodeId) -> bool,
+    ) -> Vec<NodeId> {
+        let components = self.source.components().map(|(_, component)| component);
         // One variant stands for its set. If the set is shown already, that is the one.
-        let current = self.selected_component();
         let current_set = current.and_then(|id| self.source.set_of(id));
         let is_listed = |component: &NodeId| match self.source.set_of(*component) {
             set if set.is_some() && set == current_set => Some(*component) == current,
@@ -85,14 +111,7 @@ impl Editor {
 
     /// The selected instances show another component.
     pub fn swap_component(&mut self, new: NodeId) {
-        self.change_instances(|document, node, origin| {
-            if let Some(shown) = &origin.shows {
-                document.swap_component(node, &origin.path, shown.component, new);
-                if !origin.path.is_empty() {
-                    forget_same(document, node, &origin.path, &Prop::Swap(new));
-                }
-            }
-        });
+        self.change_instances(|document, node, origin| show(document, node, origin, new));
     }
 
     /// What this layer, as a part of an instance, shows differently than the component.
@@ -268,6 +287,7 @@ impl Editor {
                         let default = default_change(document, node, &prop);
                         default
                             .into_iter()
+                            .flatten()
                             .chain([Op::Set { node, prop }])
                             .collect()
                     }
@@ -294,20 +314,27 @@ impl Editor {
     }
 }
 
+/// Gives an instance, or one inside of it, another component.
+pub(crate) fn show(document: &Document, node: &mut Node, origin: &Origin, new: NodeId) {
+    let Some(shown) = &origin.shows else {
+        return;
+    };
+    document.swap_component(node, &origin.path, shown.component, new);
+    if !origin.path.is_empty() {
+        let (path, prop) = document.as_value(&origin.path, Prop::Swap(new));
+        forget_same(document, node, &path, &prop);
+    }
+}
+
 /// A property decides about this layer of a component, so its default has to change.
-fn default_change(document: &Document, node: NodeId, prop: &Prop) -> Option<Op> {
+fn default_change(document: &Document, node: NodeId, prop: &Prop) -> Option<Vec<Op>> {
     let value = match prop {
         Prop::Kind(NodeKind::Text(content)) => PropertyValue::Text(content.text.clone()),
+        Prop::Kind(NodeKind::Instance(shown)) => PropertyValue::Component(shown.component),
         prop => PropertyValue::from_prop(prop)?,
     };
     let (owner, property) = document.linked(node, value.kind())?;
-    let id = property.id;
-    change_properties(document.node(owner)?, owner, |properties| {
-        let property = properties.iter_mut().find(|property| property.id == id);
-        if let Some(property) = property {
-            property.default = value;
-        }
-    })
+    (property.default != value).then(|| set_default(document, owner, property.id, &value))
 }
 
 /// What is the same as in the component should follow it again.

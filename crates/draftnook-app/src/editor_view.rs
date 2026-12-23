@@ -33,6 +33,7 @@ use crate::layer_tree::LayerTree;
 use crate::library_screen::{self, LibraryScreen};
 use crate::missing_fonts::MissingFonts;
 use crate::page_list::PageList;
+use crate::previews::Previews;
 use crate::saver::{Saver, Timer};
 use crate::settings::Settings;
 use crate::settings_dialog::SettingsDialog;
@@ -122,6 +123,7 @@ pub struct EditorApp {
     chosen: Option<Command>,
     left_panel: Option<LeftPanel>,
     assets: assets::Assets,
+    previews: Previews,
     /// Replaces the canvas while it is open.
     variables: Option<VariablesScreen>,
     /// A component that was dropped, and where.
@@ -182,6 +184,7 @@ impl EditorApp {
             chosen: None,
             left_panel: Some(LeftPanel::File),
             assets: assets::Assets::default(),
+            previews: Previews::default(),
             variables: None,
             dropped: None,
             page_list: PageList::default(),
@@ -342,7 +345,10 @@ impl EditorApp {
     }
 
     fn assets(&mut self, ui: &mut Ui) {
-        match self.assets.show(ui, &self.theme, &self.editor) {
+        match self
+            .assets
+            .show(ui, &self.theme, &self.editor, &mut self.previews)
+        {
             Some(assets::Request::Place(component, None)) => {
                 self.editor.place_component(component, None);
             }
@@ -554,7 +560,7 @@ impl EditorApp {
             self.frame_presets(ui);
             return;
         }
-        let requests = inspector::show(ui, &self.theme, &self.editor);
+        let requests = inspector::show(ui, &self.theme, &self.editor, &mut self.previews);
         self.editor.edit(requests.edit);
         if let Some(files) = requests.export {
             self.exporter.start(files);

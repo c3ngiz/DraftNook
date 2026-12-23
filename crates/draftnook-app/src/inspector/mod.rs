@@ -9,6 +9,7 @@ mod effects;
 mod export;
 pub mod instance;
 pub mod paints;
+mod picker;
 mod position;
 mod properties;
 mod stroke;
@@ -27,6 +28,8 @@ use eframe::egui::{Align, Label, Layout, RichText, ScrollArea, Ui, vec2};
 
 use crate::exporter::File;
 use crate::layer_tree;
+use crate::previews::Previews;
+use picker::Picker;
 
 /// What the inspector asks for in one frame.
 #[derive(Default)]
@@ -41,7 +44,7 @@ pub struct Requests {
     pub style: Option<styles::Request>,
 }
 
-pub fn show(ui: &mut Ui, theme: &Theme, editor: &Editor) -> Requests {
+pub fn show(ui: &mut Ui, theme: &Theme, editor: &Editor, previews: &mut Previews) -> Requests {
     let colors = editor.document().colors(editor.page());
     let colors: Vec<_> = colors.into_iter().map(paints::rgba).collect();
     let mut look = paints::Look {
@@ -75,10 +78,15 @@ pub fn show(ui: &mut Ui, theme: &Theme, editor: &Editor) -> Requests {
         // being typed could end up in the layer that was clicked meanwhile.
         .id_salt(editor.selection())
         .show(ui, |ui| {
-            instance = instance::show(ui, theme, editor);
+            let mut picker = Picker {
+                theme,
+                editor,
+                previews,
+            };
+            instance = instance::show(ui, &mut picker);
             let set = variants::set(ui, theme, editor);
             instance = instance.take().or(set.map(instance::Request::Variant));
-            let property = properties::define(ui, theme, editor);
+            let property = properties::define(ui, &mut picker);
             let property = property.or_else(|| properties::link(ui, theme, editor, &layers));
             instance = instance
                 .take()

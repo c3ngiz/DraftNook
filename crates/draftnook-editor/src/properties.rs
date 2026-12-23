@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use draftnook_doc::{
-    BindTarget, Instance, Node, NodeId, NodeKind, Op, Parent, Prop, Property, PropertyId,
+    BindTarget, Document, Instance, Node, NodeId, NodeKind, Op, Parent, Prop, Property, PropertyId,
     PropertyKind, PropertyValue,
 };
 
@@ -22,6 +22,8 @@ pub enum PropertyEdit {
     /// For the selected instances.
     SetValue(PropertyId, PropertyValue),
     SetDefault(PropertyId, PropertyValue),
+    /// Whether this component is offered first.
+    TogglePreferred(PropertyId, NodeId),
     Rename(PropertyId, String),
     /// All layers and instances keep their look.
     Delete(PropertyId),
@@ -99,15 +101,18 @@ impl Editor {
 
     pub fn edit_properties(&mut self, edit: PropertyEdit) {
         match edit {
-            PropertyEdit::SetValue(id, value) => {
-                let prop = Prop::Value(id, value);
-                self.change_instances(|document, node, origin| {
-                    node.change(&origin.path, prop.clone());
-                    forget_same(document, node, &origin.path, &prop);
-                });
+            PropertyEdit::SetValue(id, value) => self.set_property(id, &value),
+            PropertyEdit::SetDefault(id, value) => {
+                if let Some(owner) = self.selected_owner() {
+                    self.commit(set_default(&self.source, owner, id, &value));
+                }
             }
-            PropertyEdit::SetDefault(id, value) => self.change_property(id, |property| {
-                property.default = value;
+            PropertyEdit::TogglePreferred(id, component) => self.change_property(id, |property| {
+                let preferred = &mut property.preferred;
+                match preferred.iter().position(|other| *other == component) {
+                    Some(index) => _ = preferred.remove(index),
+                    None => preferred.push(component),
+                }
             }),
             PropertyEdit::Rename(id, name) => {
                 let name = name.trim().to_owned();
@@ -117,11 +122,37 @@ impl Editor {
             }
             PropertyEdit::Delete(id) => self.delete_property(id),
             PropertyEdit::Link(kind, id) => {
-                let ops = self.link(kind, id);
+                let owner = self.owner_around();
+                let mut properties = owner
+                    .map_or(&[][..], |id| self.source.properties(id))
+                    .iter();
+                let property = properties.find(|property| Some(property.id) == id);
+                let default = property.map(|property| property.default.clone());
+                let ops = self.link(kind, id, default.as_ref());
                 self.commit(ops);
             }
             PropertyEdit::Create(kind) => self.create_property(kind),
         }
+    }
+
+    fn set_property(&mut self, id: PropertyId, value: &PropertyValue) {
+        self.change_instances(|document, node, origin| {
+            let prop = Prop::Value(id, value.clone());
+            let old = document.value_in(node, &origin.path, id);
+            if let (PropertyValue::Component(new), Some(PropertyValue::Component(old))) =
+                (value, old)
+                && let Some(shown) = &origin.shows
+            {
+                // The changes inside of the exchanged instance have to move along.
+                for layer in document.layers_with(shown.component, id) {
+                    let mut path = origin.path.clone();
+                    path.push(layer);
+                    document.swap_component(node, &path, old, *new);
+                }
+            }
+            node.change(&origin.path, prop.clone());
+            forget_same(document, node, &origin.path, &prop);
+        });
     }
 
     fn change_property(&mut self, id: PropertyId, change: impl FnOnce(&mut Property)) {
@@ -139,19 +170,18 @@ impl Editor {
     }
 
     fn create_property(&mut self, kind: PropertyKind) {
-        let layer = self
-            .selection
-            .first()
-            .and_then(|id| self.document.node(*id));
-        let Some((layer, owner)) = layer.zip(self.owner_around()) else {
+        let Some((layer, owner)) = self.selection.first().copied().zip(self.owner_around()) else {
             return;
         };
-        let Some(default) = kind.value_of(layer) else {
+        let Some(default) = self.document.shown_value(layer, kind) else {
+            return;
+        };
+        let Some(layer) = self.document.node(layer) else {
             return;
         };
         let name = match kind {
             PropertyKind::Visible => format!("Show {}", layer.name),
-            PropertyKind::Text => layer.name.clone(),
+            PropertyKind::Text | PropertyKind::Component => layer.name.clone(),
         };
         let id = self.source.reserve_property_id();
         let Some(node) = self.source.node(owner) else {
@@ -164,37 +194,42 @@ impl Editor {
                 true => name,
                 false => names.find(is_free).unwrap_or_default(),
             };
-            properties.push(Property { id, name, default });
+            properties.push(Property {
+                id,
+                name,
+                default: default.clone(),
+                preferred: vec![],
+            });
         });
         let mut ops: Vec<_> = new.into_iter().collect();
-        ops.extend(self.link(kind, Some(id)));
+        ops.extend(self.link(kind, Some(id), Some(&default)));
         self.commit(ops);
         // Only now it is known what the changes of instances mean.
         let ops = self.changes_as_values();
         self.change(ops, true);
     }
 
-    fn link(&self, kind: PropertyKind, id: Option<PropertyId>) -> Vec<Op> {
+    /// With `value`, the layers show that from now on.
+    fn link(
+        &self,
+        kind: PropertyKind,
+        id: Option<PropertyId>,
+        value: Option<&PropertyValue>,
+    ) -> Vec<Op> {
+        // A layer cannot follow a variable as well.
+        let target = match kind {
+            PropertyKind::Visible => Some(BindTarget::Visible),
+            PropertyKind::Text => Some(BindTarget::Content),
+            PropertyKind::Component => None,
+        };
         let mut ops = vec![];
         for layer in &self.selection {
             let set = |prop| Op::Set { node: *layer, prop };
-            let shown = self
-                .document
-                .node(*layer)
-                .and_then(|node| kind.value_of(node));
-            if id.is_none() {
-                // Without the property, it keeps its look.
-                ops.push(set(Prop::Link(kind, None)));
-                ops.extend(shown.map(|value| set(value.into_prop())));
-                continue;
-            }
-            // A layer cannot follow a variable as well.
-            let target = match kind {
-                PropertyKind::Visible => BindTarget::Visible,
-                PropertyKind::Text => BindTarget::Content,
-            };
-            ops.push(set(Prop::Binding(target, None)));
             ops.push(set(Prop::Link(kind, id)));
+            if let Some(target) = target.filter(|_| id.is_some()) {
+                ops.push(set(Prop::Binding(target, None)));
+            }
+            ops.extend(value.and_then(|value| give_value(&self.source, *layer, value)));
         }
         ops
     }
@@ -214,7 +249,7 @@ impl Editor {
             let mut new = old.clone();
             change(&mut new);
             let set = |prop| Op::Set { node: id, prop };
-            let links = [PropertyKind::Visible, PropertyKind::Text].into_iter();
+            let links = PropertyKind::ALL.into_iter();
             let links = links.filter(|kind| old.links.get(kind) != new.links.get(kind));
             let links = links.map(|kind| Prop::Link(kind, new.links.get(&kind).copied()));
             let mut ops: Vec<_> = links.map(set).collect();
@@ -237,16 +272,18 @@ impl Editor {
             properties.retain(|property| property.id != id);
         });
         let mut ops: Vec<_> = new.into_iter().collect();
+        // The layers have the default as their own value already.
         for layer in self.source.layers_with(owner, id) {
-            let Some(shown) = self.document.node(layer) else {
-                continue;
-            };
-            let kinds = shown.links.iter().filter(|(_, link)| **link == id);
-            for (kind, _) in kinds {
-                let set = |prop| Op::Set { node: layer, prop };
-                ops.push(set(Prop::Link(*kind, None)));
-                ops.extend(kind.value_of(shown).map(|value| set(value.into_prop())));
-            }
+            let kinds = self
+                .source
+                .node(layer)
+                .into_iter()
+                .flat_map(|node| &node.links);
+            let kinds = kinds.filter(|(_, link)| **link == id);
+            ops.extend(kinds.map(|(kind, _)| Op::Set {
+                node: layer,
+                prop: Prop::Link(*kind, None),
+            }));
         }
         // The value of an instance becomes a change of each layer.
         for (instance, node) in self.source.nodes() {
@@ -312,8 +349,41 @@ impl Editor {
     }
 }
 
+/// Changes the default of a property. The linked layers get it as their own value too, so
+/// they keep their look without the property.
+pub(crate) fn set_default(
+    document: &Document,
+    owner: NodeId,
+    id: PropertyId,
+    value: &PropertyValue,
+) -> Vec<Op> {
+    let change = document.node(owner).and_then(|node| {
+        change_properties(node, owner, |properties| {
+            let property = properties.iter_mut().find(|property| property.id == id);
+            if let Some(property) = property {
+                property.default = value.clone();
+            }
+        })
+    });
+    let layers = document.layers_with(owner, id).into_iter();
+    let layers = layers.filter_map(|layer| give_value(document, layer, value));
+    change.into_iter().chain(layers).collect()
+}
+
+fn give_value(document: &Document, layer: NodeId, value: &PropertyValue) -> Option<Op> {
+    let old = document.node(layer)?;
+    let mut new = old.clone();
+    document.give_value(&mut new, value.clone());
+    let prop = match value {
+        _ if new == *old => return None,
+        PropertyValue::Visible(visible) => Prop::Visible(*visible),
+        PropertyValue::Text(_) | PropertyValue::Component(_) => Prop::Kind(new.kind),
+    };
+    Some(Op::Set { node: layer, prop })
+}
+
 /// `None` if nothing is different.
-pub(crate) fn change_properties(
+fn change_properties(
     node: &Node,
     id: NodeId,
     change: impl FnOnce(&mut Vec<Property>),
@@ -345,7 +415,7 @@ mod tests {
     use super::*;
     use crate::{Command, VariantEdit};
     use draftnook_doc::kurbo::Rect;
-    use draftnook_doc::{Component, Document, TextContent};
+    use draftnook_doc::{Color, Component, Fill, TextContent};
 
     /// A component with an icon and a label, and an instance of it.
     struct Example {
@@ -489,6 +559,76 @@ mod tests {
         // Back to what the card says.
         all.edit(button, PropertyEdit::SetValue(label, text("Card")));
         assert!(all.editor.changes(outer).is_empty());
+    }
+
+    #[test]
+    fn an_icon_can_be_exchanged() {
+        let mut all = example();
+        let page = Parent::Page(all.editor.page());
+        let icons = ["Plus", "Minus"].map(|name| {
+            let mut icon = Node::frame(page, name, Rect::new(0.0, 0.0, 16.0, 16.0));
+            icon.component = Some(Component::default());
+            let icon = all.editor.source.add_node(icon).unwrap();
+            let rect = Rect::new(0.0, 0.0, 9.0, 9.0);
+            let line = Node::rectangle(Parent::Node(icon), "Line", rect, Color::hex(0));
+            all.editor.source.add_node(line).unwrap();
+            icon
+        });
+        let [plus, minus] = icons;
+        let kind = NodeKind::Instance(Instance::new(plus));
+        let icon = Node::new(Parent::Node(all.button), "Icon", Rect::ZERO, kind);
+        let icon = all.editor.source.add_node(icon).unwrap();
+        all.editor.refresh();
+        all.layers[0] = icon;
+        let id = all.create(0, PropertyKind::Component);
+        let place = |all: &Example| all.editor.document.node(all.instance).unwrap().children[2];
+        let shown = |all: &Example| {
+            let component = all.editor.document.instance(place(all)).unwrap().component;
+            let line = all.editor.document.node(place(all)).unwrap().children[0];
+            let fill = all.editor.document.node(line).unwrap().fills[0].clone();
+            (component, fill.color().unwrap())
+        };
+        let red = Color::hex(0xFF0000);
+        let line = all.editor.document.node(place(&all)).unwrap().children[0];
+        let prop = Prop::Fills(vec![Fill::solid(red)]);
+        all.editor.commit(vec![Op::Set { node: line, prop }]);
+        assert_eq!(shown(&all), (plus, red));
+
+        // The red line comes along, no matter how the icon is exchanged.
+        let instance = all.instance;
+        all.edit(
+            instance,
+            PropertyEdit::SetValue(id, PropertyValue::Component(minus)),
+        );
+        assert_eq!(shown(&all), (minus, red));
+        all.editor.select(place(&all));
+        all.editor.swap_component(plus);
+        assert_eq!(shown(&all), (plus, red));
+        assert_eq!(all.overrides(), 1);
+        all.edit(
+            all.button,
+            PropertyEdit::SetDefault(id, PropertyValue::Component(minus)),
+        );
+        assert_eq!(shown(&all).0, minus);
+
+        // The button must not show itself.
+        let button = PropertyValue::Component(all.button);
+        all.edit(all.button, PropertyEdit::TogglePreferred(id, minus));
+        let property = all.editor.source.properties(all.button)[0].clone();
+        assert_eq!(all.editor.property_options(&property, None), [minus, plus]);
+        all.edit(all.button, PropertyEdit::SetDefault(id, button.clone()));
+        assert_eq!(all.editor.source.properties(all.button), [property]);
+        let inside = Node::new(
+            Parent::Node(plus),
+            "Button",
+            Rect::ZERO,
+            NodeKind::Instance(Instance::new(all.button)),
+        );
+        all.editor.source.add_node(inside).unwrap();
+        let bad = PropertyValue::Component(plus);
+        all.edit(all.button, PropertyEdit::SetDefault(id, bad));
+        assert_eq!(all.editor.source.validate(), Ok(()));
+        assert_eq!(shown(&all).0, minus);
     }
 
     #[test]
