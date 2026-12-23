@@ -1,6 +1,8 @@
 //! How one view becomes the next one. Finished pictures are moved and faded, and nothing is
 //! drawn again.
 
+use std::sync::Arc;
+
 use draftnook_doc::kurbo::{Size, Vec2};
 use draftnook_doc::{Side, Transition, TransitionKind};
 
@@ -49,7 +51,20 @@ fn blend(old: &[Shown], new: &[Shown], how: &Transition, done: f64, stage: Size)
         Side::Top => Vec2::new(0.0, -stage.height),
         Side::Bottom => Vec2::new(0.0, stage.height),
     };
-    let mut view = new[..same].to_vec();
+    let mut view = vec![];
+    for (old, new) in old.iter().zip(&new[..same]) {
+        // Something on it changed.
+        let fades = how.kind == TransitionKind::Dissolve && !Arc::ptr_eq(&old.scene, &new.scene);
+        if fades {
+            view.push(old.clone());
+        }
+        view.push(Shown {
+            opacity: if fades { faded } else { new.opacity },
+            // Otherwise, the old one would get dark, too.
+            dim: if fades { 0.0 } else { new.dim },
+            ..new.clone()
+        });
+    }
     view.extend(gone.iter().cloned().map(|mut shown| {
         let mut opacity = 1.0;
         match how.kind {
@@ -85,7 +100,6 @@ mod tests {
     use super::*;
     use draftnook_doc::kurbo::{Point, Rect};
     use draftnook_doc::{Easing, sample};
-    use std::sync::Arc;
 
     const STAGE: Size = Size::new(100.0, 200.0);
 

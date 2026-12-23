@@ -53,6 +53,12 @@ const WAYS: [(TransitionKind, &str); 2] = [
     (TransitionKind::Move, "Animate"),
 ];
 
+/// For the action that changes an instance.
+const CHANGES: [(TransitionKind, &str); 2] = [
+    (TransitionKind::Instant, "Instant"),
+    (TransitionKind::Dissolve, "Dissolve"),
+];
+
 const SCROLLS: [(Scroll, &str); 4] = [
     (Scroll::None, "Content stays"),
     (Scroll::Vertical, "Scrolls up and down"),
@@ -191,9 +197,13 @@ fn interactions(ui: &mut Ui, theme: &Theme, editor: &Editor, layers: &Layers) ->
                 let edit = ui.push_id(position, |ui| {
                     action_rows(ui, theme, editor, action);
                     let place = [index, position];
-                    let scrolls = matches!(action, Action::ScrollTo { .. });
+                    let kinds = match action {
+                        Action::ScrollTo { .. } => &WAYS[..],
+                        Action::ChangeTo { .. } => &CHANGES,
+                        _ => &KINDS,
+                    };
                     let transition = action.transition_mut()?;
-                    transition_rows(ui, theme, layers, transition, place, scrolls)
+                    transition_rows(ui, theme, layers, transition, place, kinds)
                 });
                 numbers = numbers.take().or(edit.inner);
             }
@@ -313,7 +323,7 @@ fn action_rows(ui: &mut Ui, theme: &Theme, editor: &Editor, action: &mut Action)
     let transition = old.transition().copied().unwrap_or_default();
     let overlay = Overlay::default();
     let url = "https://".to_owned();
-    let actions = [
+    let mut actions = vec![
         (Action::Navigate { target, transition }, "Navigate to"),
         (Action::Back, "Back"),
         (Action::ScrollTo { target, transition }, "Scroll to"),
@@ -329,6 +339,12 @@ fn action_rows(ui: &mut Ui, theme: &Theme, editor: &Editor, action: &mut Action)
         (Action::SwapOverlay { target, transition }, "Swap overlay"),
         (Action::CloseOverlay, "Close overlay"),
     ];
+    let change = Action::ChangeTo { target, transition };
+    let layer = editor.selection().first();
+    let has_variants = layer.is_some_and(|layer| !editor.targets(*layer, &change).is_empty());
+    if has_variants || matches!(old, Action::ChangeTo { .. }) {
+        actions.push((change, "Change to"));
+    }
     kind(ui, theme, "Action", action, &actions);
     if let Action::OpenLink { url } = action {
         let error = web_link(url)
@@ -336,7 +352,7 @@ fn action_rows(ui: &mut Ui, theme: &Theme, editor: &Editor, action: &mut Action)
             .then_some("Needs https:// or http://");
         text_field(ui, theme, "Address", url, error);
     }
-    let Some(layer) = editor.selection().first() else {
+    let Some(layer) = layer else {
         return;
     };
     let targets = editor.targets(*layer, action);
@@ -381,9 +397,8 @@ fn transition_rows(
     layers: &Layers,
     transition: &mut Transition,
     place: [usize; 2],
-    scrolls: bool,
+    kinds: &[(TransitionKind, &str)],
 ) -> Option<Edit> {
-    let kinds = if scrolls { &WAYS[..] } else { &KINDS };
     let mut chosen = Some(transition.kind);
     if dropdown(ui, theme, "Transition", &mut chosen, kinds) {
         transition.kind = chosen.unwrap_or(transition.kind);
@@ -391,7 +406,7 @@ fn transition_rows(
     if transition.kind == TransitionKind::Instant {
         return None;
     }
-    if transition.kind.has_side() && !scrolls {
+    if transition.kind.has_side() && kinds.len() == KINDS.len() {
         let mut from = Some(transition.from);
         if dropdown(ui, theme, "Side", &mut from, &SIDES) {
             transition.from = from.unwrap_or(transition.from);

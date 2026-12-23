@@ -88,6 +88,11 @@ pub enum Action {
         transition: Transition,
     },
     CloseOverlay,
+    /// The instance around the layer shows another variant.
+    ChangeTo {
+        target: Option<NodeId>,
+        transition: Transition,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -301,7 +306,8 @@ impl Action {
             Self::Navigate { target, .. }
             | Self::ScrollTo { target, .. }
             | Self::OpenOverlay { target, .. }
-            | Self::SwapOverlay { target, .. } => Some(*target),
+            | Self::SwapOverlay { target, .. }
+            | Self::ChangeTo { target, .. } => Some(*target),
             Self::Back | Self::OpenLink { .. } | Self::CloseOverlay => None,
         }
     }
@@ -311,7 +317,8 @@ impl Action {
             Self::Navigate { target, .. }
             | Self::ScrollTo { target, .. }
             | Self::OpenOverlay { target, .. }
-            | Self::SwapOverlay { target, .. } => Some(target),
+            | Self::SwapOverlay { target, .. }
+            | Self::ChangeTo { target, .. } => Some(target),
             Self::Back | Self::OpenLink { .. } | Self::CloseOverlay => None,
         }
     }
@@ -321,7 +328,8 @@ impl Action {
             Self::Navigate { transition, .. }
             | Self::ScrollTo { transition, .. }
             | Self::OpenOverlay { transition, .. }
-            | Self::SwapOverlay { transition, .. } => Some(transition),
+            | Self::SwapOverlay { transition, .. }
+            | Self::ChangeTo { transition, .. } => Some(transition),
             Self::Back | Self::OpenLink { .. } | Self::CloseOverlay => None,
         }
     }
@@ -331,7 +339,8 @@ impl Action {
             Self::Navigate { transition, .. }
             | Self::ScrollTo { transition, .. }
             | Self::OpenOverlay { transition, .. }
-            | Self::SwapOverlay { transition, .. } => Some(transition),
+            | Self::SwapOverlay { transition, .. }
+            | Self::ChangeTo { transition, .. } => Some(transition),
             Self::Back | Self::OpenLink { .. } | Self::CloseOverlay => None,
         }
     }
@@ -384,6 +393,7 @@ impl Document {
                 let screen = self.screen_of(target);
                 screen.is_some_and(|screen| self.screens(page).contains(&screen))
             }
+            Action::ChangeTo { .. } => self.set_of(target).is_some(),
             _ => self.screens(page).contains(&target),
         })
     }
