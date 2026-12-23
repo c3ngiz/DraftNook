@@ -28,6 +28,8 @@ pub const MAIN: &[(&str, Sections)] = &[
                 Command::ExportSlides,
                 Command::ExportSlide,
             ],
+            &[Command::PublishLibrary, Command::Libraries],
+            &[Command::ExportVariables, Command::ImportVariables],
             &[Command::Settings],
         ],
     ),

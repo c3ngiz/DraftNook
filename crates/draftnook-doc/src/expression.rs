@@ -432,7 +432,7 @@ impl Document {
 }
 
 /// Text that is no formula yet stays as it is.
-fn replace_names(text: &str, new: impl Fn(&str) -> Option<String>) -> String {
+pub(crate) fn replace_names(text: &str, mut new: impl FnMut(&str) -> Option<String>) -> String {
     let Ok(tokens) = tokens(text) else {
         return text.to_owned();
     };

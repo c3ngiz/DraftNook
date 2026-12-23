@@ -3,7 +3,7 @@
 use draftnook_doc::{Document, NodeId};
 use draftnook_editor::{Command, Editor};
 use draftnook_ui::tokens::{radius, space};
-use draftnook_ui::{MenuItem, Theme, context_menu, fonts, search_field};
+use draftnook_ui::{ButtonKind, MenuItem, Theme, button, context_menu, fonts, search_field};
 use eframe::egui::{
     Align2, Color32, CursorIcon, Id, Key, LayerId, Order, Pos2, Rect, RichText, Role, ScrollArea,
     Sense, Ui, WidgetInfo, pos2, vec2,
@@ -22,6 +22,8 @@ pub enum Request {
     /// Without a point, the instance goes to the middle of the canvas.
     Place(NodeId, Option<Pos2>),
     Show(NodeId),
+    /// Opens the list of libraries.
+    Libraries,
 }
 
 impl Assets {
@@ -32,16 +34,22 @@ impl Assets {
         editor: &Editor,
         previews: &mut Previews,
     ) -> Option<Request> {
+        let libraries = Command::Libraries.info().name;
+        let is_opened = button(ui, theme, libraries, ButtonKind::Secondary).clicked();
         search_field(ui, theme, "Search components", &mut self.filter);
         let document = editor.document();
-        let groups = groups(document, &self.filter);
-        if groups.is_empty() {
-            let name = match document.components().next() {
-                Some(_) => "Nothing found".to_owned(),
-                None => format!(
+        let mut found = groups(document, own_components(document), &self.filter);
+        for (name, document, ids) in editor.library_components() {
+            let components = ids.into_iter().map(|id| (name, id));
+            found.extend(groups(document, components, &self.filter));
+        }
+        if found.is_empty() {
+            let name = match self.filter.trim() {
+                "" => format!(
                     "No components yet. Select a layer and press {}.",
                     Command::CreateComponent.info().shortcut()
                 ),
+                _ => "Nothing found".to_owned(),
             };
             ui.label(RichText::new(name).color(theme.text_muted));
         }
@@ -49,7 +57,7 @@ impl Assets {
         let area = ScrollArea::vertical().auto_shrink(false);
         let request = area.show(ui, |ui| {
             let mut request = None;
-            for (name, components) in groups {
+            for (name, components) in found {
                 ui.weak(name);
                 for id in components {
                     let row = ui.push_id(id, |ui| self.row(ui, theme, editor, previews, id));
@@ -59,7 +67,8 @@ impl Assets {
             }
             request
         });
-        self.drag(ui, previews).or(request.inner)
+        let request = self.drag(ui, previews).or(request.inner);
+        request.or(is_opened.then_some(Request::Libraries))
     }
 
     fn row(
@@ -70,7 +79,7 @@ impl Assets {
         previews: &mut Previews,
         id: NodeId,
     ) -> Option<Request> {
-        let document = editor.document();
+        let document = editor.document_with(id);
         let name = document.component_name(id)?;
         let size = vec2(ui.available_width(), SIDE + space::XS);
         let (rect, response) = ui.allocate_exact_size(size, Sense::click_and_drag());
@@ -125,7 +134,8 @@ impl Assets {
             action,
             label,
             shortcut: "",
-            enabled: true,
+            // A component of a library lies in another file.
+            enabled: action || !id.is_shared(),
         };
         let items = vec![
             item("Place in the middle", true),
@@ -170,25 +180,33 @@ fn short_name(name: &str) -> &str {
     name.rsplit('/').next().unwrap_or(name).trim()
 }
 
-/// The components whose names contain the filter, for each page and group of names.
-fn groups(document: &Document, filter: &str) -> Vec<(String, Vec<NodeId>)> {
+/// With their pages. One variant stands for its set.
+fn own_components(document: &Document) -> impl Iterator<Item = (&str, NodeId)> {
+    document.components().filter_map(|(page, id)| {
+        let is_first = document.default_variant(id) == id;
+        is_first.then_some((document.page(page)?.name.as_str(), id))
+    })
+}
+
+/// The components whose names contain the filter, for each place and group of names. The
+/// place is a page of this file or the name of a library.
+fn groups<'a>(
+    document: &Document,
+    components: impl Iterator<Item = (&'a str, NodeId)>,
+    filter: &str,
+) -> Vec<(String, Vec<NodeId>)> {
     let filter = filter.trim().to_lowercase();
     let mut groups: Vec<(String, Vec<NodeId>)> = vec![];
-    for (page, id) in document.components() {
-        // One variant stands for its set.
-        if document.default_variant(id) != id {
-            continue;
-        }
-        let (Some(page), Some(component)) = (document.page(page), document.component_name(id))
-        else {
+    for (place, id) in components {
+        let Some(component) = document.component_name(id) else {
             continue;
         };
         if !component.to_lowercase().contains(&filter) {
             continue;
         }
         let name = match component.rsplit_once('/') {
-            Some((group, _)) => format!("{} / {}", page.name, group.trim()),
-            None => page.name.clone(),
+            Some((group, _)) => format!("{place} / {}", group.trim()),
+            None => place.to_owned(),
         };
         match groups.iter_mut().find(|(other, _)| *other == name) {
             Some((_, components)) => components.push(id),
@@ -230,9 +248,10 @@ mod tests {
             ("Page 1".to_owned(), vec![card]),
             ("Page 2".to_owned(), vec![icon]),
         ];
-        assert_eq!(groups(&document, ""), expected);
+        let groups = |filter| groups(&document, own_components(&document), filter);
+        assert_eq!(groups(""), expected);
         assert_eq!(
-            groups(&document, " SECOND"),
+            groups(" SECOND"),
             [("Page 1 / Button".to_owned(), vec![secondary])]
         );
         assert_eq!(short_name("Button/Primary"), "Primary");

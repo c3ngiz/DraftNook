@@ -10,9 +10,9 @@ use crate::validate::{MAX_DEPTH, check_tree};
 use crate::{
     Annotation, AssetId, AutoLayout, BindTarget, BlendMode, Collection, CollectionId, Color,
     Component, Constraint, Device, Document, Effect, ExportSetting, Fill, Flow, GridPlacement,
-    Interaction, LayoutGuide, Limits, MaskMode, ModeId, Modes, Node, NodeId, NodeKind, Page,
-    PageId, Parent, PropertyId, PropertyKind, PropertyValue, Ready, RulerLines, Scroll, Sizing,
-    Stroke, Style, StyleId, StyleKind, Transform, VariableId, WhenScrolled,
+    Interaction, LayoutGuide, Libraries, Limits, MaskMode, ModeId, Modes, Node, NodeId, NodeKind,
+    Page, PageId, Parent, PropertyId, PropertyKind, PropertyValue, Ready, RulerLines, Scroll,
+    Sizing, Stroke, Style, StyleId, StyleKind, Transform, VariableId, WhenScrolled,
 };
 
 /// A change of the document. There is no other way to change one, so undo, saving and
@@ -59,6 +59,7 @@ pub enum Op {
     SetCollections(Vec<Collection>),
     /// The same for all styles.
     SetStyles(Vec<Style>),
+    SetLibraries(Libraries),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -167,6 +168,8 @@ pub enum OpError {
     MissingAsset,
     /// Another variable in the collection has this name, or it is empty.
     NameTaken,
+    /// Items of a library can only be changed in the library.
+    FromLibrary,
     /// A value is missing or does not fit the kind of the variable.
     InvalidVariable,
     /// A number is too large, not a number, or negative where that makes no sense.
@@ -184,6 +187,7 @@ impl OpError {
                 | Self::MisplacedSection
                 | Self::WrongDocument
                 | Self::NameTaken
+                | Self::FromLibrary
                 | Self::InvalidNumber
         )
     }
@@ -207,6 +211,7 @@ impl fmt::Display for OpError {
             Self::WrongDocument => "this does not exist in this kind of document",
             Self::MissingAsset => "an image is missing",
             Self::NameTaken => "the name of a variable is taken or empty",
+            Self::FromLibrary => "this comes from a library and can only be changed there",
             Self::InvalidVariable => "a value of a variable is not usable",
             Self::InvalidNumber => "a number is not usable",
         })
@@ -313,6 +318,11 @@ impl Document {
                 let old = mem::replace(&mut self.styles, new);
                 Ok(Op::SetStyles(old))
             }
+            Op::SetLibraries(new) => {
+                self.check_libraries(&new)?;
+                let old = mem::replace(&mut self.libraries, new);
+                Ok(Op::SetLibraries(old))
+            }
         }
     }
 
@@ -393,7 +403,7 @@ impl Document {
         check_tree(&subtree.nodes, vec![subtree.root], self.depth(parent))
     }
 
-    fn remove(&mut self, node: NodeId) -> Result<Op, OpError> {
+    pub(crate) fn remove(&mut self, node: NodeId) -> Result<Op, OpError> {
         let (parent, index) = self.place(node).ok_or(OpError::MissingNode)?;
         let mut nodes = BTreeMap::new();
         for id in self.with_descendants(node) {

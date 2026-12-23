@@ -51,6 +51,10 @@ impl Command {
         let is_for_design = matches!(
             self,
             Self::Variables
+                | Self::PublishLibrary
+                | Self::Libraries
+                | Self::ExportVariables
+                | Self::ImportVariables
                 | Self::Present
                 | Self::DevMode
                 | Self::ExportPdf

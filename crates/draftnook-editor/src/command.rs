@@ -8,6 +8,10 @@ use crate::{Editor, Tool};
 pub enum Command {
     Palette,
     Variables,
+    PublishLibrary,
+    Libraries,
+    ExportVariables,
+    ImportVariables,
     /// Plays the prototype.
     Present,
     DevMode,
@@ -163,6 +167,10 @@ pub const COMMANDS: &[CommandInfo] = &[
     info(Command::ExportSlides, "Export slides as PDF…", &[]),
     info(Command::ExportSlide, "Export this slide as PDF…", &[]),
     info(Command::Variables, "Variables", &[]),
+    info(Command::PublishLibrary, "Publish as library…", &[]),
+    info(Command::Libraries, "Libraries…", &[]),
+    info(Command::ExportVariables, "Export variables…", &[]),
+    info(Command::ImportVariables, "Import variables…", &[]),
     info(Command::Present, "Present", &["Ctrl+Alt+Enter", "F5"]),
     info(Command::DevMode, "Dev mode", &["Shift+D"]),
     info(Command::Undo, "Undo", &["Ctrl+Z"]),
@@ -426,10 +434,17 @@ impl Editor {
             Command::Undo | Command::Redo if self.is_typing() => {
                 self.can_undo_typing(command == Command::Redo)
             }
+            Command::ExportVariables => {
+                let mut collections = self.document.collections().iter();
+                collections.any(|collection| !collection.variables.is_empty())
+            }
             Command::Undo => self.history.can_undo() || self.pen.is_some(),
             Command::Redo => self.history.can_redo(),
             Command::Palette
             | Command::Variables
+            | Command::PublishLibrary
+            | Command::Libraries
+            | Command::ImportVariables
             | Command::DevMode
             | Command::Present
             | Command::NewFile
@@ -521,7 +536,7 @@ impl Editor {
             Command::CombineVariants => self.can_combine_variants(),
             Command::GoToComponent => {
                 let component = self.selected_component();
-                component.is_some_and(|id| self.removed_layer(id).is_none())
+                component.is_some_and(|id| !id.is_shared() && self.removed_layer(id).is_none())
             }
             Command::ResetInstance => {
                 let mut ids = self.selection.iter();
@@ -696,6 +711,10 @@ impl Editor {
             // For a new name, it opens a text field and then calls `Editor::rename`.
             Command::Palette
             | Command::Variables
+            | Command::PublishLibrary
+            | Command::Libraries
+            | Command::ExportVariables
+            | Command::ImportVariables
             | Command::NewFile
             | Command::NewBoard
             | Command::NewDeck

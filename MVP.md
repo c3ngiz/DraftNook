@@ -108,7 +108,7 @@ Versions checked on crates.io on 2026-12-22. Each is added in the first commit t
 | `linesweeper` | 0.5 | Boolean operations. It keeps curves, and made no mistake with 60 pairs of icons, see [milestone 20](docs/milestones/milestone_20.md) |
 | `rmcp`, `axum`, `tokio` | 3.17, 0.8, 1 | MCP server and its local web server |
 | `getrandom` | 0.4 | Random bytes of the system for the token of the MCP server |
-| `sha2` | 0.11 | Naming images by their content |
+| `sha2` | 0.11 | Naming images by their content, and finding changed library items |
 | `base64` | 0.22 | Images on the clipboard and in SVG files, which only take text |
 
 tiny-skia has no blur, shadows or text. DraftNook draws glyphs as paths and implements blur itself.
@@ -122,6 +122,7 @@ Document
 ├─ nodes: map NodeId → Node
 ├─ styles: color, text, effect, layout guide
 ├─ variable collections: modes, variables, values per mode
+├─ libraries: the enabled ones, and which items were copied from them
 └─ assets: map content hash → image information
 
 Node
@@ -144,6 +145,7 @@ Node
 - A **path** is one or more bezier outlines, saved like in SVG (`M0,0 L10,0`). It keeps the size for which it was drawn, and a layer of another size stretches it. Figma's branching vector networks are not reproduced.
 - **Variables and styles** replace the values of a layer when the document is resolved. A style comes first, because it can contain variables. The nearest frame that chooses a mode decides which value counts. Whoever changes a value by hand ends the connection.
 - An image is a fill and not a kind of layer, so every shape can show one. It is named by a hash of its content, so the same image is stored once.
+- **Library items** are copied into the file: components to a hidden page, styles and collections to the others. Their IDs are calculated from the ID of the library and the ID there. So an item has the same ID in every file, and an update keeps the overrides. A collection is always copied as a whole.
 - A **pattern** is a fill that names another layer of the document. The scene stops patterns that contain themselves.
 
 ### 3.5 Operations and undo
@@ -174,7 +176,8 @@ my-app.dnk (zip)
 - **Atomic save:** write a temporary file in the same folder, flush it, then replace the original.
 - **Autosave:** 2 seconds after the last change, and when closing. It runs off the interface thread on a copy of the document.
 - **Upgrades:** older versions are upgraded in memory step by step, with a test file kept for every version. A newer version is refused with a clear message.
-- **Library:** a normal folder. `library.json` only knows stars and recent designs, `.trash` holds deleted ones with their origin, and `.<name>.lock` marks an open design while Windows keeps it locked. Settings are in `%APPDATA%\DraftNook\settings.json`.
+- **Library:** a normal folder. `library.json` only knows stars and recent designs, `.trash` holds deleted ones with their origin, `.libraries/<file ID>.dnklib` are published files (a `.dnk` with a `library.json` that has the version and a hash of each item), and `.<name>.lock` marks an open design while Windows keeps it locked. Settings are in `%APPDATA%\DraftNook\settings.json`.
+- **Design tokens:** JSON in the format of the Design Tokens Community Group, version 2025.10, one file for each mode.
 - **Recovery:** unsaved work is copied to `%LOCALAPPDATA%\DraftNook\recovery`. A normal exit removes the copy.
 - **Limits:** 200 MB per entry after unpacking, 100 levels of nesting, lengths up to 10 million. Operations have the same limits, so everything that can be drawn can be opened again.
 - **Untrusted input:** `.dnk`, SVG and image files are checked for size and valid references. Zip entries are never unpacked to paths they name. SVGs may not load external files.

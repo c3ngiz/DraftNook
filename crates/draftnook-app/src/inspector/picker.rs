@@ -40,7 +40,15 @@ impl Picker<'_> {
         options: &[NodeId],
     ) -> Option<NodeId> {
         let (theme, editor) = (self.theme, self.editor);
-        let names: Vec<_> = options.iter().map(|id| name_of(editor, *id)).collect();
+        let names = options.iter().map(|id| {
+            let name = name_of(editor, *id);
+            match editor.library_of(*id) {
+                Some(library) => format!("{name} – {library}"),
+                None => name.to_owned(),
+            }
+        });
+        let names: Vec<_> = names.collect();
+        let names: Vec<_> = names.iter().map(String::as_str).collect();
         let index = options.iter().position(|id| Some(*id) == current);
         let draw = |ui: &mut Ui, area: Rect, index: usize| {
             let side = area.height() - 2.0 * space::XXS;
@@ -71,5 +79,6 @@ impl Picker<'_> {
 }
 
 fn name_of(editor: &Editor, id: NodeId) -> &str {
-    editor.document().component_name(id).unwrap_or_default()
+    let document = editor.document_with(id);
+    document.component_name(id).unwrap_or_default()
 }

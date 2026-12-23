@@ -358,25 +358,6 @@ impl Document {
         needed.iter().copied().filter(is_top).collect()
     }
 
-    /// Forgets deleted components that no instance uses any more.
-    pub fn remove_unused_components(&mut self) {
-        let page = Parent::Page(PageId::REMOVED);
-        let removed = self.children(page).unwrap_or_default().to_vec();
-        let inside = removed.iter().flat_map(|id| self.with_descendants(*id));
-        let needed = self.needed_components(&inside.collect());
-        for id in removed {
-            let inside = self.with_descendants(id);
-            if !needed.iter().any(|needed| inside.contains(needed)) {
-                self.nodes.retain(|id, _| !inside.contains(id));
-                if let Some(children) = self.children_mut(page) {
-                    children.retain(|child| *child != id);
-                }
-            }
-        }
-        self.pages
-            .retain(|page| page.id != PageId::REMOVED || !page.children.is_empty());
-    }
-
     /// Undoes the last operation if it has put a component into itself. `inner` is what
     /// was added to `outer`.
     pub(crate) fn refuse_loop(
@@ -590,12 +571,12 @@ mod tests {
             document.apply(op).unwrap();
         }
         assert_eq!(document.pages().len(), 1);
-        document.remove_unused_components();
+        document.remove_unused_items();
         assert_eq!(document.validate(), Ok(()));
         assert!(document.node(a).is_some() && document.node(b).is_some());
         assert!(document.node(c).is_none());
         document.apply(Op::Remove { node: user }).unwrap();
-        document.remove_unused_components();
+        document.remove_unused_items();
         assert!(document.nodes.is_empty());
         assert_eq!(document.pages.len(), 1);
     }

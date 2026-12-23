@@ -6,6 +6,7 @@ use std::collections::BTreeSet;
 use kurbo::Rect;
 use serde::{Deserialize, Serialize};
 
+use crate::id::is_shared;
 use crate::{
     Color, Document, Effect, Fill, LayoutGuide, Modes, Node, NodeKind, OpError, PageId, Parent,
     Prop, TextContent,
@@ -17,7 +18,7 @@ pub struct StyleId(pub(crate) u64);
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Style {
     pub id: StyleId,
-    /// Unique among the styles of the same kind.
+    /// Unique among the styles of the same kind, without those of libraries.
     pub name: String,
     pub value: StyleValue,
 }
@@ -175,7 +176,10 @@ impl Document {
             if !self.is_reserved_number(style.id.0) || !ids.insert(style.id) {
                 return Err(OpError::InvalidId);
             }
-            if style.name.is_empty() || !names.insert((style.value.kind(), &style.name)) {
+            // Two libraries can use the same name.
+            let is_taken =
+                !is_shared(style.id.0) && !names.insert((style.value.kind(), &style.name));
+            if style.name.is_empty() || is_taken {
                 return Err(OpError::NameTaken);
             }
             if !style.value.is_valid() {

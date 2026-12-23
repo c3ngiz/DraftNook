@@ -115,8 +115,8 @@ fn has_variables(layers: &Layers, targets: &[BindTarget]) -> bool {
     if layers.is_style() {
         return false;
     }
-    let collections = layers.editor().document().collections().iter();
-    let mut variables = collections.flat_map(|collection| &collection.variables);
+    let collections = layers.editor().offered_collections().into_iter();
+    let mut variables = collections.flat_map(|(_, collection)| &collection.variables);
     let kind = targets.first().map(|target| target.kind());
     variables.any(|variable| Some(variable.kind) == kind)
 }
@@ -167,18 +167,25 @@ pub fn choose(
         .max_height(LIST_HEIGHT)
         .show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
-            for collection in document.collections() {
+            for (library, collection) in editor.offered_collections() {
                 let variables = collection.variables.iter();
                 let mut variables = variables
                     .filter(|variable| variable.kind == kind)
-                    .filter(|variable| edited.is_none_or(|id| document.can_alias(id, variable.id)))
+                    .filter(|variable| {
+                        // Nothing in a library points to a variable of this file.
+                        let is_new = document.variable(variable.id).is_none();
+                        is_new || edited.is_none_or(|id| document.can_alias(id, variable.id))
+                    })
                     .filter(|variable| variable.name.to_lowercase().contains(&query))
                     .peekable();
                 if variables.peek().is_none() {
                     continue;
                 }
                 is_empty = false;
-                ui.weak(&collection.name);
+                match library {
+                    Some(library) => ui.weak(format!("{} – {library}", collection.name)),
+                    None => ui.weak(&collection.name),
+                };
                 for variable in variables {
                     let value = editor.variable_value(variable.id);
                     let color = match value {

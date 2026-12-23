@@ -2,6 +2,7 @@
 
 mod files;
 mod library;
+mod shared;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -36,11 +37,13 @@ use crate::eyedropper;
 use crate::frame_names::{self, FrameName};
 use crate::importer::Importer;
 use crate::layer_tree::LayerTree;
+use crate::libraries_dialog::LibrariesDialog;
 use crate::library_screen::{self, LibraryScreen};
 use crate::missing_fonts::MissingFonts;
 use crate::page_list::PageList;
 use crate::present::Present;
 use crate::previews::Previews;
+use crate::publish_dialog::PublishDialog;
 use crate::renaming_dialog::RenamingDialog;
 use crate::saver::{Saver, Timer};
 use crate::settings::Settings;
@@ -48,6 +51,8 @@ use crate::settings_dialog::SettingsDialog;
 use crate::simplify_dialog::SimplifyDialog;
 use crate::slide_list::{self, SlideList};
 use crate::slideshow::Slideshow;
+use crate::tokens_dialog::TokensDialog;
+use crate::updates_dialog::UpdatesDialog;
 use crate::variables_screen::VariablesScreen;
 use crate::{
     assets, board, grid_handles, handoff, inspector, menus, overlay, rulers, shortcuts, tools,
@@ -84,10 +89,14 @@ const FRAME_PRESETS: [(&str, f64, f64); 3] = [
 ];
 
 /// Commands that make sense while something else is in the place of the canvas.
-const WITHOUT_CANVAS: [Command; 14] = [
+const WITHOUT_CANVAS: [Command; 18] = [
     Command::Present,
     Command::Palette,
     Command::Variables,
+    Command::PublishLibrary,
+    Command::Libraries,
+    Command::ExportVariables,
+    Command::ImportVariables,
     Command::NewFile,
     Command::NewBoard,
     Command::NewDeck,
@@ -120,6 +129,10 @@ pub struct EditorApp {
     deleting: Option<Deleting>,
     renaming_dialog: Option<RenamingDialog>,
     simplify_dialog: Option<SimplifyDialog>,
+    publish_dialog: Option<PublishDialog>,
+    libraries_dialog: Option<LibrariesDialog>,
+    updates_dialog: Option<UpdatesDialog>,
+    tokens_dialog: Option<TokensDialog>,
     importer: Importer,
     exporter: Exporter,
     saver: Saver,
@@ -204,6 +217,10 @@ impl EditorApp {
             deleting: None,
             renaming_dialog: None,
             simplify_dialog: None,
+            publish_dialog: None,
+            libraries_dialog: None,
+            updates_dialog: None,
+            tokens_dialog: None,
             importer: Importer::new(),
             exporter: Exporter::default(),
             saver: Saver::new(ctx, Arc::clone(&fonts)),
@@ -286,6 +303,7 @@ impl EditorApp {
             Command::Rename if self.editor.selection().len() > 1 => {
                 self.renaming_dialog = Some(RenamingDialog::new());
             }
+            Command::Libraries => self.show_libraries(),
             Command::Simplify => self.simplify_dialog = Some(SimplifyDialog::new(&self.editor)),
             Command::Rename => {
                 self.show_file_panel();
@@ -304,12 +322,18 @@ impl EditorApp {
             | Command::NewWindow
             | Command::Save
             | Command::SaveAs
-            | Command::PlaceImage => {
+            | Command::PlaceImage
+            | Command::ImportVariables
+            | Command::PublishLibrary => {
                 self.file_command = Some(command);
             }
             Command::Export => {
                 let files = exporter::all_files(self.editor.document());
                 self.exporter.choose(files);
+            }
+            Command::ExportVariables => {
+                self.exporter
+                    .start(exporter::tokens(self.editor.document()));
             }
             Command::ExportPdf => {
                 let document = self.editor.document();
@@ -506,6 +530,7 @@ impl EditorApp {
                 self.dropped = Some((component, at));
             }
             Some(assets::Request::Show(component)) => self.editor.show_component(component),
+            Some(assets::Request::Libraries) => self.show_libraries(),
             None => {}
         }
     }
