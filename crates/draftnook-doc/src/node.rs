@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     AssetId, AutoLayout, BindTarget, Color, Component, Effect, ExportSetting, Gradient, ImageMode,
-    Instance, Limits, NodeId, Outline, PageId, Prop, Sizing, TextContent, VariableId,
+    Instance, Limits, Modes, NodeId, Outline, PageId, Prop, Sizing, TextContent, VariableId,
 };
 
 /// One layer. Its ID is not stored here, because the document already files it there.
@@ -52,6 +52,10 @@ pub struct Node {
     /// counts if the variable is gone.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub bindings: BTreeMap<BindTarget, VariableId>,
+    /// The modes for this layer and everything inside it, if they are not those of its
+    /// parent. Only frames can choose one.
+    #[serde(default, skip_serializing_if = "Modes::is_empty")]
+    pub modes: Modes,
     /// From 0 to 1. The layer and everything inside it become transparent together.
     #[serde(default = "opaque")]
     pub opacity: f64,
@@ -149,6 +153,7 @@ impl Node {
             kind,
             component: None,
             bindings: BTreeMap::new(),
+            modes: Modes::new(),
             opacity: 1.0,
             visible: true,
             locked: false,

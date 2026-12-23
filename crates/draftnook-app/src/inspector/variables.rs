@@ -1,12 +1,16 @@
 //! Connects properties to variables.
 
-use draftnook_doc::{BindTarget, VariableId, VariableKind, VariableValue};
+use draftnook_doc::{BindTarget, CollectionId, ModeId, VariableId, VariableKind, VariableValue};
 use draftnook_editor::{Edit, Editor, Layers};
-use draftnook_ui::tokens::space;
+use draftnook_ui::tokens::{height, space};
 use draftnook_ui::{
-    ButtonKind, Icon, Theme, ValueRow, button, chip, field_button, search_field, value_row,
+    ButtonKind, Icon, Theme, ValueRow, button, chip, dropdown, field_button, pair, search_field,
+    value_row,
 };
-use eframe::egui::{Popup, PopupCloseBehavior, RectAlign, Response, RichText, ScrollArea, Ui};
+use eframe::egui::{
+    Align, Label, Layout, Popup, PopupCloseBehavior, RectAlign, Response, RichText, ScrollArea, Ui,
+    vec2,
+};
 
 use super::paints::rgba;
 
@@ -67,6 +71,41 @@ pub fn only_variable(
     let button = button(ui, theme, &text, ButtonKind::Secondary);
     let chosen = popup(theme, layers.editor(), target.kind(), None, None, &button)?;
     Some(connect(layers, targets, Some(chosen)))
+}
+
+/// One dropdown for each collection with several modes. `current` returns what was chosen
+/// here: `Some(None)` stands for "Auto", and `None` for several different choices.
+pub fn modes(
+    ui: &mut Ui,
+    theme: &Theme,
+    editor: &Editor,
+    current: impl Fn(CollectionId) -> Option<Option<ModeId>>,
+) -> Option<(CollectionId, Option<ModeId>)> {
+    let collections = editor.document().collections().iter();
+    let mut chosen = None;
+    for collection in collections.filter(|collection| collection.modes.len() > 1) {
+        let modes = collection.modes.iter();
+        let modes = modes.map(|mode| (Some(mode.id), mode.name.as_str()));
+        let options: Vec<_> = [(None, "Auto")].into_iter().chain(modes).collect();
+        let mut value = current(collection.id);
+        let (_, changed) = pair(
+            ui,
+            |ui| {
+                let size = vec2(ui.available_width(), height::CONTROL);
+                ui.allocate_ui_with_layout(size, Layout::left_to_right(Align::Center), |ui| {
+                    ui.add(Label::new(&collection.name).truncate());
+                });
+            },
+            |ui| {
+                let field = |ui: &mut Ui| dropdown(ui, theme, "Mode", &mut value, &options);
+                ui.push_id(collection.id, field).inner
+            },
+        );
+        if let Some(value) = value.filter(|_| changed) {
+            chosen = Some((collection.id, value));
+        }
+    }
+    chosen
 }
 
 fn connect(layers: &Layers, targets: &[BindTarget], variable: Option<VariableId>) -> Edit {

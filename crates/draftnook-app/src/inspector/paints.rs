@@ -249,15 +249,21 @@ pub fn reorder<T>(
 
 /// The background of the page, for when no layer is selected.
 pub fn background(ui: &mut Ui, look: &Look, page: &Page) -> Option<Edit> {
+    let mode = |ui: &mut Ui| {
+        let current = |id| Some(page.modes.get(&id).copied());
+        let chosen = variables::modes(ui, look.theme, look.editor, current);
+        chosen.map(|(collection, mode)| (PageProp::Mode(collection, mode), true))
+    };
     let (_, edit) = section(ui, look.theme, "Page", None, |ui| {
         ui.horizontal(|ui| {
             let width = ui.available_width();
             color(ui, look, page.background, width)
         })
         .inner
+        .map(|(color, done)| (PageProp::Background(color), done))
+        .or(mode(ui))
     });
-    let (color, done) = edit?;
-    let prop = PageProp::Background(color);
+    let (prop, done) = edit?;
     let op = Op::SetPage {
         page: page.id,
         prop,

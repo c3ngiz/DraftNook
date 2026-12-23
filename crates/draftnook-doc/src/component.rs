@@ -37,6 +37,7 @@ impl Prop {
     pub fn is_same_kind(&self, other: &Self) -> bool {
         match (self, other) {
             (Self::Binding(this, _), Self::Binding(other, _)) => this == other,
+            (Self::Mode(this, _), Self::Mode(other, _)) => this == other,
             _ => mem::discriminant(self) == mem::discriminant(other),
         }
     }

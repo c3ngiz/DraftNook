@@ -5,7 +5,7 @@ use draftnook_ui::{Icon, Theme, checkbox, icon_button, number_field, pair, secti
 use eframe::egui::{Align, Id, Layout, Ui, vec2};
 
 use super::Number;
-use super::variables::{bindable, only_variable};
+use super::variables::{bindable, modes, only_variable};
 
 pub fn show(ui: &mut Ui, theme: &Theme, layers: &Layers) -> Option<Edit> {
     let (_, edit) = section(ui, theme, "Appearance", None, |ui| {
@@ -36,10 +36,32 @@ pub fn show(ui: &mut Ui, theme: &Theme, layers: &Layers) -> Option<Edit> {
         let clip = clip(ui, theme, layers);
         let setting = settings(ui, theme, layers);
         let visible = only_variable(ui, theme, layers, BindTarget::Visible, "Visibility");
-        let edits = [opacity, corner, four.flatten(), clip, setting, visible];
+        let mode = mode(ui, theme, layers);
+        let edits = [
+            opacity,
+            corner,
+            four.flatten(),
+            clip,
+            setting,
+            visible,
+            mode,
+        ];
         edits.into_iter().flatten().next()
     });
     edit
+}
+
+/// Only for frames.
+fn mode(ui: &mut Ui, theme: &Theme, layers: &Layers) -> Option<Edit> {
+    if !layers.all(|node| matches!(node.kind, NodeKind::Frame { .. })) {
+        return None;
+    }
+    let current = |id| layers.common(|node| node.modes.get(&id).copied());
+    let (collection, mode) = modes(ui, theme, layers.editor(), current)?;
+    Some(Edit {
+        ops: layers.change(|_| vec![Prop::Mode(collection, mode)]),
+        done: true,
+    })
 }
 
 const fn degrees(label: &str) -> Number<'_> {

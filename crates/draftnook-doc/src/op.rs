@@ -8,9 +8,9 @@ use serde::{Deserialize, Serialize};
 use crate::node::is_length;
 use crate::validate::{MAX_DEPTH, check_tree};
 use crate::{
-    AssetId, AutoLayout, BindTarget, Collection, Color, Component, Document, Effect, ExportSetting,
-    Fill, Limits, Node, NodeId, NodeKind, Page, PageId, Parent, Sizing, Stroke, Transform,
-    VariableId,
+    AssetId, AutoLayout, BindTarget, Collection, CollectionId, Color, Component, Document, Effect,
+    ExportSetting, Fill, Limits, ModeId, Modes, Node, NodeId, NodeKind, Page, PageId, Parent,
+    Sizing, Stroke, Transform, VariableId,
 };
 
 /// A change of the document. There is no other way to change one, so undo, saving and
@@ -61,6 +61,8 @@ pub enum Op {
 pub enum PageProp {
     Name(String),
     Background(Color),
+    /// `None` uses the first mode of the collection.
+    Mode(CollectionId, Option<ModeId>),
 }
 
 /// A property with its new value.
@@ -90,6 +92,8 @@ pub enum Prop {
     Locked(bool),
     /// Connects a property to a variable, or separates them.
     Binding(BindTarget, Option<VariableId>),
+    /// `None` uses that of the parent.
+    Mode(CollectionId, Option<ModeId>),
 }
 
 /// A layer together with everything inside it.
@@ -360,11 +364,22 @@ impl Document {
     }
 }
 
+/// Returns the old one.
+fn swap_mode(modes: &mut Modes, collection: CollectionId, new: Option<ModeId>) -> Option<ModeId> {
+    match new {
+        Some(new) => modes.insert(collection, new),
+        None => modes.remove(&collection),
+    }
+}
+
 impl PageProp {
     fn swap(self, page: &mut Page) -> Self {
         match self {
             Self::Name(new) => Self::Name(mem::replace(&mut page.name, new)),
             Self::Background(new) => Self::Background(mem::replace(&mut page.background, new)),
+            Self::Mode(collection, new) => {
+                Self::Mode(collection, swap_mode(&mut page.modes, collection, new))
+            }
         }
     }
 
@@ -414,6 +429,9 @@ impl Prop {
                 };
                 Self::Binding(target, old)
             }
+            Self::Mode(collection, new) => {
+                Self::Mode(collection, swap_mode(&mut node.modes, collection, new))
+            }
         }
     }
 
@@ -442,7 +460,8 @@ impl Prop {
             | Self::Name(_)
             | Self::Visible(_)
             | Self::Locked(_)
-            | Self::Binding(..) => true,
+            | Self::Binding(..)
+            | Self::Mode(..) => true,
             Self::Transform(transform) => transform.is_valid(),
             Self::Size(size) => is_length(size.width) && is_length(size.height),
             Self::Fills(fills) => fills.iter().all(Fill::is_valid),
