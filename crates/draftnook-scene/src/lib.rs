@@ -242,7 +242,7 @@ fn add(scene: &mut Scene, document: &Document, nodes: &[NodeId], parent: Affine)
 
 fn path(node: &Node) -> BezPath {
     let rect = node.size.to_rect();
-    match node.kind {
+    match &node.kind {
         NodeKind::Ellipse {
             start,
             sweep,
@@ -251,14 +251,15 @@ fn path(node: &Node) -> BezPath {
             node.size,
             start.to_radians(),
             sweep.to_radians(),
-            inner_radius,
+            *inner_radius,
         ),
-        NodeKind::Polygon { points } => star(node.size, points, None),
+        NodeKind::Polygon { points } => star(node.size, *points, None),
         NodeKind::Star {
             points,
             inner_ratio,
-        } => star(node.size, points, Some(inner_ratio)),
-        NodeKind::Line { start, end } => line(node, start, end),
+        } => star(node.size, *points, Some(*inner_ratio)),
+        NodeKind::Line { start, end } => line(node, *start, *end),
+        NodeKind::Text(_) => rect.to_path(TOLERANCE),
         NodeKind::Frame { .. } | NodeKind::Rectangle if node.corner_radii == [0.0; 4] => {
             rect.to_path(TOLERANCE)
         }

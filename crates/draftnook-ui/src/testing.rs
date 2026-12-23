@@ -2,6 +2,8 @@
 
 use egui::{Event, Key, Modifiers, PointerButton, Pos2, RawInput, Rect, Ui, vec2};
 
+pub static INTER: &[u8] = include_bytes!("../../draftnook-text/assets/InterVariable.ttf");
+
 pub struct Screen {
     ctx: egui::Context,
     time: f64,
@@ -10,7 +12,7 @@ pub struct Screen {
 impl Screen {
     pub fn new() -> Self {
         let ctx = egui::Context::default();
-        crate::apply(&ctx, &crate::tokens::DARK);
+        crate::apply(&ctx, &crate::tokens::DARK, INTER);
         let mut screen = Self { ctx, time: 0.0 };
         // egui needs one frame before the fonts are ready.
         screen.frame(vec![], |_| {});

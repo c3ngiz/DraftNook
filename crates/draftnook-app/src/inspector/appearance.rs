@@ -120,7 +120,7 @@ fn clip(ui: &mut Ui, theme: &Theme, layers: &Layers) -> Option<Edit> {
     let changed = checkbox(ui, theme, "Clip content", &mut clip);
     let kind = NodeKind::Frame { clip: clip? };
     changed.then(|| Edit {
-        ops: layers.change(|_| vec![Prop::Kind(kind)]),
+        ops: layers.change(|_| vec![Prop::Kind(kind.clone())]),
         done: true,
     })
 }
@@ -128,7 +128,7 @@ fn clip(ui: &mut Ui, theme: &Theme, layers: &Layers) -> Option<Edit> {
 /// A setting that only some kinds of layers have.
 struct Setting {
     number: Number<'static>,
-    get: fn(NodeKind) -> Option<f64>,
+    get: fn(&NodeKind) -> Option<f64>,
     set: fn(&mut NodeKind, f64),
 }
 
@@ -140,7 +140,9 @@ const SETTINGS: [Setting; 5] = [
             unit: "",
         },
         get: |kind| match kind {
-            NodeKind::Polygon { points } | NodeKind::Star { points, .. } => Some(points as f64),
+            NodeKind::Polygon { points } | NodeKind::Star { points, .. } => {
+                Some(f64::from(*points))
+            }
             _ => None,
         },
         set: |kind, value| {
@@ -164,7 +166,7 @@ const SETTINGS: [Setting; 5] = [
     Setting {
         number: degrees("Start"),
         get: |kind| match kind {
-            NodeKind::Ellipse { start, .. } => Some(start),
+            NodeKind::Ellipse { start, .. } => Some(*start),
             _ => None,
         },
         set: |kind, value| {
@@ -176,7 +178,7 @@ const SETTINGS: [Setting; 5] = [
     Setting {
         number: degrees("Sweep"),
         get: |kind| match kind {
-            NodeKind::Ellipse { sweep, .. } => Some(sweep),
+            NodeKind::Ellipse { sweep, .. } => Some(*sweep),
             _ => None,
         },
         set: |kind, value| {
@@ -203,12 +205,12 @@ const SETTINGS: [Setting; 5] = [
 fn settings(ui: &mut Ui, theme: &Theme, layers: &Layers) -> Option<Edit> {
     let mut edit = None;
     for Setting { number, get, set } in &SETTINGS {
-        if !layers.all(|node| get(node.kind).is_some()) {
+        if !layers.all(|node| get(&node.kind).is_some()) {
             continue;
         }
-        let value = |node: &Node| get(node.kind).unwrap_or_default();
+        let value = |node: &Node| get(&node.kind).unwrap_or_default();
         let new = number.show(ui, theme, layers, value, |node, value| {
-            let mut kind = node.kind;
+            let mut kind = node.kind.clone();
             set(&mut kind, value);
             vec![Prop::Kind(kind)]
         });

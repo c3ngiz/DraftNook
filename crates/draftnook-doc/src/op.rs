@@ -349,7 +349,7 @@ impl Prop {
 impl Node {
     /// Checks everything that `Prop::check` checks for single properties.
     pub(crate) fn check(&self) -> Result<(), OpError> {
-        Prop::Kind(self.kind).check()?;
+        Prop::Kind(self.kind.clone()).check()?;
         Prop::Opacity(self.opacity).check()?;
         Prop::Transform(self.transform).check()?;
         Prop::Size(self.size).check()?;
