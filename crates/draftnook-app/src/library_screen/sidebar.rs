@@ -1,7 +1,8 @@
 use std::path::{Path, PathBuf};
 
 use draftnook_library::name;
-use draftnook_ui::{Icon, Theme, TreeRow, TreeRowResponse, icon_button, tree_row};
+use draftnook_ui::tokens::space;
+use draftnook_ui::{Icon, Theme, TreeRow, TreeRowResponse, icon_button, search_field, tree_row};
 use eframe::egui::{Align, Layout, ScrollArea, Ui};
 
 use super::{Action, LibraryScreen, Place};
@@ -15,12 +16,24 @@ impl LibraryScreen {
         folders: &[PathBuf],
     ) -> Option<Action> {
         let mut action = None;
+        search_field(ui, theme, "Search designs", &mut self.search);
+        ui.add_space(space::XS);
+        ui.spacing_mut().item_spacing.y = 0.0;
         let all = self.place_row(ui, theme, "All designs", Icon::Files, Place::All);
         if all.response.clicked() {
             action = Some(Action::Show(Place::All));
         }
         let area = all.response.rect;
         action = action.or(self.drop_target(ui, theme, area, root));
+        for (name, icon, place) in [
+            ("Recent", Icon::Clock, Place::Recent),
+            ("Starred", Icon::Star, Place::Starred),
+        ] {
+            let row = self.place_row(ui, theme, name, icon, place.clone());
+            if row.response.clicked() {
+                action = Some(Action::Show(place));
+            }
+        }
         let trash = self.place_row(ui, theme, "Trash", Icon::Trash2, Place::Trash);
         if trash.response.clicked() {
             action = Some(Action::Show(Place::Trash));
@@ -29,7 +42,9 @@ impl LibraryScreen {
         if let Some(Action::Move(path, _)) = self.drop_target(ui, theme, area, Path::new("")) {
             action = Some(Action::Discard(path));
         }
+        ui.add_space(space::S);
         ui.separator();
+        ui.add_space(space::XS);
         ui.horizontal(|ui| {
             ui.weak("Projects");
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -41,7 +56,6 @@ impl LibraryScreen {
         // Folders inside of a project are shown on the right.
         let projects = folders.iter().filter(|path| path.parent() == Some(root));
         ScrollArea::vertical().show(ui, |ui| {
-            ui.spacing_mut().item_spacing.y = 0.0;
             for path in projects {
                 let place = Place::Folder(path.clone());
                 let row = self.place_row(ui, theme, &name(path), Icon::Folder, place.clone());

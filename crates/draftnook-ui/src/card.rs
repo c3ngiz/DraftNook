@@ -4,7 +4,7 @@ use egui::{
 };
 
 use crate::fonts::{self, Icon};
-use crate::list::draw_text_in;
+use crate::list::{draw_icon, draw_text_in};
 use crate::paint;
 use crate::tokens::{Theme, height, radius, space};
 
@@ -16,6 +16,7 @@ pub struct Card<'a> {
     /// Stands in for a missing picture.
     pub icon: Icon,
     pub selected: bool,
+    pub is_starred: bool,
 }
 
 /// The height of a card with this width.
@@ -69,7 +70,12 @@ pub fn card(ui: &mut Ui, theme: &Theme, width: f32, card: &Card) -> (Response, R
     ui.painter()
         .rect_stroke(area, radius::MENU, outline, StrokeKind::Inside);
     paint::focus_ring(ui, theme, area, &response);
-    draw_text_in(ui, name, card.name, theme.text_primary);
+    let mut text = name;
+    if card.is_starred {
+        draw_icon(ui, name, Icon::Star, theme.accent);
+        text.max.x -= fonts::size::ICON + space::XS;
+    }
+    draw_text_in(ui, text, card.name, theme.text_primary);
     let detail = name.translate(vec2(0.0, name.height() - space::XXS));
     draw_text_in(ui, detail, card.detail, theme.text_muted);
     (response, name)

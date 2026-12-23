@@ -368,7 +368,13 @@ impl EditorApp {
                     path: Some(path),
                     saved: 0,
                 };
+                let library = self.library.as_mut();
+                let path = file.path.as_deref();
+                let problem = library
+                    .zip(path)
+                    .and_then(|(library, path)| library.opened(path));
                 self.show_document(document, file);
+                self.library_request = problem;
             }
             Err(error) => {
                 let text = format!("{} could not be opened. {error}", path.display());
