@@ -1,6 +1,7 @@
 //! Turns a document into a scene: resolving, auto layout, constraints and hit testing.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::slice;
 use std::sync::Arc;
 
 use draftnook_doc::kurbo::{
@@ -262,37 +263,42 @@ pub fn build(document: &Document, page: PageId, fonts: &Fonts) -> Scene {
     let builder = Builder {
         document,
         fonts,
-        cut: None,
+        cut: &[],
     };
-    builder.scene(nodes.unwrap_or_default(), Affine::IDENTITY, &mut vec![])
+    let page = (Affine::IDENTITY, nodes.unwrap_or_default());
+    builder.scene(&[page], &mut vec![])
 }
 
-/// Only this layer and what is inside of it, at its place on the page. A frame is cut at
-/// its border, even if it shows more on the canvas.
-pub fn build_layer(document: &Document, node: NodeId, fonts: &Fonts) -> Scene {
+/// Only these layers and what is inside of them, at their places on the page. A frame is
+/// cut at its border, even if it shows more on the canvas.
+pub fn build_layers(document: &Document, nodes: &[NodeId], fonts: &Fonts) -> Scene {
     let builder = Builder {
         document,
         fonts,
-        cut: Some(node),
+        cut: nodes,
     };
-    let parent = document
-        .node(node)
-        .map(|node| document.to_page(node.parent));
-    builder.scene(&[node], parent.unwrap_or_default(), &mut vec![])
+    let places = nodes.iter().filter_map(|id| {
+        let parent = document.node(*id)?.parent;
+        Some((document.to_page(parent), slice::from_ref(id)))
+    });
+    builder.scene(&places.collect::<Vec<_>>(), &mut vec![])
 }
 
 struct Builder<'a> {
     document: &'a Document,
     fonts: &'a Fonts,
-    /// This frame hides what sticks out of it.
-    cut: Option<NodeId>,
+    /// These frames hide what sticks out of them.
+    cut: &'a [NodeId],
 }
 
 impl Builder<'_> {
-    /// `sources` are the layers of the patterns that lead here.
-    fn scene(&self, nodes: &[NodeId], parent: Affine, sources: &mut Vec<NodeId>) -> Scene {
+    /// Each place is the transform of a parent, with layers inside of it. `sources` are
+    /// the layers of the patterns that lead here.
+    fn scene(&self, places: &[(Affine, &[NodeId])], sources: &mut Vec<NodeId>) -> Scene {
         let mut scene = Scene::default();
-        self.add(&mut scene, nodes, parent);
+        for (parent, nodes) in places {
+            self.add(&mut scene, nodes, *parent);
+        }
         let fills = scene.items.iter().flat_map(|item| {
             let strokes = item.strokes.iter().map(|stroke| &stroke.fill);
             item.fills.iter().chain(strokes)
@@ -304,7 +310,7 @@ impl Builder<'_> {
                 continue;
             }
             sources.push(source);
-            let pattern = self.scene(&[source], Affine::IDENTITY, sources);
+            let pattern = self.scene(&[(Affine::IDENTITY, &[source])], sources);
             sources.pop();
             scene.patterns.insert(source, pattern);
         }
@@ -342,7 +348,7 @@ impl Builder<'_> {
             let painted = painted.inflate(reach, reach);
             let extent = transform.transform_rect_bbox(painted);
             let clip = match node.kind {
-                NodeKind::Frame { clip } => clip || *cut == Some(*id),
+                NodeKind::Frame { clip } => clip || cut.contains(id),
                 _ => false,
             };
             let mut effects = node.effects.clone();

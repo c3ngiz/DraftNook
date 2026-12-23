@@ -161,7 +161,7 @@ fn preview(ui: &Ui, editor: &Editor) -> Option<Preview> {
     if let Some(known) = known.filter(is_same) {
         return Some(known);
     }
-    let layer = draftnook_scene::build_layer(editor.shown(), node, editor.fonts());
+    let layer = draftnook_scene::build_layers(editor.shown(), &[node], editor.fonts());
     let area = layer.bounds()?;
     let points = (PREVIEW_HEIGHT / area.height()).min(PREVIEW_HEIGHT * 2.0 / area.width());
     let scale = points * f64::from(ui.pixels_per_point());

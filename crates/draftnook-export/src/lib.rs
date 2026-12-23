@@ -9,7 +9,7 @@ use draftnook_doc::{ExportFormat, ExportScale, ExportSetting};
 use draftnook_scene::Scene;
 
 pub use names::FileNames;
-pub use picture::{jpg, pixels, png};
+pub use picture::{jpg, picture, pixels, png};
 
 /// The largest width and height in pixels. More would take several GB of memory, and many
 /// programs could not open the file.
@@ -40,7 +40,7 @@ impl fmt::Display for ExportError {
 
 impl std::error::Error for ExportError {}
 
-/// The file for one setting of a layer. The scene comes from `draftnook_scene::build_layer`.
+/// The file for one setting of a layer. The scene comes from `draftnook_scene::build_layers`.
 pub fn file(scene: &Scene, setting: &ExportSetting) -> Result<Vec<u8>, ExportError> {
     let scale = factor(scene, setting.scale)?;
     match setting.format {

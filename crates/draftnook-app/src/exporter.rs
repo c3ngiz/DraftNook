@@ -261,7 +261,7 @@ fn write(
     file: &File,
     folder: &Path,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let scene = draftnook_scene::build_layer(document, file.node, fonts);
+    let scene = draftnook_scene::build_layers(document, &[file.node], fonts);
     let bytes = draftnook_export::file(&scene, &file.setting)?;
     Ok(fs::write(folder.join(&file.name), bytes)?)
 }

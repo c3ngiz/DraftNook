@@ -388,6 +388,23 @@ mod tests {
     }
 
     #[test]
+    fn a_copied_picture_shows_only_the_selection() {
+        let (mut editor, frame, child) = editor();
+        let top = Parent::Page(editor.page());
+        let rect = Rect::new(0.0, 0.0, 5.0, 5.0);
+        let other = Node::rectangle(top, "Other", rect, Color::hex(0));
+        let other = editor.document.add_node(other).unwrap();
+        editor.selection = vec![other, child];
+        let scene = editor.selected_scene();
+        let nodes: Vec<_> = scene.items.iter().map(|item| item.node).collect();
+        // Not in the order of the clicks, and without the frame around the child.
+        assert_eq!(nodes, [child, other]);
+        let place = scene.item(child).unwrap().transform;
+        assert_eq!(place * Point::ZERO, Point::new(110.0, 20.0));
+        assert!(scene.item(frame).is_none());
+    }
+
+    #[test]
     fn copies_have_new_ids_and_come_back_with_undo() {
         let (mut editor, frame, _) = editor();
         let before = editor.document.clone();

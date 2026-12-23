@@ -27,6 +27,7 @@ pub const MAIN: &[(&str, Sections)] = &[
             &[
                 Command::Cut,
                 Command::Copy,
+                Command::CopyAsPng,
                 Command::Paste,
                 Command::PasteInPlace,
                 Command::PasteOver,
@@ -110,6 +111,7 @@ pub const LAYERS: Sections = &[
     &[
         Command::Cut,
         Command::Copy,
+        Command::CopyAsPng,
         Command::Paste,
         Command::PasteOver,
         Command::Duplicate,
