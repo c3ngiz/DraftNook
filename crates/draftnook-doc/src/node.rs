@@ -7,8 +7,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     AssetId, AutoLayout, BindTarget, Color, Component, Constraint, Effect, ExportSetting, Gradient,
-    ImageMode, Instance, Limits, Modes, NodeId, Outline, PageId, Prop, PropertyId, PropertyKind,
-    Sizing, StyleId, StyleKind, TextContent, VariableId,
+    ImageMode, Instance, LayoutGuide, Limits, Modes, NodeId, Outline, PageId, Prop, PropertyId,
+    PropertyKind, Sizing, StyleId, StyleKind, TextContent, VariableId,
 };
 
 /// One layer. Its ID is not stored here, because the document already files it there.
@@ -36,6 +36,9 @@ pub struct Node {
     pub sizing: [Sizing; 2],
     #[serde(default)]
     pub limits: [Limits; 2],
+    /// Only for frames.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub guides: Vec<LayoutGuide>,
     /// Inside of an auto layout, this layer keeps its own place and takes no space.
     #[serde(default)]
     pub absolute: bool,
@@ -161,6 +164,7 @@ impl Node {
             layout: None,
             sizing: [Sizing::Fixed; 2],
             limits: Default::default(),
+            guides: vec![],
             absolute: false,
             constraints: Default::default(),
             exports: vec![],

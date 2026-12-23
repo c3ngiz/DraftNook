@@ -165,6 +165,7 @@ impl Editor {
             .map(SceneItem::bounds)
             .filter(|bounds| bounds.overlaps(visible));
         let others: Vec<_> = others.collect();
-        snap(dragged, &others, SNAP_REACH / self.view.zoom())
+        let edges = frame.map_or_else(Default::default, |frame| self.guide_edges(frame));
+        snap(dragged, &others, &edges, SNAP_REACH / self.view.zoom())
     }
 }

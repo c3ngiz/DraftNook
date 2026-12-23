@@ -151,6 +151,9 @@ fn look(source: &Node, target: &Node) -> Vec<Prop> {
     if !is_line(source) && !is_line(target) {
         props.push(Prop::Fills(source.fills.clone()));
     }
+    if source.is_frame() && target.is_frame() {
+        props.push(Prop::Guides(source.guides.clone()));
+    }
     if source.has_corners() && target.has_corners() {
         props.push(Prop::CornerRadii(source.corner_radii));
     }

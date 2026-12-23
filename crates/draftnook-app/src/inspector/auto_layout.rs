@@ -277,7 +277,26 @@ fn can_have_limits(node: &Node, axis: usize) -> bool {
     }
 }
 
-/// An empty field means that there is no limit.
+/// A length, or nothing if the field is empty. `shown` is `None` for different values.
+pub fn optional_number(
+    ui: &mut Ui,
+    theme: &Theme,
+    name: &str,
+    shown: Option<Option<f64>>,
+) -> Option<Option<f64>> {
+    let mut text = match shown {
+        Some(number) => number.map_or(String::new(), |number| number.to_string()),
+        None => "Mixed".to_owned(),
+    };
+    if text_field(ui, theme, name, &mut text, None) != FieldResult::Committed {
+        return None;
+    }
+    let number = text.trim().replace(',', ".").parse().ok();
+    let number = number.filter(|number| (0.0..=MAX_LENGTH).contains(number));
+    // What is no number is forgotten, and the field shows the old one again.
+    (number.is_some() || text.trim().is_empty()).then_some(number)
+}
+
 fn limits(
     ui: &mut Ui,
     theme: &Theme,
@@ -287,19 +306,7 @@ fn limits(
 ) -> Option<Edit> {
     let field = |ui: &mut Ui, name: &str, part: fn(&mut Limits) -> &mut Option<f64>| {
         let shown = layers.common(|node| *part(&mut node.limits[axis].clone()));
-        let mut text = match shown {
-            Some(limit) => limit.map_or(String::new(), |limit| limit.to_string()),
-            None => "Mixed".to_owned(),
-        };
-        if text_field(ui, theme, name, &mut text, None) != FieldResult::Committed {
-            return None;
-        }
-        let number = text.trim().replace(',', ".").parse().ok();
-        let limit = number.filter(|limit| (0.0..=MAX_LENGTH).contains(limit));
-        // What is no number is forgotten, and the field shows the old one again.
-        if limit.is_none() && !text.trim().is_empty() {
-            return None;
-        }
+        let limit = optional_number(ui, theme, name, shown)?;
         let ops = layers.change(|node| {
             let mut limits = node.limits;
             *part(&mut limits[axis]) = limit;

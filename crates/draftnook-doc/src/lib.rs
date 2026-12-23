@@ -11,6 +11,7 @@ mod effect;
 mod export;
 mod gradient;
 mod group;
+mod guide;
 mod history;
 mod home_screen;
 mod node;
@@ -35,6 +36,7 @@ pub use document::{Document, NodeId, Page, PageId};
 pub use effect::{Effect, EffectKind, Shadow};
 pub use export::{ExportFormat, ExportScale, ExportSetting, InvalidScale};
 pub use gradient::{Gradient, GradientKind, GradientStop};
+pub use guide::{GuideKind, GuideTracks, LayoutGuide, MAX_GUIDE_TRACKS};
 pub use history::History;
 pub use home_screen::home_screens;
 pub use node::{

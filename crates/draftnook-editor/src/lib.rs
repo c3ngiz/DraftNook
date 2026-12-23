@@ -14,6 +14,7 @@ mod editor;
 mod find;
 mod gesture;
 mod group;
+mod guides;
 mod instances;
 mod measure;
 mod pages;
