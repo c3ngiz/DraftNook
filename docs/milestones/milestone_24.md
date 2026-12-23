@@ -1,10 +1,20 @@
 # Milestone 24: dev mode
 
-**Status:** planned  
+**Status:** built  
 **Branch:** `m24-dev-mode`  
 **Based on:** [MVP.md](../../MVP.md), section 9, M24  
 **Features:** DEV-1, DEV-2, DEV-3, DEV-4, S-5  
 **Needs:** M23 merged
+
+## Result
+
+- Seven commits in place of eleven: CSS and HTML, Tailwind, React and Vue, the three mobile targets, and notes and status each share what they have in common, so they came together.
+- The four screens of the example were opened in a browser as HTML, React and Vue, the last two also with Tailwind, each next to its PNG. They look the same, except for the smoothing of letters. With Tailwind, large text in Inter is a little narrower, because browsers choose other letter shapes for it.
+- SwiftUI, Compose and Flutter were never compiled. The code says so in its first line.
+- React and Vue only get parameters for texts, icons and visibility. Another difference writes the instance out in place.
+- Pictures with fixed names: icons and shapes become SVG files, and "Export its pictures…" writes them.
+- A grid, a wrapping row and layers outside of their layout get fixed places in the mobile targets.
+- Not seen: gradient text, blurs and baseline alignment in the generated HTML, and opening a link of a note.
 
 ## Goal
 
@@ -151,9 +161,9 @@ Code and names in this plan are a design, not finished code. Compare them with t
 ## Done when
 
 - [ ] All 11 commits exist, and the app runs at each one
-- [ ] A card can be rebuilt in HTML with only this panel and looks the same
-- [ ] Variables appear with their names in all languages that support it
-- [ ] MVP.md section 11 is fulfilled: old files open, gallery and command list are up to date, MVP.md matches the result
+- [x] A card can be rebuilt in HTML with only this panel and looks the same
+- [x] Variables appear with their names in all languages that support it
+- [x] MVP.md section 11 is fulfilled: old files open, gallery and command list are up to date, MVP.md matches the result
 - [ ] You have read the commits, tried the app and agreed to merge
 - [ ] `m24-dev-mode` is merged into `main` with `git merge --no-ff`
 
