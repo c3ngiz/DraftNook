@@ -107,6 +107,29 @@ pub fn nudge(ui: &Ui, [step, large_step]: [f64; 2]) -> Vec2 {
     })
 }
 
+/// Every way to write a shortcut becomes the same one.
+pub fn normal(text: &str) -> Option<String> {
+    let parts = text.split('+').map(|part| {
+        let part = part.trim();
+        let mut letters = part.chars();
+        let first = letters.next().map(|first| first.to_ascii_uppercase());
+        first.into_iter().chain(letters).collect::<String>()
+    });
+    let (modifiers, key) = parse(&parts.collect::<Vec<_>>().join("+"))?;
+    Some(written(modifiers, key))
+}
+
+/// The reverse of `parse`.
+pub fn written(modifiers: Modifiers, key: Key) -> String {
+    let names = [
+        (modifiers.command, "Ctrl+"),
+        (modifiers.shift, "Shift+"),
+        (modifiers.alt, "Alt+"),
+    ];
+    let names = names.iter().filter(|(is_down, _)| *is_down);
+    names.map(|(_, name)| *name).chain([key.name()]).collect()
+}
+
 /// Reads text like "Ctrl+Shift+Z".
 fn parse(shortcut: &str) -> Option<(Modifiers, Key)> {
     let mut modifiers = Modifiers::NONE;
@@ -142,6 +165,15 @@ mod tests {
     fn every_shortcut_is_understood() {
         for shortcut in COMMANDS.iter().flat_map(|info| info.shortcuts) {
             assert!(parse(shortcut).is_some(), "{shortcut}");
+        }
+    }
+
+    #[test]
+    fn a_typed_shortcut_gets_its_usual_form() {
+        assert_eq!(normal("shift + ctrl+k").as_deref(), Some("Ctrl+Shift+K"));
+        assert_eq!(normal("enter").as_deref(), Some("Enter"));
+        for wrong in ["", "Ctrl", "Hello", "Ctrl+Hello"] {
+            assert_eq!(normal(wrong), None, "{wrong}");
         }
     }
 

@@ -27,7 +27,9 @@ mod pages;
 mod pattern;
 mod pick;
 mod placing;
+mod player;
 mod properties;
+mod prototype;
 mod renaming;
 mod resize;
 mod rulers;
@@ -50,11 +52,12 @@ pub use edit::{Edit, Layers};
 pub use editor::Editor;
 pub use flatten::Simplified;
 pub use gesture::{
-    Crop, Drawing, GradientHandles, Modifiers, NEW_FILL, NEW_STROKE, PointIndex, SelectedPoints,
-    SelectionBox, ShownPath, StopPlace, Tool,
+    Connection, Crop, DraggedConnection, Drawing, GradientHandles, Modifiers, NEW_FILL, NEW_STROKE,
+    PointIndex, SelectedPoints, SelectionBox, ShownPath, StopPlace, Tool,
 };
 pub use grid::{Axis, SelectedGrid, TrackEdit};
 pub use handoff::ReadyFrame;
+pub use player::{Player, PlayerEvent, Reaction, Shown};
 pub use properties::{PropertyChoice, PropertyEdit};
 pub use renaming::Renaming;
 pub use rulers::{RULER_SIZE, RulerLine};

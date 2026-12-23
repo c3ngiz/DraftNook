@@ -9,8 +9,8 @@ use std::mem;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    BindTarget, Document, Fill, Node, NodeId, NodeKind, Op, OpError, PageId, Paint, Parent, Prop,
-    Property, PropertyId, PropertyKind, PropertyValue,
+    Action, BindTarget, Document, Fill, Node, NodeId, NodeKind, Op, OpError, PageId, Paint, Parent,
+    Prop, Property, PropertyId, PropertyKind, PropertyValue,
 };
 
 /// What makes a frame a component. A set of components stores the same.
@@ -46,9 +46,11 @@ pub struct Override {
 /// is not one of a web page can start a program.
 pub fn web_link(text: &str) -> Option<&str> {
     let text = text.trim();
-    let start = text.get(..8)?;
     let is_plain = |letter: char| !letter.is_whitespace() && !letter.is_control();
-    let is_web = start.eq_ignore_ascii_case("https://") && text.len() > 8;
+    let is_web = ["https://", "http://"].iter().any(|start| {
+        let found = text.get(..start.len());
+        found.is_some_and(|found| found.eq_ignore_ascii_case(start)) && text.len() > start.len()
+    });
     (is_web && text.chars().all(is_plain)).then_some(text)
 }
 
@@ -78,6 +80,8 @@ impl Prop {
                 | Self::Grid(_)
                 | Self::Exports(_)
                 | Self::Annotations(_)
+                | Self::Interactions(_)
+                | Self::WhenScrolled(_)
                 | Self::Ready(_)
                 | Self::Swap(_)
                 | Self::Link(..)
@@ -161,6 +165,11 @@ impl Node {
             }
             let preferred = property.preferred.iter_mut();
             preferred.for_each(|id| *id = change(*id));
+        }
+        let interactions = self.interactions.iter_mut();
+        let actions = interactions.flat_map(|interaction| &mut interaction.actions);
+        for target in actions.filter_map(Action::target_mut).flatten() {
+            *target = change(*target);
         }
         if let NodeKind::Instance(instance) = &mut self.kind {
             instance.component = change(instance.component);
@@ -416,13 +425,17 @@ mod tests {
 
     #[test]
     fn only_web_pages_are_links() {
-        for link in ["https://example.com/a?b=c", " HTTPS://example.com "] {
+        for link in [
+            "https://example.com/a?b=c",
+            " HTTPS://example.com ",
+            "http://example.com",
+        ] {
             assert_eq!(web_link(link), Some(link.trim()));
         }
         let refused = [
             "",
             "https://",
-            "http://example.com",
+            "http://",
             "file:///C:/Windows/notepad.exe",
             "javascript:alert(1)",
             "https://example.com & calc",

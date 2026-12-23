@@ -61,6 +61,8 @@ pub struct Editor {
     pub(crate) snaps_to_pixels: bool,
     pub(crate) shows_outlines: bool,
     pub(crate) dev_mode: bool,
+    /// Whether the prototype tab is open.
+    pub is_prototyping: bool,
     /// See `ready_frames`, and for which state of the document that was.
     pub(crate) ready: (Option<u64>, Vec<ReadyFrame>),
     /// Unknown until the canvas was shown once.
@@ -106,6 +108,7 @@ impl Editor {
             snaps_to_pixels: true,
             shows_outlines: false,
             dev_mode: false,
+            is_prototyping: false,
             ready: (None, vec![]),
             canvas_size: None,
         };

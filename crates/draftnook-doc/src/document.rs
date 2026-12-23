@@ -6,8 +6,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::validate::check_tree;
 use crate::{
-    Asset, AssetId, AutoLayout, Collection, Color, Fill, Modes, Node, Op, OpError, Origin, Parent,
-    Style, Subtree,
+    Asset, AssetId, AutoLayout, Collection, Color, Device, Fill, Flow, Modes, Node, Op, OpError,
+    Origin, Parent, Style, Subtree,
 };
 
 /// Identifies a layer. Unique within a document and never used again after deleting.
@@ -52,6 +52,11 @@ pub struct Page {
     pub modes: Modes,
     #[serde(default, skip_serializing_if = "no_lines")]
     pub ruler_lines: RulerLines,
+    /// Where a prototype can start. The first one is the usual one.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub flows: Vec<Flow>,
+    #[serde(default)]
+    pub device: Device,
     /// The layers directly on the page, from back to front.
     pub children: Vec<NodeId>,
 }
@@ -72,6 +77,8 @@ impl Page {
             background: Color::hex(0xE4E2DD),
             modes: Modes::new(),
             ruler_lines: RulerLines::default(),
+            flows: vec![],
+            device: Device::None,
             children: vec![],
         }
     }

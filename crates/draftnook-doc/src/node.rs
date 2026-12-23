@@ -7,9 +7,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     Annotation, AssetId, AutoLayout, BindTarget, BlendMode, Color, Component, Constraint, Effect,
-    ExportSetting, Gradient, GridPlacement, ImageMode, Instance, LayoutGuide, Limits, Modes,
-    NodeId, Outline, PageId, Prop, PropertyId, PropertyKind, Ready, RulerLines, Sizing, StyleId,
-    StyleKind, TextContent, VariableId,
+    ExportSetting, Gradient, GridPlacement, ImageMode, Instance, Interaction, LayoutGuide, Limits,
+    Modes, NodeId, Outline, PageId, Prop, PropertyId, PropertyKind, Ready, RulerLines, Scroll,
+    Sizing, StyleId, StyleKind, TextContent, VariableId, WhenScrolled,
 };
 
 /// One layer. Its ID is not stored here, because the document already files it there.
@@ -40,6 +40,14 @@ pub struct Node {
     /// Only for frames.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub guides: Vec<LayoutGuide>,
+    /// What happens with it in a prototype.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub interactions: Vec<Interaction>,
+    /// Only for frames in a prototype.
+    #[serde(default, skip_serializing_if = "Scroll::is_none")]
+    pub scroll: Scroll,
+    #[serde(default, skip_serializing_if = "WhenScrolled::moves")]
+    pub when_scrolled: WhenScrolled,
     /// Notes for developers.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub annotations: Vec<Annotation>,
@@ -195,6 +203,9 @@ impl Node {
             grid: None,
             constraints: Default::default(),
             exports: vec![],
+            interactions: vec![],
+            scroll: Scroll::None,
+            when_scrolled: WhenScrolled::Moves,
             annotations: vec![],
             ready: None,
             corner_radii: [0.0; 4],
