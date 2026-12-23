@@ -114,10 +114,14 @@ fn scale_fill(fill: &mut Fill, factor: f64) {
 }
 
 fn scale_effect(effect: &mut Effect, factor: f64) {
-    let shadow = effect.kind.shadow_mut();
-    shadow.offset *= factor;
-    shadow.blur *= factor;
-    shadow.spread *= factor;
+    if let Some(shadow) = effect.kind.shadow_mut() {
+        shadow.offset *= factor;
+        shadow.blur *= factor;
+        shadow.spread *= factor;
+    }
+    if let Some(blur) = effect.kind.blur_mut() {
+        blur.blur *= factor;
+    }
 }
 
 fn scale_guide(guide: &mut LayoutGuide, factor: f64) {

@@ -145,8 +145,9 @@ impl Node {
             }
         }
         for effect in &mut self.effects {
-            let shadow = effect.kind.shadow_mut();
-            shadow.color = change(shadow.color);
+            if let Some(shadow) = effect.kind.shadow_mut() {
+                shadow.color = change(shadow.color);
+            }
         }
     }
 
@@ -163,7 +164,8 @@ impl Node {
             Paint::Image { .. } | Paint::Pattern { .. } => vec![],
         });
         let effects = self.effects.iter_mut();
-        paints.chain(effects.map(|effect| &mut effect.kind.shadow_mut().color))
+        let shadows = effects.filter_map(|effect| effect.kind.shadow_mut());
+        paints.chain(shadows.map(|shadow| &mut shadow.color))
     }
 
     pub fn new(parent: Parent, name: impl Into<String>, rect: Rect, kind: NodeKind) -> Self {

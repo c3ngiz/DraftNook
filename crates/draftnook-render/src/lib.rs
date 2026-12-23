@@ -8,6 +8,7 @@ mod merge;
 mod pattern;
 mod shadow;
 
+use blur::draw_blurred;
 use draftnook_doc::kurbo::{Affine, BezPath, PathEl, Point, Rect, Shape, Size};
 use draftnook_doc::{
     Color, EffectKind, Fill, GradientKind, ImageMode, LineCap, LineJoin, MaskMode, Paint, Stroke,
@@ -115,7 +116,8 @@ fn draw_layer(pixmap: &mut Pixmap, scene: &Scene, index: usize, item: &SceneItem
     if !extent.overlaps(visible(pixmap)) || item.opacity <= 0.0 {
         return;
     }
-    if item.opacity >= 1.0 && item.blend.is_none() {
+    let blur = item.layer_blur();
+    if item.opacity >= 1.0 && item.blend.is_none() && blur.is_none() {
         return draw_item(pixmap, scene, index, item, view);
     }
     // Everything becomes transparent together. Otherwise, the back of the layer would
@@ -125,7 +127,14 @@ fn draw_layer(pixmap: &mut Pixmap, scene: &Scene, index: usize, item: &SceneItem
         blend: item.blend.unwrap_or_default(),
     };
     draw_apart(pixmap, extent, merge, view, |layer, view| {
-        draw_item(layer, scene, index, item, view);
+        let Some(blur) = blur else {
+            return draw_item(layer, scene, index, item, view);
+        };
+        let extent = view.transform_rect_bbox(item.extent);
+        let deviation = blur.deviation() * view.determinant().abs().sqrt();
+        draw_blurred(layer, extent, deviation, view, |picture, view| {
+            draw_item(picture, scene, index, item, view);
+        });
     });
 }
 

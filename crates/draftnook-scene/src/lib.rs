@@ -9,7 +9,7 @@ use draftnook_doc::kurbo::{
     Size, Vec2,
 };
 use draftnook_doc::{
-    Asset, AssetId, BlendMode, BooleanOperation, Color, Document, Effect, EffectKind, Fill,
+    Asset, AssetId, BlendMode, Blur, BooleanOperation, Color, Document, Effect, EffectKind, Fill,
     FillRule, LineEnd, MAX_LENGTH, MaskMode, Node, NodeId, NodeKind, PageId, Stroke, kurbo,
 };
 use draftnook_text::{Fonts, TextLayout};
@@ -80,8 +80,8 @@ pub struct SceneItem {
 }
 
 impl SceneItem {
-    /// The extent together with its shadows.
-    fn with_shadows(&self) -> Rect {
+    /// The extent together with what its effects add.
+    fn with_effects(&self) -> Rect {
         let mut all = self.extent;
         for effect in self.effects.iter().filter(|effect| effect.visible) {
             let EffectKind::DropShadow(shadow) = effect.kind else {
@@ -92,7 +92,18 @@ impl SceneItem {
             let reach = shadow.reach().max(0.0);
             all = all.union(self.extent.inflate(reach, reach) + offset);
         }
-        all
+        let reach = self.layer_blur().map_or(0.0, |blur| blur.reach());
+        all.inflate(reach, reach)
+    }
+
+    /// The strongest one. Two would look like one that is only a little stronger.
+    pub fn layer_blur(&self) -> Option<Blur> {
+        let effects = self.effects.iter().filter(|effect| effect.visible);
+        let blurs = effects.filter_map(|effect| match effect.kind {
+            EffectKind::LayerBlur(blur) if blur.blur > 0.0 => Some(blur),
+            _ => None,
+        });
+        blurs.max_by(|a, b| a.blur.total_cmp(&b.blur))
     }
 
     /// The smallest upright rectangle around the item, in page coordinates.
@@ -429,8 +440,7 @@ impl Builder<'_> {
             };
             let mut effects = node.effects.clone();
             // A group has no shape of its own.
-            effects
-                .retain(|effect| !is_group || !matches!(effect.kind, EffectKind::InnerShadow(_)));
+            effects.retain(|effect| !is_group || !effect.kind.needs_shape());
             for id in node.assets() {
                 if let Some(asset) = document.asset(id) {
                     scene.assets.insert(id, asset.clone());
@@ -475,7 +485,7 @@ impl Builder<'_> {
                 scene.items[index].extent = all.unwrap_or(extent);
             }
             let item = &mut scene.items[index];
-            item.extent = item.with_shadows();
+            item.extent = item.with_effects();
             if let Some(masked) = masked {
                 item.extent = item.extent.intersect(masked);
             }
