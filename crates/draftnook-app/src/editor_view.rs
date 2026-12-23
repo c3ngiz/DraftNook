@@ -9,7 +9,7 @@ use std::thread::{self, JoinHandle};
 
 use draftnook_doc::kurbo::{Point, Size, Vec2};
 use draftnook_doc::{Document, NodeId};
-use draftnook_editor::{COMMANDS, Command, Deletion, Editor, Modifiers, PastePlace, Tool};
+use draftnook_editor::{COMMANDS, Command, Deletion, Edit, Editor, Modifiers, PastePlace, Tool};
 use draftnook_file::Recovery;
 use draftnook_text::Fonts;
 use draftnook_ui::tokens::{height, radius, space};
@@ -38,7 +38,7 @@ use crate::saver::{Saver, Timer};
 use crate::settings::Settings;
 use crate::settings_dialog::SettingsDialog;
 use crate::variables_screen::VariablesScreen;
-use crate::{assets, inspector, menus, overlay, shortcuts, tools, typing};
+use crate::{assets, grid_handles, inspector, menus, overlay, shortcuts, tools, typing};
 use files::{CurrentFile, Message, Question};
 use inspector::{instance, styles};
 
@@ -131,6 +131,8 @@ pub struct EditorApp {
     page_list: PageList,
     layer_tree: LayerTree,
     renaming: Option<Renaming>,
+    /// What the handles on the canvas changed. Applied in the next frame.
+    canvas_edit: Option<Edit>,
     /// An index in `SHAPES`.
     last_shape: usize,
 }
@@ -190,6 +192,7 @@ impl EditorApp {
             page_list: PageList::default(),
             layer_tree: LayerTree::default(),
             renaming: None,
+            canvas_edit: None,
             last_shape: 0,
         }
     }
@@ -420,6 +423,7 @@ impl EditorApp {
             .show(ui, self.editor.scene(), self.editor.view.to_affine());
         frame_names::show(ui, &names);
         overlay::show(ui, &self.theme, &self.editor, pointer);
+        self.canvas_edit = grid_handles::show(ui, &self.theme, &self.editor);
         typing::show(ui, &self.theme, &self.editor);
         self.rename_on_canvas(ui, &names);
 
@@ -561,7 +565,7 @@ impl EditorApp {
             return;
         }
         let requests = inspector::show(ui, &self.theme, &self.editor, &mut self.previews);
-        self.editor.edit(requests.edit);
+        self.editor.edit(requests.edit.or(self.canvas_edit.take()));
         if let Some(files) = requests.export {
             self.exporter.start(files);
         }

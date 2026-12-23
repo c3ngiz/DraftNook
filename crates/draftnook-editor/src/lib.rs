@@ -13,6 +13,7 @@ mod edit;
 mod editor;
 mod find;
 mod gesture;
+mod grid;
 mod group;
 mod guides;
 mod instances;
@@ -42,6 +43,7 @@ pub use editor::Editor;
 pub use gesture::{
     Crop, GradientHandles, Modifiers, NEW_FILL, NEW_STROKE, SelectionBox, StopPlace, Tool,
 };
+pub use grid::{Axis, SelectedGrid, TrackEdit};
 pub use properties::{PropertyChoice, PropertyEdit};
 pub use snap::Snap;
 pub use typing::{Motion, TextCursor};
