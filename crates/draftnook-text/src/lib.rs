@@ -4,6 +4,7 @@
 //! libraries then changes this crate alone.
 
 pub mod caret;
+mod case;
 mod fonts;
 mod glyph;
 mod layout;

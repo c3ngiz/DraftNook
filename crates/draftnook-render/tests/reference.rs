@@ -10,8 +10,8 @@ use std::path::Path;
 
 use draftnook_doc::kurbo::{Affine, Rect};
 use draftnook_doc::{
-    Color, Document, Fill, LineEnd, Node, NodeKind, Parent, Stroke, TextAlign, TextContent,
-    TextSizing,
+    Color, Document, Fill, LineEnd, Node, NodeKind, Parent, Stroke, TextAlign, TextCase,
+    TextContent, TextList, TextSizing, VerticalAlign,
 };
 use draftnook_render::{Pixmap, render};
 use draftnook_text::Fonts;
@@ -246,6 +246,29 @@ fn compare(name: &str, document: &Document, view: Affine) {
             folder.display()
         );
     }
+}
+
+#[test]
+fn text_style() {
+    let mut document = Document::new();
+    let page = Parent::Page(document.add_page("Page 1"));
+    let content = TextContent {
+        size: 11.0,
+        list: TextList::Numbers,
+        case: TextCase::Upper,
+        underline: true,
+        strikethrough: true,
+        italic: true,
+        vertical: VerticalAlign::Bottom,
+        paragraph_spacing: 6.0,
+        sizing: TextSizing::Fixed,
+        ..TextContent::new("Straße und Haus\nEnde")
+    };
+    let kind = NodeKind::Text(content);
+    let rect = Rect::new(8.0, 4.0, 112.0, 76.0);
+    let node = Node::shape(page, "Text", rect, Color::hex(0x1B1A18), kind);
+    document.add_node(node).unwrap();
+    compare("text_style", &document, Affine::IDENTITY);
 }
 
 #[test]
