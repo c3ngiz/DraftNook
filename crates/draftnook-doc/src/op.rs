@@ -86,6 +86,7 @@ pub enum Prop {
     Scroll(Scroll),
     WhenScrolled(WhenScrolled),
     Annotations(Vec<Annotation>),
+    Notes(String),
     Ready(Option<Ready>),
     Layout(Option<AutoLayout>),
     /// In the horizontal and the vertical direction.
@@ -512,6 +513,7 @@ impl Prop {
                 Self::WhenScrolled(mem::replace(&mut node.when_scrolled, new))
             }
             Self::Annotations(new) => Self::Annotations(mem::replace(&mut node.annotations, new)),
+            Self::Notes(new) => Self::Notes(mem::replace(&mut node.notes, new)),
             Self::Ready(new) => Self::Ready(mem::replace(&mut node.ready, new)),
             Self::CornerRadii(new) => Self::CornerRadii(mem::replace(&mut node.corner_radii, new)),
             Self::CornerSmoothing(new) => {
@@ -610,7 +612,11 @@ impl Prop {
             Self::Grid(place) => place.is_none_or(|place| place.is_valid()),
             Self::Limits(limits) => limits.iter().all(|limits| limits.is_valid()),
             Self::Layout(layout) => layout.as_ref().is_none_or(AutoLayout::is_valid),
-            Self::Annotations(_) | Self::Ready(_) | Self::Scroll(_) | Self::WhenScrolled(_) => true,
+            Self::Annotations(_)
+            | Self::Notes(_)
+            | Self::Ready(_)
+            | Self::Scroll(_)
+            | Self::WhenScrolled(_) => true,
             Self::Interactions(list) => list.iter().all(Interaction::is_valid),
             Self::Exports(exports) => exports.iter().all(ExportSetting::is_valid),
             Self::Kind(kind) => kind.is_valid(),
@@ -743,6 +749,7 @@ mod tests {
             set(Prop::Mask(Some(MaskMode::Outline))),
             set(Prop::Exports(vec![ExportSetting::new(2.0)])),
             set(Prop::Annotations(vec![Annotation::default()])),
+            set(Prop::Notes("Say hello".to_owned())),
             set(Prop::Interactions(vec![Interaction {
                 trigger: crate::Trigger::Click,
                 actions: vec![crate::Action::Back],

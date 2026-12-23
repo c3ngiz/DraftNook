@@ -251,6 +251,7 @@ impl Document {
             grid: node.grid,
             exports: node.exports.clone(),
             annotations: node.annotations.clone(),
+            notes: node.notes.clone(),
             // Only its own ones. See `Document::interactions`.
             interactions: node.interactions.clone(),
             when_scrolled: node.when_scrolled,
@@ -285,6 +286,7 @@ impl Node {
             grid: self.grid,
             exports: self.exports,
             annotations: self.annotations,
+            notes: self.notes,
             interactions: self.interactions,
             when_scrolled: self.when_scrolled,
             ready: self.ready,

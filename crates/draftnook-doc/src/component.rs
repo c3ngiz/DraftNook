@@ -80,6 +80,7 @@ impl Prop {
                 | Self::Grid(_)
                 | Self::Exports(_)
                 | Self::Annotations(_)
+                | Self::Notes(_)
                 | Self::Interactions(_)
                 | Self::WhenScrolled(_)
                 | Self::Ready(_)

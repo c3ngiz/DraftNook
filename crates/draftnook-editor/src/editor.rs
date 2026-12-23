@@ -66,6 +66,8 @@ pub struct Editor {
     pub(crate) dev_mode: bool,
     /// Whether the prototype tab is open.
     pub is_prototyping: bool,
+    /// The slide whose notes are being written, and the undo step for that.
+    pub(crate) writing: Option<(NodeId, u64)>,
     /// See `ready_frames`, and for which state of the document that was.
     pub(crate) ready: (Option<u64>, Vec<ReadyFrame>),
     /// Unknown until the canvas was shown once.
@@ -116,6 +118,7 @@ impl Editor {
             shows_outlines: false,
             dev_mode: false,
             is_prototyping: false,
+            writing: None,
             ready: (None, vec![]),
             canvas_size: None,
         };
