@@ -2,8 +2,8 @@ use std::sync::Arc;
 
 use draftnook_doc::kurbo::{Rect, Size};
 use draftnook_doc::{
-    CollectionId, Color, Document, History, ModeId, Node, NodeId, Op, OpError, PageId, Parent,
-    Prop, Stroke, VariableId,
+    CollectionId, Color, Document, FileId, History, ModeId, Node, NodeId, Op, OpError, PageId,
+    Parent, Prop, Stroke, VariableId,
 };
 use draftnook_scene::{Scene, SceneItem};
 use draftnook_text::Fonts;
@@ -258,6 +258,15 @@ impl Editor {
         let result = self.history.commit(&mut self.source, ops);
         self.refresh();
         result
+    }
+
+    /// See `Document::file_id`.
+    pub fn file_id(&mut self) -> FileId {
+        self.source.file_id()
+    }
+
+    pub fn renew_file_id(&mut self) {
+        self.source.renew_file_id();
     }
 
     pub fn reserve_id(&mut self) -> NodeId {

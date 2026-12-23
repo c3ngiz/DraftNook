@@ -1079,9 +1079,11 @@ dependencies = [
 name = "draftnook-library"
 version = "0.1.0"
 dependencies = [
+ "draftnook-doc",
  "draftnook-file",
  "serde",
  "serde_json",
+ "sha2",
 ]
 
 [[package]]

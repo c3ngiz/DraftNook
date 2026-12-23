@@ -5,11 +5,11 @@ use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::{Duration, SystemTime};
 
-use draftnook_doc::Document;
+use draftnook_doc::{Document, Library};
 use serde::Serialize;
 use zip::ZipArchive;
 
-use crate::{FileError, THUMBNAIL, read, read_entry, read_manifest, write_copy};
+use crate::{Extras, FileError, LIBRARY, THUMBNAIL, read, read_entry, read_manifest, write_with};
 
 pub fn open(path: &Path) -> Result<Document, FileError> {
     read(BufReader::new(File::open(path)?))
@@ -17,7 +17,13 @@ pub fn open(path: &Path) -> Result<Document, FileError> {
 
 /// `thumbnail` is a small PNG that the library shows.
 pub fn save(document: &Document, thumbnail: Option<&[u8]>, path: &Path) -> Result<(), FileError> {
-    replace(path, |file| write_copy(document, thumbnail, None, file))
+    replace(path, |file| {
+        let extras = Extras {
+            thumbnail,
+            ..Extras::default()
+        };
+        write_with(document, &extras, file)
+    })
 }
 
 /// For small files next to the designs, with the same safety as saving a design.
@@ -34,7 +40,37 @@ pub fn save_copy(
     original: Option<&Path>,
     path: &Path,
 ) -> Result<(), FileError> {
-    replace(path, |file| write_copy(document, None, original, file))
+    replace(path, |file| {
+        let extras = Extras {
+            original,
+            ..Extras::default()
+        };
+        write_with(document, &extras, file)
+    })
+}
+
+/// A published library is a design with a list of what it offers.
+pub fn save_library(library: &Library, path: &Path) -> Result<(), FileError> {
+    replace(path, |file| {
+        let extras = Extras {
+            library: Some(library),
+            ..Extras::default()
+        };
+        write_with(&library.document, &extras, file)
+    })
+}
+
+pub fn open_library(path: &Path) -> Result<Library, FileError> {
+    Ok(Library {
+        document: open(path)?,
+        ..library_info(path)?
+    })
+}
+
+/// Everything except for the document, which stays empty. Fast enough for a list.
+pub fn library_info(path: &Path) -> Result<Library, FileError> {
+    let mut zip = ZipArchive::new(BufReader::new(File::open(path)?))?;
+    Ok(serde_json::from_slice(&read_entry(&mut zip, LIBRARY)?)?)
 }
 
 /// The small picture that was saved with the design. Older files have none.

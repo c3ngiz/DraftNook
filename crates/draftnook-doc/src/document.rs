@@ -5,31 +5,26 @@ use std::slice;
 use kurbo::Affine;
 use serde::{Deserialize, Serialize};
 
+use crate::id::{is_shared, mixed};
 use crate::validate::check_tree;
 use crate::{
-    Asset, AssetId, AutoLayout, Collection, Color, Device, DocumentKind, Fill, Flow, Modes, Node,
-    Op, OpError, Origin, Parent, Style, Subtree,
+    Asset, AssetId, AutoLayout, Collection, Color, Device, DocumentKind, FileId, Fill, Flow, Modes,
+    Node, Op, OpError, Origin, Parent, Style, Subtree,
 };
 
 /// Identifies a layer. Unique within a document and never used again after deleting.
 #[derive(
     Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
 )]
-pub struct NodeId(u64);
+pub struct NodeId(pub(crate) u64);
 
 impl NodeId {
     /// Layers of a document count up from zero and never get this far.
     const DERIVED: u64 = 1 << 63;
 
-    /// The ID of a layer that an instance shows. Mixes both numbers, so that different
-    /// pairs practically never have the same result.
+    /// The ID of a layer that an instance shows.
     pub(crate) fn inside(self, original: Self) -> Self {
-        let mix = |value: u64| {
-            let value = (value ^ (value >> 32)).wrapping_mul(0x9E37_79B9_7F4A_7C15);
-            (value ^ (value >> 29)).wrapping_mul(0xBF58_476D_1CE4_E5B9)
-        };
-        let mixed = mix(mix(self.0.wrapping_add(1)) ^ original.0);
-        Self((mixed ^ (mixed >> 32)) | Self::DERIVED)
+        Self(mixed(self.0, original.0) | Self::DERIVED)
     }
 }
 
@@ -92,6 +87,9 @@ pub struct Document {
     /// Never changes. Files from before there were boards are designs.
     #[serde(default, skip_serializing_if = "DocumentKind::is_design")]
     pub(crate) kind: DocumentKind,
+    /// Only for files that were published as a library.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) file_id: Option<FileId>,
     pub(crate) pages: Vec<Page>,
     // Unlike a HashMap, this always has the same order. Files and tests are repeatable.
     pub(crate) nodes: BTreeMap<NodeId, Node>,
@@ -262,8 +260,9 @@ impl Document {
         self.is_reserved_number(id.0) && id.0 < NodeId::DERIVED
     }
 
+    /// The IDs of library items do not come from the counter of this document.
     pub(crate) fn is_reserved_number(&self, id: u64) -> bool {
-        id < self.next_id
+        id < self.next_id || is_shared(id)
     }
 
     pub(crate) fn is_reserved_page_id(&self, id: PageId) -> bool {
