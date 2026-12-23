@@ -62,7 +62,7 @@ impl Previews {
         if is_new {
             preview.size = size;
             let load = |picture| ui.ctx().load_texture("slide", picture, Default::default());
-            preview.texture = preview.draw_whole(id, size).map(load);
+            preview.texture = picture_of(&preview.scene, id, size).map(load);
         }
         if let Some(texture) = &preview.texture {
             ui.painter()
@@ -93,20 +93,6 @@ impl Preview {
         is_new
     }
 
-    /// A slide with other sides than usual keeps free space beside it.
-    fn draw_whole(&self, id: NodeId, size: [u32; 2]) -> Option<ColorImage> {
-        let slide = self.scene.item(id)?;
-        let [width, height] = size.map(f64::from);
-        let zoom = (width / slide.size.width).min(height / slide.size.height);
-        let view = Affine::translate((width / 2.0, height / 2.0))
-            * Affine::scale(zoom)
-            * Affine::translate(-slide.size.to_rect().center().to_vec2())
-            * slide.transform.inverse();
-        let pixmap = draftnook_render::render(&self.scene, view, size[0], size[1])?;
-        let size = size.map(|side| side as usize);
-        Some(ColorImage::from_rgba_premultiplied(size, pixmap.data()))
-    }
-
     fn draw(&self, scale: f32) -> Option<ColorImage> {
         let bounds = self.scene.bounds()?;
         let side = f64::from(SIDE * scale);
@@ -123,6 +109,20 @@ impl Preview {
         let size = [side as usize; 2];
         Some(ColorImage::from_rgba_premultiplied(size, pixmap.data()))
     }
+}
+
+/// A slide with other sides than the picture keeps free space beside it.
+pub fn picture_of(scene: &Scene, slide: NodeId, size: [u32; 2]) -> Option<ColorImage> {
+    let slide = scene.item(slide)?;
+    let [width, height] = size.map(f64::from);
+    let zoom = (width / slide.size.width).min(height / slide.size.height);
+    let view = Affine::translate((width / 2.0, height / 2.0))
+        * Affine::scale(zoom)
+        * Affine::translate(-slide.size.to_rect().center().to_vec2())
+        * slide.transform.inverse();
+    let pixmap = draftnook_render::render(scene, view, size[0], size[1])?;
+    let size = size.map(|side| side as usize);
+    Some(ColorImage::from_rgba_premultiplied(size, pixmap.data()))
 }
 
 #[cfg(test)]

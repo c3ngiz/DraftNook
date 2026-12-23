@@ -108,7 +108,6 @@ impl Command {
                 | Self::RenamePage
                 | Self::DevMode
                 | Self::CopyAsCss
-                | Self::Present
         );
         let is_for_deck = self == Self::AddSlide;
         match kind {

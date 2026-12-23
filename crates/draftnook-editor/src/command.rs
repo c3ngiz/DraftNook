@@ -159,7 +159,7 @@ pub const COMMANDS: &[CommandInfo] = &[
     info(Command::Export, "Export…", &["Ctrl+Shift+E"]),
     info(Command::ExportPdf, "Export frames as PDF…", &[]),
     info(Command::Variables, "Variables", &[]),
-    info(Command::Present, "Present", &["Ctrl+Alt+Enter"]),
+    info(Command::Present, "Present", &["Ctrl+Alt+Enter", "F5"]),
     info(Command::DevMode, "Dev mode", &["Shift+D"]),
     info(Command::Undo, "Undo", &["Ctrl+Z"]),
     info(Command::Redo, "Redo", &["Ctrl+Shift+Z", "Ctrl+Y"]),
