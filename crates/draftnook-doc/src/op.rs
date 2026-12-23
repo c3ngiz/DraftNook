@@ -445,6 +445,7 @@ mod tests {
             set(Prop::CornerRadii([1.0, 2.0, 3.0, 4.0])),
             set(Prop::Kind(NodeKind::FULL_ELLIPSE)),
             set(Prop::Opacity(0.5)),
+            set(Prop::Exports(vec![ExportSetting::new(2.0)])),
             set(Prop::Visible(false)),
             set(Prop::Locked(true)),
             Op::InsertPage {
