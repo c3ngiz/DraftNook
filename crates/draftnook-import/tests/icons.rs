@@ -93,6 +93,11 @@ const PICTURES: &[(&str, u8, &str)] = &[
         32,
         r##"<clipPath id="c"><circle cx="9" cy="12" r="8"/></clipPath><mask id="m" mask-type="alpha" maskUnits="userSpaceOnUse" x="0" y="0" width="24" height="24"><circle cx="15" cy="12" r="8" fill-opacity=".5"/></mask><path d="M2 2h20v20H2z" fill="green" mask="url(#m)" clip-path="url(#c)"/>"##,
     ),
+    (
+        "blend modes",
+        16,
+        r##"<g stroke="none"><path d="M2 2h20v20H2z" fill="#F2A33A"/><g style="mix-blend-mode:multiply"><path d="M4 4h8v8H4z" fill="teal"/></g><path d="M12 12h8v8h-8z" fill="teal" style="mix-blend-mode:difference"/></g>"##,
+    ),
 ];
 
 fn icon(content: &str) -> String {

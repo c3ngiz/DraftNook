@@ -73,7 +73,7 @@ fn newest<T>(first: T, waiting: &Receiver<T>) -> T {
 fn draw(request: &Request) -> Option<Picture> {
     let target = request.target;
     let [width, height] = target.size;
-    let pixmap = draftnook_render::render(&request.scene, target.view, width, height)?;
+    let pixmap = draftnook_render::render_page(&request.scene, target.view, width, height)?;
     let size = target.size.map(|side| side as usize);
     Some(Picture {
         image: ColorImage::from_rgba_premultiplied(size, pixmap.data()),

@@ -75,8 +75,7 @@ fn document(name: &str, asset: Asset) -> Document {
     let mut node = Node::rectangle(page, name, rect, Color::hex(0));
     node.fills = vec![Fill {
         paint,
-        opacity: 1.0,
-        visible: true,
+        ..Fill::solid(Color::hex(0))
     }];
     document.add_node(node);
     document
