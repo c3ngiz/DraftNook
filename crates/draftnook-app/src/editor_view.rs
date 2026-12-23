@@ -254,13 +254,15 @@ impl EditorApp {
         }
     }
 
-    fn canvas(&mut self, ui: &mut Ui, escape_is_taken: bool) {
+    fn canvas(&mut self, ui: &mut Ui, keys_are_taken: bool, escape_is_taken: bool) {
         let area = ui.max_rect();
         let size = Size::new(area.width().into(), area.height().into());
         self.editor.set_canvas_size(size);
         self.finish_loading_fonts();
         typing::read(ui, &mut self.editor);
-        self.read_keys(ui);
+        if !keys_are_taken {
+            self.read_keys(ui);
+        }
         self.place_files(ui);
         let names = frame_names::layout(ui, &self.theme, &self.editor);
         let response = self.read_pointer(ui, &names, escape_is_taken);
@@ -621,6 +623,9 @@ impl eframe::App for EditorApp {
         // clear the selection as well.
         let escape_is_taken =
             Popup::is_any_open(ui.ctx()) || draftnook_ui::eyedropper::is_picking(ui.ctx());
+        // Enter finishes a text field, which then is not focused anymore. The same key
+        // press must not run a command as well.
+        let keys_are_taken = ui.ctx().text_edit_focused();
         let panel = Frame::new()
             .fill(self.theme.surface_panel)
             .inner_margin(Margin::same(space::S as i8));
@@ -663,7 +668,7 @@ impl eframe::App for EditorApp {
         }
         CentralPanel::no_frame()
             .frame(Frame::new().fill(background))
-            .show(ui, |ui| self.canvas(ui, escape_is_taken));
+            .show(ui, |ui| self.canvas(ui, keys_are_taken, escape_is_taken));
         self.palette(ui.ctx());
         self.handle_files(ui.ctx(), frame);
     }
