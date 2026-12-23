@@ -10,6 +10,7 @@ mod color;
 mod component;
 mod connector;
 mod constraints;
+mod copies;
 mod deck;
 mod document;
 mod effect;
@@ -22,6 +23,8 @@ mod guide;
 mod handoff;
 mod history;
 mod home_screen;
+mod id;
+mod library;
 mod node;
 mod op;
 mod outline;
@@ -48,6 +51,7 @@ pub use color::{Color, InvalidColor};
 pub use component::{Component, Instance, Override, web_link};
 pub use connector::{Anchor, Connector};
 pub use constraints::Constraint;
+pub use copies::{Copy, EnabledLibrary, Libraries};
 pub use deck::SLIDE_SIZE;
 pub use document::{Document, NodeId, Page, PageId, RulerLines};
 pub use effect::{Blur, Effect, EffectKind, Glass, Noise, Progress, Shadow, Texture};
@@ -59,6 +63,8 @@ pub use guide::{GuideKind, GuideTracks, LayoutGuide, MAX_GUIDE_TRACKS};
 pub use handoff::{Annotation, Ready, Topic};
 pub use history::History;
 pub use home_screen::home_screens;
+pub use id::FileId;
+pub use library::{Item, ItemContent, ItemId, ItemKind, Library};
 pub use node::{
     BooleanOperation, Dashes, Fill, LineCap, LineEnd, LineJoin, MAX_LENGTH, MaskMode, Node,
     NodeKind, Paint, Parent, Stroke, StrokePosition, Transform,

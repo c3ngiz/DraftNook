@@ -1,10 +1,37 @@
 # Milestone 29: shared libraries
 
-**Status:** planned  
+**Status:** done, merged on 2026-12-23  
 **Branch:** `m29-shared-libraries`  
 **Based on:** [MVP.md](../../MVP.md), section 9, M29  
 **Features:** FIL-6, FIL-7, VAR-7, S-16  
 **Needs:** M28 merged
+
+## Result
+
+All 6 planned commits exist.
+
+**Different from the plan**
+
+- Commits 2 and 3 have changed places. So a library could only be enabled once copying worked.
+- Items have the same ID in every file, calculated from the ID of the library. The plan had a table with an origin for each copy. Now an update only replaces the content, and overrides stay without extra code.
+- An item is a component or a whole set, a style, or a whole collection. Single variables cannot be shared, because each one needs a value in every mode.
+- The command is called "Publish as library…" and not "Publish library".
+- "Check for updates" in "Libraries…" was added for a library that is published while the file is open.
+
+**The token format:** version 2025.10 of the Design Tokens Community Group, the first stable one, checked on 2026-12-23. It has no modes, texts and booleans. DraftNook notes the mode in `$extensions` and writes the types `string` and `boolean`. Strict programs can report those.
+
+**Checked:** in the app: publishing Marlow, enabling it in another file, components, styles and variables from it, a missing library, and a new brand color that reached two files through publishing and accepting. The import dialog was checked with a fixed file. In tests: all variables of Marlow are the same after export and import.
+
+**Not checked:** the Windows dialogs for the folder and the files of the tokens, tokens in another program, and really a second computer. The file without its library was opened with an empty library folder instead.
+
+**Limits**
+
+- A published library contains the whole file, also its screens.
+- A new version of a component can bring a new version of its variables with it.
+- Pasting between files still turns instances into plain layers.
+- AI agents do not see the components of libraries that are not used yet.
+- A copy of a library file is seen as the same library. The dialog for publishing offers "New library" for that.
+- Tokens: `$extends`, `$ref`, and types such as `shadow` or `duration` are left out and listed.
 
 ## Goal
 
@@ -103,12 +130,12 @@ Code and names in this plan are a design, not finished code. Compare them with t
 
 ## Done when
 
-- [ ] All 6 commits exist, and the app runs at each one
-- [ ] A new brand color reaches two design files through publishing and accepting
-- [ ] A copied file opens completely on another computer without the library
-- [ ] MVP.md section 11 is fulfilled: old files open, gallery and command list are up to date, MVP.md matches the result
-- [ ] You have read the commits, tried the app and agreed to merge
-- [ ] `m29-shared-libraries` is merged into `main` with `git merge --no-ff`
+- [x] All 6 commits exist, and the app runs at each one
+- [x] A new brand color reaches two design files through publishing and accepting
+- [x] A copied file opens completely on another computer without the library
+- [x] MVP.md section 11 is fulfilled: old files open, gallery and command list are up to date, MVP.md matches the result
+- [ ] You have read the commits and tried the app (merged before that, as you asked)
+- [x] `m29-shared-libraries` is merged into `main` with `git merge --no-ff`
 
 ## Questions to check your understanding
 

@@ -11,10 +11,10 @@ use std::path::Path;
 use draftnook_doc::kurbo::{Affine, BezPath, Point, Rect, Size};
 use draftnook_doc::{
     Asset, AssetId, BlendMode, Blur, BooleanOperation, Color, Dashes, Document, Effect, EffectKind,
-    Fill, FillRule, Glass, Gradient, GradientKind, GradientStop, ImageFormat, ImageMode, LineCap,
-    LineEnd, LineJoin, MaskMode, Node, NodeKind, Noise, Op, Outline, Paint, Parent, Progress, Prop,
-    Shadow, Stroke, StrokePosition, TextAlign, TextCase, TextContent, TextList, TextSizing,
-    Texture, VerticalAlign, home_screens,
+    FileId, Fill, FillRule, Glass, Gradient, GradientKind, GradientStop, ImageFormat, ImageMode,
+    LineCap, LineEnd, LineJoin, MaskMode, Node, NodeKind, Noise, Op, Outline, Paint, Parent,
+    Progress, Prop, Shadow, Stroke, StrokePosition, TextAlign, TextCase, TextContent, TextList,
+    TextSizing, Texture, VerticalAlign, home_screens,
 };
 use draftnook_render::{Pixmap, render};
 use draftnook_text::Fonts;
@@ -766,6 +766,9 @@ fn the_example_file_in_light_and_dark() {
         compare_part(name, &document, Affine::scale(0.5), (945, 422));
     };
     show("marlow", &document);
+    // Published as a library, every ID is another one. If one was forgotten, a layer loses
+    // its component, color or font.
+    show("marlow", &document.with_shared_ids(FileId::random()));
     // One switch turns a whole screen dark.
     let home = document.pages()[0].children[1];
     let theme = &document.collections()[0];

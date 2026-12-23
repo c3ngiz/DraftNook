@@ -2,8 +2,8 @@ use std::sync::Arc;
 
 use draftnook_doc::kurbo::{Rect, Size};
 use draftnook_doc::{
-    CollectionId, Color, Document, History, ModeId, Node, NodeId, Op, OpError, PageId, Parent,
-    Prop, Stroke, VariableId,
+    CollectionId, Color, Document, FileId, History, ModeId, Node, NodeId, Op, OpError, PageId,
+    Parent, Prop, Stroke, VariableId,
 };
 use draftnook_scene::{Scene, SceneItem};
 use draftnook_text::Fonts;
@@ -12,6 +12,7 @@ use crate::arrange::in_page_order;
 use crate::clipboard::Duplicated;
 use crate::gesture::{Gesture, Inks, PathEdit, Pen, Stamp, Tool};
 use crate::handoff::ReadyFrame;
+use crate::libraries::LoadedLibrary;
 use crate::pages::OtherPages;
 use crate::typing::Typing;
 use crate::view::View;
@@ -27,6 +28,9 @@ pub struct Editor {
     pub(crate) history: History,
     pub(crate) page: PageId,
     pub(crate) fonts: Arc<Fonts>,
+    pub(crate) libraries: Vec<LoadedLibrary>,
+    /// The ones that the app has tried to load.
+    pub(crate) asked_libraries: Vec<FileId>,
     pub(crate) other_pages: OtherPages,
     /// The current state of the document, or during a gesture its preview.
     scene: Arc<Scene>,
@@ -92,6 +96,8 @@ impl Editor {
             history: History::default(),
             page,
             fonts,
+            libraries: vec![],
+            asked_libraries: vec![],
             other_pages: OtherPages::default(),
             scene: Arc::default(),
             preview: None,
@@ -258,6 +264,15 @@ impl Editor {
         let result = self.history.commit(&mut self.source, ops);
         self.refresh();
         result
+    }
+
+    /// See `Document::file_id`.
+    pub fn file_id(&mut self) -> FileId {
+        self.source.file_id()
+    }
+
+    pub fn renew_file_id(&mut self) {
+        self.source.renew_file_id();
     }
 
     pub fn reserve_id(&mut self) -> NodeId {

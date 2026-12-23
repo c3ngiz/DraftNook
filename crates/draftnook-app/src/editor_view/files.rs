@@ -21,6 +21,7 @@ use crate::ago::ago;
 use crate::layer_tree::LayerTree;
 use crate::page_list::PageList;
 use crate::saver::{Saved, Target, Timer};
+use crate::tokens_dialog::TokensDialog;
 
 /// Where the document of the editor belongs on the disk.
 #[derive(Default)]
@@ -45,6 +46,10 @@ impl CurrentFile {
         let now = self.path.as_deref().and_then(stamp);
         // A deleted file is no conflict. Saving creates it again.
         now.is_some() && now != self.stamp
+    }
+
+    pub fn has_path(&self) -> bool {
+        self.path.is_some()
     }
 
     pub fn name(&self) -> String {
@@ -130,6 +135,14 @@ impl EditorApp {
             Some(Command::NewWindow) => self.open_window(None),
             Some(Command::Save) => _ = self.save(frame),
             Some(Command::SaveAs) => _ = self.save_as(frame),
+            Some(Command::PublishLibrary) => self.start_publishing(frame),
+            Some(Command::ImportVariables) => {
+                let dialog = FileDialog::new().set_parent(frame);
+                let dialog = dialog.add_filter("Design tokens", &["json", "tokens"]);
+                if let Some(paths) = dialog.pick_files() {
+                    self.read_tokens(&paths);
+                }
+            }
             Some(Command::PlaceImage) => {
                 let dialog = FileDialog::new().set_parent(frame);
                 let dialog = dialog.add_filter("Images and SVG", FILE_ENDINGS);
@@ -151,6 +164,11 @@ impl EditorApp {
         {
             self.missing_fonts = None;
         }
+        if let Some(dialog) = &self.tokens_dialog
+            && dialog.show(ctx, &self.theme, &mut self.editor)
+        {
+            self.tokens_dialog = None;
+        }
         if let Some(deleting) = &self.deleting
             && let Some(answer) = deleting.ask(ctx, &self.theme, &mut self.editor)
         {
@@ -159,6 +177,7 @@ impl EditorApp {
                 self.variables = None;
             }
         }
+        self.sharing(ctx, frame);
         if let Some(dialog) = &mut self.renaming_dialog
             && dialog.show(ctx, &self.theme, &mut self.editor)
         {
@@ -388,6 +407,13 @@ impl EditorApp {
         }
     }
 
+    fn read_tokens(&mut self, paths: &[PathBuf]) {
+        match TokensDialog::read(paths, &self.editor) {
+            Ok(dialog) => self.tokens_dialog = Some(dialog),
+            Err(error) => self.message = Some(Message::new(error)),
+        }
+    }
+
     pub(super) fn go_on(&mut self, next: Next, ctx: &Context, frame: &eframe::Frame) {
         match next {
             Next::New(kind) => self.create_file(kind),
@@ -465,7 +491,7 @@ impl EditorApp {
     }
 
     /// Returns whether the document is saved now.
-    fn save(&mut self, frame: &eframe::Frame) -> bool {
+    pub(super) fn save(&mut self, frame: &eframe::Frame) -> bool {
         match self.file.path.clone() {
             Some(path) => self.save_to(path),
             None => self.save_as(frame),

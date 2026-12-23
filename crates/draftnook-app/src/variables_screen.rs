@@ -37,6 +37,12 @@ pub struct VariablesScreen {
     pub deletion: Option<Deletion>,
 }
 
+/// Those of a library can only be changed there.
+fn own_collections(editor: &Editor) -> impl Iterator<Item = &Collection> {
+    let all = editor.document().collections().iter();
+    all.filter(|collection| !collection.id.is_shared())
+}
+
 impl VariablesScreen {
     /// Returns false when it should close.
     pub fn show(&mut self, ui: &mut Ui, theme: &Theme, editor: &mut Editor) -> bool {
@@ -47,11 +53,9 @@ impl VariablesScreen {
                 stay = !icon_button(ui, theme, Icon::X, "Close", Some("Esc"), false).clicked();
             });
         });
-        let collections = editor.document().collections();
-        let chosen = collections
-            .iter()
-            .find(|all| Some(all.id) == self.collection);
-        let Some(collection) = chosen.or(collections.first()).cloned() else {
+        let chosen = own_collections(editor).find(|all| Some(all.id) == self.collection);
+        let chosen = chosen.or(own_collections(editor).next()).cloned();
+        let Some(collection) = chosen else {
             ui.add_space(space::L);
             ui.label("No variables yet");
             let hint = "Variables give colors, numbers and texts a name that many layers can use.";
@@ -70,8 +74,9 @@ impl VariablesScreen {
 
     fn header(&mut self, ui: &mut Ui, theme: &Theme, editor: &mut Editor, shown: &Collection) {
         ui.horizontal(|ui| {
-            let collections = editor.document().collections().iter();
-            let names: Vec<_> = collections.map(|all| (all.id, all.name.clone())).collect();
+            let names: Vec<_> = own_collections(editor)
+                .map(|all| (all.id, all.name.clone()))
+                .collect();
             let names: Vec<_> = names
                 .iter()
                 .map(|(id, name)| (*id, name.as_str()))

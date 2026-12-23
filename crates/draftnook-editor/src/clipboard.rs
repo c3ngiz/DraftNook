@@ -103,6 +103,13 @@ impl Editor {
 
     /// A copy with new IDs. A copied component is an instance.
     pub fn copy_of(&mut self, id: NodeId) -> Option<Subtree> {
+        if self.document.node(id).is_none() {
+            // A component of a library.
+            let document = self.document_with(id);
+            let name = |id| document.component_name(id).map(str::to_owned);
+            let subtree = document.collapsed(id)?.with_instances(name);
+            return self.source.renumber(&subtree).ok();
+        }
         let (_, copy) = self.copies_of(&[id]).pop()?;
         Some(copy)
     }

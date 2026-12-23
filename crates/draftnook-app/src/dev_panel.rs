@@ -16,7 +16,7 @@ use eframe::egui::{
     WidgetInfo, vec2,
 };
 
-use crate::exporter::File;
+use crate::exporter::{Content, File};
 use crate::handoff;
 use crate::inspector::paints::rgba;
 use crate::layer_tree;
@@ -105,13 +105,13 @@ impl DevPanel {
 }
 
 fn pictures(code: &Code) -> Vec<File> {
+    let setting = ExportSetting {
+        format: ExportFormat::Svg { text: false },
+        ..ExportSetting::new(1.0)
+    };
     let files = code.pictures.iter().map(|(name, id)| File {
-        nodes: vec![*id],
+        content: Content::Layers(vec![*id], setting.clone()),
         name: name.clone(),
-        setting: ExportSetting {
-            format: ExportFormat::Svg { text: false },
-            ..ExportSetting::new(1.0)
-        },
     });
     files.collect()
 }

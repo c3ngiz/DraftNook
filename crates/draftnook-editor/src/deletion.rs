@@ -91,8 +91,10 @@ impl Editor {
         uses
     }
 
+    /// Saving removes those of libraries by itself.
     pub fn unused_styles(&self) -> Vec<StyleId> {
         let ids = self.document.styles().iter().map(|style| style.id);
+        let ids = ids.filter(|id| !id.is_shared());
         ids.filter(|id| self.uses(Deletion::Style(*id)).is_empty())
             .collect()
     }
