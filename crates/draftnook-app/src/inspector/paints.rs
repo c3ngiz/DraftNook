@@ -8,7 +8,7 @@ use draftnook_ui::{
     parse_hex, section, text_field, to_hex,
 };
 use eframe::egui::{
-    self, Align, CursorIcon, Layout, Response, RichText, Sense, Ui, WidgetInfo, vec2,
+    self, Align, CursorIcon, Label, Layout, Response, RichText, Sense, Ui, WidgetInfo, vec2,
 };
 
 use super::Number;
@@ -260,8 +260,13 @@ fn row(ui: &mut Ui, theme: &Theme, fill: &Fill, colors: &[Rgba]) -> Option<(Fill
     let mut result = None;
     ui.horizontal(|ui| {
         let width = ui.available_width() - height::CONTROL - space::XS;
-        if let Some(edit) = color(ui, theme, rgba(fill.color()), width, colors) {
-            result = Some((with_color(fill, edit.color), edit.done));
+        match fill.color() {
+            Some(old) => {
+                if let Some(edit) = color(ui, theme, rgba(old), width, colors) {
+                    result = Some((with_color(fill, edit.color), edit.done));
+                }
+            }
+            None => _ = ui.add_sized([width, height::CONTROL], Label::new("Image")),
         }
         let (icon, name) = match fill.visible {
             true => (Icon::Eye, "Hide"),
@@ -321,7 +326,8 @@ mod tests {
     fn the_picker_keeps_the_visible_color() {
         let mut fill = Fill::solid(Color::hex(0xF2A33A).with_alpha(0.5));
         fill.opacity = 0.5;
-        let same = with_color(&fill, rgba(fill.color()));
-        assert_eq!(rgba(same.color()), rgba(fill.color()));
+        let color = rgba(fill.color().unwrap());
+        let same = with_color(&fill, color);
+        assert_eq!(rgba(same.color().unwrap()), color);
     }
 }

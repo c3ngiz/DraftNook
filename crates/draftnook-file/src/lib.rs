@@ -7,9 +7,10 @@ mod recovery;
 use std::io::{Read, Seek, Write};
 use std::path::{Path, PathBuf};
 
-use draftnook_doc::Document;
+use draftnook_doc::{AssetId, Document};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use zip::CompressionMethod::Stored;
 use zip::write::SimpleFileOptions;
 use zip::{ZipArchive, ZipWriter};
 
@@ -57,9 +58,23 @@ fn write_copy(
     };
     let mut zip = ZipWriter::new(target);
     write_json(&mut zip, MANIFEST, &manifest)?;
-    write_json(&mut zip, DOCUMENT, document)?;
+    let mut document = document.clone();
+    document.remove_unused_assets();
+    write_json(&mut zip, DOCUMENT, &document)?;
+    for id in document.used_assets() {
+        if let Some(asset) = document.asset(id) {
+            // Images are compressed already. Trying again would only cost time.
+            let options = SimpleFileOptions::default().compression_method(Stored);
+            zip.start_file(asset_name(id), options)?;
+            zip.write_all(&asset.bytes)?;
+        }
+    }
     zip.finish()?;
     Ok(())
+}
+
+fn asset_name(id: AssetId) -> String {
+    format!("assets/{id}")
 }
 
 /// JSON with line breaks. The archive is compressed anyway, and people can read it.
@@ -81,8 +96,9 @@ pub fn read(source: impl Read + Seek) -> Result<Document, FileError> {
         return Err(FileError::TooNew);
     }
     let json = read_entry(&mut zip, DOCUMENT)?;
-    let document = parse(&json, manifest.format_version)?;
+    let mut document = parse(&json, manifest.format_version)?;
     document.validate()?;
+    document.load_assets(|id| read_entry(&mut zip, &asset_name(id)))?;
     Ok(document)
 }
 
@@ -117,7 +133,8 @@ fn read_entry(zip: &mut ZipArchive<impl Read + Seek>, name: &str) -> Result<Vec<
 #[cfg(test)]
 mod tests {
     use super::*;
-    use draftnook_doc::sample;
+    use draftnook_doc::kurbo::Rect;
+    use draftnook_doc::{Asset, Color, ImageFormat, ImageMode, Node, Paint, Parent, sample};
     use std::io::Cursor;
 
     pub fn bytes(document: &Document) -> Vec<u8> {
@@ -133,6 +150,52 @@ mod tests {
         let again = read(Cursor::new(bytes(&original))).unwrap();
         assert_eq!(again, original);
         assert_eq!(original.pages(), sample::cards(60).pages());
+    }
+
+    /// Two layers with the same picture, and a picture without a layer.
+    fn with_images() -> Document {
+        let mut document = sample::cards(2);
+        let page = Parent::Page(document.pages()[0].id);
+        let [used, _] = [b"used", b"none"].map(|content| {
+            document.add_asset(Asset {
+                format: ImageFormat::Png,
+                width: 4,
+                height: 2,
+                bytes: content.as_slice().into(),
+            })
+        });
+        for _ in 0..2 {
+            let rect = Rect::new(0.0, 0.0, 40.0, 20.0);
+            let mut node = Node::rectangle(page, "Image", rect, Color::hex(0));
+            node.fills[0].paint = Paint::Image {
+                asset: used,
+                mode: ImageMode::Fit,
+            };
+            document.add_node(node).unwrap();
+        }
+        document
+    }
+
+    #[test]
+    fn used_images_are_saved_once() {
+        let document = with_images();
+        let bytes = bytes(&document);
+        let zip = ZipArchive::new(Cursor::new(&bytes)).unwrap();
+        assert_eq!(zip.len(), 3);
+        let opened = read(Cursor::new(&bytes)).unwrap();
+        let used = document.used_assets().pop_first().unwrap();
+        assert_eq!(opened.asset(used), document.asset(used));
+    }
+
+    #[test]
+    fn a_changed_image_is_noticed() {
+        let mut bytes = bytes(&with_images());
+        let place = bytes.windows(4).position(|part| part == b"used").unwrap();
+        bytes[place] = b'U';
+        assert!(matches!(
+            read(Cursor::new(bytes)),
+            Err(FileError::Damaged(_))
+        ));
     }
 
     #[test]

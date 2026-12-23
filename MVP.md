@@ -105,7 +105,7 @@ Versions checked on crates.io on 2026-12-22. Each is added in the first commit t
 | `krilla` | 0.8 | PDF export |
 | `linesweeper` or `i_overlay` | 0.5 / 9.4 | Boolean operations. Compare in M20: the first is for curves, the second for polygons |
 | `rmcp`, `axum`, `tokio` | 3.17, 0.8, 1 | MCP server and its local web server |
-| `sha2` | choose at use | Naming images by their content |
+| `sha2` | 0.11 | Naming images by their content |
 
 tiny-skia has no blur, shadows or text. DraftNook draws glyphs as paths and implements blur itself.
 
