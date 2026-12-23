@@ -95,6 +95,7 @@ pub const MAIN: &[(&str, Sections)] = &[
                 Command::ScaleTool,
                 Command::FrameTool,
                 Command::SectionTool,
+                Command::PenTool,
                 Command::TextTool,
             ],
             &[

@@ -2,15 +2,13 @@
 
 use std::collections::BTreeSet;
 
-use draftnook_doc::kurbo::{Affine, BezPath, Point, Rect, Shape, Size, Vec2};
-use draftnook_doc::{NodeId, NodeKind, Op, Outline, Prop};
+use draftnook_doc::kurbo::{Affine, BezPath, Point, Rect, Vec2};
+use draftnook_doc::{NodeId, NodeKind, Op, Prop};
 use draftnook_vector::{Contour, contours, path};
 
+use super::pen::fitted;
 use super::{Action, Gesture, HANDLE_REACH};
 use crate::{Editor, Modifiers};
-
-/// Sizes below this could not be saved. They only come from rounding errors.
-const MIN_SIZE: f64 = 0.001;
 
 /// Which contour, and which of its anchors.
 pub type PointIndex = (usize, usize);
@@ -184,17 +182,10 @@ impl Editor {
         let NodeKind::Path(old) = &node.kind else {
             return None;
         };
-        let path = path(contours);
-        let bounds = path.bounding_box();
-        let length = |length: f64| if length < MIN_SIZE { 0.0 } else { length };
-        let size = Size::new(length(bounds.width()), length(bounds.height()));
+        let (outline, area) = fitted(path(contours), old.fill_rule);
+        let size = area.size();
         let place = node.transform.to_affine(node.size);
-        let place = place * Affine::translate(bounds.origin().to_vec2());
-        let outline = Outline {
-            path: Affine::translate(-bounds.origin().to_vec2()) * path,
-            size,
-            fill_rule: old.fill_rule,
-        };
+        let place = place * Affine::translate(area.origin().to_vec2());
         let props = [
             Prop::Kind(NodeKind::Path(outline)),
             Prop::Transform(node.transform.with_affine(place, size)),
@@ -209,7 +200,8 @@ mod tests {
     use super::*;
     use crate::Command;
     use crate::gesture::tests::drag;
-    use draftnook_doc::{Color, Document, FillRule, Node, Parent};
+    use draftnook_doc::kurbo::Size;
+    use draftnook_doc::{Color, Document, FillRule, Node, Outline, Parent};
 
     /// An editor with this path at (0, 0), 100 x 100 in size, which is being edited.
     pub(super) fn example(path: &str, rotation: f64) -> Editor {

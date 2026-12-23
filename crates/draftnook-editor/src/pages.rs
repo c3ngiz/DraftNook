@@ -10,6 +10,7 @@ impl Editor {
         }
         self.cancel_gesture();
         self.finish_typing();
+        self.finish_pen(false);
         let old = (self.view, std::mem::take(&mut self.selection));
         self.other_pages.insert(self.page, old);
         self.page = page;
