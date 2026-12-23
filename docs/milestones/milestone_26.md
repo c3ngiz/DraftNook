@@ -1,10 +1,33 @@
 # Milestone 26: smart prototypes
 
-**Status:** planned  
+**Status:** done, merged on 2026-12-23  
 **Branch:** `m26-smart-prototypes`  
 **Based on:** [MVP.md](../../MVP.md), section 9, M26  
 **Features:** PRO-6, PRO-8, PRO-9  
 **Needs:** M25 merged
+
+## Result
+
+All 6 commits exist, plus one for the example. Played in the app with Marlow: the switch, a counter that stops at five, and a dark mode for all other screens.
+
+Different from the plan:
+
+- Expressions came before variables, because setting a variable already needs them. They live in `draftnook-doc`, next to the variables.
+- A saved formula contains the numbers of its variables, so that renaming a variable does not break it.
+- The panel shows an error with its position when a field is left, and not after each key.
+- An instance keeps its own interactions apart from those of its component, and both count.
+- Smart Animate always draws the whole screen. In a debug build, that took 5 to 16 ms for a Marlow screen in its real size, so unchanged parts are not drawn separately.
+
+Known limits:
+
+- Actions of a list cannot be reordered, only added and removed.
+- Setting a variable or a mode changes the screen at once, without a transition.
+- A mode that a frame has chosen itself stays, also when the page gets another one.
+- Pasting into another file removes actions that use variables, modes or conditions.
+- In Smart Animate, a layer without a partner fades at its place and does not move with its frame.
+- With the same variable name in two collections, a formula means the first one.
+
+Not checked: Smart Animate between two screens in the app (seen as pictures of single steps), and hover states with a real mouse. Tests cover those.
 
 ## Goal
 
@@ -103,11 +126,11 @@ Code and names in this plan are a design, not finished code. Compare them with t
 
 ## Done when
 
-- [ ] All 6 commits exist, and the app runs at each one
-- [ ] A toggle, a counter with a limit, and a light and dark switch work in one prototype
-- [ ] MVP.md section 11 is fulfilled: old files open, gallery and command list are up to date, MVP.md matches the result
-- [ ] You have read the commits, tried the app and agreed to merge
-- [ ] `m26-smart-prototypes` is merged into `main` with `git merge --no-ff`
+- [x] All 6 commits exist, and the app runs at each one
+- [x] A toggle, a counter with a limit, and a light and dark switch work in one prototype
+- [x] MVP.md section 11 is fulfilled: old files open, gallery and command list are up to date, MVP.md matches the result
+- [ ] You have read the commits and tried the app (merged before that, as you asked)
+- [x] `m26-smart-prototypes` is merged into `main` with `git merge --no-ff`
 
 ## Questions to check your understanding
 

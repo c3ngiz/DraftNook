@@ -122,12 +122,26 @@ impl Document {
     /// What an instance shows, as ordinary layers. Instances inside of it stay instances.
     pub fn detached(&self, instance: NodeId) -> Option<Subtree> {
         let mut layers = self.collapsed_if(instance, |id| id != instance)?;
+        if let Some(root) = layers.nodes.get_mut(&instance) {
+            root.interactions = self.interactions(instance).cloned().collect();
+        }
         // The properties stay behind in the component.
         layers
             .nodes
             .values_mut()
             .for_each(|node| node.links.clear());
         Some(layers)
+    }
+
+    /// The component of an instance, or of one inside of it.
+    pub fn component_in(&self, instance: &Node, path: &[NodeId]) -> Option<NodeId> {
+        let shown = instance.instance()?;
+        let Some((first, rest)) = path.split_first() else {
+            return Some(shown.component);
+        };
+        let root = NodeId::default();
+        let mut content = self.expanded(root, instance)?.nodes;
+        self.component_in(&content.remove(&root.inside(*first))?, rest)
     }
 
     /// The value of a property for an instance, or for one inside of it.
@@ -237,11 +251,8 @@ impl Document {
             grid: node.grid,
             exports: node.exports.clone(),
             annotations: node.annotations.clone(),
-            // Its own ones replace those of the component.
-            interactions: match node.interactions.is_empty() {
-                true => root.interactions.clone(),
-                false => node.interactions.clone(),
-            },
+            // Only its own ones. See `Document::interactions`.
+            interactions: node.interactions.clone(),
             when_scrolled: node.when_scrolled,
             ready: node.ready.clone(),
             ..root.clone()

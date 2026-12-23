@@ -48,7 +48,8 @@ pub fn text_field(
         }
 
         if let Some(error) = error {
-            ui.horizontal(|ui| {
+            // A long one must not make the panel wider.
+            ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing.x = space::XS;
                 let icon = fonts::icon(Icon::CircleAlert, fonts::size::BODY);
                 ui.label(icon.color(theme.status_danger));

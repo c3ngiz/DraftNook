@@ -4,6 +4,7 @@
 //! out. It knows nothing about windows, so tests can play a prototype, too. It works on a copy
 //! of the document and cannot change the design.
 
+mod changes;
 mod scrolling;
 mod transition;
 
@@ -13,16 +14,21 @@ use std::sync::Arc;
 
 use draftnook_doc::kurbo::{Point, Rect, Size, Vec2};
 use draftnook_doc::{
-    Action, Document, Interaction, NodeId, Overlay, OverlayPlace, PageId, Transition,
+    Action, Branch, Document, NodeId, Overlay, OverlayPlace, PageId, Parent, Transition,
     TransitionKind, Trigger, web_link,
 };
-use draftnook_scene::{Scene, SceneItem, build_layers};
+use draftnook_scene::{Scene, SceneItem, build_layers, laid_out};
 use draftnook_text::Fonts;
 
+use changes::Changes;
 use scrolling::{Scrolling, raise_fixed};
 use transition::Moving;
 
 pub struct Player {
+    /// As it is in the file.
+    design: Document,
+    changes: Changes,
+    /// The design with the changes, laid out.
     document: Document,
     page: PageId,
     fonts: Arc<Fonts>,
@@ -62,6 +68,8 @@ struct Sheet {
     area: Rect,
     /// Milliseconds since it appeared.
     clock: f64,
+    /// What the clock said when an instance changed. Its delays start again.
+    changed: BTreeMap<NodeId, f64>,
 }
 
 /// An overlay that is open.
@@ -80,7 +88,12 @@ struct Held {
     by_press: bool,
     /// Where the layer is that started it.
     area: Rect,
-    before: State,
+    /// How it was before, if it led to another screen or overlay.
+    state: Option<State>,
+    /// Before and after it.
+    changes: [Changes; 2],
+    /// How the changes appeared, and disappear again.
+    transition: Transition,
 }
 
 /// Something to draw on the stage.
@@ -139,14 +152,17 @@ impl Reaction {
 }
 
 impl Player {
-    /// `document` has to be laid out. `None` if there is no such screen.
-    pub fn new(document: Document, page: PageId, start: NodeId, fonts: Arc<Fonts>) -> Option<Self> {
+    /// `design` is what the file contains. `None` if there is no such screen.
+    pub fn new(design: Document, page: PageId, start: NodeId, fonts: Arc<Fonts>) -> Option<Self> {
+        let document = laid_out(&design, &fonts);
         if !document.screens(page).contains(&start) {
             return None;
         }
         let device = document.page(page)?.device.size();
         let screen = sheet(&document, start, device, &fonts)?;
         Some(Self {
+            design,
+            changes: Changes::default(),
             document,
             page,
             fonts,
@@ -250,12 +266,13 @@ impl Player {
         for sheet in [&mut self.state.screen].into_iter().chain(overlays) {
             let before = sheet.clock;
             sheet.clock += time;
-            let is_due = |delay: &f64| (before..sheet.clock).contains(delay);
             for item in &sheet.scene.items {
-                let node = self.document.node(item.node);
-                for interaction in node.map_or(&[][..], |node| &node.interactions) {
+                let start = sheet.start(&self.document, item.node);
+                let is_due = |delay: &f64| (before - start..sheet.clock - start).contains(delay);
+                for interaction in self.document.interactions(item.node) {
                     if let Trigger::Delay(delay) = interaction.trigger
                         && is_due(&delay)
+                        && !due.contains(&(item.node, delay))
                     {
                         due.push((item.node, delay));
                     }
@@ -282,13 +299,15 @@ impl Player {
         }
         let mut next: Option<f64> = None;
         for (sheet, ..) in self.sheets() {
-            let items = sheet.scene.items.iter();
-            for interaction in items.flat_map(|item| self.interactions(item.node)) {
-                if let Trigger::Delay(delay) = interaction.trigger
-                    && delay >= sheet.clock
-                {
-                    let left = delay - sheet.clock;
-                    next = Some(next.map_or(left, |next| next.min(left)));
+            for item in &sheet.scene.items {
+                let clock = sheet.clock - sheet.start(&self.document, item.node);
+                for interaction in self.document.interactions(item.node) {
+                    if let Trigger::Delay(delay) = interaction.trigger
+                        && delay >= clock
+                    {
+                        let left = delay - clock;
+                        next = Some(next.map_or(left, |next| next.min(left)));
+                    }
                 }
             }
         }
@@ -352,14 +371,26 @@ impl Player {
 
     /// Goes back to how it was before the first of these started.
     fn end_held(&mut self, is_over: impl Fn(&Held) -> bool) {
-        if let Some(first) = self.held.iter().position(is_over) {
-            let mut ended = self.held.drain(first..);
-            if let Some(held) = ended.next() {
-                self.state = held.before;
-                self.moving = None;
-                self.scrolling = None;
-            }
+        let Some(first) = self.held.iter().position(is_over) else {
+            return;
+        };
+        let ended = self.held.split_off(first);
+        let mut transition = ended[0].transition;
+        let old = self.changes.clone();
+        for held in ended.iter().rev() {
+            self.changes.take_back(&held.changes);
         }
+        let state = ended.into_iter().find_map(|held| held.state);
+        if state.is_none() && old == self.changes {
+            return;
+        }
+        if let Some(state) = state {
+            self.state = state;
+            self.moving = None;
+            self.scrolling = None;
+            transition.kind = TransitionKind::Instant;
+        }
+        self.refresh(transition);
     }
 
     /// The areas that react to the pointer, on the stage.
@@ -371,7 +402,8 @@ impl Player {
                 found.clear();
             }
             let items = sheet.scene.items.iter();
-            let hotspots = items.filter(|item| !self.interactions(item.node).is_empty());
+            let hotspots =
+                items.filter(|item| self.document.interactions(item.node).next().is_some());
             found.extend(hotspots.map(|item| on_stage(item, sheet, at)));
         }
         found
@@ -401,51 +433,110 @@ impl Player {
         found.next()
     }
 
-    fn interactions(&self, layer: NodeId) -> &[Interaction] {
-        let node = self.document.node(layer);
-        node.map_or(&[], |node| &node.interactions)
-    }
-
-    /// Runs what the deepest of these layers does after such a trigger. `Missed` means that
-    /// there is none.
+    /// Runs what the deepest of these layers does after such a trigger. An instance can do
+    /// something on its own and because of its component. `Missed` means that there is
+    /// nothing to do.
     fn fire(&mut self, path: &[NodeId], is_wanted: impl Fn(&Trigger) -> bool) -> Reaction {
         let found = path.iter().rev().find_map(|layer| {
-            let mut interactions = self.interactions(*layer).iter();
-            let wanted = interactions.find(|interaction| is_wanted(&interaction.trigger))?;
-            Some((*layer, wanted.clone()))
+            let interactions = self.document.interactions(*layer);
+            let wanted = interactions.filter(|interaction| is_wanted(&interaction.trigger));
+            let wanted: Vec<_> = wanted.cloned().collect();
+            let trigger = wanted.first()?.trigger.clone();
+            Some((*layer, trigger, wanted))
         });
-        let Some((layer, interaction)) = found else {
+        let Some((layer, trigger, interactions)) = found else {
             return Reaction::Missed;
         };
         // The first action can already remove the layer.
         let from = self.area_of(layer).unwrap_or_default();
-        match interaction.trigger {
-            Trigger::Hover | Trigger::Press => self.held.push(Held {
-                by_press: interaction.trigger == Trigger::Press,
-                area: from,
-                before: self.state.clone(),
-            }),
-            // This stays, so nothing may take it back later.
-            _ => self.held.clear(),
-        }
+        let before = (self.state.clone(), self.changes.clone());
+        let mut transition = Transition::default();
         let mut reaction = Reaction::None;
-        for action in interaction.actions {
+        let actions = interactions.into_iter().flat_map(|entry| entry.actions);
+        // The next one is at the end, so that a condition can put its actions there.
+        let mut open: Vec<_> = actions.collect();
+        open.reverse();
+        while let Some(action) = open.pop() {
+            if let Action::If {
+                branches,
+                otherwise,
+            } = action
+            {
+                let modes = self.document.modes_at(layer);
+                let is_true = |branch: &Branch| {
+                    let result = self.document.is_fulfilled(&branch.condition, &modes);
+                    result.unwrap_or(false)
+                };
+                let branch = branches.into_iter().find(is_true);
+                let chosen = branch.map_or(otherwise, |branch| branch.actions);
+                open.extend(chosen.into_iter().rev());
+                continue;
+            }
             if let Action::OpenLink { url } = &action
                 && let Some(url) = web_link(url)
             {
                 reaction = Reaction::Open(url.to_owned());
             }
-            self.run(&action, from);
+            if let Action::ChangeTo {
+                transition: how, ..
+            } = &action
+            {
+                transition = *how;
+            }
+            self.run(&action, layer, from);
+        }
+        let is_moved = self.state.places() != before.0.places();
+        if let Trigger::Hover | Trigger::Press = trigger {
+            self.held.push(Held {
+                by_press: trigger == Trigger::Press,
+                area: from,
+                state: is_moved.then_some(before.0),
+                changes: [before.1, self.changes.clone()],
+                transition,
+            });
+        } else if is_moved {
+            // This stays, so nothing may take it back later.
+            self.held.iter_mut().for_each(|held| held.state = None);
         }
         reaction
     }
 
     /// `from` is the area of the layer that the action belongs to.
-    fn run(&mut self, action: &Action, from: Rect) {
+    fn run(&mut self, action: &Action, layer: NodeId, from: Rect) {
         if !self.document.is_possible(self.page, action) {
             return;
         }
         let target = action.target().flatten();
+        if let (Action::ChangeTo { transition, .. }, Some(variant)) = (action, target) {
+            let changed = self.changes.change_to(&self.document, layer, variant);
+            if let Some(instance) = changed {
+                self.refresh(*transition);
+                self.restart_delays(instance);
+            }
+            return;
+        }
+        match action {
+            Action::SetVariable {
+                variable: Some(variable),
+                to,
+            } => {
+                let modes = self.document.modes_at(layer);
+                // A formula that makes no sense changes nothing. The panel warns about it.
+                if let Ok(value) = self.document.new_value(*variable, to, &modes) {
+                    self.changes.variables.insert(*variable, value);
+                    self.refresh(Transition::default());
+                }
+                return;
+            }
+            Action::SetMode {
+                mode: Some((collection, mode)),
+            } => {
+                self.changes.modes.insert(*collection, *mode);
+                self.refresh(Transition::default());
+                return;
+            }
+            _ => {}
+        }
         // Links, scrolling and what closes something have no new screen.
         let new = target.and_then(|id| sheet(&self.document, id, self.device, &self.fonts));
         let transition = action.transition().copied().unwrap_or_default();
@@ -460,9 +551,11 @@ impl Player {
             (Action::Back, _) if !self.state.overlays.is_empty() => self.close_overlay(),
             (Action::Back, _) => {
                 if let Some((last, transition)) = self.state.history.pop() {
-                    self.change(transition, true, |state| {
-                        state.screen = Sheet { clock: 0.0, ..last };
-                    });
+                    // It can have changed meanwhile.
+                    let mut last = self.rebuilt(&last);
+                    last.clock = 0.0;
+                    last.changed.clear();
+                    self.change(transition, true, |state| state.screen = last);
                 }
             }
             (Action::OpenOverlay { overlay, .. }, Some(sheet)) => {
@@ -559,6 +652,44 @@ impl Player {
         let before = self.resting();
         self.scrolling = None;
         change(&mut self.state);
+        self.animate(before, transition, backwards);
+    }
+
+    /// Shows everything again after `changes` got something new.
+    fn refresh(&mut self, transition: Transition) {
+        let before = self.resting();
+        self.document = laid_out(&self.changes.apply(&self.design, self.page), &self.fonts);
+        self.state.screen = self.rebuilt(&self.state.screen);
+        for index in 0..self.state.overlays.len() {
+            self.state.overlays[index].sheet = self.rebuilt(&self.state.overlays[index].sheet);
+        }
+        self.animate(before, transition, false);
+    }
+
+    /// The same screen as the document shows it now.
+    fn rebuilt(&self, old: &Sheet) -> Sheet {
+        let new = sheet(&self.document, old.node, self.device, &self.fonts);
+        let Some(mut new) = new else {
+            return old.clone();
+        };
+        new.clock = old.clock;
+        new.changed = old.changed.clone();
+        for (frame, to) in &old.scrolled {
+            new.scroll(&self.document, *frame, *to);
+        }
+        new
+    }
+
+    fn restart_delays(&mut self, instance: NodeId) {
+        let overlays = self.state.overlays.iter_mut().map(|open| &mut open.sheet);
+        for sheet in [&mut self.state.screen].into_iter().chain(overlays) {
+            if sheet.scene.item(instance).is_some() {
+                sheet.changed.insert(instance, sheet.clock);
+            }
+        }
+    }
+
+    fn animate(&mut self, before: Vec<Shown>, transition: Transition, backwards: bool) {
         let is_instant = transition.kind == TransitionKind::Instant || transition.duration <= 0.0;
         self.moving = (!is_instant).then_some(Moving {
             transition,
@@ -566,6 +697,31 @@ impl Player {
             backwards,
             clock: 0.0,
         });
+    }
+}
+
+impl State {
+    /// The screen and the overlays, and how far each of them is scrolled.
+    fn places(&self) -> Vec<(NodeId, &BTreeMap<NodeId, Vec2>)> {
+        let overlays = self.overlays.iter().map(|open| &open.sheet);
+        let sheets = [&self.screen].into_iter().chain(overlays);
+        sheets.map(|sheet| (sheet.node, &sheet.scrolled)).collect()
+    }
+}
+
+impl Sheet {
+    /// What the clock said when the layer appeared.
+    fn start(&self, document: &Document, layer: NodeId) -> f64 {
+        let mut start: f64 = 0.0;
+        let mut next = Some(layer);
+        while let Some(id) = next.filter(|_| !self.changed.is_empty()) {
+            start = start.max(self.changed.get(&id).copied().unwrap_or_default());
+            next = document.node(id).and_then(|node| match node.parent {
+                Parent::Node(parent) => Some(parent),
+                Parent::Page(_) => None,
+            });
+        }
+        start
     }
 }
 
@@ -619,6 +775,7 @@ fn sheet(document: &Document, node: NodeId, device: Option<Size>, fonts: &Fonts)
         scrolled: BTreeMap::new(),
         area,
         clock: 0.0,
+        changed: BTreeMap::new(),
     };
     // What belongs to the lower end of the device is there from the start.
     sheet.update(document);
@@ -628,7 +785,7 @@ fn sheet(document: &Document, node: NodeId, device: Option<Size>, fonts: &Fonts)
 #[cfg(test)]
 mod tests {
     use super::*;
-    use draftnook_doc::{Node, Op, PageProp, Parent, Prop, Scroll, WhenScrolled};
+    use draftnook_doc::{Interaction, Node, Op, PageProp, Prop, Scroll, WhenScrolled};
 
     fn on(trigger: Trigger, action: Action) -> Interaction {
         Interaction {
@@ -744,10 +901,10 @@ mod tests {
         let transition = Transition::default();
         let target = Some(second);
         let swap = Action::SwapOverlay { target, transition };
-        player.run(&swap, from);
+        player.run(&swap, button, from);
         assert_eq!(player.view()[2].area.width(), 100.0);
-        player.run(&Action::Back, from);
-        player.run(&Action::Back, from);
+        player.run(&Action::Back, button, from);
+        player.run(&Action::Back, button, from);
         assert_eq!((player.view().len(), player.screen()), (1, first));
     }
 
@@ -915,7 +1072,7 @@ mod tests {
                 ..Transition::default()
             },
         };
-        player.run(&scroll(TransitionKind::Move), Rect::ZERO);
+        player.run(&scroll(TransitionKind::Move), screen, Rect::ZERO);
         player.tick(50.0);
         assert_eq!(player.area_of(part).unwrap().y0, 100.0);
         player.tick(60.0);
@@ -923,7 +1080,7 @@ mod tests {
         assert_eq!(player.next_change(), None);
 
         let mut player = play(&document, page, screen);
-        player.run(&scroll(TransitionKind::Instant), Rect::ZERO);
+        player.run(&scroll(TransitionKind::Instant), screen, Rect::ZERO);
         assert_eq!(player.area_of(part).unwrap().y0, 0.0);
     }
 

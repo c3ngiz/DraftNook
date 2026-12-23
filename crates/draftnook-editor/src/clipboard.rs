@@ -438,6 +438,17 @@ fn remove_foreign_links(subtree: &mut Subtree) {
         node.strokes.retain(|stroke| is_known(&stroke.fill));
         // The same number is another variable here.
         node.colors_mut().for_each(|color| *color = color.plain());
+        for interaction in &mut node.interactions {
+            let is_foreign = |action: &Action| {
+                matches!(
+                    action,
+                    Action::SetVariable { .. } | Action::SetMode { .. } | Action::If { .. }
+                )
+            };
+            interaction.actions.retain(|action| !is_foreign(action));
+        }
+        node.interactions
+            .retain(|interaction| !interaction.actions.is_empty());
         let interactions = node.interactions.iter_mut();
         let actions = interactions.flat_map(|interaction| &mut interaction.actions);
         for target in actions.filter_map(Action::target_mut) {

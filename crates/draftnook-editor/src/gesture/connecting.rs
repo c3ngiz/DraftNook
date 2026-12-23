@@ -15,7 +15,7 @@ const BEND: (f64, f64) = (40.0, 240.0);
 #[derive(Debug, Clone, PartialEq)]
 pub struct Connection {
     pub layer: NodeId,
-    /// The position of the interaction in the layer, and of the action in it.
+    /// The position of the interaction in the layer, and of the action in its `all_actions`.
     pub index: [usize; 2],
     pub target: NodeId,
     /// On the page.
@@ -59,7 +59,7 @@ impl Editor {
                 continue;
             };
             for (interaction, entry) in node.interactions.iter().enumerate() {
-                for (position, action) in entry.actions.iter().enumerate() {
+                for (position, action) in entry.all_actions().into_iter().enumerate() {
                     let index = [interaction, position];
                     if dragged == Some((layer, Some(index)))
                         || !document.is_possible(self.page, action)
@@ -154,11 +154,11 @@ impl Editor {
                     return vec![];
                 };
                 if target.is_none() {
-                    entry.actions.remove(action);
+                    entry.remove_action(action);
                     if entry.actions.is_empty() {
                         interactions.remove(interaction);
                     }
-                } else if let Some(old) = entry.actions[action].target_mut() {
+                } else if let Some(old) = entry.action_mut(action).and_then(Action::target_mut) {
                     *old = target;
                 }
             }
@@ -179,7 +179,8 @@ impl Editor {
     fn target_under(&self, connecting: Connecting, now: Point) -> Option<NodeId> {
         let action = connecting.index.and_then(|[interaction, action]| {
             let node = self.document.node(connecting.layer)?;
-            node.interactions.get(interaction)?.actions.get(action)
+            let interaction = node.interactions.get(interaction)?;
+            interaction.all_actions().get(action).copied()
         });
         let targets = self.targets(connecting.layer, action.unwrap_or(&Action::Back));
         let path = self.scene().hit_path(self.view.to_page(now), 0.0, &[]);

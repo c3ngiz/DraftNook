@@ -88,7 +88,7 @@ impl VariableValue {
         }
     }
 
-    fn is_valid(&self) -> bool {
+    pub(crate) fn is_valid(&self) -> bool {
         match self {
             Self::Color(color) => color.is_finite() && color.variable.is_none(),
             Self::Number(number) => crate::node::is_length(number.abs()),

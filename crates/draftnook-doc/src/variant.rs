@@ -79,6 +79,22 @@ impl Document {
         (is_set && node.component.is_some()).then_some(parent)
     }
 
+    /// The layer and those around it that are a variant or show one, from the inside to the
+    /// outside, each with its set.
+    pub fn sets_around(&self, layer: NodeId) -> Vec<(NodeId, NodeId)> {
+        let mut found = vec![];
+        let mut next = Some(layer);
+        while let Some(id) = next {
+            let shown = self.instance(id).map_or(id, |shown| shown.component);
+            found.extend(self.set_of(shown).map(|set| (id, set)));
+            next = self.node(id).and_then(|node| match node.parent {
+                Parent::Node(parent) => Some(parent),
+                Parent::Page(_) => None,
+            });
+        }
+        found
+    }
+
     /// The first variant of its set, or the component itself.
     pub fn default_variant(&self, component: NodeId) -> NodeId {
         let variants = self.set_of(component).map(|set| self.variants(set));

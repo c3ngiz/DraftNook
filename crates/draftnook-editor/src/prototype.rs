@@ -16,6 +16,16 @@ impl Editor {
                 let is_other = |id: &NodeId| Some(*id) != own && *id != layer;
                 layers.into_iter().flatten().filter(is_other).collect()
             }
+            Action::ChangeTo { .. } => {
+                let mut found = vec![];
+                for (around, set) in document.sets_around(layer) {
+                    let shown = document.instance(around);
+                    let now = shown.map_or(around, |shown| shown.component);
+                    let variants = document.variants(set).into_iter();
+                    found.extend(variants.map(|(id, _)| id).filter(|id| *id != now));
+                }
+                found
+            }
             _ => {
                 let mut screens = document.screens(self.page);
                 screens.retain(|screen| Some(*screen) != own);
