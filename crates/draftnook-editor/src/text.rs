@@ -10,6 +10,7 @@ use draftnook_doc::{
 use draftnook_text::Fonts;
 
 use crate::Editor;
+use crate::auto_layout::keep_places;
 use crate::group::remove_empty;
 
 impl Editor {
@@ -59,7 +60,9 @@ impl Editor {
 
     /// The document after these operations, and the operations with everything added that
     /// follows from them: a longer text, for example, needs a larger layer.
-    pub(crate) fn settle(&self, mut ops: Vec<Op>) -> Result<(Document, Vec<Op>), OpError> {
+    pub(crate) fn settle(&self, new: Vec<Op>) -> Result<(Document, Vec<Op>), OpError> {
+        let mut ops = keep_places(&self.document, &new);
+        ops.extend(new);
         let mut document = self.source.clone();
         let mut touched = BTreeSet::new();
         let mut resized = BTreeSet::new();

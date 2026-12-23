@@ -6,7 +6,7 @@
 use draftnook_doc::kurbo::{Point, Size};
 use draftnook_doc::{
     Align, Alignment, AutoLayout, Direction, Document, Gap, Limits, Node, NodeId, NodeKind, Op,
-    Parent, Prop, Sizing, TextContent, TextSizing,
+    Prop, Sizing, TextContent, TextSizing,
 };
 use draftnook_text::Fonts;
 use taffy::prelude::{
@@ -40,20 +40,6 @@ pub fn laid_out(document: &Document, fonts: &Fonts) -> Document {
     document
 }
 
-/// The layout of a node, if it arranges its children.
-fn layout(node: &Node) -> Option<&AutoLayout> {
-    let is_frame = matches!(node.kind, NodeKind::Frame { .. });
-    node.layout.as_ref().filter(|_| is_frame)
-}
-
-/// The layout that decides where this node lies.
-fn around<'a>(document: &'a Document, node: &Node) -> Option<&'a AutoLayout> {
-    match node.parent {
-        Parent::Node(parent) => document.node(parent).and_then(layout),
-        Parent::Page(_) => None,
-    }
-}
-
 /// The visible children that a layout arranges.
 fn arranged<'a>(document: &'a Document, frame: &'a Node) -> impl Iterator<Item = &'a Node> {
     let children = frame.children.iter().filter_map(|id| document.node(*id));
@@ -62,14 +48,14 @@ fn arranged<'a>(document: &'a Document, frame: &'a Node) -> impl Iterator<Item =
 
 /// What decides about the size of a node. Settings without a meaning count as fixed.
 fn sizing(document: &Document, node: &Node) -> [Sizing; 2] {
-    let is_inside = around(document, node).is_some();
+    let is_inside = document.layout_around(node).is_some();
     // A text that fills the width breaks its lines there, and needs a new height.
     let has_lines = matches!(&node.kind, NodeKind::Text(text) if text.sizing != TextSizing::Fixed)
         && is_inside
         && node.sizing[0] == Sizing::Fill;
     let axis = |axis: usize| match node.sizing[axis] {
         Sizing::Fixed | Sizing::Hug if axis == 1 && has_lines => Sizing::Hug,
-        Sizing::Hug if layout(node).is_none() => Sizing::Fixed,
+        Sizing::Hug if node.auto_layout().is_none() => Sizing::Fixed,
         // With nothing but children that want to fill it, a frame would have no size.
         Sizing::Hug => {
             let mut children = arranged(document, node).peekable();
@@ -90,12 +76,8 @@ fn sizing(document: &Document, node: &Node) -> [Sizing; 2] {
 /// Layouts directly inside of each other are calculated together, because their sizes
 /// depend on each other.
 fn is_root(document: &Document, id: NodeId) -> bool {
-    let has_layout = |id| document.node(id).is_some_and(|node| layout(node).is_some());
-    let is_nested = match document.node(id).map(|node| node.parent) {
-        Some(Parent::Node(parent)) => has_layout(parent),
-        _ => false,
-    };
-    has_layout(id) && !is_nested
+    let node = document.node(id);
+    node.is_some_and(|node| node.auto_layout().is_some() && document.layout_around(node).is_none())
 }
 
 /// What taffy calculates, and which layer each of its nodes stands for.
@@ -174,7 +156,7 @@ impl Tree<'_> {
             return Ok(None);
         };
         let mut style = size(document, &node);
-        let item = if let Some(layout) = layout(&node) {
+        let item = if let Some(layout) = node.auto_layout() {
             arrange(&mut style, layout);
             let mut children = vec![];
             for child in &node.children {
@@ -234,10 +216,12 @@ fn size(document: &Document, node: &Node) -> Style {
         flex_shrink: 0.0,
         ..Style::default()
     };
-    let main_axis = around(document, node).map(|layout| match layout.direction {
-        Direction::Row => 0,
-        Direction::Column => 1,
-    });
+    let main_axis = document
+        .layout_around(node)
+        .map(|layout| match layout.direction {
+            Direction::Row => 0,
+            Direction::Column => 1,
+        });
     for (axis, sizing) in sizing(document, node).into_iter().enumerate() {
         if sizing == Sizing::Fixed {
             continue;
@@ -347,8 +331,8 @@ fn exact(value: f32) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use draftnook_doc::Color;
     use draftnook_doc::kurbo::Rect;
+    use draftnook_doc::{Color, Parent};
 
     fn frame(document: &mut Document, parent: Parent, direction: Direction) -> NodeId {
         let rect = Rect::new(5.0, 6.0, 205.0, 106.0);
