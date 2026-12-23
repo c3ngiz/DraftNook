@@ -69,3 +69,73 @@ fn an_empty_token_is_refused() {
     assert_eq!(tokens[0].len(), 64);
     assert_ne!(tokens[0], tokens[1]);
 }
+
+/// Whatever arrives, the server answers, the app goes on and the document stays valid.
+#[test]
+fn broken_and_huge_requests_do_no_harm() {
+    let editor = with_server(Editor::new(Document::new()), |client| {
+        let send = |body: &[u8]| client.post(&client.headers(), body).status;
+        let huge = vec![b' '; 50 * 1024 * 1024];
+        assert!([0, 413].contains(&send(&huge)));
+        for wrong in [
+            &b""[..],
+            b"{",
+            b"[]",
+            b"null",
+            b"\xFF\xFE",
+            b"{\"jsonrpc\": 1}",
+        ] {
+            let status = send(wrong);
+            assert!((400..500).contains(&status), "{status}");
+        }
+        // JSON that is nested so deeply that a careless parser would crash.
+        let deep = "[".repeat(1_000_000);
+        assert!((400..500).contains(&send(deep.as_bytes())));
+
+        let many: Vec<_> = (0..1001).map(|_| json!({ "kind": "line" })).collect();
+        for layers in [json!(many), json!([]), json!("all"), json!(null)] {
+            assert!(
+                client
+                    .call("create_layers", json!({ "layers": layers }))
+                    .is_err()
+            );
+        }
+        for id in [
+            "",
+            "-1",
+            "1e9",
+            "p",
+            "v1",
+            "18446744073709551616",
+            "\u{1F600}",
+        ] {
+            assert!(
+                client
+                    .call("delete_layers", json!({ "ids": [id] }))
+                    .is_err(),
+                "{id}"
+            );
+        }
+        assert!(
+            client
+                .call("get_layers", json!({ "skip": usize::MAX }))
+                .is_ok()
+        );
+    });
+    assert_eq!(editor.source().nodes().count(), 0);
+}
+
+#[test]
+fn many_requests_in_a_row_are_answered() {
+    let new = json!({ "layers": [{ "kind": "rectangle" }] });
+    let editor = with_server(Editor::new(Document::new()), |client| {
+        for _ in 0..1000 {
+            client.call("create_layers", new.clone()).unwrap();
+        }
+    });
+    assert_eq!(editor.source().nodes().count(), 1000);
+    // What was created that way can be saved and opened again.
+    let bytes = serde_json::to_vec(editor.source()).unwrap();
+    let copy: Document = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(copy.pages(), editor.source().pages());
+}
