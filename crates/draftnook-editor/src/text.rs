@@ -4,11 +4,12 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use draftnook_doc::kurbo::{Affine, Size};
 use draftnook_doc::{
-    Document, Node, NodeId, NodeKind, Op, OpError, Prop, TextAlign, TextContent, TextSizing,
+    Document, Node, NodeId, NodeKind, Op, OpError, Parent, Prop, TextAlign, TextContent, TextSizing,
 };
 use draftnook_text::Fonts;
 
 use crate::Editor;
+use crate::group::remove_empty;
 
 impl Editor {
     pub fn fonts(&self) -> &Fonts {
@@ -60,7 +61,13 @@ impl Editor {
     pub(crate) fn settle(&self, mut ops: Vec<Op>) -> Result<(Document, Vec<Op>), OpError> {
         let mut document = self.document.clone();
         let mut touched = BTreeSet::new();
+        let mut parents = BTreeSet::new();
         for op in &ops {
+            if let Op::Remove { node } | Op::Move { node, .. } = op
+                && let Some((Parent::Node(parent), _)) = document.place(*node)
+            {
+                parents.insert(parent);
+            }
             document.apply(op.clone())?;
             match op {
                 Op::Set {
@@ -81,6 +88,7 @@ impl Editor {
                 ops.push(op);
             }
         }
+        remove_empty(&mut document, parents, &mut ops)?;
         Ok((document, ops))
     }
 

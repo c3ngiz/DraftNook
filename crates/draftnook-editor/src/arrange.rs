@@ -2,15 +2,15 @@
 
 use draftnook_doc::kurbo::{Affine, Vec2};
 use draftnook_doc::{Document, NodeId, Op, PageId, Parent, Prop};
-use draftnook_scene::Scene;
 
 use crate::Editor;
+use crate::clipboard::to_page;
 
 impl Editor {
     /// Puts layers into a parent, in front of the first `index` children there. They keep
     /// their place on the page. Impossible moves do nothing.
     pub fn move_layers(&mut self, nodes: &[NodeId], parent: Parent, index: usize) {
-        let ops = self.move_into(self.scene(), nodes, parent, index, Vec2::ZERO);
+        let ops = self.move_into(nodes, parent, index, Vec2::ZERO);
         self.commit(ops);
     }
 
@@ -31,10 +31,41 @@ impl Editor {
         self.commit(ops.collect());
     }
 
+    /// Moves the selected layers in front of their siblings or behind them.
+    pub(crate) fn reorder(&mut self, order: Order) {
+        let mut parents = vec![];
+        for id in &self.selection {
+            if let Some((parent, _)) = self.document.place(*id)
+                && !parents.contains(&parent)
+            {
+                parents.push(parent);
+            }
+        }
+        let mut ops = vec![];
+        for parent in parents {
+            // Follows what the operations do.
+            let mut children = self.document.children(parent).unwrap_or_default().to_vec();
+            for (index, node) in reordered(&children, &self.selection, order)
+                .into_iter()
+                .enumerate()
+            {
+                if children[index] != node {
+                    children.retain(|child| *child != node);
+                    children.insert(index, node);
+                    ops.push(Op::Move {
+                        node,
+                        parent,
+                        index,
+                    });
+                }
+            }
+        }
+        self.commit(ops);
+    }
+
     /// The operations for `move_layers`, with an additional movement on the page.
     pub(crate) fn move_into(
         &self,
-        scene: &Scene,
         nodes: &[NodeId],
         parent: Parent,
         index: usize,
@@ -75,12 +106,9 @@ impl Editor {
             if old.0 == parent && distance == Vec2::ZERO {
                 continue;
             }
-            // The same place on the page has other coordinates in the new parent. Hidden
-            // layers have no place on the page, so they keep their coordinates.
-            let (Some(to_page), Some(item)) = (transform_of(scene, parent), scene.item(id)) else {
-                continue;
-            };
-            let affine = to_page.inverse() * Affine::translate(distance) * item.transform;
+            // The same place on the page has other coordinates in the new parent.
+            let place = to_page(document, node.parent) * node.transform.to_affine(node.size);
+            let affine = to_page(document, parent).inverse() * Affine::translate(distance) * place;
             let transform = node.transform.with_affine(affine, node.size);
             ops.push(Op::Set {
                 node: id,
@@ -91,12 +119,41 @@ impl Editor {
     }
 }
 
-/// Converts coordinates inside the parent into coordinates of the page.
-fn transform_of(scene: &Scene, parent: Parent) -> Option<Affine> {
-    match parent {
-        Parent::Page(_) => Some(Affine::IDENTITY),
-        Parent::Node(id) => Some(scene.item(id)?.transform),
+/// Where the selected layers go among their siblings.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Order {
+    Front,
+    Forward,
+    Backward,
+    Back,
+}
+
+/// The new order of the children of one parent.
+fn reordered(children: &[NodeId], selected: &[NodeId], order: Order) -> Vec<NodeId> {
+    let is_selected = |id: &NodeId| selected.contains(id);
+    let mut new = children.to_vec();
+    match order {
+        // Sorting keeps the order of equal ones, and false comes before true.
+        Order::Front => new.sort_by_key(is_selected),
+        Order::Back => new.sort_by_key(|id| !is_selected(id)),
+        // Each one changes places with the next one that is not selected. The front one
+        // goes first, so that neighbors move together.
+        Order::Forward => {
+            for i in (1..new.len()).rev() {
+                if is_selected(&new[i - 1]) && !is_selected(&new[i]) {
+                    new.swap(i - 1, i);
+                }
+            }
+        }
+        Order::Backward => {
+            for i in 1..new.len() {
+                if is_selected(&new[i]) && !is_selected(&new[i - 1]) {
+                    new.swap(i - 1, i);
+                }
+            }
+        }
     }
+    new
 }
 
 /// Sorts layers from back to front, because a selection has the order of the clicks.
@@ -122,6 +179,23 @@ mod tests {
     use crate::Command;
     use draftnook_doc::kurbo::Rect;
     use draftnook_doc::{Color, Node};
+
+    #[test]
+    fn neighbors_change_their_order_together() {
+        let mut document = Document::new();
+        let [a, b, c, d, e] = [(); 5].map(|()| document.reserve_id());
+        let all = [a, b, c, d, e];
+        for (order, selected, expected) in [
+            (Order::Front, &[a, c][..], [b, d, e, a, c]),
+            (Order::Back, &[c, e], [c, e, a, b, d]),
+            (Order::Forward, &[b, c], [a, d, b, c, e]),
+            (Order::Backward, &[b, c], [b, c, a, d, e]),
+            (Order::Forward, &[a, e], [b, a, c, d, e]),
+            (Order::Backward, &[a, b, d], [a, b, d, c, e]),
+        ] {
+            assert_eq!(reordered(&all, selected, order), expected, "{order:?}");
+        }
+    }
 
     #[test]
     fn layers_keep_their_place_on_the_page() {

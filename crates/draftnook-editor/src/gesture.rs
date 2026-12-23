@@ -11,7 +11,8 @@ use draftnook_scene::{Scene, SceneItem};
 
 use crate::Editor;
 use crate::arrange::in_page_order;
-use crate::clipboard::{Copied, copied_ids};
+use crate::clipboard::{Copied, copied_ids, to_page};
+use crate::group::{place, stretch};
 use crate::pick::{PickMode, pick};
 use crate::resize::{Handle, line_between, resize, scaled};
 
@@ -472,7 +473,7 @@ impl Editor {
         let [id] = self.selection[..] else {
             return self.resize_all(gesture, handle);
         };
-        let node = self.document.node(id)?;
+        let node = self.document.measured(id)?;
         let item = gesture.before.item(id)?;
         let start = self.view.to_page(gesture.start);
         let distance = (self.view.to_page(gesture.now) - start).round();
@@ -491,7 +492,7 @@ impl Editor {
                 end += distance;
                 line_between(start, end, gesture.modifiers)
             };
-            let to_parent = parent_transform(&gesture.before, id, node)?.inverse();
+            let to_parent = to_page(&self.document, node.parent).inverse();
             (
                 line.with_affine(to_parent * line.to_affine(size), size),
                 size,
@@ -499,11 +500,10 @@ impl Editor {
         } else {
             let to_layer = item.transform.inverse();
             let distance = to_layer * distance.to_point() - to_layer * Point::ZERO;
-            let place = (node.transform, node.size);
-            resize(place, handle, distance, gesture.modifiers)
+            let old = (node.transform, node.size);
+            resize(old, handle, distance, gesture.modifiers)
         };
-        let set = |prop| Op::Set { node: id, prop };
-        Some(vec![set(Prop::Transform(transform)), set(Prop::Size(size))])
+        Some(place(&self.document, id, transform, size))
     }
 
     /// Stretches several layers together with the box around them.
@@ -514,21 +514,12 @@ impl Editor {
         let origin = area.transform.translation();
         let old = Transform::at(origin.to_point());
         let (new, size) = resize((old, area.size), handle, distance, gesture.modifiers);
-        // A box around lines can have no width or height. Then nothing stretches there.
-        let factor = |new: f64, old: f64| if old > 0.0 { new / old } else { 1.0 };
-        let factors = (
-            factor(size.width, area.size.width),
-            factor(size.height, area.size.height),
-        );
-        let scale = new.to_affine(size)
-            * Affine::scale_non_uniform(factors.0, factors.1)
-            * Affine::translate(-origin);
+        let scale = new.to_affine(size) * stretch(area.size, size) * Affine::translate(-origin);
         let ops = self.top_selection().into_iter().filter_map(|id| {
-            let node = self.document.node(id)?;
-            let parent = parent_transform(&gesture.before, id, node)?;
-            let (transform, size) = scaled(node, parent, scale);
-            let set = |prop| Op::Set { node: id, prop };
-            Some([set(Prop::Transform(transform)), set(Prop::Size(size))])
+            let node = self.document.measured(id)?;
+            let parent = to_page(&self.document, node.parent);
+            let (transform, size) = scaled(&node, parent, scale);
+            Some(place(&self.document, id, transform, size))
         });
         Some(ops.flatten().collect())
     }
@@ -540,10 +531,10 @@ impl Editor {
             return self.insert_copies(&moving.copies, target, distance);
         }
         let Some(target) = target else {
-            return self.move_layers_by(&gesture.before, &moving.layers, distance);
+            return self.move_layers_by(&moving.layers, distance);
         };
         let front = self.document.children(target).map_or(0, <[_]>::len);
-        self.move_into(&gesture.before, &moving.layers, target, front, distance)
+        self.move_into(&moving.layers, target, front, distance)
     }
 
     /// Where a drag puts the selection. `None` if it ends in the frame where it started.
@@ -582,12 +573,12 @@ impl Editor {
     /// Moves the selection by a distance on the page, for example with the arrow keys.
     pub fn nudge(&mut self, distance: Vec2) {
         if !self.is_dragging() {
-            let ops = self.move_layers_by(self.scene(), &self.top_selection(), distance);
+            let ops = self.move_layers_by(&self.top_selection(), distance);
             self.commit(ops);
         }
     }
 
-    fn move_layers_by(&self, scene: &Scene, nodes: &[NodeId], distance: Vec2) -> Vec<Op> {
+    fn move_layers_by(&self, nodes: &[NodeId], distance: Vec2) -> Vec<Op> {
         if distance == Vec2::ZERO {
             return vec![];
         }
@@ -595,7 +586,7 @@ impl Editor {
             let id = *id;
             let node = self.document.node(id)?;
             // Inside a rotated parent, "right on the page" is another direction.
-            let to_parent = parent_transform(scene, id, node)?.inverse();
+            let to_parent = to_page(&self.document, node.parent).inverse();
             let distance = to_parent * distance.to_point() - to_parent * Point::ZERO;
             let transform = Transform {
                 position: node.transform.position + distance,
@@ -710,12 +701,6 @@ fn new_line(parent: Parent, name: &str, end: LineEnd) -> Node {
         strokes: vec![NEW_STROKE],
         ..Node::new(parent, name, Rect::ZERO, NodeKind::Line { start, end })
     }
-}
-
-/// Converts coordinates of the layer's parent into coordinates of the page.
-fn parent_transform(scene: &Scene, id: NodeId, node: &Node) -> Option<Affine> {
-    let to_parent = node.transform.to_affine(node.size);
-    Some(scene.item(id)?.transform * to_parent.inverse())
 }
 
 /// Shift draws a square, and Alt draws from the center.

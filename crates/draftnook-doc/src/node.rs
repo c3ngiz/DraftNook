@@ -99,6 +99,9 @@ pub enum NodeKind {
     Frame {
         clip: bool,
     },
+    /// Holds layers together, but has no look of its own. Its `size` stays zero, see
+    /// `Document::measured`.
+    Group,
     Rectangle,
     /// Runs along the width of the layer, whose height is 0. Its direction is the rotation
     /// of the layer.
@@ -154,7 +157,7 @@ impl NodeKind {
     pub(crate) fn is_valid(&self) -> bool {
         match self {
             Self::Text(content) => content.is_valid(),
-            Self::Frame { .. } | Self::Rectangle | Self::Line { .. } => true,
+            Self::Frame { .. } | Self::Group | Self::Rectangle | Self::Line { .. } => true,
             Self::Polygon { points } => Self::POINTS.contains(points),
             Self::Star {
                 points,

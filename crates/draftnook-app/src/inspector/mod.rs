@@ -10,7 +10,7 @@ mod typography;
 
 use std::ops::RangeInclusive;
 
-use draftnook_doc::{Node, Prop};
+use draftnook_doc::{Node, NodeKind, Prop};
 use draftnook_editor::{Command, Edit, Editor, Layers};
 use draftnook_ui::tokens::space;
 use draftnook_ui::{Icon, Theme, fonts, icon_button, number_field};
@@ -46,9 +46,13 @@ pub fn show(ui: &mut Ui, theme: &Theme, editor: &Editor) -> Requests {
             let position = position::show(ui, theme, &layers);
             let appearance = appearance::show(ui, theme, &layers);
             let typography = typography::show(ui, theme, editor, &layers);
+            let edit = position.or(appearance).or(typography);
+            if !layers.all(|node| node.kind != NodeKind::Group) {
+                return edit;
+            }
             let fills = paints::fills(ui, theme, &layers, &colors);
             let strokes = paints::strokes(ui, theme, &layers, &colors);
-            position.or(appearance).or(typography).or(fills).or(strokes)
+            edit.or(fills).or(strokes)
         })
         .inner;
     Requests { edit, command }

@@ -6,6 +6,7 @@ mod command;
 mod edit;
 mod editor;
 mod gesture;
+mod group;
 mod pages;
 mod pick;
 mod resize;
