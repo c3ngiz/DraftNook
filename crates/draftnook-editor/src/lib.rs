@@ -10,6 +10,7 @@ mod collections;
 mod colors;
 mod command;
 mod constraints;
+mod deck;
 mod deletion;
 mod dev_mode;
 mod edit;

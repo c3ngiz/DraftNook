@@ -72,6 +72,7 @@ pub enum Command {
     DistributeVertically,
     TidyUp,
     AddPage,
+    AddSlide,
     DuplicatePage,
     RenamePage,
     DeletePage,
@@ -259,6 +260,7 @@ pub const COMMANDS: &[CommandInfo] = &[
     info(Command::TidyUp, "Tidy up", &["Ctrl+Alt+T"]),
     info(Command::FlipHorizontal, "Flip horizontally", &["Shift+H"]),
     info(Command::FlipVertical, "Flip vertically", &["Shift+V"]),
+    info(Command::AddSlide, "New slide", &["Ctrl+M"]),
     info(Command::AddPage, "Add page", &[]),
     info(Command::DuplicatePage, "Duplicate page", &[]),
     info(Command::RenamePage, "Rename page", &[]),
@@ -441,6 +443,7 @@ impl Editor {
             | Command::Paste
             | Command::PasteInPlace
             | Command::AddPage
+            | Command::AddSlide
             | Command::DuplicatePage
             | Command::RenamePage
             | Command::ZoomActual
@@ -671,6 +674,7 @@ impl Editor {
             Command::FlipHorizontal => self.commit(self.flip(true)),
             Command::FlipVertical => self.commit(self.flip(false)),
             Command::AddPage => self.add_page(),
+            Command::AddSlide => self.add_slide(),
             Command::DuplicatePage => self.duplicate_page(self.page),
             Command::DeletePage => self.delete_page(self.page),
             // Handled above.
