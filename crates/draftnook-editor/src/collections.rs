@@ -2,7 +2,8 @@
 //! `Op::SetCollections`.
 
 use draftnook_doc::{
-    Collection, CollectionId, Mode, ModeId, Op, Variable, VariableId, VariableKind, VariableValue,
+    Collection, CollectionId, Document, Mode, ModeId, Op, Variable, VariableId, VariableKind,
+    VariableValue,
 };
 
 use crate::Editor;
@@ -16,6 +17,16 @@ impl Editor {
             return vec![];
         }
         vec![Op::SetCollections(collections)]
+    }
+
+    /// Takes over the variables of a changed copy of this document.
+    pub fn take_collections(&mut self, copy: &Document) {
+        self.source.reserve_ids_of(copy);
+        let mut collections = copy.collections().to_vec();
+        for collection in &mut collections {
+            keep_groups_together(&mut collection.variables);
+        }
+        self.commit(vec![Op::SetCollections(collections)]);
     }
 
     fn change_collection(&mut self, id: CollectionId, change: impl FnOnce(&mut Collection)) {

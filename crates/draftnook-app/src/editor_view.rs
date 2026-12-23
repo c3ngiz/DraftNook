@@ -51,6 +51,7 @@ use crate::settings_dialog::SettingsDialog;
 use crate::simplify_dialog::SimplifyDialog;
 use crate::slide_list::{self, SlideList};
 use crate::slideshow::Slideshow;
+use crate::tokens_dialog::TokensDialog;
 use crate::updates_dialog::UpdatesDialog;
 use crate::variables_screen::VariablesScreen;
 use crate::{
@@ -88,13 +89,14 @@ const FRAME_PRESETS: [(&str, f64, f64); 3] = [
 ];
 
 /// Commands that make sense while something else is in the place of the canvas.
-const WITHOUT_CANVAS: [Command; 17] = [
+const WITHOUT_CANVAS: [Command; 18] = [
     Command::Present,
     Command::Palette,
     Command::Variables,
     Command::PublishLibrary,
     Command::Libraries,
     Command::ExportVariables,
+    Command::ImportVariables,
     Command::NewFile,
     Command::NewBoard,
     Command::NewDeck,
@@ -130,6 +132,7 @@ pub struct EditorApp {
     publish_dialog: Option<PublishDialog>,
     libraries_dialog: Option<LibrariesDialog>,
     updates_dialog: Option<UpdatesDialog>,
+    tokens_dialog: Option<TokensDialog>,
     importer: Importer,
     exporter: Exporter,
     saver: Saver,
@@ -217,6 +220,7 @@ impl EditorApp {
             publish_dialog: None,
             libraries_dialog: None,
             updates_dialog: None,
+            tokens_dialog: None,
             importer: Importer::new(),
             exporter: Exporter::default(),
             saver: Saver::new(ctx, Arc::clone(&fonts)),
@@ -319,6 +323,7 @@ impl EditorApp {
             | Command::Save
             | Command::SaveAs
             | Command::PlaceImage
+            | Command::ImportVariables
             | Command::PublishLibrary => {
                 self.file_command = Some(command);
             }

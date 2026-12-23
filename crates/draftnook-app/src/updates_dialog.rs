@@ -17,6 +17,8 @@ const LIST_HEIGHT: f32 = 380.0;
 /// The side of a picture, in points.
 const PICTURE: f32 = 140.0;
 
+const TITLES: [&str; 2] = ["Now", "New"];
+
 pub struct UpdatesDialog {
     entries: Vec<Entry>,
 }
@@ -36,7 +38,7 @@ enum Comparison {
 
 /// A value that is different now, with its name.
 #[derive(Debug, PartialEq)]
-struct Row {
+pub struct Row {
     name: String,
     values: [Shown; 2],
 }
@@ -143,11 +145,10 @@ impl Entry {
             false => format!("{name} → {new_name} ({kind})"),
         };
         checkbox(ui, theme, &label, &mut self.accepted);
-        let titles = ["Now", "New"];
         match &self.comparison {
             Comparison::Pictures(pictures) => {
                 ui.columns_const(|columns: &mut [Ui; 2]| {
-                    for ((ui, title), picture) in columns.iter_mut().zip(titles).zip(pictures) {
+                    for ((ui, title), picture) in columns.iter_mut().zip(TITLES).zip(pictures) {
                         ui.label(RichText::new(title).color(theme.text_muted));
                         let (rect, _) =
                             ui.allocate_exact_size(vec2(PICTURE, PICTURE), Sense::hover());
@@ -160,18 +161,19 @@ impl Entry {
                     }
                 });
             }
-            Comparison::Values(rows) => {
-                for row in rows {
-                    ui.label(RichText::new(&row.name).color(theme.text_muted));
-                    ui.columns_const(|columns: &mut [Ui; 2]| {
-                        for ((ui, title), shown) in columns.iter_mut().zip(titles).zip(&row.values)
-                        {
-                            shown.show(ui, theme, title);
-                        }
-                    });
-                }
-            }
+            Comparison::Values(rows) => show_rows(ui, theme, rows),
         }
+    }
+}
+
+pub fn show_rows(ui: &mut Ui, theme: &Theme, rows: &[Row]) {
+    for row in rows {
+        ui.label(RichText::new(&row.name).color(theme.text_muted));
+        ui.columns_const(|columns: &mut [Ui; 2]| {
+            for ((ui, title), shown) in columns.iter_mut().zip(TITLES).zip(&row.values) {
+                shown.show(ui, theme, title);
+            }
+        });
     }
 }
 
@@ -255,7 +257,7 @@ fn shown_style(document: &Document, style: &Style) -> Shown {
 }
 
 /// One row for each variable and mode that has another value or name now.
-fn changed_values(states: [(&Document, &Collection); 2]) -> Vec<Row> {
+pub fn changed_values(states: [(&Document, &Collection); 2]) -> Vec<Row> {
     let [(_, old), (_, new)] = states;
     let mut ids: Vec<VariableId> = new.variables.iter().map(|variable| variable.id).collect();
     let removed = old.variables.iter().map(|variable| variable.id);
