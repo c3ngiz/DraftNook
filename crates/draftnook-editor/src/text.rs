@@ -45,11 +45,14 @@ impl Editor {
         self.commit(ops.collect());
     }
 
-    /// All text layers of all pages.
+    /// All text layers of all pages. Those of components come before their copies in
+    /// instances, which follow them.
     fn texts(&self) -> impl Iterator<Item = (NodeId, &TextContent)> {
         let top = self.document.pages().iter().flat_map(|page| &page.children);
         let all = top.flat_map(|id| self.document.with_descendants(*id));
-        all.filter_map(|id| Some((id, self.text(id)?)))
+        let mut all: Vec<_> = all.collect();
+        all.sort_by_key(|id| self.document.is_inside_instance(*id));
+        all.into_iter().filter_map(|id| Some((id, self.text(id)?)))
     }
 
     /// Call this when more fonts were loaded. The document stays as it is.

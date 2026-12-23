@@ -595,6 +595,19 @@ mod tests {
     }
 
     #[test]
+    fn replaced_fonts_change_the_component() {
+        let (mut editor, _, label, [first, _]) = example();
+        let mut content = editor.text(label).unwrap().clone();
+        content.family = "Missing".to_owned();
+        set(&mut editor, label, Prop::Kind(NodeKind::Text(content)));
+        assert_eq!(editor.missing_fonts().len(), 1);
+        let fonts = [("Missing".to_owned(), "Inter".to_owned())];
+        editor.replace_fonts(&BTreeMap::from(fonts));
+        assert!(editor.missing_fonts().is_empty());
+        assert!(editor.changes(first).is_empty());
+    }
+
+    #[test]
     fn cutting_a_component_moves_it() {
         let (mut editor, button, label, [first, _]) = example();
         editor.select(button);

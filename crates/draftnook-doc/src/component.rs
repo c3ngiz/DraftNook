@@ -383,6 +383,64 @@ mod tests {
     }
 
     #[test]
+    fn no_sequence_of_changes_creates_a_loop() {
+        let mut document = Document::new();
+        let page = Parent::Page(document.add_page("Page 1"));
+        let frames = [(); 6].map(|()| frame(&mut document, page));
+        let mut layers = vec![];
+        // Not random, but different enough. Every run is the same.
+        let mut number = 1_u64;
+        let mut next = |count: usize| {
+            number = number
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1);
+            (number >> 33) as usize % count
+        };
+        let (mut done, mut refused) = (0, 0);
+        for _ in 0..500 {
+            let (outer, inner) = (frames[next(6)], frames[next(6)]);
+            let parent = Parent::Node(outer);
+            if layers.is_empty() || next(4) == 0 {
+                layers.extend(document.add_node(instance(parent, inner)));
+                continue;
+            }
+            let node = layers[next(layers.len())];
+            let index = 0;
+            let op = match next(4) {
+                0 => Op::Move {
+                    node,
+                    parent,
+                    index,
+                },
+                1 => Op::Move {
+                    node: inner,
+                    parent,
+                    index,
+                },
+                2 => Op::Move {
+                    node: inner,
+                    parent: page,
+                    index,
+                },
+                _ => Op::Set {
+                    node,
+                    prop: Prop::Swap(inner),
+                },
+            };
+            let before = document.clone();
+            match document.apply(op) {
+                Ok(_) => done += 1,
+                Err(_) => {
+                    assert_eq!(document, before);
+                    refused += 1;
+                }
+            }
+            assert_eq!(document.validate(), Ok(()));
+        }
+        assert!(done > 50 && refused > 50, "{done} {refused}");
+    }
+
+    #[test]
     fn removed_components_stay_while_something_needs_them() {
         let mut document = Document::new();
         let page = Parent::Page(document.add_page("Page 1"));
