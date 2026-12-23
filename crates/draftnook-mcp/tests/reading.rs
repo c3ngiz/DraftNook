@@ -3,6 +3,8 @@
 
 mod common;
 
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
 use common::with_server;
 use draftnook_doc::sample;
 use draftnook_editor::Editor;
@@ -57,5 +59,27 @@ fn layers_components_and_variables_are_found() {
             client.call("get_selection", json!({})).unwrap()["items"],
             json!([])
         );
+    });
+}
+
+#[test]
+fn screenshots_have_a_limited_size() {
+    with_server(example(), |client| {
+        let width = |arguments| {
+            let picture = client.call("get_screenshot", arguments)?;
+            assert_eq!(picture["mimeType"], "image/png");
+            let png = STANDARD.decode(picture["data"].as_str().unwrap()).unwrap();
+            // A PNG starts with its size, after 16 other bytes.
+            let bytes = png[16..20].try_into().unwrap();
+            Ok::<_, String>(u32::from_be_bytes(bytes))
+        };
+        let page = client.call("get_layers", json!({})).unwrap();
+        let screen = &page["children"][0]["id"];
+        assert_eq!(width(json!({ "id": screen })), Ok(390));
+        assert_eq!(width(json!({ "id": screen, "scale": 2 })), Ok(780));
+        let widest = width(json!({ "scale": 1e308 })).unwrap();
+        assert!((1900..=2000).contains(&widest), "{widest}");
+        assert!(width(json!({ "scale": -1 })).unwrap_err().contains("scale"));
+        assert!(width(json!({ "id": "4711" })).unwrap_err().contains("4711"));
     });
 }

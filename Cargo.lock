@@ -1088,9 +1088,12 @@ name = "draftnook-mcp"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "base64 0.22.1",
  "draftnook-doc",
  "draftnook-editor",
+ "draftnook-export",
  "draftnook-file",
+ "draftnook-scene",
  "getrandom",
  "rmcp",
  "serde",

@@ -7,6 +7,7 @@ mod ids;
 mod props;
 mod queue;
 mod read;
+mod screenshot;
 mod server;
 mod tools;
 
