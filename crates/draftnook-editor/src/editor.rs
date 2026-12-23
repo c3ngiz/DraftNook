@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use draftnook_doc::kurbo::{Rect, Size};
-use draftnook_doc::{Document, History, NodeId, Op, PageId, Parent, Prop};
+use draftnook_doc::{Document, History, Node, NodeId, Op, PageId, Parent, Prop};
 use draftnook_scene::{Scene, SceneItem};
 use draftnook_text::Fonts;
 
@@ -33,6 +33,7 @@ pub struct Editor {
     /// The layers that were copied last.
     pub(crate) copied: Vec<NodeId>,
     pub(crate) duplicated: Option<Duplicated>,
+    pub(crate) copied_look: Option<Node>,
     /// Unknown until the canvas was shown once.
     canvas_size: Option<Size>,
 }
@@ -63,6 +64,7 @@ impl Editor {
             typing: None,
             copied: vec![],
             duplicated: None,
+            copied_look: None,
             canvas_size: None,
         };
         editor.refresh();

@@ -17,6 +17,8 @@ pub enum Command {
     PasteInPlace,
     PasteOver,
     Duplicate,
+    CopyProperties,
+    PasteProperties,
     Delete,
     Rename,
     ToggleVisible,
@@ -63,6 +65,12 @@ pub const COMMANDS: &[CommandInfo] = &[
     ),
     info(Command::PasteOver, "Paste over selection", &[]),
     info(Command::Duplicate, "Duplicate", &["Ctrl+D"]),
+    info(Command::CopyProperties, "Copy properties", &["Ctrl+Alt+C"]),
+    info(
+        Command::PasteProperties,
+        "Paste properties",
+        &["Ctrl+Alt+V"],
+    ),
     info(Command::Delete, "Delete", &["Delete", "Backspace"]),
     info(Command::Rename, "Rename", &["Ctrl+R"]),
     info(Command::ToggleVisible, "Show or hide", &["Ctrl+Shift+H"]),
@@ -141,11 +149,13 @@ impl Editor {
                 let is_text = |node: &Node| matches!(node.kind, NodeKind::Text(_));
                 self.selected_nodes().any(is_text) || !self.selected_children().is_empty()
             }
+            Command::PasteProperties => self.copied_look.is_some() && !self.selection.is_empty(),
             Command::SelectParent => !self.selected_parents().is_empty(),
             Command::Cut
             | Command::Copy
             | Command::PasteOver
             | Command::Duplicate
+            | Command::CopyProperties
             | Command::Delete
             | Command::Rename
             | Command::ToggleVisible
@@ -178,6 +188,8 @@ impl Editor {
                 self.refresh();
             }
             Command::Duplicate => self.duplicate(),
+            Command::CopyProperties => self.copy_properties(),
+            Command::PasteProperties => self.paste_properties(),
             Command::Cut | Command::Delete => {
                 let ids = self.top_selection().into_iter();
                 self.commit(ids.map(|node| Op::Remove { node }).collect());

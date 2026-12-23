@@ -1,4 +1,4 @@
-use draftnook_doc::{Document, Node, NodeId, Op, Prop};
+use draftnook_doc::{Document, Node, NodeId, NodeKind, Op, Prop, TextContent};
 
 use crate::Editor;
 
@@ -50,6 +50,17 @@ impl<'a> Layers<'a> {
 }
 
 impl Editor {
+    /// Keeps the look of the first selected layer for `paste_properties`.
+    pub(crate) fn copy_properties(&mut self) {
+        self.copied_look = self.layers().first().cloned();
+    }
+
+    pub(crate) fn paste_properties(&mut self) {
+        if let Some(source) = &self.copied_look {
+            self.commit(self.layers().change(|node| look(source, node)));
+        }
+    }
+
     /// The document as it is visible now, including a change that is not finished.
     pub fn shown(&self) -> &Document {
         self.preview.as_ref().unwrap_or(&self.document)
@@ -92,11 +103,36 @@ impl Editor {
     }
 }
 
+/// The properties of `source` that suit another layer.
+fn look(source: &Node, target: &Node) -> Vec<Prop> {
+    let mut props = vec![
+        Prop::Strokes(source.strokes.clone()),
+        Prop::Opacity(source.opacity),
+    ];
+    let is_line = |node: &Node| matches!(node.kind, NodeKind::Line { .. });
+    if !is_line(source) && !is_line(target) {
+        props.push(Prop::Fills(source.fills.clone()));
+    }
+    if source.has_corners() && target.has_corners() {
+        props.push(Prop::CornerRadii(source.corner_radii));
+    }
+    if let (NodeKind::Text(from), NodeKind::Text(to)) = (&source.kind, &target.kind) {
+        let content = TextContent {
+            text: to.text.clone(),
+            sizing: to.sizing,
+            ..from.clone()
+        };
+        props.push(Prop::Kind(NodeKind::Text(content)));
+    }
+    props
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::Command;
-    use draftnook_doc::sample;
+    use draftnook_doc::kurbo::Rect;
+    use draftnook_doc::{Color, Fill, Parent, sample};
 
     fn names(editor: &Editor) -> Option<String> {
         editor.layers().common(|node| node.name.clone())
@@ -125,6 +161,41 @@ mod tests {
         assert_eq!(names(&editor), None);
         editor.toggle(ids[1]);
         assert_eq!(editor.selection(), [ids[0], ids[5]]);
+    }
+
+    #[test]
+    fn pasted_properties_suit_the_target() {
+        let mut document = Document::new();
+        let page = Parent::Page(document.add_page("Page 1"));
+        let rect = Rect::new(0.0, 0.0, 50.0, 50.0);
+        let mut source = Node::rectangle(page, "Rectangle", rect, Color::hex(0xFF0000));
+        source.corner_radii = [8.0; 4];
+        source.opacity = 0.5;
+        let mut text = |text: &str, size| {
+            let content = TextContent {
+                size,
+                ..TextContent::new(text)
+            };
+            let node = Node::new(page, "Text", rect, NodeKind::Text(content));
+            document.add_node(node).unwrap()
+        };
+        let (small, large) = (text("small", 10.0), text("large", 40.0));
+        let source = document.add_node(source).unwrap();
+        let mut editor = Editor::new(document);
+        editor.select(source);
+        editor.run(Command::CopyProperties);
+        editor.select(small);
+        editor.run(Command::PasteProperties);
+        let node = editor.document.node(small).unwrap();
+        assert_eq!(node.fills, [Fill::solid(Color::hex(0xFF0000))]);
+        assert_eq!((node.opacity, node.corner_radii), (0.5, [0.0; 4]));
+
+        editor.select(large);
+        editor.run(Command::CopyProperties);
+        editor.select(small);
+        editor.run(Command::PasteProperties);
+        let content = editor.text(small).unwrap();
+        assert_eq!((content.text.as_str(), content.size), ("small", 40.0));
     }
 
     #[test]

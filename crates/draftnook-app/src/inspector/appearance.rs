@@ -8,8 +8,7 @@ use super::Number;
 
 pub fn show(ui: &mut Ui, theme: &Theme, layers: &Layers) -> Option<Edit> {
     let (_, edit) = section(ui, theme, "Appearance", None, |ui| {
-        let has_corners =
-            layers.all(|node| matches!(node.kind, NodeKind::Frame { .. } | NodeKind::Rectangle));
+        let has_corners = layers.all(Node::has_corners);
         // Remembered for all layers, and only until the app is closed.
         let id = Id::unique("separate corners");
         let mut separate = ui.data(|data| data.get_temp(id).unwrap_or(false));
