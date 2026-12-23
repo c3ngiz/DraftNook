@@ -51,8 +51,14 @@ fn colors(ui: &mut Ui, theme: &Theme, layers: &Layers) -> Option<Edit> {
         return None;
     }
     let common = layers.common(|node| node.fills.first().and_then(Fill::color));
+    let is_section = layers.all(|node| node.kind == NodeKind::Section);
     section(ui, theme, "Color", None, |ui| {
-        let colors = NOTE_COLORS.map(|(name, color)| (name, paints::rgba(color)));
+        let colors = NOTE_COLORS.map(|(name, color)| {
+            let color = paints::rgba(color);
+            // Notes must stay visible in a section of the same color.
+            let light = color.map(|part| 1.0 - (1.0 - part) * 0.4);
+            (name, if is_section { light } else { color })
+        });
         let white = ("White", [1.0; 4]);
         let colors: Vec<_> = colors.into_iter().chain([white]).collect();
         let chosen = color_swatches(ui, theme, &colors, common.flatten().map(paints::rgba))?;

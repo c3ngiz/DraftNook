@@ -189,6 +189,7 @@ impl Editor {
 mod tests {
     use super::*;
     use crate::Modifiers;
+    use crate::gesture::tests::drag;
     use draftnook_doc::Document;
 
     #[test]
@@ -255,5 +256,31 @@ mod tests {
         assert_eq!(board.selection().len(), 1);
         board.double_click(Point::new(300.0, 300.0));
         assert!(board.is_typing());
+    }
+
+    #[test]
+    fn a_section_takes_its_notes_along() {
+        let mut board = board();
+        board.snaps_to_pixels = false;
+        board.run(Command::SectionTool);
+        drag(&mut board, (100.0, 100.0), (600.0, 500.0), Modifiers::NONE);
+        let section = board.selection()[0];
+        board.run(Command::StickyTool);
+        click(&mut board, (800.0, 300.0));
+        board.finish_typing();
+        let note = board.selection()[0];
+        let parent = |board: &Editor| board.document().node(note).unwrap().parent;
+        let center = |board: &Editor| board.scene().item(note).unwrap().bounds().center();
+
+        drag(&mut board, (800.0, 300.0), (300.0, 300.0), Modifiers::NONE);
+        assert_eq!(parent(&board), Parent::Node(section));
+        let before = center(&board);
+        board.pick_up(section, (110.0, 480.0).into(), Modifiers::NONE);
+        board.pointer_move((110.0, 580.0).into(), Modifiers::NONE);
+        board.pointer_up();
+        assert_eq!(center(&board), before + Vec2::new(0.0, 100.0));
+
+        drag(&mut board, (300.0, 400.0), (850.0, 200.0), Modifiers::NONE);
+        assert_eq!(parent(&board), Parent::Page(board.page()));
     }
 }
