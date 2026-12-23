@@ -6,12 +6,12 @@
 use draftnook_doc::kurbo::{Point, Size};
 use draftnook_doc::{
     Align, Alignment, AutoLayout, Direction, Document, Gap, Node, NodeId, NodeKind, Op, Parent,
-    Prop,
+    Prop, Sizing,
 };
 use draftnook_text::Fonts;
 use taffy::prelude::{
     AlignItems, AvailableSpace, Display, FlexDirection, JustifyContent, LengthPercentage,
-    TaffyTree, length,
+    TaffyTree, auto, length,
 };
 use taffy::{Baselines, Rect, Style, TaffyResult, compute_leaf_layout};
 
@@ -44,6 +44,15 @@ pub fn laid_out(document: &Document, fonts: &Fonts) -> Document {
 fn layout(node: &Node) -> Option<&AutoLayout> {
     let is_frame = matches!(node.kind, NodeKind::Frame { .. });
     node.layout.as_ref().filter(|_| is_frame)
+}
+
+/// What the layout decides about the size of a node.
+fn sizing(node: &Node) -> [Sizing; 2] {
+    let has_content = layout(node).is_some();
+    node.sizing.map(|sizing| match sizing {
+        Sizing::Hug if !has_content => Sizing::Fixed,
+        sizing => sizing,
+    })
 }
 
 /// Layouts directly inside of each other are calculated together, because their sizes
@@ -87,9 +96,25 @@ impl Tree<'_> {
         let mut ops = vec![];
         for (id, item) in &self.nodes {
             let place = self.taffy.layout(*item)?;
+            let new = Size::new(exact(place.size.width), exact(place.size.height));
+            let Some(node) = document.measured(*id) else {
+                continue;
+            };
+            let mut size = node.size;
+            let [horizontal, vertical] = sizing(&node);
+            if horizontal != Sizing::Fixed {
+                size.width = new.width;
+            }
+            if vertical != Sizing::Fixed {
+                size.height = new.height;
+            }
+            if size != node.size {
+                let prop = Prop::Size(size);
+                ops.push(Op::Set { node: *id, prop });
+            }
             if *id != root {
                 let origin = Point::new(exact(place.location.x), exact(place.location.y));
-                ops.extend(moved(document, *id, origin));
+                ops.extend(moved(document, *id, size, origin));
             }
         }
         Ok(ops)
@@ -107,6 +132,13 @@ impl Tree<'_> {
         };
         let item = if let Some(layout) = layout(&node) {
             arrange(&mut style, layout);
+            let [horizontal, vertical] = sizing(&node);
+            if horizontal == Sizing::Hug {
+                style.size.width = auto();
+            }
+            if vertical == Sizing::Hug {
+                style.size.height = auto();
+            }
             let mut children = vec![];
             for child in &node.children {
                 children.extend(self.add(document, *child)?);
@@ -178,11 +210,10 @@ fn outer_size(node: &Node) -> taffy::Size<taffy::Dimension> {
     }
 }
 
-/// Moves a layer so that the box around it starts at `origin`.
-fn moved(document: &Document, id: NodeId, origin: Point) -> Option<Op> {
-    let shown = document.measured(id)?;
-    let affine = shown.transform.to_affine(shown.size);
-    let bounds = affine.transform_rect_bbox(shown.size.to_rect());
+/// Moves a layer of this size so that the box around it starts at `origin`.
+fn moved(document: &Document, id: NodeId, size: Size, origin: Point) -> Option<Op> {
+    let affine = document.measured(id)?.transform.to_affine(size);
+    let bounds = affine.transform_rect_bbox(size.to_rect());
     // The box of a group has another transform than the group, but both move together.
     let mut transform = document.node(id)?.transform;
     let position = transform.position + (origin - bounds.origin());
@@ -299,6 +330,36 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_button_grows_with_its_label() {
+        let mut document = Document::new();
+        let page = Parent::Page(document.add_page("Page 1"));
+        // A hugging button in a hugging row, next to something that must move.
+        let row = frame(&mut document, page, Direction::Row);
+        let button = frame(&mut document, Parent::Node(row), Direction::Row);
+        let next = item(&mut document, row, 10.0, 10.0);
+        let label = item(&mut document, button, 40.0, 20.0);
+        for node in [row, button] {
+            let prop = Prop::Sizing([Sizing::Hug; 2]);
+            document.apply(Op::Set { node, prop }).unwrap();
+        }
+        for width in [40.0, 100.0] {
+            let prop = Prop::Size(Size::new(width, 20.0));
+            document.apply(Op::Set { node: label, prop }).unwrap();
+            let result = laid_out(&document, &Fonts::new());
+            let size = |id| result.node(id).unwrap().size;
+            assert_eq!(size(button), Size::new(width + 6.0, 24.0));
+            assert_eq!(size(row), Size::new(width + 30.0, 28.0));
+            assert_eq!(origin(&result, next), (width + 18.0, 1.0));
+        }
+        // Without content, only the padding is left.
+        for node in [button, next] {
+            document.apply(Op::Remove { node }).unwrap();
+        }
+        let result = laid_out(&document, &Fonts::new());
+        assert_eq!(result.node(row).unwrap().size, Size::new(6.0, 4.0));
     }
 
     #[test]

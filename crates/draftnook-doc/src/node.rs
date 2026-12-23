@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     AssetId, AutoLayout, Color, Effect, ExportSetting, Gradient, ImageMode, NodeId, Outline,
-    PageId, TextContent,
+    PageId, Sizing, TextContent,
 };
 
 /// One layer. Its ID is not stored here, because the document already files it there.
@@ -28,6 +28,10 @@ pub struct Node {
     /// Only frames use it.
     #[serde(default)]
     pub layout: Option<AutoLayout>,
+    /// In the horizontal and the vertical direction. Unless it is fixed, `size` is only
+    /// a rest from before.
+    #[serde(default)]
+    pub sizing: [Sizing; 2],
     /// The files that an export writes.
     #[serde(default)]
     pub exports: Vec<ExportSetting>,
@@ -108,6 +112,7 @@ impl Node {
             strokes: vec![],
             effects: vec![],
             layout: None,
+            sizing: [Sizing::Fixed; 2],
             exports: vec![],
             corner_radii: [0.0; 4],
             kind,

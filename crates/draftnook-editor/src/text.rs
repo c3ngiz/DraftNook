@@ -4,7 +4,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use draftnook_doc::kurbo::{Affine, Size};
 use draftnook_doc::{
-    Document, Node, NodeId, NodeKind, Op, OpError, Parent, Prop, TextAlign, TextContent, TextSizing,
+    Document, Node, NodeId, NodeKind, Op, OpError, Parent, Prop, Sizing, TextAlign, TextContent,
+    TextSizing,
 };
 use draftnook_text::Fonts;
 
@@ -88,7 +89,9 @@ impl Editor {
                 continue;
             };
             let old = self.document.node(id).filter(|_| resized.contains(&id));
-            for prop in fit(&self.fonts, old, node) {
+            let mut props = fit(&self.fonts, old, node);
+            props.extend(old.and_then(|old| fixed(old, node)));
+            for prop in props {
                 let op = Op::Set { node: id, prop };
                 document.apply(op.clone())?;
                 ops.push(op);
@@ -105,6 +108,20 @@ impl Editor {
             _ => None,
         }
     }
+}
+
+/// A layer that someone gave another size no longer follows its content or its frame in
+/// this direction.
+fn fixed(old: &Node, node: &Node) -> Option<Prop> {
+    let [mut horizontal, mut vertical] = node.sizing;
+    if old.size.width != node.size.width {
+        horizontal = Sizing::Fixed;
+    }
+    if old.size.height != node.size.height {
+        vertical = Sizing::Fixed;
+    }
+    let sizing = [horizontal, vertical];
+    (sizing != node.sizing).then_some(Prop::Sizing(sizing))
 }
 
 /// What must change so that the layer fits its text again. `old` is the layer before
@@ -155,8 +172,8 @@ fn fit(fonts: &Fonts, old: Option<&Node>, node: &Node) -> Vec<Prop> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use draftnook_doc::Parent;
     use draftnook_doc::kurbo::Rect;
+    use draftnook_doc::{AutoLayout, Direction, Parent};
 
     fn editor(content: TextContent) -> (Editor, NodeId) {
         let mut editor = Editor::new(Document::new());
@@ -209,6 +226,41 @@ mod tests {
             set(&mut editor, id, Prop::Size(fixed)),
             (fixed, TextSizing::Fixed)
         );
+    }
+
+    #[test]
+    fn a_button_follows_its_label_until_it_is_resized() {
+        let mut document = Document::new();
+        let page = Parent::Page(document.add_page("Page 1"));
+        let mut button = Node::frame(page, "Button", Rect::new(0.0, 0.0, 9.0, 9.0));
+        button.layout = Some(AutoLayout {
+            padding: [16.0; 4],
+            ..AutoLayout::new(Direction::Row)
+        });
+        button.sizing = [Sizing::Hug; 2];
+        let button = document.add_node(button).unwrap();
+        let kind = |text: &str| NodeKind::Text(TextContent::new(text));
+        let label = Node::new(Parent::Node(button), "Label", Rect::ZERO, kind("Save"));
+        let label = document.add_node(label).unwrap();
+        let mut editor = Editor::new(document);
+        let size = |editor: &Editor, id| editor.document().node(id).unwrap().size;
+        for text in ["Save", "Save as..."] {
+            set(&mut editor, label, Prop::Kind(kind(text)));
+            let expected = size(&editor, label) + Size::new(32.0, 32.0);
+            assert_eq!(size(&editor, button), expected);
+        }
+
+        let hugged = size(&editor, button);
+        let wide = Size::new(300.0, hugged.height);
+        editor.commit(vec![Op::Set {
+            node: button,
+            prop: Prop::Size(wide),
+        }]);
+        assert_eq!(size(&editor, button), wide);
+        let sizing = editor.document().node(button).unwrap().sizing;
+        assert_eq!(sizing, [Sizing::Fixed, Sizing::Hug]);
+        editor.run(crate::Command::Undo);
+        assert_eq!(size(&editor, button), hugged);
     }
 
     #[test]
