@@ -8,9 +8,10 @@ use crate::node::is_length;
 pub struct AutoLayout {
     pub direction: Direction,
     /// Between two children.
-    pub gap: f64,
+    pub gap: Gap,
     /// Between the border and the children: top, right, bottom, left.
     pub padding: [f64; 4],
+    pub align: Alignment,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -21,16 +22,51 @@ pub enum Direction {
     Column,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub enum Gap {
+    Fixed(f64),
+    /// The first and the last child touch the padding, and the rest is spread evenly.
+    Auto,
+}
+
+/// Where the children are if the frame is larger than they need.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct Alignment {
+    pub horizontal: Align,
+    pub vertical: Align,
+    /// In a row, the first lines of all texts stand on the same height. This replaces
+    /// the vertical alignment.
+    pub baseline: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum Align {
+    /// Left or top.
+    #[default]
+    Start,
+    Center,
+    End,
+}
+
 impl AutoLayout {
     pub const fn new(direction: Direction) -> Self {
         Self {
             direction,
-            gap: 0.0,
+            gap: Gap::Fixed(0.0),
             padding: [0.0; 4],
+            align: Alignment {
+                horizontal: Align::Start,
+                vertical: Align::Start,
+                baseline: false,
+            },
         }
     }
 
     pub(crate) fn is_valid(&self) -> bool {
-        is_length(self.gap) && self.padding.into_iter().all(is_length)
+        let gap = match self.gap {
+            Gap::Fixed(gap) => gap,
+            Gap::Auto => 0.0,
+        };
+        is_length(gap) && self.padding.into_iter().all(is_length)
     }
 }
