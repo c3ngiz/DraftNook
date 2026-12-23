@@ -1,7 +1,8 @@
 //! How frames arrange their content, and how layers get their size.
 
 use draftnook_doc::{
-    Align, AutoLayout, BindTarget, Direction, Gap, Limits, MAX_LENGTH, Node, NodeKind, Prop, Sizing,
+    Align, AutoLayout, BindTarget, Direction, Gap, Grid, Limits, MAX_LENGTH, MAX_TRACKS, Node,
+    NodeKind, Prop, Sizing, Track,
 };
 use draftnook_editor::{Command, Edit, Editor, Layers, sizing_of};
 use draftnook_ui::tokens::{height, space};
@@ -11,9 +12,10 @@ use draftnook_ui::{
 };
 use eframe::egui::{self, Id, Layout, Ui, vec2};
 
-use super::Number;
 use super::variables::bindable;
+use super::{Number, named_row};
 
+const COLUMNS: &str = "Columns";
 const ALIGNS: [Align; 3] = [Align::Start, Align::Center, Align::End];
 /// As high as two fields below each other.
 const PLACES_HEIGHT: f32 = 2.0 * height::CONTROL + space::S;
@@ -47,7 +49,8 @@ fn settings(ui: &mut Ui, theme: &Theme, layers: &Layers) -> Option<Edit> {
         |ui| gap(ui, theme, layers),
     );
     let padding = padding(ui, theme, layers, separate);
-    direction.or(align).or(gap).or(padding)
+    let tracks = tracks(ui, theme, layers);
+    direction.or(align).or(gap).or(padding).or(tracks)
 }
 
 fn directions(ui: &mut Ui, theme: &Theme, layers: &Layers, separate: &mut bool) -> Option<Edit> {
@@ -55,14 +58,33 @@ fn directions(ui: &mut Ui, theme: &Theme, layers: &Layers, separate: &mut bool) 
         ui.spacing_mut().item_spacing.x = space::XS;
         let mut edit = None;
         let direction = layers.common(|node| node.layout.as_ref().map(|layout| layout.direction));
+        let has_grid = all(layers, |layout| layout.grid.is_some());
         for (icon, name, new) in [
             (Icon::ArrowRight, "Row", Direction::Row),
             (Icon::ArrowDown, "Column", Direction::Column),
         ] {
-            let is_on = direction == Some(Some(new));
+            let is_on = direction == Some(Some(new)) && !has_grid;
             if icon_button(ui, theme, icon, name, None, is_on).clicked() && !is_on {
-                edit = Some(change(layers, |layout| layout.direction = new));
+                edit = Some(change(layers, |layout| {
+                    layout.direction = new;
+                    layout.grid = None;
+                }));
             }
+        }
+        if icon_button(ui, theme, Icon::LayoutGrid, "Grid", None, has_grid).clicked() && !has_grid {
+            edit = Some(change(layers, |layout| {
+                // The arrow keys and the mouse move layers along the rows.
+                layout.direction = Direction::Row;
+                let gap = match layout.gap {
+                    Gap::Fixed(gap) => gap,
+                    Gap::Auto => 0.0,
+                };
+                layout.gap = Gap::Fixed(gap);
+                layout.grid = Some(Grid {
+                    row_gap: gap,
+                    ..Grid::new()
+                });
+            }));
         }
         if is_row(layers) {
             let is_on = all(layers, |layout| layout.wrap.is_some());
@@ -107,6 +129,16 @@ fn places(ui: &mut Ui, theme: &Theme, layers: &Layers) -> Option<Edit> {
 }
 
 fn gap(ui: &mut Ui, theme: &Theme, layers: &Layers) -> Option<Edit> {
+    if all(layers, |layout| layout.grid.is_some()) {
+        let columns = fixed_gap(ui, theme, layers);
+        let get = |layout: &AutoLayout| layout.grid.as_ref().map_or(0.0, |grid| grid.row_gap);
+        let rows = number(ui, theme, layers, "Row gap", get, |layout, gap| {
+            if let Some(grid) = &mut layout.grid {
+                grid.row_gap = gap;
+            }
+        });
+        return columns.or(rows);
+    }
     let gap = main_gap(ui, theme, layers);
     if !all(layers, |layout| layout.wrap.is_some()) || !is_row(layers) {
         return gap;
@@ -119,7 +151,9 @@ fn gap(ui: &mut Ui, theme: &Theme, layers: &Layers) -> Option<Edit> {
 }
 
 fn is_row(layers: &Layers) -> bool {
-    all(layers, |layout| layout.direction == Direction::Row)
+    all(layers, |layout| {
+        layout.direction == Direction::Row && layout.grid.is_none()
+    })
 }
 
 fn main_gap(ui: &mut Ui, theme: &Theme, layers: &Layers) -> Option<Edit> {
@@ -137,21 +171,62 @@ fn main_gap(ui: &mut Ui, theme: &Theme, layers: &Layers) -> Option<Edit> {
                 ui.centered_and_justified(|ui| ui.weak("Auto gap"));
                 return None;
             }
-            let get = |layout: &AutoLayout| match layout.gap {
-                Gap::Fixed(gap) => gap,
-                Gap::Auto => 0.0,
-            };
-            bindable(ui, theme, layers, &[BindTarget::Gap], "Gap", |ui| {
-                number(ui, theme, layers, "Gap", get, |layout, gap| {
-                    layout.gap = Gap::Fixed(gap);
-                })
-            })
+            fixed_gap(ui, theme, layers)
         });
         field.inner
     };
     let size = vec2(ui.available_width(), height::CONTROL);
     ui.allocate_ui_with_layout(size, Layout::right_to_left(egui::Align::Min), content)
         .inner
+}
+
+fn fixed_gap(ui: &mut Ui, theme: &Theme, layers: &Layers) -> Option<Edit> {
+    let get = |layout: &AutoLayout| match layout.gap {
+        Gap::Fixed(gap) => gap,
+        Gap::Auto => 0.0,
+    };
+    bindable(ui, theme, layers, &[BindTarget::Gap], "Gap", |ui| {
+        number(ui, theme, layers, "Gap", get, |layout, gap| {
+            layout.gap = Gap::Fixed(gap);
+        })
+    })
+}
+
+/// The columns and rows in the words of CSS, such as `120 1fr auto`.
+fn tracks(ui: &mut Ui, theme: &Theme, layers: &Layers) -> Option<Edit> {
+    if !all(layers, |layout| layout.grid.is_some()) {
+        return None;
+    }
+    let field = |ui: &mut Ui, name, part: fn(&mut Grid) -> &mut Vec<Track>| {
+        let shown = layers.common(|node| {
+            let mut grid = node.layout.as_ref()?.grid.clone()?;
+            let tracks = part(&mut grid).iter().map(Track::to_string);
+            Some(tracks.collect::<Vec<_>>().join(" "))
+        });
+        let mut text = shown.map_or("Mixed".to_owned(), Option::unwrap_or_default);
+        let field = text_field(ui, theme, name, &mut text, None);
+        if field != FieldResult::Committed {
+            return None;
+        }
+        let tracks: Result<Vec<Track>, _> = text.split_whitespace().map(str::parse).collect();
+        // What cannot be read is forgotten, and the field shows the old one again.
+        let tracks = tracks.ok().filter(|tracks| tracks.len() <= MAX_TRACKS)?;
+        let is_columns = name == COLUMNS;
+        (!tracks.is_empty() || !is_columns).then(|| {
+            change(layers, |layout| {
+                if let Some(grid) = &mut layout.grid {
+                    *part(grid) = tracks.clone();
+                }
+            })
+        })
+    };
+    let columns = named_row(ui, COLUMNS, |ui| {
+        field(ui, COLUMNS, |grid| &mut grid.columns)
+    });
+    let rows = named_row(ui, "Rows", |ui| {
+        field(ui, "Automatic", |grid| &mut grid.rows)
+    });
+    columns.or(rows)
 }
 
 fn padding(ui: &mut Ui, theme: &Theme, layers: &Layers, separate: bool) -> Option<Edit> {

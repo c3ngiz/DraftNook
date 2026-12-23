@@ -7,14 +7,14 @@ use crate::text::fitted_node;
 use draftnook_doc::kurbo::{Point, Size};
 use draftnook_doc::{
     Align, Alignment, AutoLayout, Direction, Document, Gap, Limits, Node, NodeId, NodeKind, Op,
-    Prop, Sizing, TextContent, TextSizing,
+    Prop, Sizing, TextContent, TextSizing, Track,
 };
 use draftnook_text::Fonts;
 use taffy::prelude::{
     AlignContent, AlignItems, AlignSelf, AvailableSpace, Display, FlexDirection, FlexWrap,
-    JustifyContent, LengthPercentage, TaffyTree, auto, length,
+    JustifyContent, LengthPercentage, TaffyTree, auto, fr, length, minmax,
 };
-use taffy::{Baselines, Rect, Style, TaffyResult, compute_leaf_layout};
+use taffy::{Baselines, GridTemplateComponent, Rect, Style, TaffyResult, compute_leaf_layout};
 
 /// The same document with the content of all instances, and every layer has its real place.
 pub fn laid_out(source: &Document, fonts: &Fonts) -> Document {
@@ -134,6 +134,7 @@ fn sizing(document: &Document, node: &Node) -> [Sizing; 2] {
     let axis = |axis: usize| match node.sizing[axis] {
         Sizing::Fixed | Sizing::Hug if axis == 1 && has_lines => Sizing::Hug,
         Sizing::Hug if node.auto_layout().is_none() => Sizing::Fixed,
+        Sizing::Hug if has_fixed_track(node, axis) => Sizing::Hug,
         // With nothing but children that want to fill it, a frame would have no size.
         Sizing::Hug => {
             let mut children = arranged(document, node).peekable();
@@ -149,6 +150,13 @@ fn sizing(document: &Document, node: &Node) -> [Sizing; 2] {
         sizing => sizing,
     };
     [axis(0), axis(1)]
+}
+
+fn has_fixed_track(node: &Node, axis: usize) -> bool {
+    let grid = node.auto_layout().and_then(|layout| layout.grid.as_ref());
+    let tracks = grid.map(|grid| [&grid.columns, &grid.rows][axis]);
+    let mut tracks = tracks.into_iter().flatten();
+    tracks.any(|track| matches!(track, Track::Fixed(_)))
 }
 
 /// Layouts directly inside of each other are calculated together, because their sizes
@@ -297,12 +305,12 @@ fn size(document: &Document, node: &Node) -> Style {
         flex_shrink: 0.0,
         ..Style::default()
     };
-    let main_axis = document
-        .layout_around(node)
-        .map(|layout| match layout.direction {
-            Direction::Row => 0,
-            Direction::Column => 1,
-        });
+    let around = document.layout_around(node);
+    let is_in_grid = around.is_some_and(|layout| layout.grid.is_some());
+    let main_axis = around.map(|layout| match layout.direction {
+        Direction::Row => 0,
+        Direction::Column => 1,
+    });
     for (axis, sizing) in sizing(document, node).into_iter().enumerate() {
         if sizing == Sizing::Fixed {
             continue;
@@ -319,7 +327,9 @@ fn size(document: &Document, node: &Node) -> Style {
             style.min_size.height = min;
             style.max_size.height = max;
         }
-        if sizing == Sizing::Fill && main_axis == Some(axis) {
+        if sizing == Sizing::Fill && is_in_grid && axis == 0 {
+            style.justify_self = Some(AlignSelf::STRETCH);
+        } else if sizing == Sizing::Fill && !is_in_grid && main_axis == Some(axis) {
             // Starts with nothing, so that all of them get the same.
             style.flex_grow = 1.0;
             style.flex_basis = length(0.0);
@@ -342,6 +352,32 @@ fn arrange(style: &mut Style, layout: &AutoLayout) {
         vertical,
         baseline,
     } = layout.align;
+    style.padding = Rect {
+        left,
+        right,
+        top,
+        bottom,
+    };
+    if let Some(grid) = &layout.grid {
+        let align = |align| match align {
+            Align::Start => AlignItems::START,
+            Align::Center => AlignItems::CENTER,
+            Align::End => AlignItems::END,
+        };
+        style.display = Display::Grid;
+        style.justify_items = align(horizontal);
+        style.align_items = align(vertical);
+        // Hugging rows would become larger otherwise.
+        style.align_content = AlignContent::START;
+        style.justify_content = JustifyContent::START;
+        style.grid_template_columns = grid.columns.iter().map(|track| to_track(*track)).collect();
+        style.grid_template_rows = grid.rows.iter().map(|track| to_track(*track)).collect();
+        style.gap = taffy::Size {
+            width: gap,
+            height: to_length(grid.row_gap),
+        };
+        return;
+    }
     let (direction, main, cross) = match layout.direction {
         Direction::Row => (FlexDirection::Row, horizontal, vertical),
         Direction::Column => (FlexDirection::Column, vertical, horizontal),
@@ -374,12 +410,15 @@ fn arrange(style: &mut Style, layout: &AutoLayout) {
             Align::End => AlignContent::END,
         };
     }
-    style.padding = Rect {
-        left,
-        right,
-        top,
-        bottom,
-    };
+}
+
+fn to_track(track: Track) -> GridTemplateComponent<String> {
+    match track {
+        Track::Fixed(size) => length(size as f32),
+        // Without the 0, a large child would make its column larger than the others.
+        Track::Flexible(share) => minmax(length(0.0), fr(share as f32)),
+        Track::Hug => auto(),
+    }
 }
 
 /// A turned layer needs the space of the box around it.
@@ -423,7 +462,7 @@ fn exact(value: f32) -> f64 {
 mod tests {
     use super::*;
     use draftnook_doc::kurbo::Rect;
-    use draftnook_doc::{Color, Parent};
+    use draftnook_doc::{Color, Grid, Parent};
 
     fn frame(document: &mut Document, parent: Parent, direction: Direction) -> NodeId {
         let rect = Rect::new(5.0, 6.0, 205.0, 106.0);
@@ -448,6 +487,10 @@ mod tests {
         let rect = Fonts::new().layout(&content, Size::ZERO).size.to_rect();
         let node = Node::new(Parent::Node(parent), "Text", rect, NodeKind::Text(content));
         document.add_node(node).unwrap()
+    }
+
+    fn set(document: &mut Document, node: NodeId, prop: Prop) {
+        document.apply(Op::Set { node, prop }).unwrap();
     }
 
     fn origin(document: &Document, id: NodeId) -> (f64, f64) {
@@ -611,6 +654,52 @@ mod tests {
             panic!("no text");
         };
         assert_eq!(content.sizing, TextSizing::AutoHeight);
+    }
+
+    #[test]
+    fn a_grid_shares_the_space_between_its_columns() {
+        let mut document = Document::new();
+        let page = Parent::Page(document.add_page("Page 1"));
+        let grid = frame(&mut document, page, Direction::Row);
+        let mut layout = document.node(grid).unwrap().layout.clone().unwrap();
+        // 200 - 2 - 4 of padding - 2 * 8 of gaps - 58 = 120 are left for the shares.
+        layout.grid = Some(Grid {
+            columns: vec![
+                Track::Fixed(58.0),
+                Track::Flexible(1.0),
+                Track::Flexible(2.0),
+            ],
+            rows: vec![Track::Hug],
+            row_gap: 5.0,
+        });
+        set(&mut document, grid, Prop::Layout(Some(layout.clone())));
+        let a = item(&mut document, grid, 10.0, 20.0);
+        let wide = item(&mut document, grid, 90.0, 30.0);
+        let filling = item(&mut document, grid, 10.0, 10.0);
+        let below = item(&mut document, grid, 10.0, 10.0);
+        set(&mut document, filling, Prop::Sizing([Sizing::Fill; 2]));
+        let result = laid_out(&document, &Fonts::new());
+        assert_eq!(origin(&result, a), (4.0, 1.0));
+        // Its column is only 40 wide.
+        assert_eq!(origin(&result, wide), (70.0, 1.0));
+        assert_eq!(origin(&result, filling), (118.0, 1.0));
+        assert_eq!(result.node(filling).unwrap().size, Size::new(80.0, 30.0));
+        // The grid has created another row.
+        assert_eq!(origin(&result, below), (4.0, 36.0));
+
+        layout.align.horizontal = Align::End;
+        layout.grid = Some(Grid {
+            columns: vec![Track::Hug, Track::Fixed(100.0)],
+            rows: vec![Track::Fixed(50.0), Track::Fixed(40.0)],
+            row_gap: 5.0,
+        });
+        set(&mut document, grid, Prop::Layout(Some(layout)));
+        set(&mut document, grid, Prop::Sizing([Sizing::Hug; 2]));
+        let result = laid_out(&document, &Fonts::new());
+        // 4 + 10 + 8 + 100 + 2 and 1 + 50 + 5 + 40 + 3
+        assert_eq!(result.node(grid).unwrap().size, Size::new(124.0, 99.0));
+        assert_eq!(origin(&result, wide), (32.0, 1.0));
+        assert_eq!(origin(&result, below), (112.0, 56.0));
     }
 
     #[test]
