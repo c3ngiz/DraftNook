@@ -46,7 +46,8 @@ pub fn show(ui: &mut Ui, theme: &Theme, editor: &Editor) -> Requests {
             ..Requests::default()
         };
     };
-    let mut command = header(ui, theme, &layers, first).or(align(ui, theme, editor));
+    let icon = layer_tree::icon(editor.document(), editor.selection()[0]);
+    let mut command = header(ui, theme, &layers, first, icon).or(align(ui, theme, editor));
     let mut look = paints::Look {
         theme,
         editor,
@@ -93,7 +94,13 @@ pub fn show(ui: &mut Ui, theme: &Theme, editor: &Editor) -> Requests {
     }
 }
 
-fn header(ui: &mut Ui, theme: &Theme, layers: &Layers, first: &Node) -> Option<Command> {
+fn header(
+    ui: &mut Ui,
+    theme: &Theme,
+    layers: &Layers,
+    first: &Node,
+    icon: Icon,
+) -> Option<Command> {
     let name = match layers.count() {
         1 => first.name.clone(),
         count => format!("{count} layers"),
@@ -112,7 +119,7 @@ fn header(ui: &mut Ui, theme: &Theme, layers: &Layers, first: &Node) -> Option<C
     ];
     let mut clicked = None;
     ui.horizontal(|ui| {
-        ui.label(fonts::icon(layer_tree::icon(first), fonts::size::ICON).color(theme.text_muted));
+        ui.label(fonts::icon(icon, fonts::size::ICON).color(theme.text_muted));
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             ui.spacing_mut().item_spacing.x = space::XS;
             for (command, icon) in buttons {

@@ -18,9 +18,13 @@ const DEFAULT_GAP: f64 = 8.0;
 impl Editor {
     /// Frames start to arrange their content. Everything else gets a new frame around it.
     pub(crate) fn add_auto_layout(&mut self) {
-        let is_plain =
-            |node: &Node| matches!(node.kind, NodeKind::Frame { .. }) && node.layout.is_none();
-        let is_wrapped = !self.selected_nodes().all(is_plain);
+        let is_plain = |id: &NodeId| {
+            let node = self.document.node(*id);
+            let is_plain =
+                |node: &Node| matches!(node.kind, NodeKind::Frame { .. }) && node.layout.is_none();
+            node.is_some_and(is_plain) && self.document.instance(*id).is_none()
+        };
+        let is_wrapped = !self.selection.iter().all(is_plain);
         if is_wrapped {
             self.wrap_selection(NodeKind::Frame { clip: false });
         }

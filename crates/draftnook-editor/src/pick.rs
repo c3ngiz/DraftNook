@@ -24,7 +24,9 @@ pub(crate) fn pick(
         PickMode::DoubleClick => selected.map_or(0, |index| last.min(index + 1)),
         PickMode::Click => {
             let top = document.node(path[0])?;
-            let is_frame = matches!(top.kind, NodeKind::Frame { .. });
+            // An instance is one thing, not a screen with layers.
+            let is_frame =
+                matches!(top.kind, NodeKind::Frame { .. }) && document.instance(path[0]).is_none();
             if is_frame && last == 0 && !top.children.is_empty() && selected.is_none() {
                 // The background of a screen. Its name above it selects the screen.
                 return None;

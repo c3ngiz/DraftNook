@@ -116,7 +116,7 @@ impl Editor {
 fn is_container(document: &Document, id: NodeId) -> bool {
     let is_container = |node: &Node| {
         let kind = matches!(node.kind, NodeKind::Group | NodeKind::Frame { .. });
-        kind && !node.children.is_empty()
+        kind && !node.children.is_empty() && document.instance(id).is_none()
     };
     document.node(id).is_some_and(is_container)
 }

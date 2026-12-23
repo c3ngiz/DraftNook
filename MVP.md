@@ -252,8 +252,8 @@ Primitive tokens name raw values. Semantic tokens name a purpose and point to a 
 | `accent.hover` | `#FFBD66` | The accent while the pointer is over it |
 | `text.on-accent` | `#1B1A18` | Text on the accent |
 | `canvas.background` | `#E4E2DD` | Default page background |
-| `canvas.selection` | `#B45309` | Selection, handles, size label |
-| `canvas.component` | `#7C3AED` | Components and instances |
+| `canvas.selection` | `#AD4F08` | Selection, handles, size label |
+| `canvas.component` | `#6D28D9` | Components and instances |
 | `canvas.guide` | `#BE185D` | Smart guides, gaps and distances |
 | `status.danger` / `status.success` | `#F47C6C` / `#6CC08B` | Messages, always with text or an icon |
 

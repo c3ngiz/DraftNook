@@ -13,6 +13,12 @@ const HANDLE_SIZE: f32 = 8.0;
 
 /// `pointer` is where the pointer is while it is over the canvas.
 pub fn show(ui: &Ui, theme: &Theme, editor: &Editor, pointer: Option<Point>) {
+    let mut theme = theme.clone();
+    let mut selected_ids = editor.selection().iter();
+    if selected_ids.all(|id| editor.is_component(*id)) {
+        theme.canvas_selection = theme.canvas_component;
+    }
+    let theme = &theme;
     if let Some(area) = editor.marquee() {
         let corners = [(area.x0, area.y0), (area.x1, area.y1)];
         let [min, max] = corners.map(|corner| position(ui, editor, corner.into()));
