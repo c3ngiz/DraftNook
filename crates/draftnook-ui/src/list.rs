@@ -74,6 +74,15 @@ pub(crate) fn draw_text(ui: &Ui, area: Rect, text: &str, color: Color32) {
         .text(area.left_center(), Align2::LEFT_CENTER, text, font, color);
 }
 
+/// The width that `row` needs in a popup to show all of this text.
+pub(crate) fn text_width(ui: &Ui, text: &str) -> f32 {
+    let font = fonts::regular(fonts::size::BODY);
+    let text = ui
+        .painter()
+        .layout_no_wrap(text.to_owned(), font, Color32::WHITE);
+    text.size().x + fonts::size::ICON + space::XS + 4.0 * space::S
+}
+
 pub(crate) fn draw_icon(ui: &Ui, area: Rect, icon: Icon, color: Color32) {
     ui.painter().text(
         area.right_center(),

@@ -3,14 +3,14 @@
 use draftnook_doc::kurbo::Size;
 use draftnook_doc::{
     Color, Document, Fill, Gradient, GradientKind, GradientStop, ImageMode, MAX_LENGTH, Node, Op,
-    Page, PageProp, Paint, Prop, Stroke,
+    Page, PageProp, Paint, Prop, Stroke, StrokePosition,
 };
 use draftnook_editor::{Edit, Editor, Layers, NEW_FILL, NEW_STROKE, StopPlace};
 use draftnook_ui::tokens::{height, space};
 use draftnook_ui::{
     ColorEdit, ColorStop, FieldResult, Icon, Rgba, Theme, arrow_keys, color_button, color_choice,
-    dropdown, fonts, gradient_bar, icon_button, number_field, paint_button, parse_hex, section,
-    text_field, to_hex,
+    dropdown, fonts, gradient_bar, icon_button, number_field, paint_button, pair, parse_hex,
+    section, text_field, to_hex,
 };
 use eframe::egui::{
     self, Align, CursorIcon, Id, Layout, Response, RichText, Sense, Ui, WidgetInfo, vec2,
@@ -67,8 +67,13 @@ pub fn strokes(ui: &mut Ui, look: &mut Look, layers: &Layers) -> Option<Edit> {
                     done,
                 )
             });
-            width = width.take().or(stroke_width(ui, theme, layers, index));
-            edit
+            let (new_width, position) = pair(
+                ui,
+                |ui| stroke_width(ui, theme, layers, index),
+                |ui| stroke_position(ui, theme, stroke),
+            );
+            width = width.take().or(new_width);
+            edit.or(position)
         },
     );
     let Some((change, done)) = result else {
@@ -79,6 +84,23 @@ pub fn strokes(ui: &mut Ui, look: &mut Look, layers: &Layers) -> Option<Edit> {
         vec![Prop::Strokes(change.clone().apply(old, NEW_STROKE))]
     });
     Some(Edit { ops, done })
+}
+
+fn stroke_position(ui: &mut Ui, theme: &Theme, stroke: &Stroke) -> Option<(Stroke, bool)> {
+    let options = [
+        (StrokePosition::Inside, "Inside"),
+        (StrokePosition::Center, "Center"),
+        (StrokePosition::Outside, "Outside"),
+    ];
+    let mut chosen = Some(stroke.position);
+    dropdown(ui, theme, "Position", &mut chosen, &options).then(|| {
+        let position = chosen.unwrap_or(stroke.position);
+        let stroke = Stroke {
+            position,
+            ..stroke.clone()
+        };
+        (stroke, true)
+    })
 }
 
 fn stroke_width(ui: &mut Ui, theme: &Theme, layers: &Layers, index: usize) -> Option<Edit> {

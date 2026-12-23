@@ -266,6 +266,18 @@ pub struct Stroke {
     pub cap: LineCap,
     #[serde(default)]
     pub join: LineJoin,
+    #[serde(default)]
+    pub position: StrokePosition,
+}
+
+/// Where a stroke lies on a closed shape. Lines and other open shapes have no inside,
+/// so their strokes are always in the center.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum StrokePosition {
+    Inside,
+    #[default]
+    Center,
+    Outside,
 }
 
 /// How an open line ends.
@@ -290,12 +302,20 @@ pub enum LineJoin {
 }
 
 impl Stroke {
+    /// Lies inside of the shape, so adding it does not make a layer larger.
+    pub const fn border(color: Color, width: f64) -> Self {
+        let mut stroke = Self::solid(color, width);
+        stroke.position = StrokePosition::Inside;
+        stroke
+    }
+
     pub const fn solid(color: Color, width: f64) -> Self {
         Self {
             fill: Fill::solid(color),
             width,
             cap: LineCap::Butt,
             join: LineJoin::Miter,
+            position: StrokePosition::Center,
         }
     }
 

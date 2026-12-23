@@ -12,7 +12,7 @@ use draftnook_doc::kurbo::{Affine, BezPath, Point, Rect, Size};
 use draftnook_doc::{
     Asset, AssetId, Color, Document, Fill, FillRule, Gradient, GradientKind, GradientStop,
     ImageFormat, ImageMode, LineCap, LineEnd, LineJoin, Node, NodeKind, Outline, Paint, Parent,
-    Stroke, TextAlign, TextCase, TextContent, TextList, TextSizing, VerticalAlign,
+    Stroke, StrokePosition, TextAlign, TextCase, TextContent, TextList, TextSizing, VerticalAlign,
 };
 use draftnook_render::{Pixmap, render};
 use draftnook_text::Fonts;
@@ -537,4 +537,61 @@ fn angular_and_diamond_gradients() {
         document.add_node(node).unwrap();
     }
     compare("angular_and_diamond_gradients", &document, Affine::IDENTITY);
+}
+
+#[test]
+fn stroke_positions() {
+    let mut document = Document::new();
+    let page = Parent::Page(document.add_page("Page 1"));
+    let positions = [
+        StrokePosition::Inside,
+        StrokePosition::Center,
+        StrokePosition::Outside,
+    ];
+    let kinds = [
+        NodeKind::Rectangle,
+        NodeKind::FULL_ELLIPSE,
+        NodeKind::Star {
+            points: 5,
+            inner_ratio: 0.5,
+        },
+    ];
+    for (row, kind) in kinds.into_iter().enumerate() {
+        for (column, position) in positions.into_iter().enumerate() {
+            let origin = Point::new(12.0 + 38.0 * column as f64, 7.0 + 28.0 * row as f64);
+            let rect = Rect::from_origin_size(origin, (22.0, 18.0));
+            let mut node = Node::shape(page, "Shape", rect, Color::hex(0xF2A33A), kind.clone());
+            node.corner_radii = [0.0, 6.0, 0.0, 6.0];
+            // The first one is exactly one pixel wide, without soft edges.
+            let width = if row + column == 0 { 1.0 } else { 3.0 };
+            node.strokes = vec![Stroke {
+                position,
+                ..Stroke::solid(Color::hex(0x7C3AED).with_alpha(0.7), width)
+            }];
+            document.add_node(node).unwrap();
+        }
+    }
+    compare("stroke_positions", &document, Affine::IDENTITY);
+}
+
+#[test]
+fn a_border_of_one_pixel_is_exactly_one_pixel_wide() {
+    let mut document = Document::new();
+    let page = document.add_page("Page 1");
+    let rect = Rect::new(2.0, 2.0, 8.0, 8.0);
+    let mut node = Node::rectangle(Parent::Page(page), "Card", rect, Color::hex(0xFFFFFF));
+    node.strokes = vec![Stroke {
+        position: StrokePosition::Inside,
+        ..Stroke::solid(Color::hex(0), 1.0)
+    }];
+    document.add_node(node).unwrap();
+    let scene = draftnook_scene::build(&document, page, &Fonts::new());
+    let pixmap = draftnook_render::render(&scene, Affine::IDENTITY, 10, 10).unwrap();
+    let row = (0..10).map(|x| pixmap.pixel(x, 5).unwrap());
+    let row = row.map(|pixel| (pixel.red(), pixel.alpha()));
+    let (none, black, white) = ((0, 0), (0, 255), (255, 255));
+    let expected = [
+        none, none, black, white, white, white, white, black, none, none,
+    ];
+    assert_eq!(row.collect::<Vec<_>>(), expected);
 }
