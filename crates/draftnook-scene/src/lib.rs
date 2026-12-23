@@ -232,9 +232,14 @@ fn add(scene: &mut Scene, document: &Document, fonts: &Fonts, nodes: &[NodeId], 
         let Some(node) = document.node(*id).filter(|node| node.visible) else {
             continue;
         };
+        let inside = parent * node.transform.to_affine(node.size);
+        let is_group = node.kind == NodeKind::Group;
+        let Some(node) = document.measured(*id) else {
+            continue;
+        };
         let transform = parent * node.transform.to_affine(node.size);
         let index = scene.items.len();
-        let path = path(node);
+        let path = path(&node);
         let width = widest(&node.strokes);
         // Sharp corners of a stroke reach up to twice its width beyond the outline.
         let text = match &node.kind {
@@ -262,13 +267,16 @@ fn add(scene: &mut Scene, document: &Document, fonts: &Fonts, nodes: &[NodeId], 
             end: 0,
             extent,
         });
-        add(scene, document, fonts, &node.children, transform);
+        add(scene, document, fonts, &node.children, inside);
 
         // Only now it is known how many items lie inside, and how far they reach.
         scene.items[index].end = scene.items.len();
         if !clip {
             let content = scene.children(index).map(|(_, child)| child.extent);
-            scene.items[index].extent = content.fold(extent, |all, child| all.union(child));
+            // A group itself paints nothing.
+            let own = (!is_group).then_some(extent).into_iter();
+            let all = own.chain(content).reduce(|all, child| all.union(child));
+            scene.items[index].extent = all.unwrap_or(extent);
         }
     }
 }
@@ -292,6 +300,8 @@ fn path(node: &Node) -> BezPath {
             inner_ratio,
         } => star(node.size, *points, Some(*inner_ratio)),
         NodeKind::Line { start, end } => line(node, *start, *end),
+        // Clicks between the layers of a group do not hit it.
+        NodeKind::Group => BezPath::new(),
         NodeKind::Text(_) => rect.to_path(TOLERANCE),
         NodeKind::Frame { .. } | NodeKind::Rectangle if node.corner_radii == [0.0; 4] => {
             rect.to_path(TOLERANCE)

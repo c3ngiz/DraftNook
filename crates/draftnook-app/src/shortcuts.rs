@@ -84,6 +84,10 @@ pub fn nudge(ui: &Ui) -> Vec2 {
         return Vec2::ZERO;
     }
     ui.input(|input| {
+        // Together with Ctrl, the arrow keys are shortcuts.
+        if input.modifiers.command {
+            return Vec2::ZERO;
+        }
         let times = |key| f64::from(input.num_presses(key) as u32);
         let direction = Vec2::new(
             times(Key::ArrowRight) - times(Key::ArrowLeft),

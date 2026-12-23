@@ -284,8 +284,8 @@ fn drop_place(document: &Document, rows: &[Row], y: f32) -> Option<DropPlace> {
         index: node.children.len(),
         marker,
     };
-    let is_frame = matches!(node.kind, NodeKind::Frame { .. });
-    if is_frame && (0.25..0.75).contains(&part) {
+    let has_middle = matches!(node.kind, NodeKind::Frame { .. } | NodeKind::Group);
+    if has_middle && (0.25..0.75).contains(&part) {
         return Some(into(Marker::Into { row: index }));
     }
     let below = part >= 0.5;
@@ -311,6 +311,7 @@ fn drop_place(document: &Document, rows: &[Row], y: f32) -> Option<DropPlace> {
 pub fn icon(kind: &NodeKind) -> Icon {
     match kind {
         NodeKind::Frame { .. } => Icon::Frame,
+        NodeKind::Group => Icon::Group,
         NodeKind::Rectangle => Icon::Square,
         NodeKind::Ellipse { .. } => Icon::Circle,
         NodeKind::Line { .. } => Icon::Minus,

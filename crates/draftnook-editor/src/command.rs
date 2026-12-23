@@ -1,5 +1,6 @@
 use draftnook_doc::{Node, NodeId, NodeKind, Op, Parent};
 
+use crate::arrange::Order;
 use crate::{Editor, Tool};
 
 /// Everything that can be started with a shortcut or from a menu.
@@ -20,6 +21,13 @@ pub enum Command {
     CopyProperties,
     PasteProperties,
     Delete,
+    Group,
+    WrapInFrame,
+    Ungroup,
+    BringToFront,
+    BringForward,
+    SendBackward,
+    SendToBack,
     Rename,
     ToggleVisible,
     ToggleLocked,
@@ -72,6 +80,30 @@ pub const COMMANDS: &[CommandInfo] = &[
         &["Ctrl+Alt+V"],
     ),
     info(Command::Delete, "Delete", &["Delete", "Backspace"]),
+    info(Command::Group, "Group", &["Ctrl+G"]),
+    info(Command::WrapInFrame, "Wrap in frame", &["Ctrl+Alt+G"]),
+    info(Command::Ungroup, "Ungroup", &["Ctrl+Shift+G"]),
+    // On many keyboards, the brackets need AltGr. So the arrows come first.
+    info(
+        Command::BringToFront,
+        "Bring to front",
+        &["Ctrl+Shift+Up", "]"],
+    ),
+    info(
+        Command::BringForward,
+        "Bring forward",
+        &["Ctrl+Alt+Up", "Ctrl+]"],
+    ),
+    info(
+        Command::SendBackward,
+        "Send backward",
+        &["Ctrl+Alt+Down", "Ctrl+["],
+    ),
+    info(
+        Command::SendToBack,
+        "Send to back",
+        &["Ctrl+Shift+Down", "["],
+    ),
     info(Command::Rename, "Rename", &["Ctrl+R"]),
     info(Command::ToggleVisible, "Show or hide", &["Ctrl+Shift+H"]),
     info(Command::ToggleLocked, "Lock or unlock", &["Ctrl+Shift+L"]),
@@ -150,6 +182,7 @@ impl Editor {
                 self.selected_nodes().any(is_text) || !self.selected_children().is_empty()
             }
             Command::PasteProperties => self.copied_look.is_some() && !self.selection.is_empty(),
+            Command::Ungroup => self.can_ungroup(),
             Command::SelectParent => !self.selected_parents().is_empty(),
             Command::Cut
             | Command::Copy
@@ -157,6 +190,12 @@ impl Editor {
             | Command::Duplicate
             | Command::CopyProperties
             | Command::Delete
+            | Command::Group
+            | Command::WrapInFrame
+            | Command::BringToFront
+            | Command::BringForward
+            | Command::SendBackward
+            | Command::SendToBack
             | Command::Rename
             | Command::ToggleVisible
             | Command::ToggleLocked
@@ -194,6 +233,13 @@ impl Editor {
                 let ids = self.top_selection().into_iter();
                 self.commit(ids.map(|node| Op::Remove { node }).collect());
             }
+            Command::Group => self.wrap_selection(NodeKind::Group),
+            Command::WrapInFrame => self.wrap_selection(NodeKind::Frame { clip: false }),
+            Command::Ungroup => self.ungroup(),
+            Command::BringToFront => self.reorder(Order::Front),
+            Command::BringForward => self.reorder(Order::Forward),
+            Command::SendBackward => self.reorder(Order::Backward),
+            Command::SendToBack => self.reorder(Order::Back),
             // The app handles files, the clipboard and picks colors. For a new name, it opens a text
             // field and then calls `Editor::rename`.
             Command::NewFile

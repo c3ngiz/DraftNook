@@ -159,7 +159,7 @@ impl Editor {
 
     fn paste_distance(&self, layers: &[Copied], parent: Parent, place: PastePlace) -> Vec2 {
         let bounds = layers.iter().filter_map(|layer| {
-            let root = layer.subtree.nodes.get(&layer.subtree.root)?;
+            let root = layer.subtree.measured()?;
             let place = root.transform.to_affine(root.size);
             Some(place.transform_rect_bbox(root.size.to_rect()))
         });

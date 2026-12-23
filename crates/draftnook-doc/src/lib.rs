@@ -2,6 +2,7 @@
 
 mod color;
 mod document;
+mod group;
 mod history;
 mod node;
 mod op;
