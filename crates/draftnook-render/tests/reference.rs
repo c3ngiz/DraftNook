@@ -10,8 +10,8 @@ use std::path::Path;
 
 use draftnook_doc::kurbo::{Affine, BezPath, Point, Rect, Size};
 use draftnook_doc::{
-    Asset, AssetId, BlendMode, BooleanOperation, Color, Dashes, Document, Effect, EffectKind, Fill,
-    FillRule, Gradient, GradientKind, GradientStop, ImageFormat, ImageMode, LineCap, LineEnd,
+    Asset, AssetId, BlendMode, Blur, BooleanOperation, Color, Dashes, Document, Effect, EffectKind,
+    Fill, FillRule, Gradient, GradientKind, GradientStop, ImageFormat, ImageMode, LineCap, LineEnd,
     LineJoin, MaskMode, Node, NodeKind, Op, Outline, Paint, Parent, Prop, Shadow, Stroke,
     StrokePosition, TextAlign, TextCase, TextContent, TextList, TextSizing, VerticalAlign,
     home_screens,
@@ -140,6 +140,35 @@ fn layers_see_the_colors_behind_their_frame() {
         assert_eq!(color(1.0, None, clip), [0, 0, 0]);
         assert_eq!(color(1.0, Some(BlendMode::Normal), clip), [0, 255, 0]);
     }
+}
+
+#[test]
+fn blurs() {
+    let mut document = Document::new();
+    let page = Parent::Page(document.add_page("Page 1"));
+    let mut add = |parent, rect, color, effect: Option<EffectKind>| {
+        let mut node = Node::frame(parent, "Layer", rect);
+        node.fills = vec![Fill::solid(color)];
+        node.corner_radii = [6.0; 4];
+        node.effects = effect.into_iter().map(Effect::new).collect();
+        Parent::Node(document.add_node(node).unwrap())
+    };
+    for column in 0..6 {
+        let x = f64::from(column) * 20.0;
+        let color = Color::hex(if column % 2 == 0 { 0x7C3AED } else { 0xF2A33A });
+        add(page, Rect::new(x, 0.0, x + 20.0, 60.0), color, None);
+    }
+    let white = Color::hex(0xFFFFFF);
+    let ink = Color::hex(0);
+    let glass = EffectKind::BackgroundBlur(Blur { blur: 12.0 });
+    let card = Rect::new(10.0, 10.0, 80.0, 50.0);
+    // What is inside of the glass stays sharp.
+    let card = add(page, card, white.with_alpha(0.3), Some(glass));
+    add(card, Rect::new(10.0, 10.0, 40.0, 14.0), ink, None);
+    let soft = EffectKind::LayerBlur(Blur { blur: 5.0 });
+    let soft = add(page, Rect::new(90.0, 20.0, 112.0, 80.0), white, Some(soft));
+    add(soft, Rect::new(5.0, 5.0, 17.0, 55.0), ink, None);
+    compare("blurs", &document, Affine::IDENTITY);
 }
 
 #[test]

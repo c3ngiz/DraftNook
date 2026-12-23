@@ -36,7 +36,7 @@ pub fn draw_blurred(
     };
     let to_area = Affine::scale(1.0 / step) * Affine::translate(-area.origin().to_vec2());
     draw(&mut picture, to_area * view);
-    blur_picture(&mut picture, deviation / step);
+    blur_picture(&mut picture, deviation / step, Outside::Empty);
     if let Some(picture) = enlarged(picture, step) {
         let (x, y) = (area.x0 as i32, area.y0 as i32);
         let (paint, transform) = (PixmapPaint::default(), Transform::identity());
@@ -44,8 +44,21 @@ pub fn draw_blurred(
     }
 }
 
-pub fn blur_picture(picture: &mut Pixmap, deviation: f64) {
+/// What lies beside a picture.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Outside {
+    Empty,
+    /// More of the same, but it is not known.
+    Unknown,
+}
+
+fn blur_picture(picture: &mut Pixmap, deviation: f64, outside: Outside) {
     let width = picture.width() as usize;
+    // How much of the result comes from inside of the picture.
+    let mut known = vec![1.0; picture.pixels().len()];
+    if outside == Outside::Unknown {
+        blur(&mut known, width, deviation);
+    }
     // The colors are multiplied by their alpha. So a transparent pixel, which is black in
     // memory, does not make its neighbors darker.
     for channel in 0..4 {
@@ -53,10 +66,57 @@ pub fn blur_picture(picture: &mut Pixmap, deviation: f64) {
         let mut values: Vec<f32> = values.map(|value| f32::from(*value)).collect();
         blur(&mut values, width, deviation);
         let pixels = picture.data_mut().iter_mut().skip(channel).step_by(4);
-        for (to, from) in pixels.zip(values) {
-            *to = from.round() as u8;
+        for ((to, from), known) in pixels.zip(values).zip(&known) {
+            *to = (from / known).round() as u8;
         }
     }
+}
+
+/// This part of the picture, blurry, and where it belongs. `step` makes it faster.
+pub fn blurred_part(
+    pixmap: &Pixmap,
+    area: Rect,
+    deviation: f64,
+    step: f64,
+) -> Option<(Pixmap, i32, i32)> {
+    let reach = 3.0 * deviation + 2.0 * step;
+    let area = area
+        .inflate(reach, reach)
+        .intersect(visible(pixmap))
+        .expand();
+    let (left, top) = (area.x0 as usize, area.y0 as usize);
+    let (right, bottom) = (area.x1 as usize, area.y1 as usize);
+    let side = step as usize;
+    let small = |length: usize| length.div_ceil(side) as u32;
+    let mut picture = Pixmap::new(small(right - left), small(bottom - top))?;
+    let columns = picture.width() as usize;
+    let pixels = pixmap.pixels();
+    for (index, to) in picture
+        .data_mut()
+        .as_chunks_mut::<4>()
+        .0
+        .iter_mut()
+        .enumerate()
+    {
+        let (x, y) = (left + index % columns * side, top + index / columns * side);
+        let mut sums = [0; 4];
+        let mut count = 0;
+        for y in y..(y + side).min(bottom) {
+            let row = y * pixmap.width() as usize;
+            for pixel in &pixels[row + x..row + (x + side).min(right)] {
+                let channels = [pixel.red(), pixel.green(), pixel.blue(), pixel.alpha()];
+                for (sum, channel) in sums.iter_mut().zip(channels) {
+                    *sum += u32::from(channel);
+                }
+                count += 1;
+            }
+        }
+        for (to, sum) in to.iter_mut().zip(sums) {
+            *to = ((sum + count / 2) / count) as u8;
+        }
+    }
+    blur_picture(&mut picture, deviation / step, Outside::Unknown);
+    Some((enlarged(picture, step)?, left as i32, top as i32))
 }
 
 /// Every pixel becomes `step` pixels wide and high, with soft steps between them.
@@ -189,6 +249,27 @@ mod tests {
             let expected = 20.0 * 20.0 * 255.0;
             assert!((sum / expected - 1.0).abs() < 0.03, "{deviation}: {sum}");
         }
+    }
+
+    #[test]
+    fn fewer_pixels_look_the_same() {
+        // A quarter in another color, which touches two edges of the picture.
+        let mut pixmap = Pixmap::new(120, 90).unwrap();
+        pixmap.fill(tiny_skia::Color::from_rgba8(250, 200, 0, 255));
+        let mut paint = tiny_skia::Paint::default();
+        paint.set_color_rgba8(20, 0, 160, 255);
+        let rect = tiny_skia::Rect::from_ltrb(0.0, 0.0, 61.0, 47.0).unwrap();
+        pixmap.fill_rect(rect, &paint, Transform::identity(), None);
+        let area = Rect::new(20.0, 20.0, 100.0, 70.0);
+        let blurred = |step| blurred_part(&pixmap, area, 9.0, step).unwrap().0;
+        let (exact, fast) = (blurred(1.0), blurred(2.0));
+        assert_eq!((fast.width(), fast.height()), (120, 90));
+        let pairs = exact.data().iter().zip(fast.data());
+        let difference = pairs.map(|(a, b)| a.abs_diff(*b)).max().unwrap();
+        assert!(difference <= 5, "{difference}");
+        // The edges do not fade out.
+        assert!(exact.pixels().iter().all(|pixel| pixel.alpha() == 255));
+        assert_eq!(exact.pixel(0, 0).unwrap().red(), 20);
     }
 
     #[test]
