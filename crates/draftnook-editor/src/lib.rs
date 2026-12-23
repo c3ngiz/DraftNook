@@ -41,7 +41,7 @@ mod view;
 
 pub use auto_layout::sizing_of;
 pub use clipboard::PastePlace;
-pub use collections::group_of;
+pub use collections::{group_of, keep_groups_together};
 pub use colors::UsedColor;
 pub use command::{COMMANDS, Command, CommandInfo};
 pub use deletion::{Deletion, Uses};

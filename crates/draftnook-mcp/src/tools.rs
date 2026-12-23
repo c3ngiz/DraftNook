@@ -8,6 +8,9 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::queue::Queue;
+use crate::system::{
+    self, BindVariable, CreateComponent, CreateInstance, SetVariables, SetVariant,
+};
 use crate::write::{self, NewLayer, Update};
 use crate::{read, screenshot};
 
@@ -187,6 +190,58 @@ impl Tools {
         let answer = self
             .queue
             .ask(move |design| write::delete(design, &old.ids));
+        result(answer.await)
+    }
+
+    #[tool(description = "Turns a frame into a component, so that instances can show it.")]
+    async fn create_component(
+        &self,
+        Parameters(new): Parameters<CreateComponent>,
+    ) -> CallToolResult {
+        let answer = self
+            .queue
+            .ask(move |design| system::create_component(design, &new));
+        result(answer.await)
+    }
+
+    #[tool(
+        description = "Adds an instance, which follows its component. Then use \
+        update_layers for the layers inside of it, for example to change a label."
+    )]
+    async fn create_instance(&self, Parameters(new): Parameters<CreateInstance>) -> CallToolResult {
+        let answer = self
+            .queue
+            .ask(move |design| system::create_instance(design, &new));
+        result(answer.await)
+    }
+
+    #[tool(description = "Lets an instance show another variant of its component.")]
+    async fn set_variant(&self, Parameters(new): Parameters<SetVariant>) -> CallToolResult {
+        let answer = self
+            .queue
+            .ask(move |design| system::set_variant(design, &new));
+        result(answer.await)
+    }
+
+    #[tool(
+        description = "Creates and changes variables of one collection, as one undo step. \
+        A variable with a name that exists is changed. Missing collections are created."
+    )]
+    async fn set_variables(&self, Parameters(new): Parameters<SetVariables>) -> CallToolResult {
+        let answer = self
+            .queue
+            .ask(move |design| system::set_variables(design, &new));
+        result(answer.await)
+    }
+
+    #[tool(
+        description = "Lets a property of a layer follow a variable. For colors, use the \
+        ID of the variable as fill or stroke in update_layers instead."
+    )]
+    async fn bind_variable(&self, Parameters(new): Parameters<BindVariable>) -> CallToolResult {
+        let answer = self
+            .queue
+            .ask(move |design| system::bind_variable(design, &new));
         result(answer.await)
     }
 
