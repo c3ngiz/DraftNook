@@ -6,7 +6,8 @@ use draftnook_editor::{Editor, Motion, TextCursor};
 use draftnook_ui::Theme;
 use eframe::egui::output::IMEOutput;
 use eframe::egui::{
-    Event, EventFilter, IMEPurpose, Id, ImeEvent, Key, Modifiers, Rect, Shape, Stroke, Ui,
+    Event, EventFilter, IMEPurpose, Id, ImeEvent, Key, Modifiers, Rect, Sense, Shape, Stroke, Ui,
+    Vec2,
 };
 
 use crate::overlay;
@@ -42,8 +43,14 @@ pub fn read(ui: &Ui, editor: &mut Editor) {
     if is_elsewhere {
         return;
     }
+    // egui takes the focus away from everything that is not a widget of this frame.
+    let nowhere = Rect::from_min_size(ui.max_rect().min, Vec2::ZERO);
+    ui.interact(nowhere, id(), Sense::focusable_noninteractive());
     ui.memory_mut(|memory| {
-        memory.request_focus(id());
+        // Asking again would remove the filter for the next frame.
+        if !memory.has_focus(id()) {
+            memory.request_focus(id());
+        }
         // Without this, egui would use these keys to go to the next control.
         let filter = EventFilter {
             tab: true,
