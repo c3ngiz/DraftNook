@@ -8,9 +8,9 @@ use draftnook_doc::{Fill, GradientStop, LineJoin, Paint, Shadow};
 use draftnook_scene::{Scene, SceneItem, ShapeKind};
 use tiny_skia::{ColorU8, FillRule, Mask, MaskType, Pixmap, PixmapPaint, Transform};
 
-use crate::blur::{blur, enlarged, step};
+use crate::blur::{blur, enlarged, reach, step};
 use crate::cache::Cache;
-use crate::{cap, draw_content, fill_rule, outline, visible};
+use crate::{cap, draw_content, fill_rule, outline, visible, zoom};
 
 /// The finished shadows, by a hash of everything they are made of. That includes the
 /// mask before the blur, so nobody has to know when a shadow changes.
@@ -176,7 +176,7 @@ fn shape(item: &SceneItem, distance: f64, view: Affine, width: u32, height: u32)
     let path = outline(item.painted(), to_pixels)?;
     mask.fill_path(&path, fill_rule(item), true, transform);
     let line = tiny_skia::Stroke {
-        width: (2.0 * distance.abs() * view.determinant().abs().sqrt()) as f32,
+        width: (2.0 * distance.abs() * zoom(view)) as f32,
         line_join: tiny_skia::LineJoin::Round,
         line_cap: match item.strokes.first() {
             Some(stroke) if item.kind == ShapeKind::Open => cap(stroke.cap),
@@ -208,10 +208,10 @@ fn blurred(
     view: Affine,
     draw: impl FnOnce(Affine, u32, u32) -> Option<Mask>,
 ) -> Option<(Arc<Pixmap>, i32, i32)> {
-    let deviation = shadow.deviation() * view.determinant().abs().sqrt();
+    let deviation = shadow.deviation() * zoom(view);
     let step = step(deviation);
     // Some more pixels, so that the edge is really empty.
-    let reach = 3.0 * deviation + 2.0 * step;
+    let reach = reach(deviation);
     let extent = view.transform_rect_bbox(extent).inflate(reach, reach);
     let visible = visible(pixmap);
     if !extent.overlaps(visible) {

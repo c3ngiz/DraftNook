@@ -1,8 +1,9 @@
+//! Colors that change from place to place.
+
 use draftnook_doc::kurbo::{self, Affine, Rect, Size};
 use draftnook_doc::{Gradient, GradientKind};
 use tiny_skia::{
     GradientStop, LinearGradient, Paint, Pixmap, Point, RadialGradient, SpreadMode, SweepGradient,
-    Transform,
 };
 
 /// `to_pixels` leads from the layer to the picture.
@@ -18,8 +19,7 @@ pub fn paint(
     });
     let stops = Vec::from_iter(stops);
     let transform = to_pixels * gradient.to_layer(layer);
-    let [a, b, c, d, e, f] = transform.as_coeffs().map(|value| value as f32);
-    let transform = Transform::from_row(a, b, c, d, e, f);
+    let transform = crate::to_transform(transform);
     let (start, spread) = (Point::zero(), SpreadMode::Pad);
     let shader = match gradient.kind {
         GradientKind::Linear => {

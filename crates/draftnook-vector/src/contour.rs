@@ -134,7 +134,7 @@ pub fn path(contours: &[Contour]) -> BezPath {
     path
 }
 
-fn is_line(from: &Anchor, to: &Anchor) -> bool {
+pub(crate) fn is_line(from: &Anchor, to: &Anchor) -> bool {
     from.after == Vec2::ZERO && to.before == Vec2::ZERO
 }
 

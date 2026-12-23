@@ -37,11 +37,10 @@ pub fn draw_blurred(
     };
     let to_area = Affine::scale(1.0 / step) * Affine::translate(-area.origin().to_vec2());
     draw(&mut picture, to_area * view);
-    let result = if line.is_some() {
-        let offset = Affine::translate(-area.origin().to_vec2());
-        let line = line.map(|line| offset * line);
+    let result = if let Some(line) = line {
+        let line = Affine::translate(-area.origin().to_vec2()) * line;
         let all = visible(&picture);
-        blurred_part(&picture, all, deviation, line, Outside::Empty)
+        blurred_part(&picture, all, deviation, Some(line), Outside::Empty)
     } else {
         blur_picture(&mut picture, deviation / step, Outside::Empty);
         enlarged(picture, step)

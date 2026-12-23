@@ -153,7 +153,7 @@ fn draw_layer(pixmap: &mut Pixmap, scene: &Scene, index: usize, item: &SceneItem
             return draw_item(layer, scene, index, item, view);
         };
         let extent = view.transform_rect_bbox(item.extent);
-        let deviation = blur.deviation() * view.determinant().abs().sqrt();
+        let deviation = blur.deviation() * zoom(view);
         let strength = (deviation, behind::blur_line(item, &blur, view));
         draw_blurred(layer, extent, strength, view, |picture, view| {
             draw_item(picture, scene, index, item, view);
@@ -161,12 +161,29 @@ fn draw_layer(pixmap: &mut Pixmap, scene: &Scene, index: usize, item: &SceneItem
     });
 }
 
+/// Where this path is, in a mask as large as `picture`.
+fn mask_of(picture: &Pixmap, path: &Path, rule: FillRule, transform: Transform) -> Option<Mask> {
+    let mut mask = Mask::new(picture.width(), picture.height())?;
+    mask.fill_path(path, rule, true, transform);
+    Some(mask)
+}
+
+/// How many pixels one unit takes.
+fn zoom(transform: Affine) -> f64 {
+    transform.determinant().abs().sqrt()
+}
+
+fn to_transform(transform: Affine) -> Transform {
+    let [a, b, c, d, e, f] = transform.as_coeffs().map(|value| value as f32);
+    Transform::from_row(a, b, c, d, e, f)
+}
+
 fn visible(pixmap: &Pixmap) -> Rect {
     Rect::new(0.0, 0.0, pixmap.width().into(), pixmap.height().into())
 }
 
 fn draw_item(pixmap: &mut Pixmap, scene: &Scene, index: usize, item: &SceneItem, view: Affine) {
-    for effect in item.effects.iter().filter(|effect| effect.visible) {
+    for effect in item.visible_effects() {
         if let EffectKind::DropShadow(shadow) = &effect.kind {
             shadow::drop_shadow(pixmap, scene, index, shadow, view);
         }
@@ -209,9 +226,7 @@ fn draw_content(pixmap: &mut Pixmap, scene: &Scene, index: usize, item: &SceneIt
             // Cuts away what is outside of the frame.
             let to_layer = (layer_view * view.inverse()).translation();
             let to_layer = Transform::from_translate(to_layer.x as f32, to_layer.y as f32);
-            let mut mask = Mask::new(layer.width(), layer.height())?;
-            mask.fill_path(&path, FillRule::Winding, true, to_layer);
-            Some(mask)
+            mask_of(layer, &path, FillRule::Winding, to_layer)
         });
     }
 }
@@ -236,17 +251,16 @@ fn draw_paint(pixmap: &mut Pixmap, scene: &Scene, item: &SceneItem, path: &Path,
             }
         });
     }
-    for effect in item.effects.iter().filter(|effect| effect.visible) {
+    for effect in item.visible_effects() {
         match &effect.kind {
             EffectKind::InnerShadow(shadow) => shadow::inner_shadow(pixmap, item, shadow, view),
             EffectKind::Noise(noise) => {
                 draw_apart(pixmap, extent, Merge::ON_TOP, view, |layer, view| {
                     let to_pixels = view * item.transform;
                     grain::noise(layer, noise, to_pixels);
-                    let path = outline(item.painted(), to_pixels);
-                    let mask = Mask::new(layer.width(), layer.height());
-                    if let (Some(path), Some(mut mask)) = (path, mask) {
-                        mask.fill_path(&path, rule, true, transform);
+                    if let Some(path) = outline(item.painted(), to_pixels)
+                        && let Some(mask) = mask_of(layer, &path, rule, transform)
+                    {
                         layer.apply_mask(&mask);
                     }
                 });
@@ -266,10 +280,9 @@ fn draw_paint(pixmap: &mut Pixmap, scene: &Scene, item: &SceneItem, path: &Path,
             if is_whole {
                 return;
             }
-            let path = outline(item.painted(), view * item.transform);
-            let mask = Mask::new(layer.width(), layer.height());
-            if let (Some(path), Some(mut mask)) = (path, mask) {
-                mask.fill_path(&path, rule, true, transform);
+            if let Some(path) = outline(item.painted(), view * item.transform)
+                && let Some(mut mask) = mask_of(layer, &path, rule, transform)
+            {
                 if shape.part == StrokePart::Outside {
                     mask.invert();
                 }
@@ -297,10 +310,9 @@ fn draw_fill(
             return;
         };
         // The picture is smaller than the layer. Only where both are is something drawn.
-        let area = outline(&area.to_path(0.1), view * item.transform);
-        let mask = Mask::new(pixmap.width(), pixmap.height());
-        if let (Some(area), Some(mut mask)) = (area, mask) {
-            mask.fill_path(path, rule, true, transform);
+        if let Some(area) = outline(&area.to_path(0.1), view * item.transform)
+            && let Some(mask) = mask_of(pixmap, path, rule, transform)
+        {
             pixmap.fill_path(&area, paint, FillRule::Winding, transform, Some(&mask));
         }
     });
@@ -325,7 +337,7 @@ fn draw_stroke(
         });
         return;
     }
-    let scale = view.determinant().abs().sqrt();
+    let scale = zoom(view);
     let width = shape.width * scale;
     // Nobody can see dashes this small, but there would be millions of them.
     let dashes = stroke
@@ -367,7 +379,8 @@ fn fill_rule(item: &SceneItem) -> FillRule {
 fn covers(area: Rect, item: &SceneItem) -> bool {
     let shape = item.painted().bounding_box();
     // Rounding errors are not worth a mask.
-    area.inflate(1e-6, 1e-6).union(shape) == area.inflate(1e-6, 1e-6)
+    let area = area.inflate(1e-6, 1e-6);
+    area.union(shape) == area
 }
 
 /// Clipping costs time, and usually nothing sticks out of the frame, or its edges are
@@ -472,9 +485,9 @@ fn with_paint(
             spacing,
             scale,
         } => {
-            let zoom = to_pixels.determinant().abs().sqrt() * scale;
+            let size = zoom(to_pixels) * scale;
             let source = scene.patterns.get(source);
-            let tile = source.and_then(|source| pattern::tile(source, *spacing, zoom));
+            let tile = source.and_then(|source| pattern::tile(source, *spacing, size));
             if let Some((tile, to_source)) = tile {
                 let transform = to_pixels * Affine::scale(*scale) * to_source;
                 let spread = SpreadMode::Repeat;
@@ -493,8 +506,8 @@ fn with_paint(
     if area.is_zero_area() || fill.opacity <= 0.0 {
         return;
     }
-    let zoom = to_pixels.determinant().abs().sqrt();
-    let scale = f64::max(area.width() / size.width, area.height() / size.height) * zoom;
+    let scale = f64::max(area.width() / size.width, area.height() / size.height);
+    let scale = scale * zoom(to_pixels);
     let Some(picture) = image::picture(asset, info, scale) else {
         return;
     };
@@ -520,14 +533,13 @@ fn picture_paint(
     opacity: f64,
     transform: Affine,
 ) -> tiny_skia::Paint<'_> {
-    let [a, b, c, d, e, f] = transform.as_coeffs().map(|value| value as f32);
     tiny_skia::Paint {
         shader: Pattern::new(
             picture.as_ref(),
             spread,
             FilterQuality::Bilinear,
             opacity as f32,
-            Transform::from_row(a, b, c, d, e, f),
+            to_transform(transform),
         ),
         ..Default::default()
     }

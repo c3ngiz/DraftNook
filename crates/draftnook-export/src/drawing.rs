@@ -308,7 +308,7 @@ impl Drawer<'_> {
 
     fn shadows(&mut self, index: usize, item: &SceneItem) -> Vec<Part> {
         let mut parts = vec![];
-        for effect in item.effects.iter().filter(|effect| effect.visible) {
+        for effect in item.visible_effects() {
             let EffectKind::DropShadow(shadow) = &effect.kind else {
                 continue;
             };
@@ -460,7 +460,7 @@ impl Drawer<'_> {
 
     /// Inner shadows and noise.
     fn inner_effects(&mut self, item: &SceneItem, parts: &mut Vec<Part>) {
-        for effect in item.effects.iter().filter(|effect| effect.visible) {
+        for effect in item.visible_effects() {
             self.notes.insert(match effect.kind {
                 EffectKind::InnerShadow(_) => "inner shadows are pictures",
                 EffectKind::Noise(_) => "noise is a picture",
