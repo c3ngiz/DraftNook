@@ -55,6 +55,16 @@ impl Editor {
             .collect();
         let ids: Vec<_> = nodes.iter().map(|(id, _)| *id).collect();
         let (properties, merging) = self.merged_properties(&ids);
+        let all = ids
+            .iter()
+            .filter_map(|id| self.source.node(*id)?.component.as_ref());
+        let described = all
+            .into_iter()
+            .find(|component| !component.description.is_empty());
+        let component = Component {
+            properties,
+            ..described.cloned().unwrap_or_default()
+        };
         let names: Vec<_> = nodes.iter().map(|(_, name)| name.as_str()).collect();
         let (name, variants) = combined_names(&names);
         self.wrap_selection(NodeKind::Frame { clip: false });
@@ -68,7 +78,7 @@ impl Editor {
         transform.position -= Vec2::new(MARGIN, MARGIN);
         let props = [
             Prop::Name(name),
-            Prop::ComponentSet(Some(Component { properties })),
+            Prop::ComponentSet(Some(component)),
             Prop::Transform(transform),
             Prop::Size(frame.size + Size::new(2.0 * MARGIN, 2.0 * MARGIN)),
             Prop::Fills(vec![]),

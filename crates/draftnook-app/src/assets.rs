@@ -70,7 +70,8 @@ impl Assets {
         previews: &mut Previews,
         id: NodeId,
     ) -> Option<Request> {
-        let name = editor.document().component_name(id)?;
+        let document = editor.document();
+        let name = document.component_name(id)?;
         let size = vec2(ui.available_width(), SIDE + space::XS);
         let (rect, response) = ui.allocate_exact_size(size, Sense::click_and_drag());
         response.widget_info(|| WidgetInfo::labeled(Role::Button, true, name));
@@ -85,15 +86,38 @@ impl Assets {
         let area = Rect::from_min_size(corner, vec2(SIDE, SIDE));
         previews.draw(ui, theme, editor, id, area);
         let label = Rect::from_min_max(pos2(area.right() + space::S, rect.top()), rect.max);
-        ui.painter()
-            .with_clip_rect(label.intersect(ui.clip_rect()))
-            .text(
-                label.left_center(),
+        let painter = ui.painter().with_clip_rect(label.intersect(ui.clip_rect()));
+        let write = |place: Pos2, text: &str, size: f32, color: Color32| {
+            painter.text(
+                place,
                 Align2::LEFT_CENTER,
-                short_name(name),
-                fonts::regular(fonts::size::BODY),
-                theme.text_primary,
+                text,
+                fonts::regular(size),
+                color,
             );
+        };
+        let owner = document.node(document.property_owner(id))?;
+        let description = &owner.as_component()?.description;
+        let middle = label.left_center();
+        let distance = vec2(0.0, space::S);
+        let place = match description.is_empty() {
+            true => middle,
+            false => {
+                write(
+                    middle + distance,
+                    description,
+                    fonts::size::LABEL,
+                    theme.text_muted,
+                );
+                middle - distance
+            }
+        };
+        write(
+            place,
+            short_name(name),
+            fonts::size::BODY,
+            theme.text_primary,
+        );
         if response.drag_started() {
             self.dragged = Some(id);
         }

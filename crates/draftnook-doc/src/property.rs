@@ -9,7 +9,7 @@ use std::mem;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Document, Instance, Node, NodeId, NodeKind, Override, Parent, Prop};
+use crate::{Component, Document, Instance, Node, NodeId, NodeKind, Override, Parent, Prop};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct PropertyId(pub(crate) u64);
@@ -212,7 +212,12 @@ impl Document {
 impl Node {
     /// Those that this layer defines as a component or as a set.
     pub fn properties(&self) -> &[Property] {
-        let component = self.component_set.as_ref().or(self.component.as_ref());
-        component.map_or(&[], |component| &component.properties)
+        self.as_component()
+            .map_or(&[], |component| &component.properties)
+    }
+
+    /// What this layer says about itself as a component or as a set.
+    pub fn as_component(&self) -> Option<&Component> {
+        self.component_set.as_ref().or(self.component.as_ref())
     }
 }

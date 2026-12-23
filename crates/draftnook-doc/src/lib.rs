@@ -28,7 +28,7 @@ pub use asset::{Asset, AssetId, ImageFormat, ImageMode, MAX_IMAGE_PIXELS};
 pub use auto_layout::{Align, Alignment, AutoLayout, Direction, Gap, Limits, Sizing};
 pub use bind::BindTarget;
 pub use color::{Color, InvalidColor};
-pub use component::{Component, Instance, Override};
+pub use component::{Component, Instance, Override, web_link};
 pub use document::{Document, NodeId, Page, PageId};
 pub use effect::{Effect, EffectKind, Shadow};
 pub use export::{ExportFormat, ExportScale, ExportSetting, InvalidScale};

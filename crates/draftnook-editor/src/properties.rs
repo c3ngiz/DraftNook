@@ -3,8 +3,8 @@
 use std::collections::BTreeMap;
 
 use draftnook_doc::{
-    BindTarget, Document, Instance, Node, NodeId, NodeKind, Op, Parent, Prop, Property, PropertyId,
-    PropertyKind, PropertyValue,
+    BindTarget, Component, Document, Instance, Node, NodeId, NodeKind, Op, Parent, Prop, Property,
+    PropertyId, PropertyKind, PropertyValue,
 };
 
 use crate::Editor;
@@ -25,6 +25,10 @@ pub enum PropertyEdit {
     /// Whether this component is offered first.
     TogglePreferred(PropertyId, NodeId),
     Rename(PropertyId, String),
+    /// About the component as a whole.
+    Describe(String),
+    /// Where to read more. See `web_link`.
+    SetLink(String),
     /// All layers and instances keep their look.
     Delete(PropertyId),
     /// Connects the selected layers of a component to a property, or separates them.
@@ -121,6 +125,12 @@ impl Editor {
                 }
             }
             PropertyEdit::Delete(id) => self.delete_property(id),
+            PropertyEdit::Describe(text) => self.change_component(|component| {
+                text.trim().clone_into(&mut component.description);
+            }),
+            PropertyEdit::SetLink(text) => self.change_component(|component| {
+                text.trim().clone_into(&mut component.link);
+            }),
             PropertyEdit::Link(kind, id) => {
                 let owner = self.owner_around();
                 let mut properties = owner
@@ -156,16 +166,16 @@ impl Editor {
     }
 
     fn change_property(&mut self, id: PropertyId, change: impl FnOnce(&mut Property)) {
-        let owner = self.selected_owner();
-        let Some((owner, node)) = owner.and_then(|id| Some((id, self.source.node(id)?))) else {
-            return;
-        };
-        let op = change_properties(node, owner, |properties| {
-            properties
-                .iter_mut()
-                .find(|property| property.id == id)
-                .map(change);
+        self.change_component(|component| {
+            let mut properties = component.properties.iter_mut();
+            properties.find(|property| property.id == id).map(change);
         });
+    }
+
+    fn change_component(&mut self, change: impl FnOnce(&mut Component)) {
+        let op = self
+            .selected_owner()
+            .and_then(|owner| change_component(self.source.node(owner)?, owner, change));
         self.commit(op.into_iter().collect());
     }
 
@@ -388,24 +398,19 @@ fn change_properties(
     id: NodeId,
     change: impl FnOnce(&mut Vec<Property>),
 ) -> Option<Op> {
-    let mut properties = node.properties().to_vec();
-    change(&mut properties);
-    if properties == node.properties() {
+    change_component(node, id, |component| change(&mut component.properties))
+}
+
+fn change_component(node: &Node, id: NodeId, change: impl FnOnce(&mut Component)) -> Option<Op> {
+    let old = node.as_component()?;
+    let mut new = old.clone();
+    change(&mut new);
+    if new == *old {
         return None;
     }
-    let is_set = node.component_set.is_some();
-    let old = if is_set {
-        &node.component_set
-    } else {
-        &node.component
-    };
-    let mut new = old.clone()?;
-    new.properties = properties;
-    let new = Some(new);
-    let prop = if is_set {
-        Prop::ComponentSet(new)
-    } else {
-        Prop::Component(new)
+    let prop = match node.component_set {
+        Some(_) => Prop::ComponentSet(Some(new)),
+        None => Prop::Component(Some(new)),
     };
     Some(Op::Set { node: id, prop })
 }
@@ -415,7 +420,7 @@ mod tests {
     use super::*;
     use crate::{Command, VariantEdit};
     use draftnook_doc::kurbo::Rect;
-    use draftnook_doc::{Color, Component, Fill, TextContent};
+    use draftnook_doc::{Color, Fill, TextContent};
 
     /// A component with an icon and a label, and an instance of it.
     struct Example {
@@ -559,6 +564,23 @@ mod tests {
         // Back to what the card says.
         all.edit(button, PropertyEdit::SetValue(label, text("Card")));
         assert!(all.editor.changes(outer).is_empty());
+    }
+
+    #[test]
+    fn a_description_belongs_to_the_component() {
+        let mut all = example();
+        all.create(1, PropertyKind::Text);
+        all.edit(
+            all.button,
+            PropertyEdit::Describe(" For actions ".to_owned()),
+        );
+        let node = all.editor.source.node(all.button).unwrap();
+        assert_eq!(node.as_component().unwrap().description, "For actions");
+        assert_eq!(node.properties().len(), 1);
+        // An instance has none of its own.
+        all.edit(all.instance, PropertyEdit::Describe("Other".to_owned()));
+        let node = all.editor.source.node(all.instance).unwrap();
+        assert_eq!(node.as_component(), None);
     }
 
     #[test]

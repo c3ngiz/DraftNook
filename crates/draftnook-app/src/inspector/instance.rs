@@ -39,6 +39,13 @@ pub fn show(ui: &mut Ui, picker: &mut Picker) -> Option<Request> {
             })
             .flatten()
             .map(Request::Swap);
+        let owner = editor
+            .selected_component()
+            .map(|component| document.property_owner(component));
+        let owner = owner.and_then(|owner| document.node(owner)?.as_component());
+        if let Some(owner) = owner.filter(|_| is_instance) {
+            properties::about(ui, theme, owner);
+        }
         let variant = is_instance
             .then(|| variants::choose(ui, theme, editor))
             .flatten()
