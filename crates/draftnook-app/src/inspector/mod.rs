@@ -7,6 +7,7 @@ mod appearance;
 mod auto_layout;
 mod effects;
 mod export;
+mod instance;
 mod paints;
 mod position;
 mod stroke;
@@ -14,7 +15,7 @@ mod typography;
 
 use std::ops::RangeInclusive;
 
-use draftnook_doc::{Color, Node, NodeKind, Prop};
+use draftnook_doc::{Color, Node, NodeId, NodeKind, Prop};
 use draftnook_editor::{Command, Edit, Editor, Layers, StopPlace};
 use draftnook_ui::tokens::space;
 use draftnook_ui::{Icon, Theme, fonts, icon_button, number_field};
@@ -32,6 +33,8 @@ pub struct Requests {
     /// Selects the layers with this color.
     pub color: Option<Color>,
     pub export: Option<Vec<File>>,
+    /// Shows this component in the selected instances.
+    pub component: Option<NodeId>,
 }
 
 pub fn show(ui: &mut Ui, theme: &Theme, editor: &Editor) -> Requests {
@@ -47,21 +50,28 @@ pub fn show(ui: &mut Ui, theme: &Theme, editor: &Editor) -> Requests {
         };
     };
     let icon = layer_tree::icon(editor.document(), editor.selection()[0]);
-    let mut command = header(ui, theme, &layers, first, icon).or(align(ui, theme, editor));
+    let mut command = header(ui, theme, editor, &layers, first, icon).or(align(ui, theme, editor));
     let mut look = paints::Look {
         theme,
         editor,
         colors: &colors,
         stop: None,
     };
-    let (mut color, mut export) = (None, None);
+    let (mut color, mut export, mut component) = (None, None, None);
     let edit = ScrollArea::vertical()
         // Fields of other layers are other fields. Otherwise, a number that is still
         // being typed could end up in the layer that was clicked meanwhile.
         .id_salt(editor.selection())
         .show(ui, |ui| {
+            component = instance::show(ui, theme, editor);
             let position = position::show(ui, theme, editor, &layers);
-            let (layout, clicked) = auto_layout::show(ui, theme, &layers);
+            // The layout belongs to the component.
+            let ids = editor.selection().iter();
+            let is_own = !ids
+                .clone()
+                .any(|id| editor.document().origin(*id).is_some());
+            let layout = |ui: &mut Ui| auto_layout::show(ui, theme, &layers);
+            let (layout, clicked) = ui.add_enabled_ui(is_own, layout).inner;
             command = command.or(clicked);
             let appearance = appearance::show(ui, theme, &layers);
             let typography = typography::show(ui, theme, editor, &layers);
@@ -79,6 +89,9 @@ pub fn show(ui: &mut Ui, theme: &Theme, editor: &Editor) -> Requests {
                 color = chosen;
                 edit = edit.or(colors);
             }
+            if editor.is_structure_fixed() {
+                return edit;
+            }
             let (exports, files) = export::show(ui, theme, editor, &layers);
             export = files;
             edit.or(exports)
@@ -91,12 +104,14 @@ pub fn show(ui: &mut Ui, theme: &Theme, editor: &Editor) -> Requests {
         stop,
         color,
         export,
+        component,
     }
 }
 
 fn header(
     ui: &mut Ui,
     theme: &Theme,
+    editor: &Editor,
     layers: &Layers,
     first: &Node,
     icon: Icon,
@@ -125,7 +140,9 @@ fn header(
             for (command, icon) in buttons {
                 let info = command.info();
                 let shortcut = Some(info.shortcut());
-                if icon_button(ui, theme, icon, info.name, shortcut, false).clicked() {
+                let is_enabled = editor.is_enabled(command);
+                let button = |ui: &mut Ui| icon_button(ui, theme, icon, info.name, shortcut, false);
+                if ui.add_enabled_ui(is_enabled, button).inner.clicked() {
                     clicked = Some(command);
                 }
             }

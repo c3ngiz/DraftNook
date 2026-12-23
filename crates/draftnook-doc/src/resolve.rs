@@ -108,11 +108,20 @@ impl Document {
 
     /// A layer for copying: instances have no content, but know their changes.
     pub fn collapsed(&self, root: NodeId) -> Option<Subtree> {
+        self.collapsed_if(root, |_| true)
+    }
+
+    /// What an instance shows, as ordinary layers. Instances inside of it stay instances.
+    pub fn detached(&self, instance: NodeId) -> Option<Subtree> {
+        self.collapsed_if(instance, |id| id != instance)
+    }
+
+    fn collapsed_if(&self, root: NodeId, stays: impl Fn(NodeId) -> bool) -> Option<Subtree> {
         let mut nodes = BTreeMap::new();
         let mut open = vec![root];
         while let Some(id) = open.pop() {
             let mut node = self.node(id)?.clone();
-            if let Some(instance) = self.instance(id) {
+            if let Some(instance) = self.instance(id).filter(|_| stays(id)) {
                 node = node.into_instance(instance.clone());
             }
             open.extend(&node.children);

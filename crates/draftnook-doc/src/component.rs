@@ -171,6 +171,63 @@ impl Document {
         children.chain(instance.into_iter().flat_map(Instance::components))
     }
 
+    /// The components on all pages, in the order of the pages.
+    pub fn components(&self) -> impl Iterator<Item = (PageId, NodeId)> {
+        self.pages().iter().flat_map(|page| {
+            let nodes = page
+                .children
+                .iter()
+                .flat_map(|id| self.with_descendants(*id));
+            let is_component =
+                |id: &NodeId| self.node(*id).is_some_and(|node| node.component.is_some());
+            nodes.filter(is_component).map(|id| (page.id, id))
+        })
+    }
+
+    /// Gives an instance, or one inside of it, another component. A change stays if the new
+    /// component has a layer with the same name and kind at the same place.
+    pub fn swap_component(&self, node: &mut Node, path: &[NodeId], old: NodeId, new: NodeId) {
+        if let NodeKind::Instance(instance) = &mut node.kind {
+            instance.overrides.retain_mut(|change| {
+                let Some(inner) = change.path.get_mut(path.len()) else {
+                    return true;
+                };
+                match self.counterpart(old, *inner, new) {
+                    _ if !change.path.starts_with(path) => true,
+                    Some(id) => {
+                        change.path[path.len()] = id;
+                        true
+                    }
+                    None => false,
+                }
+            });
+        }
+        node.change(path, Prop::Swap(new));
+    }
+
+    /// The layer in `new` that has the same names and kinds around it as `layer` in `old`.
+    fn counterpart(&self, old: NodeId, layer: NodeId, new: NodeId) -> Option<NodeId> {
+        if layer == old {
+            return Some(new);
+        }
+        let node = self.node(layer)?;
+        let Parent::Node(parent) = node.parent else {
+            return None;
+        };
+        let new_parent = self.counterpart(old, parent, new)?;
+        let is_similar = |id: &&NodeId| {
+            self.node(**id).is_some_and(|other| {
+                other.name == node.name
+                    && mem::discriminant(&other.kind) == mem::discriminant(&node.kind)
+            })
+        };
+        let mut before = self.node(parent)?.children.iter();
+        let before = before.by_ref().take_while(|id| **id != layer);
+        let count = before.filter(is_similar).count();
+        let candidates = self.node(new_parent)?.children.iter();
+        candidates.filter(is_similar).nth(count).copied()
+    }
+
     /// Whether `inner` appears somewhere inside of `outer`, also through instances.
     pub fn contains(&self, outer: NodeId, inner: NodeId) -> bool {
         let next = |id| self.contents(id).collect();

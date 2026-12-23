@@ -1,9 +1,9 @@
 //! Components, and changes of layers that belong to an instance.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use draftnook_doc::{
-    Component, Document, Node, NodeId, NodeKind, Op, Page, PageId, Parent, Prop, Sizing,
+    Component, Document, Node, NodeId, NodeKind, Op, Origin, Page, PageId, Parent, Prop, Sizing,
     TextContent,
 };
 
@@ -44,9 +44,72 @@ impl Editor {
         self.selected_nodes().any(|node| node.component.is_none())
     }
 
+    /// The component that all selected instances show.
+    pub fn selected_component(&self) -> Option<NodeId> {
+        let mut components = self.selection.iter().map(|id| {
+            let instance = self.document.instance(*id);
+            instance.map(|instance| instance.component)
+        });
+        let first = components.next()??;
+        let mut others = components;
+        others.all(|other| other == Some(first)).then_some(first)
+    }
+
+    /// The components that the selected instances can show without containing themselves.
+    pub fn swap_options(&self) -> Vec<NodeId> {
+        let origins = self
+            .selection
+            .iter()
+            .filter_map(|id| self.document.origin(*id));
+        let instances: BTreeSet<_> = origins.map(|origin| origin.instance).collect();
+        let components = self.source.components().map(|(_, component)| component);
+        let is_allowed = |component: &NodeId| {
+            let mut instances = instances.iter();
+            !instances.any(|instance| self.source.contains(*component, *instance))
+        };
+        components.filter(is_allowed).collect()
+    }
+
+    /// The selected instances show another component.
+    pub fn swap_component(&mut self, new: NodeId) {
+        self.change_instances(|document, node, origin| {
+            if let Some(shown) = &origin.shows {
+                document.swap_component(node, &origin.path, shown.component, new);
+                if !origin.path.is_empty() {
+                    forget_same(document, node, &origin.path, &Prop::Swap(new));
+                }
+            }
+        });
+    }
+
+    /// Changes the instances in the document that show the selected layers.
+    fn change_instances(&mut self, change: impl Fn(&Document, &mut Node, &Origin)) {
+        let mut changed = BTreeMap::new();
+        for origin in self
+            .selection
+            .iter()
+            .filter_map(|id| self.document.origin(*id))
+        {
+            let node = changed.entry(origin.instance);
+            let node = node.or_insert_with(|| self.source.node(origin.instance).cloned());
+            if let Some(node) = node {
+                change(&self.source, node, origin);
+            }
+        }
+        let ops = changed.into_iter().filter_map(|(id, node)| {
+            let kind = node?.kind;
+            let is_new = self.source.node(id)?.kind != kind;
+            is_new.then_some(Op::Set {
+                node: id,
+                prop: Prop::Kind(kind),
+            })
+        });
+        self.commit(ops.collect());
+    }
+
     /// Whether a selected layer is a part of an instance. Its structure comes from the
     /// component and cannot be changed here.
-    pub(crate) fn is_structure_fixed(&self) -> bool {
+    pub fn is_structure_fixed(&self) -> bool {
         let mut ids = self.selection.iter();
         ids.any(|id| self.document.is_inside_instance(*id))
     }
@@ -89,17 +152,21 @@ impl Editor {
         let mut new = old.clone();
         for prop in split(shown, prop, origin.path.is_empty()) {
             new.change(&origin.path, prop.clone());
-            // What is the same as in the component should follow it again.
-            let mut plain = new.clone();
-            plain.reset(&origin.path, &prop);
-            if document.shown_in(&new, &origin.path) == document.shown_in(&plain, &origin.path) {
-                new = plain;
-            }
+            forget_same(document, &mut new, &origin.path, &prop);
         }
         (new != *old).then_some(Op::Set {
             node: origin.instance,
             prop: Prop::Kind(new.kind),
         })
+    }
+}
+
+/// What is the same as in the component should follow it again.
+fn forget_same(document: &Document, node: &mut Node, path: &[NodeId], prop: &Prop) {
+    let mut plain = node.clone();
+    plain.reset(path, prop);
+    if document.shown_in(node, path) == document.shown_in(&plain, path) {
+        *node = plain;
     }
 }
 
@@ -178,6 +245,7 @@ fn split(shown: &Node, prop: Prop, is_root: bool) -> Vec<Prop> {
         | Prop::Locked(_)
         | Prop::Absolute(_)
         | Prop::Exports(_)
+        | Prop::Layout(_)
         | Prop::Sizing(_)
         | Prop::Limits(_)
         | Prop::Component(_) => vec![],
@@ -261,6 +329,66 @@ mod tests {
         editor.run(Command::Undo);
         assert_eq!(editor.source.node(icon), before.node(icon));
         assert_eq!(editor.source.pages(), before.pages());
+    }
+
+    #[test]
+    fn a_nested_icon_can_be_swapped() {
+        // An icon in a button in a card: three levels.
+        let mut document = Document::new();
+        let page = Parent::Page(document.add_page("Page 1"));
+        let rect = Rect::new(0.0, 0.0, 20.0, 20.0);
+        let mut add = |node: Node, is_component: bool| {
+            let component = is_component.then(Component::default);
+            document.add_node(Node { component, ..node }).unwrap()
+        };
+        let icons = ["Plus", "Check"].map(|name| {
+            let icon = add(Node::frame(page, name, rect), true);
+            // Another layer in front, so only the name leads to the same shape.
+            if name == "Check" {
+                add(
+                    Node::rectangle(Parent::Node(icon), "Dot", rect, Color::hex(0)),
+                    false,
+                );
+            }
+            let shape = Node::rectangle(Parent::Node(icon), "Shape", rect, Color::hex(0));
+            [icon, add(shape, false)]
+        });
+        let instance = |parent, component| {
+            let kind = NodeKind::Instance(draftnook_doc::Instance::new(component));
+            Node::new(parent, "Instance", rect, kind)
+        };
+        let [[plus, old_shape], [check, new_shape]] = icons;
+        let button = add(Node::frame(page, "Button", rect), true);
+        let icon = add(instance(Parent::Node(button), plus), false);
+        let card = add(Node::frame(page, "Card", rect), true);
+        let inner_button = add(instance(Parent::Node(card), button), false);
+        let shown = add(instance(page, card), false);
+        let mut editor = Editor::new(document);
+
+        let id = |path: &[NodeId]| editor.document.id_inside(shown, path);
+        let shown_icon = id(&[inner_button, icon]);
+        let [shape, other_shape] =
+            [old_shape, new_shape].map(|shape| id(&[inner_button, icon, shape]));
+        let red = vec![Fill::solid(Color::hex(0xFF0000))];
+        set(&mut editor, shape, Prop::Fills(red.clone()));
+        let before = editor.source.clone();
+        editor.select(shown_icon);
+        assert_eq!(editor.selected_component(), Some(plus));
+        assert_eq!(editor.swap_options(), [plus, check, button, card]);
+        editor.swap_component(check);
+        assert_eq!(editor.selected_component(), Some(check));
+        assert_eq!(editor.document.node(other_shape).unwrap().fills, red);
+        // The component itself still has the old icon.
+        let in_card = editor.document.id_inside(inner_button, &[icon]);
+        assert_eq!(editor.document.instance(in_card).unwrap().component, plus);
+        editor.swap_component(plus);
+        assert_eq!(editor.source, before);
+
+        // The icon in the button cannot become a card, which contains the button.
+        editor.select(icon);
+        assert_eq!(editor.swap_options(), [plus, check]);
+        editor.swap_component(card);
+        assert_eq!(editor.source, before);
     }
 
     #[test]
