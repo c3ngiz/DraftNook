@@ -20,6 +20,7 @@ mod pick;
 mod placing;
 mod resize;
 mod snap;
+mod styles;
 mod text;
 mod typing;
 mod variables;

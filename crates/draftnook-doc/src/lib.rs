@@ -17,6 +17,7 @@ mod op;
 mod outline;
 mod resolve;
 pub mod sample;
+mod style;
 mod text;
 mod validate;
 mod variable;
@@ -42,6 +43,7 @@ pub use outline::{FillRule, Outline};
 pub use resolve::Origin;
 pub use text::{TextAlign, TextCase, TextContent, TextList, TextSizing, VerticalAlign};
 
+pub use style::{Style, StyleId, StyleKind, StyleValue};
 pub use variable::{
     Collection, CollectionId, Mode, ModeId, Modes, Variable, VariableId, VariableKind,
     VariableValue,

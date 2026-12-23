@@ -11,6 +11,7 @@ pub mod instance;
 pub mod paints;
 mod position;
 mod stroke;
+pub mod styles;
 mod typography;
 pub mod variables;
 
@@ -35,6 +36,7 @@ pub struct Requests {
     pub color: Option<Color>,
     pub export: Option<Vec<File>>,
     pub instance: Option<instance::Request>,
+    pub style: Option<styles::Request>,
 }
 
 pub fn show(ui: &mut Ui, theme: &Theme, editor: &Editor) -> Requests {
@@ -45,14 +47,21 @@ pub fn show(ui: &mut Ui, theme: &Theme, editor: &Editor) -> Requests {
         editor,
         colors: &colors,
         stop: None,
+        saved: None,
+        request: None,
         edited: None,
     };
     let layers = editor.layers();
     let Some(first) = layers.first() else {
         let page = editor.shown().page(editor.page());
-        let edit = page.and_then(|page| paints::background(ui, &look, page));
+        let area = ScrollArea::vertical().id_salt("page");
+        let edit = area.show(ui, |ui| {
+            let background = page.and_then(|page| paints::background(ui, &look, page));
+            background.or(styles::all(ui, &mut look))
+        });
         return Requests {
-            edit,
+            edit: edit.inner,
+            style: look.request,
             ..Requests::default()
         };
     };
@@ -98,7 +107,7 @@ pub fn show(ui: &mut Ui, theme: &Theme, editor: &Editor) -> Requests {
             edit.or(exports)
         })
         .inner;
-    let stop = look.stop;
+    let (stop, style) = (look.stop, look.request);
     Requests {
         edit,
         command,
@@ -106,6 +115,7 @@ pub fn show(ui: &mut Ui, theme: &Theme, editor: &Editor) -> Requests {
         color,
         export,
         instance,
+        style,
     }
 }
 

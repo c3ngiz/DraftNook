@@ -47,13 +47,19 @@ impl Editor {
     pub(crate) fn without_bindings(&self, op: Op) -> Vec<Op> {
         let mut ops = vec![op];
         if let Op::Set { node: id, prop } = &ops[0]
-            && !matches!(prop, Prop::Binding(..))
+            && !matches!(prop, Prop::Binding(..) | Prop::Style(..))
             && let Some(old) = self.document.node(*id)
-            && !old.bindings.is_empty()
+            && !(old.bindings.is_empty() && old.styles.is_empty())
         {
             let (id, new) = (*id, old.with(prop.clone()));
             // Hugging or filling needs another size than that of a variable.
             let is_fixed = |axis: usize| sizing_of(&new)[axis] == Sizing::Fixed;
+            for kind in old.styles.keys() {
+                if kind.value(old) != kind.value(&new) {
+                    let prop = Prop::Style(*kind, None);
+                    ops.push(Op::Set { node: id, prop });
+                }
+            }
             for target in old.bindings.keys() {
                 let is_free = match target {
                     BindTarget::Width => !is_fixed(0),

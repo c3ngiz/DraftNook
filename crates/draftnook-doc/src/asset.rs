@@ -125,7 +125,13 @@ impl Document {
 
     /// The images that layers use.
     pub fn used_assets(&self) -> BTreeSet<AssetId> {
-        self.nodes.values().flat_map(Node::assets).collect()
+        let styles = self.styles.iter().flat_map(|style| style.value.fills());
+        let styles = styles.filter_map(Fill::asset);
+        self.nodes
+            .values()
+            .flat_map(Node::assets)
+            .chain(styles)
+            .collect()
     }
 
     pub fn remove_unused_assets(&mut self) {

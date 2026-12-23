@@ -33,6 +33,7 @@ pub fn show(
         theme,
         "Export",
         shown.as_deref(),
+        |_| {},
         |ui, setting, index| {
             numbers = numbers
                 .take()

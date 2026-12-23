@@ -10,7 +10,7 @@ use crate::validate::{MAX_DEPTH, check_tree};
 use crate::{
     AssetId, AutoLayout, BindTarget, Collection, CollectionId, Color, Component, Document, Effect,
     ExportSetting, Fill, Limits, ModeId, Modes, Node, NodeId, NodeKind, Page, PageId, Parent,
-    Sizing, Stroke, Transform, VariableId,
+    Sizing, Stroke, Style, StyleId, StyleKind, Transform, VariableId,
 };
 
 /// A change of the document. There is no other way to change one, so undo, saving and
@@ -55,6 +55,8 @@ pub enum Op {
     /// Replaces all variables. There are few of them, so one operation is enough for
     /// adding, changing, sorting and deleting.
     SetCollections(Vec<Collection>),
+    /// The same for all styles.
+    SetStyles(Vec<Style>),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -92,6 +94,8 @@ pub enum Prop {
     Locked(bool),
     /// Connects a property to a variable, or separates them.
     Binding(BindTarget, Option<VariableId>),
+    /// Uses a style, or none.
+    Style(StyleKind, Option<StyleId>),
     /// `None` uses that of the parent.
     Mode(CollectionId, Option<ModeId>),
 }
@@ -257,6 +261,11 @@ impl Document {
                 self.check_collections(&new)?;
                 let old = mem::replace(&mut self.collections, new);
                 Ok(Op::SetCollections(old))
+            }
+            Op::SetStyles(new) => {
+                self.check_styles(&new)?;
+                let old = mem::replace(&mut self.styles, new);
+                Ok(Op::SetStyles(old))
             }
         }
     }
@@ -429,6 +438,13 @@ impl Prop {
                 };
                 Self::Binding(target, old)
             }
+            Self::Style(kind, new) => {
+                let old = match new {
+                    Some(new) => node.styles.insert(kind, new),
+                    None => node.styles.remove(&kind),
+                };
+                Self::Style(kind, old)
+            }
             Self::Mode(collection, new) => {
                 Self::Mode(collection, swap_mode(&mut node.modes, collection, new))
             }
@@ -461,6 +477,7 @@ impl Prop {
             | Self::Visible(_)
             | Self::Locked(_)
             | Self::Binding(..)
+            | Self::Style(..)
             | Self::Mode(..) => true,
             Self::Transform(transform) => transform.is_valid(),
             Self::Size(size) => is_length(size.width) && is_length(size.height),

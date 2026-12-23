@@ -144,5 +144,6 @@ fn name(prop: &Prop) -> &'static str {
         Prop::Locked(_) => "lock",
         Prop::Binding(..) => "variable",
         Prop::Mode(..) => "mode",
+        Prop::Style(..) => "style",
     }
 }

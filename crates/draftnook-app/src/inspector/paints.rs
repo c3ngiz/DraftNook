@@ -1,22 +1,24 @@
 //! The lists of fills and strokes. The first row is in front, like in the layer tree.
 
+use std::cell::RefCell;
+
 use draftnook_doc::kurbo::Size;
 use draftnook_doc::{
-    Color, Document, Fill, Gradient, GradientKind, GradientStop, ImageMode, MAX_LENGTH, Op, Page,
-    PageProp, Paint, Prop, Stroke, VariableId, VariableKind,
+    Color, Document, Fill, Gradient, GradientKind, GradientStop, ImageMode, MAX_LENGTH, Node, Op,
+    Page, PageProp, Paint, Prop, Stroke, StyleKind, VariableId, VariableKind,
 };
 use draftnook_editor::{Edit, Editor, Layers, NEW_FILL, NEW_STROKE, StopPlace};
 use draftnook_ui::tokens::{height, space};
 use draftnook_ui::{
     ColorStop, FieldResult, Icon, Rgba, Theme, arrow_keys, chip, color_choice, dropdown, fonts,
-    gradient_bar, icon_button, number_field, paint_button, parse_hex, section, tabs, text_field,
-    to_hex,
+    gradient_bar, icon_button, number_field, paint_button, parse_hex, section, section_with, tabs,
+    text_field, to_hex,
 };
 use eframe::egui::{
     self, Align, CursorIcon, Id, Layout, Response, RichText, Sense, Ui, WidgetInfo, vec2,
 };
 
-use super::{stroke, variables};
+use super::{stroke, styles, variables};
 
 const GRIP_WIDTH: f32 = 14.0;
 
@@ -28,17 +30,18 @@ pub struct Look<'a> {
     pub colors: &'a [Rgba],
     /// The stop of a gradient that was chosen in this frame.
     pub stop: Option<StopPlace>,
+    /// The first layer before the current drag. Numbers are dragged by a distance from
+    /// there.
+    pub saved: Option<Node>,
+    /// Something about styles that the editor must do.
+    pub request: Option<styles::Request>,
     /// The variable that gets the color. It cannot use what depends on it.
     pub edited: Option<VariableId>,
 }
 
 impl Look<'_> {
-    /// The fill before the current drag. Numbers are dragged by a distance from there.
     fn saved(&self, is_stroke: bool, index: usize) -> Option<&Fill> {
-        let node = self
-            .editor
-            .document()
-            .node(*self.editor.selection().first()?)?;
+        let node = self.saved.as_ref()?;
         match is_stroke {
             true => node.strokes.get(index).map(|stroke| &stroke.fill),
             false => node.fills.get(index),
@@ -50,9 +53,38 @@ pub fn fills(ui: &mut Ui, look: &mut Look, layers: &Layers) -> Option<Edit> {
     let size = layers.first().map_or(Size::ZERO, |node| node.size);
     let shown = layers.common(|node| node.fills.clone());
     let theme = look.theme;
-    let (change, done) = list(ui, theme, "Fill", shown.as_deref(), |ui, fill, index| {
-        row(ui, look, fill, size, (false, index))
-    })?;
+    look.saved = layers.first_saved().cloned();
+    let kind = StyleKind::Fills;
+    if styles::common(layers, kind).is_some() {
+        let show = |ui: &mut Ui| styles::current(ui, look, layers, kind);
+        return section(ui, theme, "Fill", None, show).1.flatten();
+    }
+    // The button in the title and the rows both need it.
+    let look = RefCell::new(look);
+    let mut chosen = None;
+    let button = |ui: &mut Ui| {
+        chosen = styles::open_button(ui, &mut look.borrow_mut(), layers, kind);
+    };
+    let result = list(
+        ui,
+        theme,
+        "Fill",
+        shown.as_deref(),
+        button,
+        |ui, fill, index| {
+            row(
+                ui,
+                &mut look.borrow_mut(),
+                layers,
+                fill,
+                size,
+                (false, index),
+            )
+        },
+    );
+    let Some((change, done)) = result else {
+        return chosen;
+    };
     let ops = layers.change(|node| {
         let old = shown.as_ref().map(|_| node.fills.clone());
         vec![Prop::Fills(
@@ -63,6 +95,7 @@ pub fn fills(ui: &mut Ui, look: &mut Look, layers: &Layers) -> Option<Edit> {
 }
 
 pub fn strokes(ui: &mut Ui, look: &mut Look, layers: &Layers) -> Option<Edit> {
+    look.saved = layers.first_saved().cloned();
     let size = layers.first().map_or(Size::ZERO, |node| node.size);
     let shown = layers.common(|node| node.strokes.clone());
     let mut settings = None;
@@ -72,8 +105,9 @@ pub fn strokes(ui: &mut Ui, look: &mut Look, layers: &Layers) -> Option<Edit> {
         theme,
         "Stroke",
         shown.as_deref(),
+        |_| {},
         |ui, stroke, index| {
-            let edit = row(ui, look, &stroke.fill, size, (true, index));
+            let edit = row(ui, look, layers, &stroke.fill, size, (true, index));
             let edit = edit.map(|(fill, done)| {
                 (
                     Stroke {
@@ -127,16 +161,23 @@ impl<T: Clone> Change<T> {
 }
 
 /// Shows a list and returns what should change, and whether that is final. `show` draws
-/// one entry and returns its new value.
+/// one entry and returns its new value, and `more` adds buttons to the title.
 pub fn list<T: Clone>(
     ui: &mut Ui,
     theme: &Theme,
     title: &str,
     entries: Option<&[T]>,
+    more: impl FnOnce(&mut Ui),
     mut show: impl FnMut(&mut Ui, &T, usize) -> Option<(T, bool)>,
 ) -> Option<(Change<T>, bool)> {
     let name = format!("Add {}", title.to_lowercase());
-    let (add, change) = section(ui, theme, title, Some((Icon::Plus, &name)), |ui| {
+    let buttons = |ui: &mut Ui| {
+        ui.spacing_mut().item_spacing.x = space::XS;
+        let add = icon_button(ui, theme, Icon::Plus, &name, None, false).clicked();
+        more(ui);
+        add
+    };
+    let (add, change) = section_with(ui, title, buttons, |ui| {
         let Some(entries) = entries else {
             ui.label(RichText::new("Mixed. Add one to replace them.").color(theme.text_muted));
             return None;
@@ -385,6 +426,7 @@ pub fn selection_colors(ui: &mut Ui, look: &Look) -> (Option<Edit>, Option<Color
 fn row(
     ui: &mut Ui,
     look: &mut Look,
+    layers: &Layers,
     fill: &Fill,
     layer: Size,
     (is_stroke, index): (bool, usize),
@@ -398,11 +440,26 @@ fn row(
         let size = vec2(width, height::CONTROL);
         let edit = ui.allocate_ui(size, |ui| match &fill.paint {
             Paint::Solid(_) | Paint::Gradient(_) => {
-                let place = look.editor.stop_place();
-                let place =
-                    place.filter(|place| (place.is_stroke, place.index) == (is_stroke, index));
+                // A style is not on the canvas, so the editor does not remember its stop.
+                let id = ui.scope_id().with("stop");
+                let place = match layers.is_style() {
+                    true => ui.data(|data| data.get_temp(id)),
+                    false => look.editor.stop_place(),
+                };
+                let place = place.filter(|place: &StopPlace| {
+                    (place.is_stroke, place.index) == (is_stroke, index)
+                });
                 let mut stop = place.map_or(0, |place| place.stop);
                 let (edit, is_open) = paint(ui, look, (fill, &saved), &mut stop);
+                if layers.is_style() {
+                    let place = StopPlace {
+                        is_stroke,
+                        index,
+                        stop,
+                    };
+                    ui.data_mut(|data| data.insert_temp(id, place));
+                    return edit;
+                }
                 // While the colors are open, the canvas shows the gradient.
                 look.stop = look.stop.or(is_open.then_some(StopPlace {
                     is_stroke,

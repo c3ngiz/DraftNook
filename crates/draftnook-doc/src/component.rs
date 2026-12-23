@@ -38,6 +38,7 @@ impl Prop {
         match (self, other) {
             (Self::Binding(this, _), Self::Binding(other, _)) => this == other,
             (Self::Mode(this, _), Self::Mode(other, _)) => this == other,
+            (Self::Style(this, _), Self::Style(other, _)) => this == other,
             _ => mem::discriminant(self) == mem::discriminant(other),
         }
     }

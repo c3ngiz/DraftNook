@@ -33,7 +33,7 @@ use crate::saver::{Saver, Timer};
 use crate::variables_screen::VariablesScreen;
 use crate::{assets, inspector, menus, overlay, shortcuts, typing};
 use files::{CurrentFile, Message, Question};
-use inspector::instance;
+use inspector::{instance, styles};
 
 /// Copied pictures stay sharp on screens with a high resolution.
 const COPIED_SCALE: f64 = 2.0;
@@ -529,6 +529,11 @@ impl EditorApp {
             Some(instance::Request::Swap(component)) => self.editor.swap_component(component),
             Some(instance::Request::Reset(change)) => self.editor.reset_change(&change),
             Some(instance::Request::Run(command)) => self.run(ui.ctx(), command),
+            None => {}
+        }
+        match requests.style {
+            Some(styles::Request::Create(kind, name)) => self.editor.create_style(kind, &name),
+            Some(styles::Request::Rename(style, name)) => self.editor.rename_style(style, &name),
             None => {}
         }
         if let Some(color) = requests.color {
