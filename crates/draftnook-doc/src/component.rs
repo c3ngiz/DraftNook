@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     BindTarget, Document, Fill, Node, NodeId, NodeKind, Op, OpError, PageId, Paint, Parent, Prop,
-    Property, PropertyId,
+    Property, PropertyId, PropertyKind, PropertyValue,
 };
 
 /// What makes a frame a component. A set of components stores the same.
@@ -60,6 +60,7 @@ impl Prop {
                 | Self::Absolute(_)
                 | Self::Exports(_)
                 | Self::Swap(_)
+                | Self::Link(..)
                 | Self::Binding(BindTarget::Visible, _)
         )
     }
@@ -105,7 +106,9 @@ impl Prop {
     /// See `Node::change_links`.
     fn change_links(&mut self, change: &impl Fn(NodeId) -> NodeId) {
         match self {
-            Self::Swap(component) => *component = change(*component),
+            Self::Swap(component) | Self::Value(_, PropertyValue::Component(component)) => {
+                *component = change(*component);
+            }
             Self::Fills(fills) => {
                 fills.iter_mut().for_each(|fill| fill.change_links(change));
             }
@@ -131,6 +134,14 @@ impl Node {
     pub fn change_links(&mut self, change: impl Fn(NodeId) -> NodeId) {
         self.paints_mut()
             .for_each(|fill| fill.change_links(&change));
+        let components = self.component.iter_mut().chain(&mut self.component_set);
+        for property in components.flat_map(|component| &mut component.properties) {
+            if let PropertyValue::Component(id) = &mut property.default {
+                *id = change(*id);
+            }
+            let preferred = property.preferred.iter_mut();
+            preferred.for_each(|id| *id = change(*id));
+        }
         if let NodeKind::Instance(instance) = &mut self.kind {
             instance.component = change(instance.component);
             for Override { path, prop } in &mut instance.overrides {
@@ -161,7 +172,9 @@ impl Instance {
             .overrides
             .iter()
             .filter_map(|change| match change.prop {
-                Prop::Swap(component) => Some(component),
+                Prop::Swap(component) | Prop::Value(_, PropertyValue::Component(component)) => {
+                    Some(component)
+                }
                 _ => None,
             });
         [self.component].into_iter().chain(swapped)
@@ -182,7 +195,14 @@ impl Document {
         let node = self.nodes.get(&id);
         let children = node.into_iter().flat_map(|node| &node.children).copied();
         let instance = node.and_then(Node::instance);
-        children.chain(instance.into_iter().flat_map(Instance::components))
+        // The default of a property can be another component than the one in the layer.
+        let default = self.linked(id, PropertyKind::Component);
+        let default = default.and_then(|(_, property)| match property.default {
+            PropertyValue::Component(component) => Some(component),
+            _ => None,
+        });
+        let components = instance.into_iter().flat_map(Instance::components);
+        children.chain(components).chain(default)
     }
 
     /// The components on all pages, in the order of the pages.

@@ -207,7 +207,14 @@ impl Document {
                 prop.check()?;
                 self.check_assets(prop.assets().into_iter())?;
                 let target = self.nodes.get_mut(&node).ok_or(OpError::MissingNode)?;
-                let is_instance = matches!(prop, Prop::Swap(_) | Prop::Kind(NodeKind::Instance(_)));
+                let is_instance = matches!(
+                    prop,
+                    Prop::Swap(_)
+                        | Prop::Kind(NodeKind::Instance(_))
+                        | Prop::Component(_)
+                        | Prop::ComponentSet(_)
+                        | Prop::Link(..)
+                );
                 let old = prop.swap(target);
                 let undo = Op::Set { node, prop: old };
                 if is_instance {

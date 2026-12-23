@@ -7,7 +7,8 @@ use base64::Engine;
 use base64::prelude::BASE64_STANDARD as BASE64;
 use draftnook_doc::kurbo::{Point, Rect, Size, Vec2};
 use draftnook_doc::{
-    Asset, Fill, Node, NodeId, NodeKind, Op, Parent, Prop, Subtree, TextContent, TextSizing,
+    Asset, Fill, Node, NodeId, NodeKind, Op, Parent, Prop, Property, PropertyKind, Subtree,
+    TextContent, TextSizing,
 };
 use serde::{Deserialize, Serialize};
 
@@ -404,6 +405,12 @@ pub(crate) fn copied_ids(copies: &[(NodeId, Copied)]) -> Vec<NodeId> {
 fn remove_foreign_links(subtree: &mut Subtree) {
     let ids: BTreeSet<_> = subtree.nodes.keys().copied().collect();
     let is_known = |fill: &Fill| fill.pattern().is_none_or(|source| ids.contains(&source));
+    for node in subtree.nodes.values_mut() {
+        let components = node.component.iter_mut().chain(&mut node.component_set);
+        // Instances are ordinary layers by now, so there is nothing to exchange.
+        let is_plain = |property: &Property| property.default.kind() != PropertyKind::Component;
+        components.for_each(|component| component.properties.retain(is_plain));
+    }
     let properties = subtree.nodes.values().flat_map(Node::properties);
     let properties: BTreeSet<_> = properties.map(|property| property.id).collect();
     for node in subtree.nodes.values_mut() {

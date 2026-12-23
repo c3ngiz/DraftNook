@@ -1,23 +1,23 @@
 //! Properties of components: filling them in, defining them, and linking layers to them.
 
-use draftnook_doc::{NodeKind, PropertyId, PropertyKind, PropertyValue};
+use draftnook_doc::{NodeKind, Property, PropertyId, PropertyKind, PropertyValue};
 use draftnook_editor::{Editor, Layers, PropertyEdit};
 use draftnook_ui::tokens::height;
 use draftnook_ui::{FieldResult, Icon, Theme, dropdown, icon_button, section, text_field, toggle};
 use eframe::egui::{Ui, vec2};
 
 use super::named_row;
+use super::picker::Picker;
 
 /// One control for each property of the component that the selected instances show.
-pub fn fill_in(ui: &mut Ui, theme: &Theme, editor: &Editor) -> Option<PropertyEdit> {
+pub fn fill_in(ui: &mut Ui, picker: &mut Picker) -> Option<PropertyEdit> {
     let mut edit = None;
-    for choice in editor.property_choices() {
+    for choice in picker.editor.property_choices() {
         let property = choice.property;
-        let kind = property.default.kind();
         let current = choice.current;
         let new = ui.push_id(property.id, |ui| {
             named_row(ui, &property.name, |ui| {
-                value(ui, theme, &property.name, kind, current)
+                value(ui, picker, &property, current)
             })
         });
         if let Some(value) = new.inner {
@@ -30,12 +30,12 @@ pub fn fill_in(ui: &mut Ui, theme: &Theme, editor: &Editor) -> Option<PropertyEd
 /// Returns a new value. `current` is `None` if there are several.
 fn value(
     ui: &mut Ui,
-    theme: &Theme,
-    name: &str,
-    kind: PropertyKind,
+    picker: &mut Picker,
+    property: &Property,
     current: Option<PropertyValue>,
 ) -> Option<PropertyValue> {
-    match kind {
+    let theme = picker.theme;
+    match property.default.kind() {
         PropertyKind::Visible => {
             let mut state = match current {
                 Some(PropertyValue::Visible(visible)) => Some(visible),
@@ -50,14 +50,24 @@ fn value(
                 Some(PropertyValue::Text(text)) => text,
                 _ => "Mixed".to_owned(),
             };
-            let result = text_field(ui, theme, name, &mut text, None);
+            let result = text_field(ui, theme, &property.name, &mut text, None);
             (result == FieldResult::Committed).then_some(PropertyValue::Text(text))
+        }
+        PropertyKind::Component => {
+            let current = match current {
+                Some(PropertyValue::Component(component)) => Some(component),
+                _ => None,
+            };
+            let options = picker.editor.property_options(property, current);
+            let new = picker.pick(ui, &property.name, current, &options);
+            new.map(PropertyValue::Component)
         }
     }
 }
 
 /// The properties of a selected component or set, with their default values.
-pub fn define(ui: &mut Ui, theme: &Theme, editor: &Editor) -> Option<PropertyEdit> {
+pub fn define(ui: &mut Ui, picker: &mut Picker) -> Option<PropertyEdit> {
+    let (theme, editor) = (picker.theme, picker.editor);
     let properties = editor.document().properties(editor.selected_owner()?);
     if properties.is_empty() {
         return None;
@@ -72,11 +82,10 @@ pub fn define(ui: &mut Ui, theme: &Theme, editor: &Editor) -> Option<PropertyEdi
                     let mut name = property.name.clone();
                     let field = |ui: &mut Ui| text_field(ui, theme, "Name", &mut name, None);
                     let field = ui.allocate_ui(size, field).inner;
-                    let kind = property.default.kind();
                     let default = Some(property.default.clone());
                     let default = |ui: &mut Ui| {
                         ui.set_min_size(size);
-                        value(ui, theme, "Default", kind, default)
+                        value(ui, picker, property, default)
                     };
                     let new = ui.allocate_ui(size, default).inner;
                     let delete =
@@ -90,10 +99,36 @@ pub fn define(ui: &mut Ui, theme: &Theme, editor: &Editor) -> Option<PropertyEdi
                 .inner
             });
             edit = edit.or(row.inner);
+            if property.default.kind() == PropertyKind::Component {
+                let chosen = ui.push_id((property.id, "preferred"), |ui| {
+                    preferred(ui, picker, property)
+                });
+                edit = edit.or(chosen.inner);
+            }
         }
         edit
     });
     edit
+}
+
+/// Adds a component to those that are offered first, or removes it.
+fn preferred(ui: &mut Ui, picker: &mut Picker, property: &Property) -> Option<PropertyEdit> {
+    let options = picker.editor.property_options(property, None);
+    let label = match property.preferred.len() {
+        0 => "None".to_owned(),
+        count => format!("{count} preferred"),
+    };
+    let chosen = named_row(ui, "Offered first", |ui| {
+        picker.list(
+            ui,
+            "Offered first",
+            &label,
+            None,
+            &property.preferred,
+            &options,
+        )
+    });
+    chosen.map(|id| PropertyEdit::TogglePreferred(property.id, id))
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -110,6 +145,10 @@ pub fn link(ui: &mut Ui, theme: &Theme, editor: &Editor, layers: &Layers) -> Opt
     let mut kinds = vec![(PropertyKind::Visible, "Visibility")];
     if layers.all(|node| matches!(node.kind, NodeKind::Text(_))) {
         kinds.push((PropertyKind::Text, "Text"));
+    }
+    let mut ids = editor.selection().iter();
+    if ids.all(|id| editor.document().instance(*id).is_some()) {
+        kinds.push((PropertyKind::Component, "Component"));
     }
     let (_, edit) = section(ui, theme, "Use a property", None, |ui| {
         let mut edit = None;

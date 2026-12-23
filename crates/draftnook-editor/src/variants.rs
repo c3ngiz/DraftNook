@@ -8,7 +8,8 @@ use draftnook_doc::{
 
 use crate::Editor;
 use crate::arrange::in_page_order;
-use crate::instances::forget_same;
+use crate::instances::show;
+use crate::properties::set_default;
 
 /// The free space around the variants of a set.
 const MARGIN: f64 = 20.0;
@@ -89,6 +90,11 @@ impl Editor {
         // The layers find their properties in the set, so it needs them first.
         ops.extend(merging);
         self.change(ops, true);
+        // Merged properties can have had another default.
+        let properties = self.source.properties(set).iter();
+        let ops = properties
+            .flat_map(|merged| set_default(&self.source, set, merged.id, &merged.default));
+        self.change(ops.collect(), true);
     }
 
     /// The set that is selected itself, or through its variants.
@@ -177,13 +183,10 @@ impl Editor {
 
     fn choose_variant(&mut self, name: &str, value: &str) {
         self.change_instances(|document, node, origin| {
-            if let Some(shown) = &origin.shows
-                && let Some(new) = document.variant_with(shown.component, name, value)
-            {
-                document.swap_component(node, &origin.path, shown.component, new);
-                if !origin.path.is_empty() {
-                    forget_same(document, node, &origin.path, &Prop::Swap(new));
-                }
+            let shown = origin.shows.as_ref();
+            let new = shown.and_then(|shown| document.variant_with(shown.component, name, value));
+            if let Some(new) = new {
+                show(document, node, origin, new);
             }
         });
     }

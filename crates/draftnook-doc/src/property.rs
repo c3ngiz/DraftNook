@@ -20,12 +20,17 @@ pub struct Property {
     /// Only for people. Everything else uses the ID, so that a new name changes nothing.
     pub name: String,
     pub default: PropertyValue,
+    /// Components that are offered first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub preferred: Vec<NodeId>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum PropertyValue {
     Visible(bool),
     Text(String),
+    /// What an instance inside of the component shows.
+    Component(NodeId),
 }
 
 /// What a property changes in a layer. A layer has at most one property for each.
@@ -33,6 +38,7 @@ pub enum PropertyValue {
 pub enum PropertyKind {
     Visible,
     Text,
+    Component,
 }
 
 impl PropertyValue {
@@ -40,6 +46,7 @@ impl PropertyValue {
         match self {
             Self::Visible(_) => PropertyKind::Visible,
             Self::Text(_) => PropertyKind::Text,
+            Self::Component(_) => PropertyKind::Component,
         }
     }
 
@@ -48,6 +55,7 @@ impl PropertyValue {
         match prop {
             Prop::Visible(visible) => Some(Self::Visible(*visible)),
             Prop::Text(text) => Some(Self::Text(text.clone())),
+            Prop::Swap(component) => Some(Self::Component(*component)),
             _ => None,
         }
     }
@@ -57,21 +65,13 @@ impl PropertyValue {
         match self {
             Self::Visible(visible) => Prop::Visible(visible),
             Self::Text(text) => Prop::Text(text),
+            Self::Component(component) => Prop::Swap(component),
         }
     }
 }
 
 impl PropertyKind {
-    /// What a layer shows, if it has something of this kind.
-    pub fn value_of(self, node: &Node) -> Option<PropertyValue> {
-        match (self, &node.kind) {
-            (Self::Visible, _) => Some(PropertyValue::Visible(node.visible)),
-            (Self::Text, NodeKind::Text(content)) => {
-                Some(PropertyValue::Text(content.text.clone()))
-            }
-            (Self::Text, _) => None,
-        }
-    }
+    pub const ALL: [Self; 3] = [Self::Visible, Self::Text, Self::Component];
 }
 
 impl Instance {
@@ -163,28 +163,49 @@ impl Document {
         for change in mem::take(&mut instance.overrides) {
             let (path, prop) = self.as_value(&change.path, change.prop);
             let is_same = |old: &Override| old.path == path && old.prop.is_same_kind(&prop);
-            if !instance.overrides.iter().any(is_same) {
-                instance.overrides.push(Override { path, prop });
+            // The last change counts.
+            instance.overrides.retain(|old| !is_same(old));
+            instance.overrides.push(Override { path, prop });
+        }
+    }
+
+    /// What a layer shows, if it has something of this kind.
+    pub fn shown_value(&self, layer: NodeId, kind: PropertyKind) -> Option<PropertyValue> {
+        let node = self.node(layer)?;
+        match (kind, &node.kind) {
+            (PropertyKind::Visible, _) => Some(PropertyValue::Visible(node.visible)),
+            (PropertyKind::Text, NodeKind::Text(content)) => {
+                Some(PropertyValue::Text(content.text.clone()))
+            }
+            (PropertyKind::Text, _) => None,
+            (PropertyKind::Component, _) => {
+                let shown = self.instance(layer)?;
+                Some(PropertyValue::Component(shown.component))
             }
         }
     }
 
-    /// The values of all linked layers of a component, for this instance of it. Without
-    /// an instance, these are the defaults.
-    pub(crate) fn linked_values(
-        &self,
-        layer: NodeId,
-        instance: Option<&Instance>,
-    ) -> impl Iterator<Item = Prop> {
-        let kinds = self
-            .node(layer)
-            .into_iter()
-            .flat_map(|node| node.links.keys());
-        kinds.filter_map(move |kind| {
-            let (_, property) = self.linked(layer, *kind)?;
-            let value = instance.and_then(|instance| instance.value(property));
-            Some(value.unwrap_or(&property.default).clone().into_prop())
-        })
+    /// Gives a layer this value.
+    pub fn give_value(&self, node: &mut Node, value: PropertyValue) {
+        let old = node.instance().map(|shown| shown.component);
+        match (value, old) {
+            // The changes inside of the instance have to move along.
+            (PropertyValue::Component(new), Some(old)) if new != old => {
+                self.swap_component(node, &[], old, new);
+            }
+            (value, _) => _ = value.into_prop().swap(node),
+        }
+    }
+
+    /// Gives a layer of a component the values of this instance. Without an instance, these
+    /// are the defaults.
+    pub(crate) fn fill_in(&self, layer: NodeId, node: &mut Node, instance: Option<&Instance>) {
+        for kind in node.links.clone().into_keys() {
+            if let Some((_, property)) = self.linked(layer, kind) {
+                let value = instance.and_then(|instance| instance.value(property));
+                self.give_value(node, value.unwrap_or(&property.default).clone());
+            }
+        }
     }
 }
 

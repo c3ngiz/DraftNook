@@ -1,0 +1,122 @@
+//! Small pictures of components, for Assets and for lists to choose from.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use draftnook_doc::NodeId;
+use draftnook_doc::kurbo::Affine;
+use draftnook_editor::Editor;
+use draftnook_scene::Scene;
+use draftnook_ui::Theme;
+use draftnook_ui::tokens::{radius, space};
+use eframe::egui::{Color32, ColorImage, Rect, TextureHandle, TextureId, Ui, pos2};
+
+/// The side of a preview, in points.
+pub const SIDE: f32 = 40.0;
+
+pub const WHOLE: Rect = Rect {
+    min: pos2(0.0, 0.0),
+    max: pos2(1.0, 1.0),
+};
+
+#[derive(Default)]
+pub struct Previews(HashMap<NodeId, Preview>);
+
+#[derive(Default)]
+struct Preview {
+    /// While the editor shows the same scene, nothing can have changed.
+    seen: Option<Arc<Scene>>,
+    scene: Scene,
+    texture: Option<TextureHandle>,
+}
+
+impl Previews {
+    /// Draws the component into a square. The picture is kept until it looks different.
+    pub fn draw(&mut self, ui: &Ui, theme: &Theme, editor: &Editor, id: NodeId, area: Rect) {
+        let preview = self.0.entry(id).or_default();
+        if preview.update(editor, id) {
+            let picture = preview.draw(ui.pixels_per_point());
+            let load = |picture| {
+                let options = Default::default();
+                ui.ctx().load_texture("component", picture, options)
+            };
+            preview.texture = picture.map(load);
+        }
+        ui.painter()
+            .rect_filled(area, radius::CONTROL, theme.canvas_background);
+        if let Some(texture) = &preview.texture {
+            ui.painter()
+                .image(texture.id(), area, WHOLE, Color32::WHITE);
+        }
+    }
+
+    /// Only for components that were drawn before.
+    pub fn texture(&self, id: NodeId) -> Option<TextureId> {
+        Some(self.0.get(&id)?.texture.as_ref()?.id())
+    }
+
+    pub fn forget_deleted(&mut self, editor: &Editor) {
+        self.0.retain(|id, _| editor.document().node(*id).is_some());
+    }
+}
+
+impl Preview {
+    /// Returns whether the component looks different than before.
+    fn update(&mut self, editor: &Editor, id: NodeId) -> bool {
+        let seen = self.seen.replace(Arc::clone(editor.scene()));
+        if seen.is_some_and(|seen| Arc::ptr_eq(&seen, editor.scene())) {
+            return false;
+        }
+        let scene = draftnook_scene::build_layers(editor.shown(), &[id], editor.fonts());
+        let is_new = self.scene != scene;
+        self.scene = scene;
+        is_new
+    }
+
+    fn draw(&self, scale: f32) -> Option<ColorImage> {
+        let bounds = self.scene.bounds()?;
+        let side = f64::from(SIDE * scale);
+        let room = side - 2.0 * f64::from(space::XS * scale);
+        // Small ones keep their size.
+        let zoom = (room / bounds.width())
+            .min(room / bounds.height())
+            .min(scale.into());
+        let view = Affine::translate((side / 2.0, side / 2.0))
+            * Affine::scale(zoom)
+            * Affine::translate(-bounds.center().to_vec2());
+        let side = side.ceil() as u32;
+        let pixmap = draftnook_render::render(&self.scene, view, side, side)?;
+        let size = [side as usize; 2];
+        Some(ColorImage::from_rgba_premultiplied(size, pixmap.data()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use draftnook_doc::kurbo::Rect;
+    use draftnook_doc::{Color, Document, Fill, Node, Op, Parent, Prop};
+    use draftnook_editor::Edit;
+
+    #[test]
+    fn a_preview_is_new_only_if_the_component_changed() {
+        let mut document = Document::new();
+        let page = Parent::Page(document.add_page("Page 1"));
+        let [button, card] = ["Button", "Card"].map(|name| {
+            let node = Node::frame(page, name, Rect::new(0.0, 0.0, 80.0, 30.0));
+            document.add_node(node).unwrap()
+        });
+        let mut editor = Editor::new(document);
+        let mut preview = Preview::default();
+        assert!(preview.update(&editor, button));
+        assert!(!preview.update(&editor, button));
+        let mut paint = |node| {
+            let prop = Prop::Fills(vec![Fill::solid(Color::hex(0xFF0000))]);
+            let ops = vec![Op::Set { node, prop }];
+            editor.edit(Some(Edit { ops, done: true }));
+            preview.update(&editor, button)
+        };
+        assert!(!paint(card));
+        assert!(paint(button));
+    }
+}

@@ -33,9 +33,7 @@ impl Document {
     pub fn resolved(&self) -> Self {
         let mut result = self.clone();
         for (id, node) in &mut result.nodes {
-            for prop in self.linked_values(*id, None) {
-                prop.swap(node);
-            }
+            self.fill_in(*id, node, None);
         }
         let nodes = self.nodes.iter();
         let mut open: Vec<_> = nodes
@@ -219,9 +217,7 @@ impl Document {
                 .for_each(|child| *child = new_id(*child));
             new.component = None;
             new.component_set = None;
-            for prop in self.linked_values(old, Some(instance)) {
-                prop.swap(&mut new);
-            }
+            self.fill_in(old, &mut new, Some(instance));
             nodes.insert(new_id(old), new);
         }
         let root = nodes.get_mut(&id)?;
