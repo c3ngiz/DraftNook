@@ -21,6 +21,14 @@ impl LibraryScreen {
         }
         let area = all.response.rect;
         action = action.or(self.drop_target(ui, theme, area, root));
+        let trash = self.place_row(ui, theme, "Trash", Icon::Trash2, Place::Trash);
+        if trash.response.clicked() {
+            action = Some(Action::Show(Place::Trash));
+        }
+        let area = trash.response.rect;
+        if let Some(Action::Move(path, _)) = self.drop_target(ui, theme, area, Path::new("")) {
+            action = Some(Action::Discard(path));
+        }
         ui.separator();
         ui.horizontal(|ui| {
             ui.weak("Projects");
