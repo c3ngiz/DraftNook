@@ -226,7 +226,10 @@ impl Node {
 
     /// Whether the corners can be round.
     pub fn has_corners(&self) -> bool {
-        matches!(self.kind, NodeKind::Frame { .. } | NodeKind::Rectangle)
+        matches!(
+            self.kind,
+            NodeKind::Frame { .. } | NodeKind::Section | NodeKind::Rectangle
+        )
     }
 
     /// A white frame that hides what sticks out of it.
@@ -254,6 +257,9 @@ pub enum NodeKind {
     /// Holds layers together, but has no look of its own. Its `size` stays zero, see
     /// `Document::measured`.
     Group,
+    /// An area that organizes the canvas, with its name as the title. It lies on a page or
+    /// in another section, never in a frame, because it is not part of a design.
+    Section,
     Rectangle,
     /// Runs along the width of the layer, whose height is 0. Its direction is the rotation
     /// of the layer.
@@ -314,7 +320,11 @@ impl NodeKind {
             Self::Path(outline) => outline.is_valid(),
             Self::Text(content) => content.is_valid(),
             Self::Instance(instance) => instance.is_valid(),
-            Self::Frame { .. } | Self::Group | Self::Rectangle | Self::Line { .. } => true,
+            Self::Frame { .. }
+            | Self::Group
+            | Self::Section
+            | Self::Rectangle
+            | Self::Line { .. } => true,
             Self::Polygon { points } => Self::POINTS.contains(points),
             Self::Star {
                 points,

@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::{Document, Node, NodeId, OpError, PageId, Parent};
+use crate::{Document, Node, NodeId, NodeKind, OpError, PageId, Parent};
 
 /// Drawing calls itself once for each level, and the memory for calls is limited.
 pub(crate) const MAX_DEPTH: usize = 100;
@@ -67,9 +67,12 @@ pub(crate) fn check_tree(
         }
         node.check()?;
         for child in &node.children {
-            let parent = nodes.get(child).map(|child| child.parent);
-            if parent != Some(Parent::Node(id)) {
+            let child_node = nodes.get(child).ok_or(OpError::BrokenSubtree)?;
+            if child_node.parent != Parent::Node(id) {
                 return Err(OpError::BrokenSubtree);
+            }
+            if child_node.kind == NodeKind::Section && node.kind != NodeKind::Section {
+                return Err(OpError::MisplacedSection);
             }
             waiting.push((*child, depth + 1));
         }

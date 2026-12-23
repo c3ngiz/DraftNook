@@ -23,18 +23,27 @@ pub(crate) fn pick(
         PickMode::Deepest => last,
         PickMode::DoubleClick => selected.map_or(0, |index| last.min(index + 1)),
         PickMode::Click => {
-            let top = document.node(path[0])?;
+            // A section only surrounds the screens, so it counts like the page.
+            let is_section = |id: &NodeId| {
+                document
+                    .node(*id)
+                    .is_some_and(|n| n.kind == NodeKind::Section)
+            };
+            let first = path.iter().position(|id| !is_section(id)).unwrap_or(last);
+            let top = document.node(path[first])?;
             // An instance is one thing, not a screen with layers.
-            let is_frame =
-                matches!(top.kind, NodeKind::Frame { .. }) && document.instance(path[0]).is_none();
-            if is_frame && last == 0 && !top.children.is_empty() && selected.is_none() {
+            let is_frame = matches!(top.kind, NodeKind::Frame { .. } | NodeKind::Section)
+                && document.instance(path[first]).is_none();
+            if is_frame && last == first && !top.children.is_empty() && selected.is_none() {
                 // The background of a screen. Its name above it selects the screen.
                 return None;
             }
             let open = open_layers(document, selection);
             // Next to a selected layer, its neighbors are on the same level.
-            let neighbor = (1..=last).rev().find(|i| open.contains(&path[i - 1]));
-            neighbor.unwrap_or(if is_frame { last.min(1) } else { 0 })
+            let neighbor = (first + 1..=last)
+                .rev()
+                .find(|i| open.contains(&path[i - 1]));
+            neighbor.unwrap_or(if is_frame { last.min(first + 1) } else { first })
         }
     };
     Some(path[index])
@@ -76,6 +85,13 @@ mod tests {
         let other_button = add(Parent::Node(card), "other button");
         let label = add(Parent::Node(button), "label");
 
+        let node = Node::new(page, "section", Rect::ZERO, NodeKind::Section);
+        let section = document.add_node(node).unwrap();
+        let mut inside = Node::frame(Parent::Node(section), "inside", Rect::ZERO);
+        let inner_screen = document.add_node(inside.clone()).unwrap();
+        inside.parent = Parent::Node(inner_screen);
+        let inner_card = document.add_node(inside).unwrap();
+
         let deep = [screen, card, button, label];
         for (path, mode, selection, expected) in [
             (&deep[..], Click, None, Some(card)),
@@ -93,6 +109,20 @@ mod tests {
             (&[screen], Click, Some(screen), Some(screen)),
             (&[empty], Click, None, Some(empty)),
             (&[], Click, Some(card), None),
+            (&[section], Click, None, None),
+            (&[section, inner_screen], Click, None, None),
+            (
+                &[section, inner_screen, inner_card],
+                Click,
+                None,
+                Some(inner_card),
+            ),
+            (
+                &[section, inner_screen, inner_card],
+                Click,
+                Some(screen),
+                Some(inner_card),
+            ),
         ] {
             let selection = Vec::from_iter(selection);
             let picked = pick(&document, path, mode, &selection);

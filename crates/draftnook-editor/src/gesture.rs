@@ -15,7 +15,7 @@ use draftnook_doc::{
     Color, LineEnd, Node, NodeId, NodeKind, Op, Parent, Prop, Stroke, Subtree, TextContent,
     TextSizing, Transform,
 };
-use draftnook_scene::{Scene, SceneItem};
+use draftnook_scene::{Scene, SceneItem, Siblings};
 
 pub use cropping::Crop;
 pub(crate) use cropping::add_hidden_part;
@@ -40,6 +40,7 @@ const HIT_REACH: f64 = 4.0;
 const CLICK_SIZE: Size = Size::new(100.0, 100.0);
 
 pub const NEW_FILL: Color = Color::hex(0xBDB8AE);
+const SECTION_FILL: Color = Color::hex(0xF1EFEA);
 /// For new text and lines.
 const INK: Color = Color::hex(0x1B1A18);
 pub const NEW_STROKE: Stroke = Stroke::border(INK, 1.0);
@@ -51,6 +52,7 @@ pub enum Tool {
     /// Like `Move`, but the handles scale everything inside too.
     Scale,
     Frame,
+    Section,
     Rectangle,
     Ellipse,
     Line,
@@ -441,8 +443,23 @@ impl Editor {
             return;
         };
         let mut found = vec![];
-        for (index, item) in self.scene().top_items().filter(|(_, item)| !item.locked) {
+        self.touched(self.scene().top_items(), area, &mut found);
+        self.selection = kept;
+        for id in found {
+            self.add_to_selection(id);
+        }
+    }
+
+    fn touched(&self, items: Siblings, area: Rect, found: &mut Vec<NodeId>) {
+        for (index, item) in items.filter(|(_, item)| !item.locked) {
             let node = self.document.node(item.node);
+            if node.is_some_and(|node| node.kind == NodeKind::Section) {
+                match area.union(item.bounds()) == area {
+                    true => found.push(item.node),
+                    false => self.touched(self.scene().children(index), area, found),
+                }
+                continue;
+            }
             let is_frame = node.is_some_and(|node| matches!(node.kind, NodeKind::Frame { .. }))
                 && self.document.instance(item.node).is_none();
             if !is_frame {
@@ -454,10 +471,6 @@ impl Editor {
                 let touched = children.filter(|child| !child.locked && child.touches(area));
                 found.extend(touched.map(|child| child.node));
             }
-        }
-        self.selection = kept;
-        for id in found {
-            self.add_to_selection(id);
         }
     }
 
@@ -675,7 +688,12 @@ impl Editor {
 
     fn container(&self, gesture: &Gesture, moving: &Moving, screen: Point) -> Parent {
         let page = self.view.to_page(screen);
-        let target = self.container_at(&gesture.before, page, &moving.layers);
+        let mut layers = moving
+            .layers
+            .iter()
+            .filter_map(|id| self.document.node(*id));
+        let has_section = layers.any(|node| node.kind == NodeKind::Section);
+        let target = self.container_at(&gesture.before, page, &moving.layers, has_section);
         // Inside of an auto layout, a drag goes past the other layers and not into them.
         match (self.layout_of(moving), target) {
             (Some(Parent::Node(layout)), Parent::Node(id)) if self.is_inside(id, &[layout]) => {
@@ -783,7 +801,8 @@ impl Editor {
         } else {
             Rect::from_origin_size(start, CLICK_SIZE)
         };
-        let parent = self.container_at(&gesture.before, start, &[]);
+        let is_section = tool == Tool::Section;
+        let parent = self.container_at(&gesture.before, start, &[], is_section);
         let mut node = new_layer(tool, parent, rect);
         if let NodeKind::Line { .. } = node.kind {
             let end = if gesture.moved {
@@ -793,18 +812,61 @@ impl Editor {
             };
             (node.transform, node.size) = line_between(start, end, gesture.modifiers);
         }
+        if is_section {
+            return self.draw_section(id, node, rect);
+        }
         Vec::from_iter(self.insert(id, node))
     }
 
-    /// The deepest frame at this point of the page, or else the page itself.
-    pub(crate) fn container_at(&self, scene: &Scene, page: Point, ignored: &[NodeId]) -> Parent {
+    /// The new section goes behind everything and takes in what it surrounds.
+    fn draw_section(&self, id: NodeId, section: Node, area: Rect) -> Vec<Op> {
+        let parent = section.parent;
+        let into_section = Affine::translate(-area.origin().to_vec2());
+        let mut ops = vec![self.insert_at(Subtree::single(id, section), parent, 0)];
+        let siblings = self.document.children(parent).unwrap_or_default();
+        let inside = siblings.iter().filter(|sibling| {
+            let item = self.scene().item(**sibling);
+            item.is_some_and(|item| !item.locked && area.union(item.bounds()) == area)
+        });
+        for (index, node) in inside.enumerate() {
+            ops.push(Op::Move {
+                node: *node,
+                parent: Parent::Node(id),
+                index,
+            });
+            ops.extend(self.moved_to(*node, into_section));
+        }
+        ops
+    }
+
+    /// Sections cannot lie in frames, so they go to the parent around them.
+    pub(crate) fn allowed_parent(&self, mut parent: Parent, is_section: bool) -> Parent {
+        while is_section
+            && let Parent::Node(id) = parent
+            && let Some(node) = self.document.node(id)
+            && node.kind != NodeKind::Section
+        {
+            parent = node.parent;
+        }
+        parent
+    }
+
+    /// The deepest frame or section at this point of the page, or else the page itself.
+    pub(crate) fn container_at(
+        &self,
+        scene: &Scene,
+        page: Point,
+        ignored: &[NodeId],
+        is_for_section: bool,
+    ) -> Parent {
         let path = scene.hit_path(page, 0.0, ignored);
         let frame = path.into_iter().rev().find(|id| {
             let node = self.document.node(*id);
-            node.is_some_and(|node| matches!(node.kind, NodeKind::Frame { .. }))
+            node.is_some_and(|node| matches!(node.kind, NodeKind::Frame { .. } | NodeKind::Section))
                 && self.document.origin(*id).is_none()
         });
-        frame.map_or(Parent::Page(self.page), Parent::Node)
+        let parent = frame.map_or(Parent::Page(self.page), Parent::Node);
+        self.allowed_parent(parent, is_for_section)
     }
 
     /// Inserts a layer in front of the others in its parent. Its transform is given for
@@ -831,6 +893,7 @@ impl Editor {
 fn new_layer(tool: Tool, parent: Parent, rect: Rect) -> Node {
     match tool {
         Tool::Frame => Node::frame(parent, "Frame", rect),
+        Tool::Section => Node::shape(parent, "Section", rect, SECTION_FILL, NodeKind::Section),
         Tool::Move | Tool::Scale | Tool::Rectangle => {
             Node::rectangle(parent, "Rectangle", rect, NEW_FILL)
         }
@@ -1081,6 +1144,41 @@ mod tests {
             let bounds = editor.scene().item(id).unwrap().bounds();
             assert_eq!(bounds, Rect::from_points(from, to));
         }
+    }
+
+    #[test]
+    fn a_new_section_takes_in_what_it_surrounds() {
+        let mut editor = one_layer(1.0);
+        let layer = editor.scene().items[0].node;
+        let old = bounds(&editor)[0];
+        let before = editor.document.clone();
+        editor.run(Command::SectionTool);
+        drag(&mut editor, (-20.0, -30.0), (300.0, 300.0), NONE);
+        let section = editor.selection[0];
+        let parent = |editor: &Editor, id| editor.document.node(id).unwrap().parent;
+        assert_eq!(parent(&editor, layer), Parent::Node(section));
+        assert_eq!(editor.scene().item(layer).unwrap().bounds(), old);
+
+        // Its content moves with it, and it never goes into a frame.
+        editor.commit(vec![Op::Set {
+            node: section,
+            prop: Prop::Transform(Transform::at((100.0, 100.0).into())),
+        }]);
+        let moved = editor.scene().item(layer).unwrap().bounds();
+        assert_eq!(moved, old + Vec2::new(120.0, 130.0));
+        let page = Parent::Page(editor.page);
+        let frame = Node::frame(page, "Frame", Rect::new(500.0, 0.0, 900.0, 400.0));
+        let frame = editor.source.add_node(frame).unwrap();
+        editor.refresh();
+        editor.run(Command::SectionTool);
+        drag(&mut editor, (600.0, 50.0), (700.0, 100.0), NONE);
+        assert_eq!(parent(&editor, editor.selection[0]), page);
+        assert_eq!(parent(&editor, frame), page);
+        editor.run(Command::Undo);
+        editor.source.apply(Op::Remove { node: frame }).unwrap();
+        editor.run(Command::Undo);
+        editor.run(Command::Undo);
+        assert_eq!(editor.document.node(layer), before.node(layer));
     }
 
     #[test]
