@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use draftnook_doc::kurbo::{Affine, Point, Rect, Size, Vec2};
 use draftnook_doc::{
-    Color, Fill, LineEnd, Node, NodeId, NodeKind, Op, Parent, Prop, Stroke, Subtree, TextContent,
+    Color, LineEnd, Node, NodeId, NodeKind, Op, Parent, Prop, Stroke, Subtree, TextContent,
     TextSizing, Transform,
 };
 use draftnook_scene::{Scene, SceneItem};
@@ -34,10 +34,7 @@ const CLICK_SIZE: Size = Size::new(100.0, 100.0);
 pub const NEW_FILL: Color = Color::hex(0xBDB8AE);
 /// For new text and lines.
 const INK: Color = Color::hex(0x1B1A18);
-pub const NEW_STROKE: Stroke = Stroke {
-    fill: Fill::solid(INK),
-    width: 1.0,
-};
+pub const NEW_STROKE: Stroke = Stroke::solid(INK, 1.0);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Tool {

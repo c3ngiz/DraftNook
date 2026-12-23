@@ -10,9 +10,9 @@ use std::path::Path;
 
 use draftnook_doc::kurbo::{Affine, BezPath, Rect, Size};
 use draftnook_doc::{
-    Asset, AssetId, Color, Document, Fill, FillRule, ImageFormat, ImageMode, LineEnd, Node,
-    NodeKind, Outline, Paint, Parent, Stroke, TextAlign, TextCase, TextContent, TextList,
-    TextSizing, VerticalAlign,
+    Asset, AssetId, Color, Document, Fill, FillRule, ImageFormat, ImageMode, LineCap, LineEnd,
+    LineJoin, Node, NodeKind, Outline, Paint, Parent, Stroke, TextAlign, TextCase, TextContent,
+    TextList, TextSizing, VerticalAlign,
 };
 use draftnook_render::{Pixmap, render};
 use draftnook_text::Fonts;
@@ -100,10 +100,7 @@ fn paths() {
             fill_rule,
         });
         let mut node = Node::shape(page, "Path", rect, Color::hex(0xF2A33A), kind);
-        node.strokes = vec![Stroke {
-            fill: Fill::solid(Color::hex(0x1B1A18)),
-            width: 2.0,
-        }];
+        node.strokes = vec![Stroke::solid(Color::hex(0x1B1A18), 2.0)];
         document.add_node(node).unwrap();
     }
     compare("paths", &document, Affine::IDENTITY);
@@ -137,6 +134,34 @@ fn image_layer(parent: Parent, rect: Rect, asset: AssetId, mode: ImageMode) -> N
 }
 
 #[test]
+fn caps_and_joins() {
+    let mut document = Document::new();
+    let page = Parent::Page(document.add_page("Page 1"));
+    let corners = [
+        (LineCap::Butt, LineJoin::Miter),
+        (LineCap::Round, LineJoin::Round),
+        (LineCap::Square, LineJoin::Bevel),
+    ];
+    for (index, (cap, join)) in corners.into_iter().enumerate() {
+        let y = 12.0 + 27.0 * index as f64;
+        let rect = Rect::new(15.0, y, 105.0, y + 15.0);
+        let kind = NodeKind::Path(Outline {
+            path: BezPath::from_svg("M0 0H60L30 15H90").unwrap(),
+            size: rect.size(),
+            fill_rule: FillRule::NonZero,
+        });
+        let mut node = Node::new(page, "Path", rect, kind);
+        node.strokes = vec![Stroke {
+            cap,
+            join,
+            ..Stroke::solid(Color::hex(0x0F766E), 8.0)
+        }];
+        document.add_node(node).unwrap();
+    }
+    compare("caps_and_joins", &document, Affine::IDENTITY);
+}
+
+#[test]
 fn images() {
     let mut document = Document::new();
     // A yellow sun on the left of a sky that gets brighter.
@@ -158,10 +183,7 @@ fn images() {
         let x = 5.0 + 28.0 * index as f64;
         let top = Rect::new(x, 5.0, x + 25.0, 40.0);
         let mut node = image_layer(page, top, asset, mode);
-        node.strokes = vec![Stroke {
-            fill: Fill::solid(Color::hex(0x1B1A18)),
-            width: 1.0,
-        }];
+        node.strokes = vec![Stroke::solid(Color::hex(0x1B1A18), 1.0)];
         document.add_node(node.clone()).unwrap();
         // Below: turned, round and half transparent.
         node.transform.position.y = 48.0;
@@ -222,10 +244,7 @@ fn later_fills_and_strokes_are_in_front() {
     hidden.visible = false;
     node.fills.extend([half, hidden]);
     node.strokes = [(0x1B1A18, 16.0), (0xF2A33A, 4.0)]
-        .map(|(color, width)| Stroke {
-            fill: Fill::solid(Color::hex(color)),
-            width,
-        })
+        .map(|(color, width)| Stroke::solid(Color::hex(color), width))
         .to_vec();
     document.add_node(node).unwrap();
     compare("several_paints", &document, Affine::IDENTITY);
@@ -275,10 +294,7 @@ fn lines_and_arrows() {
         let kind = NodeKind::Line { start, end };
         let mut line = Node::new(Parent::Page(page), "Line", rect, kind);
         line.transform.rotation = rotation;
-        line.strokes = vec![Stroke {
-            fill: Fill::solid(Color::hex(0x7C3AED)),
-            width,
-        }];
+        line.strokes = vec![Stroke::solid(Color::hex(0x7C3AED), width)];
         document.add_node(line).unwrap();
     }
     compare("lines", &document, Affine::IDENTITY);
