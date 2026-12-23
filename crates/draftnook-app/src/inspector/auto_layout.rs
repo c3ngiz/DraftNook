@@ -1,8 +1,8 @@
 //! How frames arrange their content, and how layers get their size.
 
 use draftnook_doc::{
-    Align, AutoLayout, BindTarget, Direction, Gap, Grid, Limits, MAX_LENGTH, MAX_TRACKS, Node,
-    NodeKind, Prop, Sizing, Track,
+    Align, AutoLayout, BindTarget, Direction, Gap, Grid, GridPlacement, Limits, MAX_LENGTH,
+    MAX_TRACKS, Node, NodeKind, Op, Prop, Sizing, Track,
 };
 use draftnook_editor::{Command, Edit, Editor, Layers, sizing_of};
 use draftnook_ui::tokens::{height, space};
@@ -305,6 +305,65 @@ pub fn absolute(ui: &mut Ui, theme: &Theme, editor: &Editor, layers: &Layers) ->
         ops: layers.change(|_| vec![Prop::Absolute(absolute)]),
         done: true,
     })
+}
+
+/// The cells of layers in a grid.
+pub fn cells(ui: &mut Ui, theme: &Theme, editor: &Editor, layers: &Layers) -> Option<Edit> {
+    let is_in_grid = |node: &Node| {
+        let layout = editor.document().layout_around(node);
+        layout.is_some_and(|layout| layout.grid.is_some())
+    };
+    if !layers.all(is_in_grid) {
+        return None;
+    }
+    let mut automatic = layers.common(|node| node.grid.is_none());
+    if checkbox(ui, theme, "Next free cell", &mut automatic) {
+        let ops = editor.selection().iter().map(|id| {
+            let place = match automatic {
+                Some(false) => editor.cells(*id),
+                _ => None,
+            };
+            let prop = Prop::Grid(place);
+            Op::Set { node: *id, prop }
+        });
+        return Some(Edit {
+            ops: ops.collect(),
+            done: true,
+        });
+    }
+    if !layers.all(|node| node.grid.is_some()) {
+        return None;
+    }
+    // People count from 1.
+    let field = |ui: &mut Ui, label, part: fn(&mut GridPlacement) -> &mut u16, first: u16| {
+        let number = Number {
+            label,
+            range: 1.0..=MAX_TRACKS as f64,
+            unit: "",
+        };
+        let get = |node: &Node| {
+            node.grid
+                .map_or(1.0, |mut place| f64::from(*part(&mut place) + first))
+        };
+        number.show(ui, theme, layers, get, |node, value| {
+            let mut place = node.grid;
+            if let Some(place) = &mut place {
+                *part(place) = value.round() as u16 - first;
+            }
+            vec![Prop::Grid(place)]
+        })
+    };
+    let (column, columns) = pair(
+        ui,
+        |ui| field(ui, "Column", |place| &mut place.column, 1),
+        |ui| field(ui, "Span X", |place| &mut place.column_span, 0),
+    );
+    let (row, rows) = pair(
+        ui,
+        |ui| field(ui, "Row", |place| &mut place.row, 1),
+        |ui| field(ui, "Span Y", |place| &mut place.row_span, 0),
+    );
+    column.or(columns).or(row).or(rows)
 }
 
 /// How the layers get their width and height. Nothing is shown if both can only be fixed.

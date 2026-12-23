@@ -14,10 +14,12 @@ use draftnook_doc::{
 };
 use draftnook_text::{Fonts, TextLayout};
 
+mod grid;
 mod layout;
 mod stroke;
 mod text;
 
+pub use grid::{GridPlaces, grid_places};
 pub use layout::laid_out;
 pub use stroke::{ShapeKind, StrokePart, StrokeShape};
 pub use text::fitted;

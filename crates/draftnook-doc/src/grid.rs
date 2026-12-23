@@ -20,6 +20,39 @@ pub struct Grid {
     pub row_gap: f64,
 }
 
+/// The cells of a layer. Without this, it gets the next free cell.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GridPlacement {
+    /// Counts from 0.
+    pub column: u16,
+    pub row: u16,
+    /// How many columns it covers, at least one. Beyond the last column, it has no effect.
+    pub column_span: u16,
+    pub row_span: u16,
+}
+
+impl GridPlacement {
+    /// The same place without columns that do not exist. Rows are created instead.
+    #[must_use]
+    pub fn within(self, columns: usize) -> Self {
+        let columns = columns.max(1) as u16;
+        let column = self.column.min(columns - 1);
+        Self {
+            column,
+            column_span: self.column_span.clamp(1, columns - column),
+            ..self
+        }
+    }
+
+    pub(crate) fn is_valid(&self) -> bool {
+        let is_valid = |start: u16, span: u16| {
+            let end = usize::from(start) + usize::from(span);
+            span > 0 && end <= MAX_TRACKS
+        };
+        is_valid(self.column, self.column_span) && is_valid(self.row, self.row_span)
+    }
+}
+
 /// The size of a column or a row.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub enum Track {

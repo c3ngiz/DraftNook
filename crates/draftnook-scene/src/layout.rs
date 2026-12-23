@@ -12,7 +12,7 @@ use draftnook_doc::{
 use draftnook_text::Fonts;
 use taffy::prelude::{
     AlignContent, AlignItems, AlignSelf, AvailableSpace, Display, FlexDirection, FlexWrap,
-    JustifyContent, LengthPercentage, TaffyTree, auto, fr, length, minmax,
+    JustifyContent, LengthPercentage, TaffyTree, auto, fr, length, line, minmax, span,
 };
 use taffy::{Baselines, GridTemplateComponent, Rect, Style, TaffyResult, compute_leaf_layout};
 
@@ -35,11 +35,7 @@ pub fn laid_out(source: &Document, fonts: &Fonts) -> Document {
 
 /// Calculates one auto layout, and those directly inside of it.
 fn arrange_inside(document: &mut Document, root: NodeId, fonts: &Fonts) {
-    let mut tree = Tree {
-        fonts,
-        taffy: TaffyTree::new(),
-        nodes: vec![],
-    };
+    let mut tree = Tree::new(fonts);
     // Can only fail for nodes that are not in the tree.
     for op in tree.calculate(document, root).unwrap_or_default() {
         // Fails for positions beyond the limit. Such a layer stays where it is.
@@ -167,18 +163,27 @@ fn is_root(document: &Document, id: NodeId) -> bool {
 }
 
 /// What taffy calculates, and which layer each of its nodes stands for.
-struct Tree<'a> {
+pub(crate) struct Tree<'a> {
     fonts: &'a Fonts,
-    taffy: TaffyTree<TextContent>,
-    nodes: Vec<(NodeId, taffy::NodeId)>,
+    pub taffy: TaffyTree<TextContent>,
+    pub nodes: Vec<(NodeId, taffy::NodeId)>,
 }
 
-impl Tree<'_> {
-    fn calculate(&mut self, document: &Document, root: NodeId) -> TaffyResult<Vec<Op>> {
+impl<'a> Tree<'a> {
+    pub fn new(fonts: &'a Fonts) -> Self {
+        Self {
+            fonts,
+            taffy: TaffyTree::new(),
+            nodes: vec![],
+        }
+    }
+
+    /// Nothing happens for a hidden layer.
+    pub fn compute(&mut self, document: &Document, root: NodeId) -> TaffyResult<()> {
         // Fractions are fine, and a rounded text would break too early.
         self.taffy.disable_rounding();
         let Some(top) = self.add(document, root)? else {
-            return Ok(vec![]);
+            return Ok(());
         };
         let space = taffy::Size {
             width: AvailableSpace::MaxContent,
@@ -200,7 +205,11 @@ impl Tree<'_> {
                     output.baselines = Baselines::from_first(first);
                 }
                 output
-            })?;
+            })
+    }
+
+    fn calculate(&mut self, document: &Document, root: NodeId) -> TaffyResult<Vec<Op>> {
+        self.compute(document, root)?;
         let mut ops = vec![];
         for (id, item) in &self.nodes {
             let place = self.taffy.layout(*item)?;
@@ -307,6 +316,16 @@ fn size(document: &Document, node: &Node) -> Style {
     };
     let around = document.layout_around(node);
     let is_in_grid = around.is_some_and(|layout| layout.grid.is_some());
+    if let Some(grid) = around.and_then(|layout| layout.grid.as_ref())
+        && let Some(place) = node.grid.map(|place| place.within(grid.columns.len()))
+    {
+        let cells = |start: u16, count| taffy::Line {
+            start: line(start as i16 + 1),
+            end: span(count),
+        };
+        style.grid_column = cells(place.column, place.column_span);
+        style.grid_row = cells(place.row, place.row_span);
+    }
     let main_axis = around.map(|layout| match layout.direction {
         Direction::Row => 0,
         Direction::Column => 1,

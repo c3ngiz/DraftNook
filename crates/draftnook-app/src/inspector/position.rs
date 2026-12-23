@@ -75,9 +75,11 @@ pub fn show(ui: &mut Ui, theme: &Theme, editor: &Editor, layers: &Layers) -> Opt
         );
         let sizing = auto_layout::sizings(ui, theme, editor, layers);
         let absolute = auto_layout::absolute(ui, theme, editor, layers);
+        let cells = auto_layout::cells(ui, theme, editor, layers);
         let constraints = constraints::show(ui, theme, editor, layers);
         let size = width.or(height).or(sizing);
-        x.or(y).or(size).or(absolute).or(constraints)
+        let place = x.or(y).or(cells).or(constraints);
+        place.or(size).or(absolute)
     });
     edit
 }
