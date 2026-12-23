@@ -38,6 +38,7 @@ use crate::layer_tree::LayerTree;
 use crate::library_screen::{self, LibraryScreen};
 use crate::missing_fonts::MissingFonts;
 use crate::page_list::PageList;
+use crate::present::Present;
 use crate::previews::Previews;
 use crate::renaming_dialog::RenamingDialog;
 use crate::saver::{Saver, Timer};
@@ -75,7 +76,8 @@ const FRAME_PRESETS: [(&str, f64, f64); 3] = [
 ];
 
 /// Commands that make sense while something else is in the place of the canvas.
-const WITHOUT_CANVAS: [Command; 11] = [
+const WITHOUT_CANVAS: [Command; 12] = [
+    Command::Present,
     Command::Palette,
     Command::Variables,
     Command::NewFile,
@@ -116,6 +118,7 @@ pub struct EditorApp {
     recovery: Option<Recovery>,
     settings: Settings,
     agents: Agents,
+    present: Option<Present>,
     settings_dialog: Option<SettingsDialog>,
     /// Tests and tools run without one, so they do not change the real settings.
     settings_path: Option<PathBuf>,
@@ -193,6 +196,7 @@ impl EditorApp {
             recovery: None,
             settings: Settings::default(),
             agents: Agents::default(),
+            present: None,
             settings_dialog: None,
             settings_path: None,
             library: None,
@@ -292,6 +296,11 @@ impl EditorApp {
                         self.message = Some(Message::new("This page has no frames.".to_owned()))
                     }
                 }
+            }
+            Command::Present => {
+                let title = format!("{} – Prototype", self.file.name());
+                let (theme, fonts) = (self.theme.clone(), Arc::clone(&self.fonts));
+                self.present = Some(Present::new(theme, &self.editor, fonts, title));
             }
             Command::Palette => self.show_palette = true,
             Command::ToggleInterface => self.hides_interface = !self.hides_interface,
@@ -720,6 +729,11 @@ impl EditorApp {
             if let Some(command) = menu_button(ui, &self.theme, "Zoom", &label, &items) {
                 self.run(ui.ctx(), command);
             }
+            let info = Command::Present.info();
+            let shortcut = Some(info.shortcut());
+            if icon_button(ui, &self.theme, Icon::Play, info.name, shortcut, false).clicked() {
+                self.run(ui.ctx(), Command::Present);
+            }
         });
         if self.editor.is_dev_mode() {
             let files = self.dev_panel.show(ui, &self.theme, &mut self.editor);
@@ -969,6 +983,8 @@ impl eframe::App for EditorApp {
     // Before each frame, and also while the window is minimized.
     fn logic(&mut self, ctx: &Context, _: &mut eframe::Frame) {
         self.agents.update(ctx, &mut self.settings);
+        let editor = &self.editor;
+        self.present.take_if(|present| !present.show(ctx, editor));
         // Somebody who types in another program has left this text.
         let is_here = ctx.input(|input| input.viewport().focused) != Some(false);
         let is_typing = self.editor.is_typing() && is_here;

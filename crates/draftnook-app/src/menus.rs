@@ -63,7 +63,12 @@ pub const MAIN: &[(&str, Sections)] = &[
                 Command::TogglePixels,
             ],
             &[Command::ToggleOutlines, Command::ToggleInterface],
-            &[Command::DevMode, Command::Variables, Command::Palette],
+            &[
+                Command::Present,
+                Command::DevMode,
+                Command::Variables,
+                Command::Palette,
+            ],
         ],
     ),
     (
