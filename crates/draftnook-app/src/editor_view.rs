@@ -438,6 +438,9 @@ impl EditorApp {
         if let Some(files) = requests.export {
             self.exporter.start(files);
         }
+        if let Some(component) = requests.component {
+            self.editor.swap_component(component);
+        }
         if let Some(color) = requests.color {
             self.editor.select_color(color);
         }
