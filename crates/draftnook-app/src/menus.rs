@@ -72,6 +72,7 @@ pub const MAIN: &[(&str, Sections)] = &[
                 Command::DistributeVertically,
                 Command::TidyUp,
             ],
+            &[Command::FlipHorizontal, Command::FlipVertical],
         ],
     ),
     ("Page", PAGE),

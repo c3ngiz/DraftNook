@@ -58,6 +58,8 @@ pub enum Command {
     DuplicatePage,
     RenamePage,
     DeletePage,
+    FlipHorizontal,
+    FlipVertical,
     Rename,
     ToggleVisible,
     ToggleLocked,
@@ -189,6 +191,8 @@ pub const COMMANDS: &[CommandInfo] = &[
         &["Alt+Shift+V"],
     ),
     info(Command::TidyUp, "Tidy up", &["Ctrl+Alt+T"]),
+    info(Command::FlipHorizontal, "Flip horizontally", &["Shift+H"]),
+    info(Command::FlipVertical, "Flip vertically", &["Shift+V"]),
     info(Command::AddPage, "Add page", &[]),
     info(Command::DuplicatePage, "Duplicate page", &[]),
     info(Command::RenamePage, "Rename page", &[]),
@@ -268,6 +272,8 @@ impl Command {
                 | Self::DistributeHorizontally
                 | Self::DistributeVertically
                 | Self::TidyUp
+                | Self::FlipHorizontal
+                | Self::FlipVertical
                 | Self::Rename
                 | Self::ToggleLocked
         )
@@ -369,6 +375,8 @@ impl Editor {
             | Command::BringForward
             | Command::SendBackward
             | Command::SendToBack
+            | Command::FlipHorizontal
+            | Command::FlipVertical
             | Command::Rename
             | Command::ToggleVisible
             | Command::ToggleLocked
@@ -432,6 +440,8 @@ impl Editor {
             Command::DistributeHorizontally => self.distribute(true),
             Command::DistributeVertically => self.distribute(false),
             Command::TidyUp => self.tidy_up(),
+            Command::FlipHorizontal => self.commit(self.flip(true)),
+            Command::FlipVertical => self.commit(self.flip(false)),
             Command::AddPage => self.add_page(),
             Command::DuplicatePage => self.duplicate_page(self.page),
             Command::DeletePage => self.delete_page(self.page),

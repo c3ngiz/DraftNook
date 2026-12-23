@@ -2,8 +2,9 @@ use std::ops::RangeInclusive;
 
 use draftnook_doc::kurbo::{Point, Size};
 use draftnook_doc::{BindTarget, MAX_LENGTH, Node, NodeKind, Prop};
-use draftnook_editor::{Edit, Editor, Layers};
-use draftnook_ui::{Theme, pair, section};
+use draftnook_editor::{Command, Edit, Editor, Layers};
+use draftnook_ui::tokens::space;
+use draftnook_ui::{Icon, Theme, icon_button, pair, section};
 use eframe::egui::Ui;
 
 use super::variables::bindable;
@@ -80,21 +81,40 @@ pub fn show(ui: &mut Ui, theme: &Theme, editor: &Editor, layers: &Layers) -> Opt
             },
         );
         let get = |node: &Node| node.transform.rotation;
-        let (angle, _) = pair(
+        let (angle, flipped) = pair(
             ui,
             |ui| {
                 angle.show(ui, theme, layers, get, |node, degrees| {
                     vec![Prop::Transform(node.transform.with_rotation(degrees))]
                 })
             },
-            |_| {},
+            |ui| {
+                let buttons = [
+                    // The icons are named after their middle line.
+                    (Command::FlipHorizontal, Icon::FlipVertical2),
+                    (Command::FlipVertical, Icon::FlipHorizontal2),
+                ];
+                let mut clicked = None;
+                ui.spacing_mut().item_spacing.x = space::XS;
+                ui.horizontal(|ui| {
+                    for (command, icon) in buttons {
+                        let info = command.info();
+                        let shortcut = Some(info.shortcut());
+                        if icon_button(ui, theme, icon, info.name, shortcut, false).clicked() {
+                            clicked = Some(command == Command::FlipHorizontal);
+                        }
+                    }
+                });
+                let ops = editor.flip(clicked?);
+                Some(Edit { ops, done: true })
+            },
         );
         let sizing = auto_layout::sizings(ui, theme, editor, layers);
         let absolute = auto_layout::absolute(ui, theme, editor, layers);
         let cells = auto_layout::cells(ui, theme, editor, layers);
         let constraints = constraints::show(ui, theme, editor, layers);
         let size = width.or(height).or(sizing);
-        let place = x.or(y).or(angle).or(cells).or(constraints);
+        let place = x.or(y).or(angle).or(flipped).or(cells).or(constraints);
         place.or(size).or(absolute)
     });
     edit

@@ -5,7 +5,6 @@ use draftnook_doc::kurbo::{Affine, Point, Vec2};
 
 use super::{Action, Gesture, HANDLE_REACH, SelectionBox, Tool};
 use crate::Editor;
-use crate::group::place;
 
 /// How far from a corner a drag can start, in screen pixels.
 const REACH: f64 = 20.0;
@@ -72,15 +71,7 @@ impl Editor {
     pub(super) fn rotate(&self, gesture: &Gesture) -> Option<Vec<Op>> {
         let (center, degrees) = self.turn(gesture)?;
         let turn = Affine::rotate_about(degrees.to_radians(), center);
-        let ops = self.top_selection().into_iter().filter_map(|id| {
-            let node = self.document.measured(id)?;
-            let parent = self.document.to_page(node.parent);
-            let old = parent * node.transform.to_affine(node.size);
-            let new = parent.inverse() * turn * old;
-            let transform = node.transform.with_affine(new, node.size);
-            Some(place(&self.document, id, transform, node.size))
-        });
-        Some(ops.flatten().collect())
+        Some(self.change_places(turn, false))
     }
 }
 
