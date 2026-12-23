@@ -125,7 +125,7 @@ Node
 ├─ id, name, parent, visible, locked, opacity, blend mode
 ├─ transform (position + rotation + flip), size, constraints, sizing
 ├─ fills, strokes, effects, corner radii            (always lists)
-├─ bindings: property → variable or style
+├─ bindings: property → variable, styles, and modes for everything inside
 ├─ component: makes a frame a component
 ├─ interactions, export settings, dev annotations
 └─ kind: Frame | Group | Section | Rectangle | Ellipse | Line | Polygon | Star
@@ -138,6 +138,7 @@ Node
 - Fills, strokes and effects are lists from the start for the same reason.
 - An **instance** stores a reference to its component, property values and overrides. Its layers are never copied into the file. An override is addressed by the path of node IDs inside the component. Before layout, `Document::resolved` turns instances into ordinary layers with IDs that are never saved, so layout, drawing and selection need no special cases. A component is a frame with a mark, so it keeps its ID.
 - A **path** is one or more bezier outlines, saved like in SVG (`M0,0 L10,0`). It keeps the size for which it was drawn, and a layer of another size stretches it. Figma's branching vector networks are not reproduced.
+- **Variables and styles** replace the values of a layer when the document is resolved. A style comes first, because it can contain variables. The nearest frame that chooses a mode decides which value counts. Whoever changes a value by hand ends the connection.
 - An image is a fill and not a kind of layer, so every shape can show one. It is named by a hash of its content, so the same image is stored once.
 - A **pattern** is a fill that names another layer of the document. The scene stops patterns that contain themselves.
 

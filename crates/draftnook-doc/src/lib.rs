@@ -2,6 +2,7 @@
 
 mod asset;
 mod auto_layout;
+mod bind;
 mod color;
 mod component;
 mod document;
@@ -16,11 +17,14 @@ mod op;
 mod outline;
 mod resolve;
 pub mod sample;
+mod style;
 mod text;
 mod validate;
+mod variable;
 
 pub use asset::{Asset, AssetId, ImageFormat, ImageMode, MAX_IMAGE_PIXELS};
 pub use auto_layout::{Align, Alignment, AutoLayout, Direction, Gap, Limits, Sizing};
+pub use bind::BindTarget;
 pub use color::{Color, InvalidColor};
 pub use component::{Component, Instance, Override};
 pub use document::{Document, NodeId, Page, PageId};
@@ -38,6 +42,12 @@ pub use op::{Op, OpError, PageProp, Prop, Subtree};
 pub use outline::{FillRule, Outline};
 pub use resolve::Origin;
 pub use text::{TextAlign, TextCase, TextContent, TextList, TextSizing, VerticalAlign};
+
+pub use style::{Style, StyleId, StyleKind, StyleValue, TextStyle};
+pub use variable::{
+    Collection, CollectionId, Mode, ModeId, Modes, Variable, VariableId, VariableKind,
+    VariableValue,
+};
 
 /// Positions, sizes and transforms, so that other crates use the same version.
 pub use kurbo;

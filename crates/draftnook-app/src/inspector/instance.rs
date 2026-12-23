@@ -142,5 +142,8 @@ fn name(prop: &Prop) -> &'static str {
         Prop::Opacity(_) => "opacity",
         Prop::Visible(_) => "visibility",
         Prop::Locked(_) => "lock",
+        Prop::Binding(..) => "variable",
+        Prop::Mode(..) => "mode",
+        Prop::Style(..) => "style",
     }
 }

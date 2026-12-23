@@ -1,10 +1,11 @@
-use draftnook_doc::{MAX_LENGTH, Node, NodeKind, Prop};
+use draftnook_doc::{BindTarget, MAX_LENGTH, Node, NodeKind, Prop};
 use draftnook_editor::{Edit, Layers};
 use draftnook_ui::tokens::{height, space};
 use draftnook_ui::{Icon, Theme, checkbox, icon_button, number_field, pair, section};
 use eframe::egui::{Align, Id, Layout, Ui, vec2};
 
 use super::Number;
+use super::variables::{bindable, modes, only_variable};
 
 pub fn show(ui: &mut Ui, theme: &Theme, layers: &Layers) -> Option<Edit> {
     let (_, edit) = section(ui, theme, "Appearance", None, |ui| {
@@ -16,8 +17,10 @@ pub fn show(ui: &mut Ui, theme: &Theme, layers: &Layers) -> Option<Edit> {
             ui,
             |ui| {
                 let get = |node: &Node| node.opacity * 100.0;
-                percent("Opacity").show(ui, theme, layers, get, |_, percent| {
-                    vec![Prop::Opacity(percent / 100.0)]
+                bindable(ui, theme, layers, &[BindTarget::Opacity], "Opacity", |ui| {
+                    percent("Opacity").show(ui, theme, layers, get, |_, percent| {
+                        vec![Prop::Opacity(percent / 100.0)]
+                    })
                 })
             },
             |ui| {
@@ -32,9 +35,33 @@ pub fn show(ui: &mut Ui, theme: &Theme, layers: &Layers) -> Option<Edit> {
         let four = (has_corners && separate).then(|| four_radii(ui, theme, layers));
         let clip = clip(ui, theme, layers);
         let setting = settings(ui, theme, layers);
-        opacity.or(corner).or(four.flatten()).or(clip).or(setting)
+        let visible = only_variable(ui, theme, layers, BindTarget::Visible, "Visibility");
+        let mode = mode(ui, theme, layers);
+        let edits = [
+            opacity,
+            corner,
+            four.flatten(),
+            clip,
+            setting,
+            visible,
+            mode,
+        ];
+        edits.into_iter().flatten().next()
     });
     edit
+}
+
+/// Only for frames.
+fn mode(ui: &mut Ui, theme: &Theme, layers: &Layers) -> Option<Edit> {
+    if !layers.all(|node| matches!(node.kind, NodeKind::Frame { .. })) {
+        return None;
+    }
+    let current = |id| layers.common(|node| node.modes.get(&id).copied());
+    let (collection, mode) = modes(ui, theme, layers.editor(), current)?;
+    Some(Edit {
+        ops: layers.change(|_| vec![Prop::Mode(collection, mode)]),
+        done: true,
+    })
 }
 
 const fn degrees(label: &str) -> Number<'_> {
@@ -64,20 +91,21 @@ fn corner_radius(ui: &mut Ui, theme: &Theme, layers: &Layers, separate: &mut boo
         let same = radii.filter(|radii| radii.iter().all(|radius| *radius == radii[0]));
         let value = same.map(|radii| radii[0]);
         let size = vec2(ui.available_width(), height::CONTROL);
-        let edit = ui.allocate_ui(size, |ui| number_field(ui, theme, "Radius", value, ""));
-        let edit = edit.inner?;
-        let ops = layers.change(|node| {
-            let range = 0.0..=MAX_LENGTH;
-            let radii = node.corner_radii.map(|old| edit.change.apply(old, &range));
-            if radii == node.corner_radii {
-                return vec![];
-            }
-            vec![Prop::CornerRadii(radii)]
-        });
-        Some(Edit {
-            ops,
-            done: edit.done,
-        })
+        let field = |ui: &mut Ui| {
+            let edit = number_field(ui, theme, "Radius", value, "")?;
+            let ops = layers.change(|node| {
+                let range = 0.0..=MAX_LENGTH;
+                let radii = node.corner_radii.map(|old| edit.change.apply(old, &range));
+                if radii == node.corner_radii {
+                    return vec![];
+                }
+                vec![Prop::CornerRadii(radii)]
+            });
+            let done = edit.done;
+            Some(Edit { ops, done })
+        };
+        let field = |ui: &mut Ui| bindable(ui, theme, layers, &BindTarget::RADII, "Radius", field);
+        ui.allocate_ui(size, field).inner
     };
     let size = vec2(ui.available_width(), height::CONTROL);
     ui.allocate_ui_with_layout(size, Layout::right_to_left(Align::Min), content)
@@ -92,11 +120,14 @@ fn four_radii(ui: &mut Ui, theme: &Theme, layers: &Layers) -> Option<Edit> {
             unit: "",
         };
         let get = |node: &Node| node.corner_radii[index];
-        number.show(ui, theme, layers, get, |node, radius| {
-            let mut radii = node.corner_radii;
-            radii[index] = radius;
-            vec![Prop::CornerRadii(radii)]
-        })
+        let field = |ui: &mut Ui| {
+            number.show(ui, theme, layers, get, |node, radius| {
+                let mut radii = node.corner_radii;
+                radii[index] = radius;
+                vec![Prop::CornerRadii(radii)]
+            })
+        };
+        bindable(ui, theme, layers, &[BindTarget::RADII[index]], label, field)
     };
     let top = pair(
         ui,

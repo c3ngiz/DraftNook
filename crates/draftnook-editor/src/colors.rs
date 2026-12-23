@@ -27,7 +27,7 @@ impl Editor {
             for (saved, shown) in saved.into_iter().zip(shown) {
                 let place = counts.len();
                 let color = UsedColor { saved, shown };
-                let entry = counts.entry(saved.to_bytes());
+                let entry = counts.entry((saved.to_bytes(), saved.variable));
                 entry.or_insert((0, place, color)).0 += 1;
             }
         }
@@ -44,7 +44,7 @@ impl Editor {
                 continue;
             };
             let mut node = before.clone();
-            node.change_colors(|color| match color.to_bytes() == old.to_bytes() {
+            node.change_colors(|color| match is_same(color, old) {
                 true => new,
                 false => color,
             });
@@ -68,7 +68,7 @@ impl Editor {
         found.retain(|id| {
             let colors = self.document.node(*id).map(Node::colors);
             let mut colors = colors.into_iter().flatten();
-            colors.any(|other| other.to_bytes() == color.to_bytes())
+            colors.any(|other| is_same(other, color))
         });
         self.selection = found;
     }
@@ -78,6 +78,11 @@ impl Editor {
         top.flat_map(|id| self.document.with_descendants(id))
             .collect()
     }
+}
+
+/// A color that only looks the same but belongs to a variable is another one.
+fn is_same(a: Color, b: Color) -> bool {
+    (a.to_bytes(), a.variable) == (b.to_bytes(), b.variable)
 }
 
 #[cfg(test)]

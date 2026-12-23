@@ -5,7 +5,10 @@ use kurbo::Affine;
 use serde::{Deserialize, Serialize};
 
 use crate::validate::check_tree;
-use crate::{Asset, AssetId, AutoLayout, Color, Fill, Node, Op, OpError, Origin, Parent, Subtree};
+use crate::{
+    Asset, AssetId, AutoLayout, Collection, Color, Fill, Modes, Node, Op, OpError, Origin, Parent,
+    Style, Subtree,
+};
 
 /// Identifies a layer. Unique within a document and never used again after deleting.
 #[derive(
@@ -44,6 +47,9 @@ pub struct Page {
     pub name: String,
     /// Shown behind the layers. It is not part of exported pictures.
     pub background: Color,
+    /// For everything on the page, unless a frame chooses another one.
+    #[serde(default, skip_serializing_if = "Modes::is_empty")]
+    pub modes: Modes,
     /// The layers directly on the page, from back to front.
     pub children: Vec<NodeId>,
 }
@@ -54,6 +60,7 @@ impl Page {
             id,
             name: name.into(),
             background: Color::hex(0xE4E2DD),
+            modes: Modes::new(),
             children: vec![],
         }
     }
@@ -69,6 +76,10 @@ pub struct Document {
     next_id: u64,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) assets: BTreeMap<AssetId, Asset>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) collections: Vec<Collection>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) styles: Vec<Style>,
     /// Only filled in a resolved document.
     #[serde(skip)]
     pub(crate) origins: BTreeMap<NodeId, Origin>,
@@ -89,6 +100,10 @@ impl Document {
 
     pub fn page(&self, id: PageId) -> Option<&Page> {
         self.pages.iter().find(|page| page.id == id)
+    }
+
+    pub fn nodes(&self) -> impl Iterator<Item = (NodeId, &Node)> {
+        self.nodes.iter().map(|(id, node)| (*id, node))
     }
 
     pub fn node(&self, id: NodeId) -> Option<&Node> {
@@ -218,7 +233,11 @@ impl Document {
     }
 
     pub(crate) fn is_reserved(&self, id: NodeId) -> bool {
-        id.0 < self.next_id && id.0 < NodeId::DERIVED
+        self.is_reserved_number(id.0) && id.0 < NodeId::DERIVED
+    }
+
+    pub(crate) fn is_reserved_number(&self, id: u64) -> bool {
+        id < self.next_id
     }
 
     pub(crate) fn is_reserved_page_id(&self, id: PageId) -> bool {
@@ -278,7 +297,7 @@ impl Document {
         Some(id)
     }
 
-    fn take_id(&mut self) -> u64 {
+    pub(crate) fn take_id(&mut self) -> u64 {
         let id = self.next_id;
         self.next_id += 1;
         id

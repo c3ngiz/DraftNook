@@ -8,10 +8,12 @@ mod auto_layout;
 mod effects;
 mod export;
 pub mod instance;
-mod paints;
+pub mod paints;
 mod position;
 mod stroke;
+pub mod styles;
 mod typography;
+pub mod variables;
 
 use std::ops::RangeInclusive;
 
@@ -34,28 +36,37 @@ pub struct Requests {
     pub color: Option<Color>,
     pub export: Option<Vec<File>>,
     pub instance: Option<instance::Request>,
+    pub style: Option<styles::Request>,
 }
 
 pub fn show(ui: &mut Ui, theme: &Theme, editor: &Editor) -> Requests {
     let colors = editor.document().colors(editor.page());
     let colors: Vec<_> = colors.into_iter().map(paints::rgba).collect();
-    let layers = editor.layers();
-    let Some(first) = layers.first() else {
-        let page = editor.shown().page(editor.page());
-        let edit = page.and_then(|page| paints::background(ui, theme, page, &colors));
-        return Requests {
-            edit,
-            ..Requests::default()
-        };
-    };
-    let icon = layer_tree::icon(editor.document(), editor.selection()[0]);
-    let mut command = header(ui, theme, editor, &layers, first, icon).or(align(ui, theme, editor));
     let mut look = paints::Look {
         theme,
         editor,
         colors: &colors,
         stop: None,
+        saved: None,
+        request: None,
+        edited: None,
     };
+    let layers = editor.layers();
+    let Some(first) = layers.first() else {
+        let page = editor.shown().page(editor.page());
+        let area = ScrollArea::vertical().id_salt("page");
+        let edit = area.show(ui, |ui| {
+            let background = page.and_then(|page| paints::background(ui, &look, page));
+            background.or(styles::all(ui, &mut look))
+        });
+        return Requests {
+            edit: edit.inner,
+            style: look.request,
+            ..Requests::default()
+        };
+    };
+    let icon = layer_tree::icon(editor.document(), editor.selection()[0]);
+    let mut command = header(ui, theme, editor, &layers, first, icon).or(align(ui, theme, editor));
     let (mut color, mut export, mut instance) = (None, None, None);
     let edit = ScrollArea::vertical()
         // Fields of other layers are other fields. Otherwise, a number that is still
@@ -73,14 +84,14 @@ pub fn show(ui: &mut Ui, theme: &Theme, editor: &Editor) -> Requests {
             let (layout, clicked) = ui.add_enabled_ui(is_own, layout).inner;
             command = command.or(clicked);
             let appearance = appearance::show(ui, theme, &layers);
-            let typography = typography::show(ui, theme, editor, &layers);
+            let typography = typography::show(ui, &mut look, &layers);
             let mut edit = position.or(layout).or(appearance).or(typography);
             if layers.all(|node| node.kind != NodeKind::Group) {
                 let fills = paints::fills(ui, &mut look, &layers);
                 let strokes = paints::strokes(ui, &mut look, &layers);
                 edit = edit.or(fills).or(strokes);
             }
-            let effects = effects::show(ui, &look, &layers);
+            let effects = effects::show(ui, &mut look, &layers);
             edit = edit.or(effects);
             // For a single layer, the lists above already show all of them.
             if layers.count() > 1 || !layers.all(|node| node.children.is_empty()) {
@@ -96,7 +107,7 @@ pub fn show(ui: &mut Ui, theme: &Theme, editor: &Editor) -> Requests {
             edit.or(exports)
         })
         .inner;
-    let stop = look.stop;
+    let (stop, style) = (look.stop, look.request);
     Requests {
         edit,
         command,
@@ -104,6 +115,7 @@ pub fn show(ui: &mut Ui, theme: &Theme, editor: &Editor) -> Requests {
         color,
         export,
         instance,
+        style,
     }
 }
 

@@ -70,6 +70,7 @@ impl Editor {
         let mut touched = BTreeSet::new();
         let mut resized = BTreeSet::new();
         let mut parents = BTreeSet::new();
+        let wanted = wanted.into_iter().flat_map(|op| self.without_bindings(op));
         for op in wanted {
             let steps = self.to_source(&document, op);
             ops.extend(steps.iter().cloned());
@@ -107,6 +108,7 @@ impl Editor {
                 ops.push(op);
             }
         }
+        self.fit_bound_texts(&mut document, &mut ops)?;
         remove_empty(&mut document, parents, &mut ops)?;
         Ok((document, ops))
     }

@@ -15,20 +15,33 @@ pub fn section<T>(
     action: Option<(Icon, &str)>,
     content: impl FnOnce(&mut Ui) -> T,
 ) -> (bool, T) {
+    let action = |ui: &mut Ui| {
+        action.is_some_and(|(icon, name)| {
+            let button = icon_button(ui, theme, icon, name, None, false);
+            button.clicked()
+        })
+    };
+    section_with(ui, title, action, content)
+}
+
+/// Like `section`, with any buttons on the right of the title. The first one is on the
+/// right end.
+pub fn section_with<A, T>(
+    ui: &mut Ui,
+    title: &str,
+    actions: impl FnOnce(&mut Ui) -> A,
+    content: impl FnOnce(&mut Ui) -> T,
+) -> (A, T) {
     ui.separator();
-    let mut clicked = false;
-    ui.horizontal(|ui| {
+    let row = ui.horizontal(|ui| {
         ui.set_min_height(height::CONTROL);
         ui.label(RichText::new(title).font(fonts::semibold(fonts::size::BODY)));
-        if let Some((icon, name)) = action {
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                clicked = icon_button(ui, theme, icon, name, None, false).clicked();
-            });
-        }
+        ui.with_layout(Layout::right_to_left(Align::Center), actions)
+            .inner
     });
     let content = ui.push_id(title, content).inner;
     ui.add_space(space::XS);
-    (clicked, content)
+    (row.inner, content)
 }
 
 /// Two controls next to each other.

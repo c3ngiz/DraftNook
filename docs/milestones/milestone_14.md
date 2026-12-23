@@ -1,10 +1,28 @@
 # Milestone 14: variables and styles
 
-**Status:** planned  
+**Status:** done, merged on 2026-12-23  
 **Branch:** `m14-variables-and-styles`  
 **Based on:** [MVP.md](../../MVP.md), section 9, M14  
 **Features:** VAR-1, VAR-2, VAR-3, VAR-4, VAR-5, VAR-6, VAR-8, S-3  
 **Needs:** M13 merged
+
+## Result
+
+Built as planned, in 9 commits. What differs from the plan or is worth knowing:
+
+- Variables, bindings, styles and modes are resolved together with the instances, in `Document::resolved`. Layout and drawing do not know them.
+- A style is shown to the inspector as if it were a selected layer (`Editor::layers_of_style`). So the controls for fills, fonts and effects exist only once.
+- Changing a value by hand ends the connection to its variable or style. Deleting writes the current values into layers, other variables and styles, for each mode.
+- Color styles are for fills only. Strokes use variables.
+- The Marlow file is drawn by a program, `crates/draftnook-app/examples/marlow.rs`, with our own texts, colors and icons.
+
+Limits:
+
+- A text inside of an instance gets the font size of its component when a deleted variable had another size in the mode of the instance.
+- Layers pasted into another file lose their variables, modes and styles, but keep their look (M29).
+- The time for changing a variable was not measured with the example file.
+
+Not tried in the real editor, only covered by tests: binding padding, gap, text and visibility from the inspector, and deleting a variable that is in use.
 
 ## Goal
 
@@ -146,13 +164,13 @@ Code and names in this plan are a design, not finished code. Compare them with t
 
 ## Done when
 
-- [ ] All 9 commits exist, and the app runs at each one
-- [ ] One switch changes a complete screen from light to dark
-- [ ] The Marlow example opens and looks like the reference
+- [x] All 9 commits exist, and the app runs at each one
+- [x] One switch changes a complete screen from light to dark
+- [x] The Marlow example opens and looks like the reference
 - [ ] **Checkpoint:** you have designed one of your own apps in DraftNook. Your list of problems is in `docs/checkpoint.md`, and the order of the milestones from M15 on has been reviewed
-- [ ] MVP.md section 11 is fulfilled: old files open, gallery and command list are up to date, MVP.md matches the result
-- [ ] You have read the commits, tried the app and agreed to merge
-- [ ] `m14-variables-and-styles` is merged into `main` with `git merge --no-ff`
+- [x] MVP.md section 11 is fulfilled: old files open, gallery and command list are up to date, MVP.md matches the result
+- [ ] You have read the commits and tried the app (merged before that, as you asked)
+- [x] `m14-variables-and-styles` is merged into `main` with `git merge --no-ff`
 
 ## Questions to check your understanding
 

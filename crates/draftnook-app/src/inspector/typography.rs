@@ -1,51 +1,38 @@
+use std::cell::RefCell;
+
 use draftnook_doc::{
-    MAX_LENGTH, Node, NodeKind, Prop, TextAlign, TextCase, TextContent, TextList, TextSizing,
-    VerticalAlign,
+    BindTarget, MAX_LENGTH, Node, NodeKind, Prop, StyleKind, TextAlign, TextCase, TextContent,
+    TextList, TextSizing, VerticalAlign,
 };
 use draftnook_editor::{Edit, Editor, Layers};
 use draftnook_text::FontFamily;
 use draftnook_ui::tokens::{height, space};
-use draftnook_ui::{Icon, Theme, dropdown, icon_button, pair, search_dropdown, section};
+use draftnook_ui::{Icon, Theme, dropdown, icon_button, pair, search_dropdown, section_with};
 use eframe::egui::{Align, Layout, Ui, vec2};
 
-use super::Number;
+use super::paints::Look;
+use super::variables::{bindable, only_variable};
+use super::{Number, styles};
 use crate::font_preview;
 
 /// Only for text layers.
-pub fn show(ui: &mut Ui, theme: &Theme, editor: &Editor, layers: &Layers) -> Option<Edit> {
+pub fn show(ui: &mut Ui, look: &mut Look, layers: &Layers) -> Option<Edit> {
     if !layers.all(|node| content(node).is_some()) {
         return None;
     }
-    let families = editor.fonts().families();
-    let (_, edit) = section(ui, theme, "Typography", None, |ui| {
-        let family = family(ui, theme, editor, layers, &families);
-        let (weight, size) = pair(
-            ui,
-            |ui| weight(ui, theme, layers, &families),
-            |ui| {
-                let get = |text: &TextContent| text.size;
-                number("Size", TextContent::SIZES, "").show(
-                    ui,
-                    theme,
-                    layers,
-                    |node| content(node).map_or(0.0, get),
-                    |node, size| change(node, |text| text.size = size),
-                )
-            },
-        );
-        let (line_height, letters) = pair(
-            ui,
-            |ui| line_height(ui, theme, layers),
-            |ui| {
-                number("Letters", TextContent::LETTER_SPACINGS, "%").show(
-                    ui,
-                    theme,
-                    layers,
-                    |node| content(node).map_or(0.0, |text| text.letter_spacing),
-                    |node, spacing| change(node, |text| text.letter_spacing = spacing),
-                )
-            },
-        );
+    let theme = look.theme;
+    let kind = StyleKind::Text;
+    let is_styled = styles::common(layers, kind).is_some();
+    let look = RefCell::new(look);
+    let button = |ui: &mut Ui| match is_styled {
+        true => None,
+        false => styles::open_button(ui, &mut look.borrow_mut(), layers, kind),
+    };
+    let (chosen, edit) = section_with(ui, "Typography", button, |ui| {
+        let font = match is_styled {
+            true => styles::current(ui, &mut look.borrow_mut(), layers, kind).flatten(),
+            false => font(ui, theme, layers),
+        };
         let (paragraphs, case) = pair(
             ui,
             |ui| {
@@ -66,22 +53,49 @@ pub fn show(ui: &mut Ui, theme: &Theme, editor: &Editor, layers: &Layers) -> Opt
             |ui| choice(ui, theme, layers, "Size", &SIZINGS, |text| &mut text.sizing),
             |ui| truncate(ui, theme, layers),
         );
+        let words = only_variable(ui, theme, layers, BindTarget::Content, "Text");
         let edits = [
-            family,
-            weight,
-            size,
-            line_height,
-            letters,
-            paragraphs,
-            case,
-            alignment,
-            style,
-            sizing,
-            truncate,
+            font, paragraphs, case, alignment, style, sizing, truncate, words,
         ];
         edits.into_iter().flatten().next()
     });
-    edit
+    edit.or(chosen)
+}
+
+/// The part that a text style contains.
+pub fn font(ui: &mut Ui, theme: &Theme, layers: &Layers) -> Option<Edit> {
+    let editor = layers.editor();
+    let families = editor.fonts().families();
+    let family = family(ui, theme, editor, layers, &families);
+    let (weight, size) = pair(
+        ui,
+        |ui| weight(ui, theme, layers, &families),
+        |ui| {
+            bindable(ui, theme, layers, &[BindTarget::FontSize], "Size", |ui| {
+                number("Size", TextContent::SIZES, "").show(
+                    ui,
+                    theme,
+                    layers,
+                    |node| content(node).map_or(0.0, |text| text.size),
+                    |node, size| change(node, |text| text.size = size),
+                )
+            })
+        },
+    );
+    let (line_height, letters) = pair(
+        ui,
+        |ui| line_height(ui, theme, layers),
+        |ui| {
+            number("Letters", TextContent::LETTER_SPACINGS, "%").show(
+                ui,
+                theme,
+                layers,
+                |node| content(node).map_or(0.0, |text| text.letter_spacing),
+                |node, spacing| change(node, |text| text.letter_spacing = spacing),
+            )
+        },
+    );
+    family.or(weight).or(size).or(line_height).or(letters)
 }
 
 const CASES: [(TextCase, &str); 4] = [

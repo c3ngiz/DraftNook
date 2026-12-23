@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use kurbo::Rect;
 
 use crate::validate::MAX_DEPTH;
-use crate::{Document, Instance, Node, NodeId, NodeKind, Parent, Subtree};
+use crate::{BindTarget, Document, Instance, Node, NodeId, NodeKind, Parent, Subtree};
 
 /// Ten components that each contain the next one ten times would need more memory than any
 /// computer has. Instances beyond this limit stay empty.
@@ -24,8 +24,9 @@ pub struct Origin {
 }
 
 impl Document {
-    /// The same document with the content of every instance. The layers there have IDs that
-    /// only depend on the instance and the original, so they are the same every time.
+    /// The same document with the content of every instance and the values of variables.
+    /// The new layers have IDs that only depend on the instance and the original, so they
+    /// are the same every time.
     pub fn resolved(&self) -> Self {
         let mut result = self.clone();
         let nodes = self.nodes.iter();
@@ -54,6 +55,7 @@ impl Document {
             open.extend(instances.map(|(id, _)| *id));
             result.nodes.extend(content.nodes);
         }
+        result.apply_variables();
         result
     }
 
@@ -187,7 +189,12 @@ impl Document {
             nodes.insert(new_id(old), new);
         }
         let root = nodes.get_mut(&id)?;
+        // Whether it is visible is up to the instance.
+        let mut bindings = root.bindings.clone();
+        bindings.remove(&BindTarget::Visible);
+        bindings.extend(&node.bindings);
         *root = Node {
+            bindings,
             name: node.name.clone(),
             parent: node.parent,
             transform: node.transform,
@@ -214,12 +221,15 @@ impl Document {
 impl Node {
     fn into_instance(self, instance: Instance) -> Self {
         let rect = Rect::from_origin_size(self.transform.position, self.size);
+        let mut bindings = self.bindings;
+        bindings.retain(|target, _| *target == BindTarget::Visible);
         Self {
             transform: self.transform,
             visible: self.visible,
             locked: self.locked,
             absolute: self.absolute,
             exports: self.exports,
+            bindings,
             ..Self::new(self.parent, self.name, rect, NodeKind::Instance(instance))
         }
     }

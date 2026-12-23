@@ -1,11 +1,12 @@
 use std::ops::RangeInclusive;
 
 use draftnook_doc::kurbo::{Point, Size};
-use draftnook_doc::{MAX_LENGTH, Node, NodeKind, Prop, Transform};
+use draftnook_doc::{BindTarget, MAX_LENGTH, Node, NodeKind, Prop, Transform};
 use draftnook_editor::{Edit, Editor, Layers};
 use draftnook_ui::{Theme, pair, section};
 use eframe::egui::Ui;
 
+use super::variables::bindable;
 use super::{Number, auto_layout};
 
 /// A layer without any size could not be seen or clicked.
@@ -48,13 +49,12 @@ pub fn show(ui: &mut Ui, theme: &Theme, editor: &Editor, layers: &Layers) -> Opt
         let (width, height) = pair(
             ui,
             |ui| {
-                length("W", SIZE).show(
-                    ui,
-                    theme,
-                    layers,
-                    |node| node.size.width,
-                    |node, width| resized(node, Size::new(width, node.size.height)),
-                )
+                bindable(ui, theme, layers, &[BindTarget::Width], "W", |ui| {
+                    let get = |node: &Node| node.size.width;
+                    length("W", SIZE).show(ui, theme, layers, get, |node, width| {
+                        resized(node, Size::new(width, node.size.height))
+                    })
+                })
             },
             |ui| {
                 // Lines have no height.
@@ -62,18 +62,15 @@ pub fn show(ui: &mut Ui, theme: &Theme, editor: &Editor, layers: &Layers) -> Opt
                 if layers.all(is_line) {
                     return None;
                 }
-                length("H", SIZE).show(
-                    ui,
-                    theme,
-                    layers,
-                    |node| node.size.height,
-                    |node, height| {
+                bindable(ui, theme, layers, &[BindTarget::Height], "H", |ui| {
+                    let get = |node: &Node| node.size.height;
+                    length("H", SIZE).show(ui, theme, layers, get, |node, height| {
                         if is_line(node) {
                             return vec![];
                         }
                         resized(node, Size::new(node.size.width, height))
-                    },
-                )
+                    })
+                })
             },
         );
         let sizing = auto_layout::sizings(ui, theme, editor, layers);
