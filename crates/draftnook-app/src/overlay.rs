@@ -3,10 +3,11 @@
 use draftnook_doc::kurbo::{Affine, Line, Point, Rect as PageRect, Size};
 use draftnook_doc::{Color, GuideKind};
 use draftnook_editor::{Editor, GradientHandles, SelectionBox};
-use draftnook_ui::fonts;
 use draftnook_ui::tokens::{Theme, radius, space};
+use draftnook_ui::{Icon, fonts};
 use eframe::egui::{
-    Align2, Color32, CornerRadius, Pos2, Rect, Shape, Stroke, StrokeKind, Ui, Vec2, pos2, vec2,
+    Align2, Color32, CornerRadius, CursorIcon, Pos2, Rect, Shape, Stroke, StrokeKind, Ui, Vec2,
+    pos2, vec2,
 };
 
 const HANDLE_SIZE: f32 = 8.0;
@@ -67,7 +68,9 @@ pub fn show(ui: &Ui, theme: &Theme, editor: &Editor, pointer: Option<Point>) {
     if !editor.is_dragging() && !area.is_locked {
         handles(ui, theme, editor, &area);
     }
-    size_label(ui, theme, editor, &area);
+    if editor.shown_angle().is_none() {
+        size_label(ui, theme, editor, &area);
+    }
     if let Some(handles) = editor.gradient_handles() {
         gradient(ui, theme, &handles);
     }
@@ -261,4 +264,31 @@ fn label(ui: &Ui, theme: &Theme, text: &str, place: Pos2, align: Align2, color: 
 /// At most two digits after the point, and none if they are zero.
 fn number(value: f64) -> String {
     ((value * 100.0).round() / 100.0).to_string()
+}
+
+/// Windows has no pointer for turning. `at` is where the pointer is, and `angle` is shown
+/// beside it.
+pub fn turning_pointer(ui: &Ui, theme: &Theme, at: Pos2, angle: Option<f64>) {
+    ui.ctx().set_cursor_icon(CursorIcon::None);
+    let line = Stroke::new(1.0, theme.canvas_selection);
+    let radius = fonts::size::ICON * 0.75;
+    ui.painter()
+        .circle(at, radius, theme.canvas_background, line);
+    let icon = char::from(Icon::RotateCw).to_string();
+    let font = fonts::icon_font(fonts::size::ICON);
+    let color = theme.canvas_text;
+    ui.painter()
+        .text(at, Align2::CENTER_CENTER, icon, font, color);
+    if let Some(angle) = angle {
+        let text = format!("{}°", number(angle));
+        let place = at + vec2(radius + space::XS, 0.0);
+        label(
+            ui,
+            theme,
+            &text,
+            place,
+            Align2::LEFT_CENTER,
+            theme.canvas_selection,
+        );
+    }
 }
