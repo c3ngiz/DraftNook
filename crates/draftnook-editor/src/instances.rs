@@ -3,11 +3,12 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use draftnook_doc::{
-    BindTarget, Color, Component, Document, Node, NodeId, NodeKind, Op, Origin, Override, Page,
-    PageId, Parent, Prop, Sizing, TextContent,
+    BindTarget, Component, Document, Node, NodeId, NodeKind, Op, Origin, Override, Page, PageId,
+    Parent, Prop, Sizing, TextContent,
 };
 
 use crate::Editor;
+use crate::deletion::hide_linked_colors;
 
 impl Editor {
     /// Frames become components. Everything else gets a frame first.
@@ -278,15 +279,9 @@ impl Editor {
 fn forget_same(document: &Document, node: &mut Node, path: &[NodeId], prop: &Prop) {
     let mut plain = node.clone();
     plain.reset(path, prop);
-    // The value of a variable is only a rest from before.
     let shown = |node: &Node| {
         let mut shown = document.shown_in(node, path)?;
-        for color in shown.colors_mut().filter(|color| color.variable.is_some()) {
-            *color = Color {
-                variable: color.variable,
-                ..Color::hex(0)
-            };
-        }
+        hide_linked_colors(&mut shown);
         Some(shown)
     };
     if shown(node) == shown(&plain) {
@@ -388,7 +383,7 @@ mod tests {
     use super::*;
     use crate::Command;
     use draftnook_doc::kurbo::{Rect, Size};
-    use draftnook_doc::{AutoLayout, Direction, Fill};
+    use draftnook_doc::{AutoLayout, Color, Direction, Fill};
 
     /// A button with a label, and two instances of it.
     fn example() -> (Editor, NodeId, NodeId, [NodeId; 2]) {

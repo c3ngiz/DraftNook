@@ -4,7 +4,7 @@ use draftnook_doc::{
     Collection, CollectionId, Color, MAX_LENGTH, ModeId, Variable, VariableId, VariableKind,
     VariableValue,
 };
-use draftnook_editor::{Edit, Editor, group_of};
+use draftnook_editor::{Deletion, Edit, Editor, group_of};
 use draftnook_ui::tokens::{height, space};
 use draftnook_ui::{
     ButtonKind, FieldResult, Icon, MenuItem, Rgba, Theme, button, checkbox, chip, field_button,
@@ -33,6 +33,8 @@ pub struct VariablesScreen {
     filter: String,
     /// The variable whose new name was refused.
     refused: Option<(VariableId, String)>,
+    /// What the user wants to delete. The app asks first if it is used.
+    pub deletion: Option<Deletion>,
 }
 
 impl VariablesScreen {
@@ -106,6 +108,10 @@ impl VariablesScreen {
                 // Otherwise, nobody would see the new one.
                 self.filter.clear();
                 editor.add_variable(shown.id, kind);
+            }
+            let name = "Delete collection";
+            if icon_button(ui, theme, Icon::Trash2, name, None, false).clicked() {
+                self.deletion = Some(Deletion::Collection(shown.id));
             }
         });
         ui.add_space(space::S);
@@ -184,6 +190,10 @@ impl VariablesScreen {
                             })
                         });
                     }
+                    let name = "Delete variable";
+                    if icon_button(ui, theme, Icon::Trash2, name, None, false).clicked() {
+                        self.deletion = Some(Deletion::Variable(variable.id));
+                    }
                 });
             });
         }
@@ -201,7 +211,7 @@ impl VariablesScreen {
     }
 
     /// The names of the columns.
-    fn modes(&self, ui: &mut Ui, theme: &Theme, editor: &mut Editor, collection: &Collection) {
+    fn modes(&mut self, ui: &mut Ui, theme: &Theme, editor: &mut Editor, collection: &Collection) {
         ui.horizontal(|ui| {
             ui.allocate_ui(vec2(NAME_WIDTH, height::CONTROL), |ui| {
                 ui.set_width(NAME_WIDTH);
@@ -213,10 +223,24 @@ impl VariablesScreen {
                     let result = text_field(ui, theme, "Name of the mode", &mut name, None);
                     (result == FieldResult::Committed).then_some(name)
                 };
-                let field = |ui: &mut Ui| ui.push_id(mode.id, field).inner;
-                let name = ui.allocate_ui(vec2(VALUE_WIDTH, height::CONTROL), field);
-                if let Some(name) = name.inner {
+                let is_last = collection.modes.len() == 1;
+                let field = |ui: &mut Ui| {
+                    let row = ui.push_id(mode.id, |ui| {
+                        let name = field(ui);
+                        let area = ui.min_rect();
+                        let delete = !is_last
+                            && field_button(ui, theme, area, Icon::Trash2, "Delete mode").clicked();
+                        (name, delete)
+                    });
+                    row.inner
+                };
+                let row = ui.allocate_ui(vec2(VALUE_WIDTH, height::CONTROL), field);
+                let (name, delete) = row.inner;
+                if let Some(name) = name {
                     editor.rename_mode(collection.id, mode.id, &name);
+                }
+                if delete {
+                    self.deletion = Some(Deletion::Mode(collection.id, mode.id));
                 }
             }
             if icon_button(ui, theme, Icon::Plus, "Add mode", None, false).clicked() {
