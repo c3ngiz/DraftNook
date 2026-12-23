@@ -18,6 +18,12 @@ use crate::{
 pub struct Component {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub properties: Vec<Property>,
+    /// For whoever uses the component.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub description: String,
+    /// As it was typed or read from a file. Only `web_link` says whether to open it.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub link: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -34,6 +40,16 @@ pub struct Override {
     /// on inside of it. An empty path means the instance as a whole.
     pub path: Vec<NodeId>,
     pub prop: Prop,
+}
+
+/// The address, if it is safe to open. Files can come from anywhere, and an address that
+/// is not one of a web page can start a program.
+pub fn web_link(text: &str) -> Option<&str> {
+    let text = text.trim();
+    let start = text.get(..8)?;
+    let is_plain = |letter: char| !letter.is_whitespace() && !letter.is_control();
+    let is_web = start.eq_ignore_ascii_case("https://") && text.len() > 8;
+    (is_web && text.chars().all(is_plain)).then_some(text)
 }
 
 impl Prop {
@@ -392,6 +408,26 @@ mod tests {
     fn instance(parent: Parent, component: NodeId) -> Node {
         let kind = NodeKind::Instance(Instance::new(component));
         Node::new(parent, "Instance", Rect::ZERO, kind)
+    }
+
+    #[test]
+    fn only_web_pages_are_links() {
+        for link in ["https://example.com/a?b=c", " HTTPS://example.com "] {
+            assert_eq!(web_link(link), Some(link.trim()));
+        }
+        let refused = [
+            "",
+            "https://",
+            "http://example.com",
+            "file:///C:/Windows/notepad.exe",
+            "javascript:alert(1)",
+            "https://example.com & calc",
+            "C:\\notes",
+            "äääää",
+        ];
+        for link in refused {
+            assert_eq!(web_link(link), None, "{link}");
+        }
     }
 
     #[test]

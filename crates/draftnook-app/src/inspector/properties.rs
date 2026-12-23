@@ -1,10 +1,15 @@
 //! Properties of components: filling them in, defining them, and linking layers to them.
 
-use draftnook_doc::{NodeKind, Property, PropertyId, PropertyKind, PropertyValue};
+use draftnook_doc::{
+    Component, NodeKind, Property, PropertyId, PropertyKind, PropertyValue, web_link,
+};
 use draftnook_editor::{Editor, Layers, PropertyEdit};
 use draftnook_ui::tokens::height;
-use draftnook_ui::{FieldResult, Icon, Theme, dropdown, icon_button, section, text_field, toggle};
-use eframe::egui::{Ui, vec2};
+use draftnook_ui::{
+    ButtonKind, FieldResult, Icon, Theme, button, dropdown, icon_button, section, text_field,
+    toggle,
+};
+use eframe::egui::{OpenUrl, Ui, vec2};
 
 use super::named_row;
 use super::picker::Picker;
@@ -68,9 +73,11 @@ fn value(
 /// The properties of a selected component or set, with their default values.
 pub fn define(ui: &mut Ui, picker: &mut Picker) -> Option<PropertyEdit> {
     let (theme, editor) = (picker.theme, picker.editor);
-    let properties = editor.document().properties(editor.selected_owner()?);
+    let owner = editor.document().node(editor.selected_owner()?)?;
+    let described = description(ui, theme, owner.as_component()?);
+    let properties = owner.properties();
     if properties.is_empty() {
-        return None;
+        return described;
     }
     let (_, edit) = section(ui, theme, "Properties", None, |ui| {
         let mut edit = None;
@@ -108,7 +115,41 @@ pub fn define(ui: &mut Ui, picker: &mut Picker) -> Option<PropertyEdit> {
         }
         edit
     });
+    edit.or(described)
+}
+
+fn description(ui: &mut Ui, theme: &Theme, component: &Component) -> Option<PropertyEdit> {
+    let (_, edit) = section(ui, theme, "About", None, |ui| {
+        let mut text = component.description.clone();
+        let described = named_row(ui, "Description", |ui| {
+            text_field(ui, theme, "Description", &mut text, None)
+        });
+        let mut link = component.link.clone();
+        let is_wrong = !link.is_empty() && web_link(&link).is_none();
+        let error = is_wrong.then_some("Needs https://");
+        let linked = named_row(ui, "Link", |ui| {
+            text_field(ui, theme, "Link", &mut link, error)
+        });
+        match (described, linked) {
+            (FieldResult::Committed, _) => Some(PropertyEdit::Describe(text)),
+            (_, FieldResult::Committed) => Some(PropertyEdit::SetLink(link)),
+            _ => None,
+        }
+    });
     edit
+}
+
+/// What the author wrote about the component of an instance. The link opens on a click.
+pub fn about(ui: &mut Ui, theme: &Theme, component: &Component) {
+    if !component.description.is_empty() {
+        ui.weak(&component.description);
+    }
+    if let Some(link) = web_link(&component.link) {
+        let clicked = button(ui, theme, "Open documentation", ButtonKind::Secondary);
+        if clicked.on_hover_text(link).clicked() {
+            ui.ctx().open_url(OpenUrl::new_tab(link));
+        }
+    }
 }
 
 /// Adds a component to those that are offered first, or removes it.
