@@ -13,5 +13,8 @@ draftnook-text.workspace = true
 image.workspace = true
 tiny-skia.workspace = true
 
+[dev-dependencies]
+draftnook-file.workspace = true
+
 [lints]
 workspace = true

@@ -68,9 +68,14 @@ pub(crate) fn background(ui: &Ui, theme: &Theme, rect: Rect, is_marked: bool) {
 pub(crate) fn draw_text(ui: &Ui, area: Rect, text: &str, color: Color32) {
     let mut visible = area;
     visible.max.x -= fonts::size::ICON + space::XS;
+    draw_text_in(ui, visible, text, color);
+}
+
+/// Draws a label on the left and cuts it off at the end of the area.
+pub(crate) fn draw_text_in(ui: &Ui, area: Rect, text: &str, color: Color32) {
     let font = fonts::regular(fonts::size::BODY);
     ui.painter()
-        .with_clip_rect(visible.intersect(ui.clip_rect()))
+        .with_clip_rect(area.intersect(ui.clip_rect()))
         .text(area.left_center(), Align2::LEFT_CENTER, text, font, color);
 }
 

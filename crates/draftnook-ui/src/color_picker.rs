@@ -41,7 +41,7 @@ pub fn color_button(
     let stops = color.map(|color| ColorStop { offset: 0.0, color });
     let old = color.unwrap_or([0.5, 0.5, 0.5, 1.0]);
     let (edit, picked) = paint_button(ui, theme, name, stops.as_slice(), |ui, button| {
-        color_choice(ui, theme, button, old, used)
+        color_choice(ui, theme, Some(button), old, used)
     });
     let picked = picked.map(|color| ColorEdit { color, done: true });
     picked.or(edit)
@@ -72,17 +72,18 @@ pub fn paint_button<R>(
 }
 
 /// Everything to choose a color with. `button_id` belongs to the one that gets a color from the
-/// canvas, because this closes until then.
+/// canvas, because this closes until then. Without it, there is no canvas to pick from.
 pub fn color_choice(
     ui: &mut Ui,
     theme: &Theme,
-    button_id: Id,
+    button_id: Option<Id>,
     color: Rgba,
     used: &[Rgba],
 ) -> Option<ColorEdit> {
     let edit = color_picker(ui, theme, color);
-    if button(ui, theme, "Pick from canvas", ButtonKind::Secondary).clicked() {
-        eyedropper::start_for(ui.ctx(), Some(button_id));
+    if button_id.is_some() && button(ui, theme, "Pick from canvas", ButtonKind::Secondary).clicked()
+    {
+        eyedropper::start_for(ui.ctx(), button_id);
         ui.close();
     }
     edit.or(used_colors(ui, theme, used))
@@ -113,7 +114,7 @@ fn used_colors(ui: &mut Ui, theme: &Theme, used: &[Rgba]) -> Option<ColorEdit> {
 }
 
 /// Shows a color or a gradient, on a pattern that makes transparency visible.
-fn swatch(ui: &Ui, theme: &Theme, rect: Rect, stops: &[ColorStop]) {
+pub(crate) fn swatch(ui: &Ui, theme: &Theme, rect: Rect, stops: &[ColorStop]) {
     if stops.is_empty() {
         let font = fonts::icon_font(fonts::size::BODY);
         let icon = char::from(Icon::Minus);

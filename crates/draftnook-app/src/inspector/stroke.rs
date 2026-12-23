@@ -1,7 +1,7 @@
 //! Everything about a stroke except its color.
 
 use draftnook_doc::{
-    Dashes, LineCap, LineJoin, MAX_LENGTH, Node, NodeKind, Prop, Stroke, StrokePosition,
+    BindTarget, Dashes, LineCap, LineJoin, MAX_LENGTH, Node, NodeKind, Prop, Stroke, StrokePosition,
 };
 use draftnook_editor::{Edit, Layers};
 use draftnook_ui::tokens::{height, space};
@@ -9,6 +9,7 @@ use draftnook_ui::{Icon, Theme, checkbox, dropdown, icon_button, number_field, p
 use eframe::egui::{Id, Rect, Ui, UiBuilder, Vec2, vec2};
 
 use super::Number;
+use super::variables::bindable;
 
 /// All layers have the same strokes, or else the list would not be visible.
 pub fn show(
@@ -24,7 +25,16 @@ pub fn show(
     let place = ui.cursor().right_top() + vec2(space::XS, 0.0);
     let (width, position) = pair(
         ui,
-        |ui| width(ui, theme, &target, stroke),
+        |ui| {
+            bindable(
+                ui,
+                theme,
+                layers,
+                &[BindTarget::StrokeWidth],
+                "Width",
+                |ui| width(ui, theme, &target, stroke),
+            )
+        },
         |ui| (!is_line).then(|| position(ui, theme, &target, stroke)),
     );
 
@@ -109,9 +119,7 @@ impl Target<'_> {
 }
 
 fn width(ui: &mut Ui, theme: &Theme, target: &Target, stroke: &Stroke) -> Option<Edit> {
-    let sides = stroke.sides.unwrap_or([stroke.width; 4]);
-    let is_same = sides.iter().all(|side| *side == sides[0]);
-    let edit = number_field(ui, theme, "Width", is_same.then_some(sides[0]), "")?;
+    let edit = number_field(ui, theme, "Width", stroke.even_width(), "")?;
     let new = |old| edit.change.apply(old, &(0.0..=MAX_LENGTH));
     let change = |stroke: &mut Stroke| {
         stroke.width = new(stroke.width);

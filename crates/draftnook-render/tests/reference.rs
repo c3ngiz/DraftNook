@@ -12,8 +12,8 @@ use draftnook_doc::kurbo::{Affine, BezPath, Point, Rect, Size};
 use draftnook_doc::{
     Asset, AssetId, Color, Dashes, Document, Effect, EffectKind, Fill, FillRule, Gradient,
     GradientKind, GradientStop, ImageFormat, ImageMode, LineCap, LineEnd, LineJoin, Node, NodeKind,
-    Outline, Paint, Parent, Shadow, Stroke, StrokePosition, TextAlign, TextCase, TextContent,
-    TextList, TextSizing, VerticalAlign, home_screens,
+    Op, Outline, Paint, Parent, Prop, Shadow, Stroke, StrokePosition, TextAlign, TextCase,
+    TextContent, TextList, TextSizing, VerticalAlign, home_screens,
 };
 use draftnook_render::{Pixmap, render};
 use draftnook_text::Fonts;
@@ -337,6 +337,26 @@ fn a_screen_with_auto_layout_only() {
     let document = home_screens(1, measure);
     let document = draftnook_scene::laid_out(&document, &fonts);
     compare_part("home_screen", &document, Affine::IDENTITY, (390, 760));
+}
+
+/// Four screens with components, variables and styles, see
+/// `crates/draftnook-app/examples/marlow.rs`.
+#[test]
+fn the_example_file_in_light_and_dark() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/marlow.dnk");
+    let mut document = draftnook_file::open(&path).unwrap();
+    let fonts = Fonts::new();
+    let show = |name, document: &Document| {
+        let document = draftnook_scene::laid_out(document, &fonts);
+        compare_part(name, &document, Affine::scale(0.5), (945, 422));
+    };
+    show("marlow", &document);
+    // One switch turns a whole screen dark.
+    let home = document.pages()[0].children[1];
+    let theme = &document.collections()[0];
+    let prop = Prop::Mode(theme.id, Some(theme.modes[1].id));
+    document.apply(Op::Set { node: home, prop }).unwrap();
+    show("marlow_dark_home", &document);
 }
 
 fn compare(name: &str, document: &Document, view: Affine) {

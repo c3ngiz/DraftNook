@@ -8,8 +8,9 @@ use serde::{Deserialize, Serialize};
 use crate::node::is_length;
 use crate::validate::{MAX_DEPTH, check_tree};
 use crate::{
-    AssetId, AutoLayout, Color, Component, Document, Effect, ExportSetting, Fill, Limits, Node,
-    NodeId, NodeKind, Page, PageId, Parent, Sizing, Stroke, Transform,
+    AssetId, AutoLayout, BindTarget, Collection, CollectionId, Color, Component, Document, Effect,
+    ExportSetting, Fill, Limits, ModeId, Modes, Node, NodeId, NodeKind, Page, PageId, Parent,
+    Sizing, Stroke, Style, StyleId, StyleKind, Transform, VariableId,
 };
 
 /// A change of the document. There is no other way to change one, so undo, saving and
@@ -51,12 +52,19 @@ pub enum Op {
         page: PageId,
         prop: PageProp,
     },
+    /// Replaces all variables. There are few of them, so one operation is enough for
+    /// adding, changing, sorting and deleting.
+    SetCollections(Vec<Collection>),
+    /// The same for all styles.
+    SetStyles(Vec<Style>),
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum PageProp {
     Name(String),
     Background(Color),
+    /// `None` uses the first mode of the collection.
+    Mode(CollectionId, Option<ModeId>),
 }
 
 /// A property with its new value.
@@ -84,6 +92,12 @@ pub enum Prop {
     Opacity(f64),
     Visible(bool),
     Locked(bool),
+    /// Connects a property to a variable, or separates them.
+    Binding(BindTarget, Option<VariableId>),
+    /// Uses a style, or none.
+    Style(StyleKind, Option<StyleId>),
+    /// `None` uses that of the parent.
+    Mode(CollectionId, Option<ModeId>),
 }
 
 /// A layer together with everything inside it.
@@ -124,6 +138,10 @@ pub enum OpError {
     ContainsItself,
     /// The image was not added to the document, or its content does not fit its name.
     MissingAsset,
+    /// Another variable in the collection has this name, or it is empty.
+    NameTaken,
+    /// A value is missing or does not fit the kind of the variable.
+    InvalidVariable,
     /// A number is too large, not a number, or negative where that makes no sense.
     InvalidNumber,
 }
@@ -134,7 +152,7 @@ impl OpError {
     pub fn is_limit(self) -> bool {
         matches!(
             self,
-            Self::TooDeep | Self::ContainsItself | Self::InvalidNumber
+            Self::TooDeep | Self::ContainsItself | Self::NameTaken | Self::InvalidNumber
         )
     }
 }
@@ -154,6 +172,8 @@ impl fmt::Display for OpError {
             Self::MoveIntoItself => "a layer cannot be moved into itself",
             Self::ContainsItself => "a component cannot contain itself",
             Self::MissingAsset => "an image is missing",
+            Self::NameTaken => "the name of a variable is taken or empty",
+            Self::InvalidVariable => "a value of a variable is not usable",
             Self::InvalidNumber => "a number is not usable",
         })
     }
@@ -236,6 +256,16 @@ impl Document {
                 let index = self.page_index(page)?;
                 let prop = prop.swap(&mut self.pages[index]);
                 Ok(Op::SetPage { page, prop })
+            }
+            Op::SetCollections(new) => {
+                self.check_collections(&new)?;
+                let old = mem::replace(&mut self.collections, new);
+                Ok(Op::SetCollections(old))
+            }
+            Op::SetStyles(new) => {
+                self.check_styles(&new)?;
+                let old = mem::replace(&mut self.styles, new);
+                Ok(Op::SetStyles(old))
             }
         }
     }
@@ -343,11 +373,22 @@ impl Document {
     }
 }
 
+/// Returns the old one.
+fn swap_mode(modes: &mut Modes, collection: CollectionId, new: Option<ModeId>) -> Option<ModeId> {
+    match new {
+        Some(new) => modes.insert(collection, new),
+        None => modes.remove(&collection),
+    }
+}
+
 impl PageProp {
     fn swap(self, page: &mut Page) -> Self {
         match self {
             Self::Name(new) => Self::Name(mem::replace(&mut page.name, new)),
             Self::Background(new) => Self::Background(mem::replace(&mut page.background, new)),
+            Self::Mode(collection, new) => {
+                Self::Mode(collection, swap_mode(&mut page.modes, collection, new))
+            }
         }
     }
 
@@ -390,6 +431,23 @@ impl Prop {
             Self::Opacity(new) => Self::Opacity(mem::replace(&mut node.opacity, new)),
             Self::Visible(new) => Self::Visible(mem::replace(&mut node.visible, new)),
             Self::Locked(new) => Self::Locked(mem::replace(&mut node.locked, new)),
+            Self::Binding(target, new) => {
+                let old = match new {
+                    Some(new) => node.bindings.insert(target, new),
+                    None => node.bindings.remove(&target),
+                };
+                Self::Binding(target, old)
+            }
+            Self::Style(kind, new) => {
+                let old = match new {
+                    Some(new) => node.styles.insert(kind, new),
+                    None => node.styles.remove(&kind),
+                };
+                Self::Style(kind, old)
+            }
+            Self::Mode(collection, new) => {
+                Self::Mode(collection, swap_mode(&mut node.modes, collection, new))
+            }
         }
     }
 
@@ -417,7 +475,10 @@ impl Prop {
             | Self::Sizing(_)
             | Self::Name(_)
             | Self::Visible(_)
-            | Self::Locked(_) => true,
+            | Self::Locked(_)
+            | Self::Binding(..)
+            | Self::Style(..)
+            | Self::Mode(..) => true,
             Self::Transform(transform) => transform.is_valid(),
             Self::Size(size) => is_length(size.width) && is_length(size.height),
             Self::Fills(fills) => fills.iter().all(Fill::is_valid),

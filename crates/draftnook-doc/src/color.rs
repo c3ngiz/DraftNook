@@ -3,9 +3,12 @@ use std::str::FromStr;
 
 use serde::{Deserialize, Serialize};
 
+use crate::VariableId;
+
 /// A color in sRGB. Each part goes from 0 to 1, and alpha 0 is fully transparent.
 ///
-/// As text it is `#RRGGBBAA`, also in files. That rounds each part to 256 steps.
+/// As text it is `#RRGGBBAA`, also in files. That rounds each part to 256 steps. In files,
+/// `@` and a number follow if it comes from a variable.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(into = "String", try_from = "String")]
 pub struct Color {
@@ -13,9 +16,30 @@ pub struct Color {
     pub green: f32,
     pub blue: f32,
     pub alpha: f32,
+    /// Where the color comes from. The other fields then hold its last known value, which
+    /// also counts if the variable is gone.
+    pub variable: Option<VariableId>,
 }
 
 impl Color {
+    pub const fn new([red, green, blue, alpha]: [f32; 4]) -> Self {
+        Self {
+            red,
+            green,
+            blue,
+            alpha,
+            variable: None,
+        }
+    }
+
+    /// The same color, without its variable.
+    pub const fn plain(self) -> Self {
+        Self {
+            variable: None,
+            ..self
+        }
+    }
+
     /// An opaque color from its hex notation: `Color::hex(0xF2A33A)`.
     pub const fn hex(rgb: u32) -> Self {
         let [_, red, green, blue] = rgb.to_be_bytes();
@@ -24,6 +48,7 @@ impl Color {
             green: green as f32 / 255.0,
             blue: blue as f32 / 255.0,
             alpha: 1.0,
+            variable: None,
         }
     }
 
@@ -79,7 +104,10 @@ impl FromStr for Color {
 
 impl From<Color> for String {
     fn from(color: Color) -> Self {
-        color.to_string()
+        match color.variable {
+            Some(VariableId(id)) => format!("{color}@{id}"),
+            None => color.to_string(),
+        }
     }
 }
 
@@ -87,7 +115,14 @@ impl TryFrom<String> for Color {
     type Error = InvalidColor;
 
     fn try_from(text: String) -> Result<Self, InvalidColor> {
-        text.parse()
+        let Some((color, id)) = text.split_once('@') else {
+            return text.parse();
+        };
+        let id = id.parse().map_err(|_| InvalidColor)?;
+        Ok(Self {
+            variable: Some(VariableId(id)),
+            ..color.parse()?
+        })
     }
 }
 
@@ -103,5 +138,13 @@ mod tests {
         for text in ["", "F2A33A80", "#F2A33A", "#+2A33A80", "#ÄF2A33A"] {
             assert_eq!(text.parse::<Color>(), Err(InvalidColor), "{text}");
         }
+        let bound = Color {
+            variable: Some(VariableId(7)),
+            ..color
+        };
+        let text = String::from(bound);
+        assert_eq!(text, "#F2A33A80@7");
+        assert_eq!(Color::try_from(text), Ok(bound));
+        assert_eq!(Color::try_from("#F2A33A80@x".to_owned()), Err(InvalidColor));
     }
 }

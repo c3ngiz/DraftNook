@@ -3,11 +3,12 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use draftnook_doc::{
-    Component, Document, Node, NodeId, NodeKind, Op, Origin, Override, Page, PageId, Parent, Prop,
-    Sizing, TextContent,
+    BindTarget, Component, Document, Node, NodeId, NodeKind, Op, Origin, Override, Page, PageId,
+    Parent, Prop, Sizing, TextContent,
 };
 
 use crate::Editor;
+use crate::deletion::hide_linked_colors;
 
 impl Editor {
     /// Frames become components. Everything else gets a frame first.
@@ -278,7 +279,12 @@ impl Editor {
 fn forget_same(document: &Document, node: &mut Node, path: &[NodeId], prop: &Prop) {
     let mut plain = node.clone();
     plain.reset(path, prop);
-    if document.shown_in(node, path) == document.shown_in(&plain, path) {
+    let shown = |node: &Node| {
+        let mut shown = document.shown_in(node, path)?;
+        hide_linked_colors(&mut shown);
+        Some(shown)
+    };
+    if shown(node) == shown(&plain) {
         *node = plain;
     }
 }
@@ -352,6 +358,12 @@ fn split(shown: &Node, prop: Prop, is_root: bool) -> Vec<Prop> {
         }
         Prop::Size(_) => vec![],
         Prop::Sizing(_) | Prop::Limits(_) if is_root => vec![prop],
+        Prop::Binding(target, _) => {
+            let is_size = matches!(target, BindTarget::Width | BindTarget::Height);
+            let is_layout = target == BindTarget::Gap || BindTarget::PADDING.contains(&target);
+            let is_allowed = !is_layout && (is_root || !is_size);
+            Vec::from_iter(is_allowed.then_some(prop))
+        }
         // The place and the name of a layer belong to the component.
         Prop::Transform(_)
         | Prop::Name(_)

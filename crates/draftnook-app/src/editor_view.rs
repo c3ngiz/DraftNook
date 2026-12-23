@@ -7,7 +7,7 @@ use std::thread::{self, JoinHandle};
 
 use draftnook_doc::kurbo::{Point, Size, Vec2};
 use draftnook_doc::{Document, NodeId};
-use draftnook_editor::{COMMANDS, Command, Editor, Modifiers, PastePlace, Tool};
+use draftnook_editor::{COMMANDS, Command, Deletion, Editor, Modifiers, PastePlace, Tool};
 use draftnook_file::Recovery;
 use draftnook_text::Fonts;
 use draftnook_ui::tokens::{height, radius, space};
@@ -22,6 +22,7 @@ use eframe::egui::{
 };
 
 use crate::canvas::Canvas;
+use crate::deleting::Deleting;
 use crate::exporter::{self, Exporter};
 use crate::eyedropper;
 use crate::frame_names::{self, FrameName};
@@ -30,9 +31,10 @@ use crate::layer_tree::LayerTree;
 use crate::missing_fonts::MissingFonts;
 use crate::page_list::PageList;
 use crate::saver::{Saver, Timer};
-use crate::{assets, inspector, menus, overlay, shortcuts, typing};
+use crate::variables_screen::VariablesScreen;
+use crate::{assets, inspector, menus, overlay, shortcuts, tools, typing};
 use files::{CurrentFile, Message, Question};
-use inspector::instance;
+use inspector::{instance, styles};
 
 /// Copied pictures stay sharp on screens with a high resolution.
 const COPIED_SCALE: f64 = 2.0;
@@ -57,6 +59,18 @@ const FRAME_PRESETS: [(&str, f64, f64); 3] = [
     ("Desktop", 1440.0, 1024.0),
 ];
 
+/// Commands that make sense while something else is in the place of the canvas.
+const WITHOUT_CANVAS: [Command; 8] = [
+    Command::Palette,
+    Command::Variables,
+    Command::NewFile,
+    Command::OpenFile,
+    Command::Save,
+    Command::SaveAs,
+    Command::Undo,
+    Command::Redo,
+];
+
 pub struct EditorApp {
     theme: Theme,
     canvas: Canvas,
@@ -73,6 +87,7 @@ pub struct EditorApp {
     /// Whether the fonts of the document were compared with the installed ones.
     fonts_checked: bool,
     missing_fonts: Option<MissingFonts>,
+    deleting: Option<Deleting>,
     importer: Importer,
     exporter: Exporter,
     saver: Saver,
@@ -91,6 +106,8 @@ pub struct EditorApp {
     chosen: Option<Command>,
     left_panel: Option<LeftPanel>,
     assets: assets::Assets,
+    /// Replaces the canvas while it is open.
+    variables: Option<VariablesScreen>,
     /// A component that was dropped, and where.
     dropped: Option<(NodeId, Pos2)>,
     page_list: PageList,
@@ -105,6 +122,7 @@ pub struct EditorApp {
 enum LeftPanel {
     File,
     Assets,
+    Tools,
 }
 
 /// The layer whose name is being typed.
@@ -128,6 +146,7 @@ impl EditorApp {
             font_loader: None,
             fonts_checked: false,
             missing_fonts: None,
+            deleting: None,
             importer: Importer::new(),
             exporter: Exporter::default(),
             saver: Saver::new(ctx),
@@ -141,6 +160,7 @@ impl EditorApp {
             chosen: None,
             left_panel: Some(LeftPanel::File),
             assets: assets::Assets::default(),
+            variables: None,
             dropped: None,
             page_list: PageList::default(),
             layer_tree: LayerTree::default(),
@@ -173,7 +193,18 @@ impl EditorApp {
     }
 
     fn run(&mut self, ctx: &Context, command: Command) {
+        if !WITHOUT_CANVAS.contains(&command) {
+            // Nobody could see what the command does.
+            self.variables = None;
+        }
         match command {
+            Command::Variables => {
+                self.editor.run(command);
+                self.variables = match self.variables {
+                    Some(_) => None,
+                    None => Some(VariablesScreen::default()),
+                };
+            }
             Command::Rename => {
                 self.left_panel = Some(LeftPanel::File);
                 self.layer_tree.rename_selected(&self.editor);
@@ -269,11 +300,18 @@ impl EditorApp {
             for (panel, icon, name) in [
                 (LeftPanel::File, Icon::File, "File"),
                 (LeftPanel::Assets, Icon::Component, "Assets"),
+                (LeftPanel::Tools, Icon::Wrench, "Tools"),
             ] {
-                let is_open = self.left_panel == Some(panel);
+                let is_open = self.left_panel == Some(panel) && self.variables.is_none();
                 if icon_button(ui, &self.theme, icon, name, None, is_open).clicked() {
                     self.left_panel = (!is_open).then_some(panel);
+                    self.variables = None;
                 }
+            }
+            let is_open = self.variables.is_some();
+            let name = Command::Variables.info().name;
+            if icon_button(ui, &self.theme, Icon::Variable, name, None, is_open).clicked() {
+                self.run(ui.ctx(), Command::Variables);
             }
         });
     }
@@ -301,6 +339,26 @@ impl EditorApp {
         let items = items.map(|command| menus::item(&self.editor, command));
         if let Some(command) = menu_button(ui, &self.theme, "File", &self.file.name(), &items) {
             self.run(ui.ctx(), command);
+        }
+    }
+
+    fn variables(&mut self, ui: &mut Ui, keys_are_taken: bool, escape_is_taken: bool) {
+        if !keys_are_taken {
+            let commands = shortcuts::pressed(ui).into_iter();
+            for command in commands.filter(|command| WITHOUT_CANVAS.contains(command)) {
+                self.run(ui.ctx(), command);
+            }
+        }
+        let escape = ui.input(|input| input.key_pressed(Key::Escape));
+        let is_blocked = keys_are_taken || escape_is_taken || shortcuts::are_blocked(ui);
+        if let Some(screen) = &mut self.variables {
+            let stay = screen.show(ui, &self.theme, &mut self.editor);
+            if let Some(deletion) = screen.deletion.take() {
+                self.deleting = Deleting::start(&mut self.editor, deletion);
+            }
+            if !stay || (escape && !is_blocked) {
+                self.variables = None;
+            }
         }
     }
 
@@ -479,6 +537,14 @@ impl EditorApp {
             Some(instance::Request::Swap(component)) => self.editor.swap_component(component),
             Some(instance::Request::Reset(change)) => self.editor.reset_change(&change),
             Some(instance::Request::Run(command)) => self.run(ui.ctx(), command),
+            None => {}
+        }
+        match requests.style {
+            Some(styles::Request::Create(kind, name)) => self.editor.create_style(kind, &name),
+            Some(styles::Request::Rename(style, name)) => self.editor.rename_style(style, &name),
+            Some(styles::Request::Delete(style)) => {
+                self.deleting = Deleting::start(&mut self.editor, Deletion::Style(style));
+            }
             None => {}
         }
         if let Some(color) = requests.color {
@@ -703,6 +769,14 @@ impl eframe::App for EditorApp {
             .resizable(false)
             .frame(panel)
             .show(ui, |ui| self.rail(ui));
+        if self.variables.is_some() {
+            CentralPanel::no_frame()
+                .frame(panel)
+                .show(ui, |ui| self.variables(ui, keys_are_taken, escape_is_taken));
+            self.palette(ui.ctx());
+            self.handle_files(ui.ctx(), frame);
+            return;
+        }
         // Before everything that can change the selection, so typed values still reach the
         // layers they were meant for.
         Panel::right("inspector")
@@ -720,10 +794,14 @@ impl eframe::App for EditorApp {
                 .frame(panel)
                 .show(ui, |ui| {
                     self.file_menu(ui);
-                    ui.separator();
-                    if open == LeftPanel::Assets {
-                        self.assets(ui);
-                        return;
+                    // A section brings its own line.
+                    if open != LeftPanel::Tools {
+                        ui.separator();
+                    }
+                    match open {
+                        LeftPanel::Assets => return self.assets(ui),
+                        LeftPanel::Tools => return tools::show(ui, &self.theme, &mut self.editor),
+                        LeftPanel::File => {}
                     }
                     let page = self.page_list.show(ui, &self.theme, &mut self.editor);
                     ui.separator();

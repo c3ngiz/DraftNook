@@ -8,7 +8,9 @@ use std::mem;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Document, Fill, Node, NodeId, NodeKind, Op, OpError, PageId, Paint, Parent, Prop};
+use crate::{
+    BindTarget, Document, Fill, Node, NodeId, NodeKind, Op, OpError, PageId, Paint, Parent, Prop,
+};
 
 /// What makes a frame a component.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
@@ -33,7 +35,12 @@ pub struct Override {
 impl Prop {
     /// Whether both change the same thing, no matter to which value.
     pub fn is_same_kind(&self, other: &Self) -> bool {
-        mem::discriminant(self) == mem::discriminant(other)
+        match (self, other) {
+            (Self::Binding(this, _), Self::Binding(other, _)) => this == other,
+            (Self::Mode(this, _), Self::Mode(other, _)) => this == other,
+            (Self::Style(this, _), Self::Style(other, _)) => this == other,
+            _ => mem::discriminant(self) == mem::discriminant(other),
+        }
     }
 
     /// Whether every instance has its own value. The others come from the component.
@@ -47,6 +54,7 @@ impl Prop {
                 | Self::Absolute(_)
                 | Self::Exports(_)
                 | Self::Swap(_)
+                | Self::Binding(BindTarget::Visible, _)
         )
     }
 }

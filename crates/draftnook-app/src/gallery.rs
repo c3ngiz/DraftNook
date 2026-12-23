@@ -5,9 +5,9 @@
 use draftnook_ui::tokens::space;
 use draftnook_ui::{
     ButtonKind, ColorStop, Icon, MenuItem, MessageKind, MessageResult, PaletteResult, Rgba, Theme,
-    button, checkbox, color_button, dialog, dropdown, fonts, gradient_bar, icon_button,
-    menu_button, message, nine_places, number_field, palette, search_dropdown, segmented_control,
-    tabs, text_field, toggle,
+    ValueRow, button, checkbox, chip, color_button, dialog, dropdown, fonts, gradient_bar,
+    icon_button, menu_button, message, nine_places, number_field, palette, search_dropdown,
+    segmented_control, tabs, text_field, toggle, value_row,
 };
 use eframe::egui::{self, RichText, ScrollArea, Ui};
 
@@ -215,6 +215,24 @@ impl GalleryApp {
         ui.push_id("mixed", |ui| nine_places(ui, &self.theme, 64.0, &mut None));
     }
 
+    fn named_values(&mut self, ui: &mut Ui) {
+        ui.set_max_width(FIELD_WIDTH);
+        let rows = [
+            ("surface/card", Some(self.color), ""),
+            ("space/medium", None, "16"),
+        ];
+        for (name, color, value) in rows {
+            let row = ValueRow {
+                name,
+                color,
+                value,
+                selected: color.is_some(),
+            };
+            value_row(ui, &self.theme, &row);
+        }
+        chip(ui, &self.theme, "Gap", "space/medium", "Detach");
+    }
+
     fn menu(&mut self, ui: &mut Ui) {
         let item = |action, label, shortcut| MenuItem {
             action,
@@ -342,6 +360,7 @@ impl eframe::App for GalleryApp {
                 section(ui, "Menu", |ui| self.menu(ui));
                 section(ui, "Checkbox and toggle", |ui| self.checks(ui));
                 section(ui, "Color picker", |ui| self.colors(ui));
+                section(ui, "Named values", |ui| self.named_values(ui));
                 section(ui, "Tabs", |ui| self.tabs(ui));
                 section(ui, "Dialog and message", |ui| self.dialogs(ui));
                 ui.add_space(space::L);

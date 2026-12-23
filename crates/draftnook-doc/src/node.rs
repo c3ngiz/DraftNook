@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::ops::RangeInclusive;
 
 use kurbo::{Affine, Point, Rect, Size, Vec2};
@@ -5,8 +6,9 @@ use kurbo::{Affine, Point, Rect, Size, Vec2};
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    AssetId, AutoLayout, Color, Component, Effect, ExportSetting, Gradient, ImageMode, Instance,
-    Limits, NodeId, Outline, PageId, Sizing, TextContent,
+    AssetId, AutoLayout, BindTarget, Color, Component, Effect, ExportSetting, Gradient, ImageMode,
+    Instance, Limits, Modes, NodeId, Outline, PageId, Prop, Sizing, StyleId, StyleKind,
+    TextContent, VariableId,
 };
 
 /// One layer. Its ID is not stored here, because the document already files it there.
@@ -47,6 +49,17 @@ pub struct Node {
     /// Only for frames.
     #[serde(default)]
     pub component: Option<Component>,
+    /// Properties that follow a variable. Their own value is only a rest from before, and
+    /// counts if the variable is gone.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub bindings: BTreeMap<BindTarget, VariableId>,
+    /// Styles whose values replace those of the layer, like `bindings`.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub styles: BTreeMap<StyleKind, StyleId>,
+    /// The modes for this layer and everything inside it, if they are not those of its
+    /// parent. Only frames can choose one.
+    #[serde(default, skip_serializing_if = "Modes::is_empty")]
+    pub modes: Modes,
     /// From 0 to 1. The layer and everything inside it become transparent together.
     #[serde(default = "opaque")]
     pub opacity: f64,
@@ -109,6 +122,22 @@ impl Node {
         }
     }
 
+    /// The colors as they are stored. That of a fill does not include its opacity.
+    pub fn colors_mut(&mut self) -> impl Iterator<Item = &mut Color> {
+        let strokes = self.strokes.iter_mut().map(|stroke| &mut stroke.fill);
+        let paints = self.fills.iter_mut().chain(strokes);
+        let paints = paints.flat_map(|fill| match &mut fill.paint {
+            Paint::Solid(color) => vec![color],
+            Paint::Gradient(gradient) => {
+                let stops = gradient.stops.iter_mut();
+                stops.map(|stop| &mut stop.color).collect()
+            }
+            Paint::Image { .. } | Paint::Pattern { .. } => vec![],
+        });
+        let effects = self.effects.iter_mut();
+        paints.chain(effects.map(|effect| &mut effect.kind.shadow_mut().color))
+    }
+
     pub fn new(parent: Parent, name: impl Into<String>, rect: Rect, kind: NodeKind) -> Self {
         Self {
             name: name.into(),
@@ -127,10 +156,21 @@ impl Node {
             corner_radii: [0.0; 4],
             kind,
             component: None,
+            bindings: BTreeMap::new(),
+            styles: BTreeMap::new(),
+            modes: Modes::new(),
             opacity: 1.0,
             visible: true,
             locked: false,
         }
+    }
+
+    /// The same layer with another property.
+    #[must_use]
+    pub fn with(&self, prop: Prop) -> Self {
+        let mut node = self.clone();
+        prop.swap(&mut node);
+        node
     }
 
     pub fn rectangle(parent: Parent, name: impl Into<String>, rect: Rect, color: Color) -> Self {
@@ -390,6 +430,15 @@ pub enum LineJoin {
 }
 
 impl Stroke {
+    /// `None` if the sides differ.
+    pub fn even_width(&self) -> Option<f64> {
+        let sides = self.sides.unwrap_or([self.width; 4]);
+        sides
+            .iter()
+            .all(|side| *side == sides[0])
+            .then_some(sides[0])
+    }
+
     /// Lies inside of the shape, so adding it does not make a layer larger.
     pub const fn border(color: Color, width: f64) -> Self {
         let mut stroke = Self::solid(color, width);

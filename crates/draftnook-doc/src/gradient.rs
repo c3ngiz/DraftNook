@@ -73,12 +73,12 @@ impl Gradient {
             (Some(last), Some(next)) => {
                 let share = ((offset - last.offset) / (next.offset - last.offset)) as f32;
                 let mix = |from: f32, to: f32| from + (to - from) * share;
-                Color {
-                    red: mix(last.color.red, next.color.red),
-                    green: mix(last.color.green, next.color.green),
-                    blue: mix(last.color.blue, next.color.blue),
-                    alpha: mix(last.color.alpha, next.color.alpha),
-                }
+                Color::new([
+                    mix(last.color.red, next.color.red),
+                    mix(last.color.green, next.color.green),
+                    mix(last.color.blue, next.color.blue),
+                    mix(last.color.alpha, next.color.alpha),
+                ])
             }
             (Some(only), None) => only.color,
             (None, Some(only)) => only.color,

@@ -2,6 +2,7 @@
 
 mod button;
 mod check;
+mod chip;
 mod choice;
 mod color;
 mod color_fields;
@@ -29,6 +30,7 @@ mod tree;
 
 pub use button::{ButtonKind, button, icon_button, tool_button};
 pub use check::{checkbox, toggle};
+pub use chip::{ChipResponse, ValueRow, chip, field_button, value_row};
 pub use choice::{segmented_control, tabs};
 pub use color::{Rgba, parse_hex, to_hex};
 pub use color_picker::{ColorEdit, arrow_keys, color_button, color_choice, paint_button};
@@ -42,7 +44,7 @@ pub use nine_places::nine_places;
 pub use number_field::{NumberChange, NumberEdit, number_field};
 pub use palette::{PaletteResult, palette};
 pub use search_dropdown::search_dropdown;
-pub use section::{pair, section};
+pub use section::{pair, section, section_with};
 pub use style::apply;
 pub use text_field::{FieldResult, rename_field, search_field, text_field};
 pub use tokens::Theme;
