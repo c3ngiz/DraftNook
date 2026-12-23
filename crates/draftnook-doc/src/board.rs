@@ -5,8 +5,8 @@ use std::slice;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    Document, Node, NodeKind, OpError, Prop, Subtree, TextAlign, TextContent, TextSizing,
-    VerticalAlign,
+    Connector, Document, Node, NodeKind, OpError, Prop, Subtree, TextAlign, TextContent,
+    TextSizing, VerticalAlign,
 };
 
 /// What a document is for. Everything else about it is the same, so all kinds share the
@@ -32,6 +32,8 @@ pub enum BoardLayer {
         shape: BoardShape,
         text: TextContent,
     },
+    /// See `Document::measured` for its place and size.
+    Connector(Connector),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -72,6 +74,7 @@ impl BoardLayer {
     pub fn name(&self) -> &'static str {
         match self {
             Self::Sticky { .. } => "Sticky note",
+            Self::Connector(_) => "Connector",
             Self::Shape { shape, .. } => match shape {
                 BoardShape::Rectangle => "Rectangle",
                 BoardShape::Rounded => "Rounded rectangle",
@@ -85,17 +88,23 @@ impl BoardLayer {
     pub fn texts(&self) -> &[TextContent] {
         match self {
             Self::Sticky { text, .. } | Self::Shape { text, .. } => slice::from_ref(text),
+            Self::Connector(connector) => slice::from_ref(&connector.text),
         }
     }
 
     fn texts_mut(&mut self) -> &mut [TextContent] {
         match self {
             Self::Sticky { text, .. } | Self::Shape { text, .. } => slice::from_mut(text),
+            Self::Connector(connector) => slice::from_mut(&mut connector.text),
         }
     }
 
     pub(crate) fn is_valid(&self) -> bool {
-        self.texts().iter().all(TextContent::is_valid)
+        let is_line_valid = match self {
+            Self::Connector(connector) => connector.is_valid(),
+            _ => true,
+        };
+        is_line_valid && self.texts().iter().all(TextContent::is_valid)
     }
 }
 

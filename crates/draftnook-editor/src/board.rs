@@ -2,8 +2,8 @@
 
 use draftnook_doc::kurbo::{Affine, Point, Rect, Size, Vec2};
 use draftnook_doc::{
-    BoardLayer, BoardShape, Color, DocumentKind, Node, NodeId, NodeKind, Op, Parent, Stroke,
-    Subtree,
+    BoardLayer, BoardShape, Color, Document, DocumentKind, Node, NodeId, NodeKind, Op, OpError,
+    Parent, Prop, Stroke, Subtree,
 };
 
 use crate::gesture::{INK, Tool};
@@ -68,7 +68,7 @@ impl Command {
         );
         let is_for_board = matches!(
             self,
-            Self::StickyTool | Self::RoundedTool | Self::DiamondTool
+            Self::StickyTool | Self::RoundedTool | Self::DiamondTool | Self::ConnectorTool
         );
         match kind {
             DocumentKind::Design => !is_for_board,
@@ -130,6 +130,29 @@ impl Editor {
         Some(hit.and_then(|item| item.part).unwrap_or(0).min(last))
     }
 
+    /// When a shape is removed, its connectors end at the point where it was.
+    pub(crate) fn release_connectors(
+        &self,
+        document: &mut Document,
+        ops: &mut Vec<Op>,
+    ) -> Result<(), OpError> {
+        if !ops.iter().any(|op| matches!(op, Op::Remove { .. })) {
+            return Ok(());
+        }
+        let is_lost = |id| document.node(id).is_none();
+        let connectors = document.nodes().filter_map(|(id, _)| {
+            let connector = self.document.released(id, is_lost)?;
+            let kind = NodeKind::Board(BoardLayer::Connector(connector));
+            let prop = Prop::Kind(kind);
+            Some(Op::Set { node: id, prop })
+        });
+        for op in connectors.collect::<Vec<_>>() {
+            document.apply(op.clone())?;
+            ops.push(op);
+        }
+        Ok(())
+    }
+
     /// The Tab key while someone types.
     pub fn press_tab(&mut self, _backwards: bool) {
         let Some(node) = self.typing_node() else {
@@ -189,8 +212,9 @@ impl Editor {
 mod tests {
     use super::*;
     use crate::Modifiers;
+    use crate::PastePlace;
     use crate::gesture::tests::drag;
-    use draftnook_doc::Document;
+    use draftnook_doc::{Anchor, Document, Side};
 
     #[test]
     fn tools_follow_from_the_kind_of_document() {
@@ -282,5 +306,81 @@ mod tests {
 
         drag(&mut board, (300.0, 400.0), (850.0, 200.0), Modifiers::NONE);
         assert_eq!(parent(&board), Parent::Page(board.page()));
+    }
+
+    /// Two rectangles beside each other, with a connector between them.
+    fn connected() -> (Editor, [NodeId; 3]) {
+        let mut board = board();
+        let mut add = |x| {
+            board.run(Command::RectangleTool);
+            click(&mut board, (x, 200.0));
+            board.selection()[0]
+        };
+        let shapes = [add(200.0), add(600.0)];
+        board.run(Command::ConnectorTool);
+        drag(&mut board, (260.0, 205.0), (545.0, 195.0), Modifiers::NONE);
+        let line = board.selection()[0];
+        (board, [shapes[0], shapes[1], line])
+    }
+
+    fn ends(board: &Editor, line: NodeId) -> [Point; 2] {
+        let route = board.document().route(line).unwrap();
+        [route[0], route[route.len() - 1]]
+    }
+
+    #[test]
+    fn a_connector_follows_its_shapes() {
+        let (mut board, [_, second, line]) = connected();
+        let points = |x: f64, y: f64| [Point::new(270.0, 200.0), Point::new(x, y)];
+        assert_eq!(ends(&board, line), points(530.0, 200.0));
+        drag(&mut board, (600.0, 200.0), (640.0, 500.0), Modifiers::NONE);
+        assert_eq!(ends(&board, line), points(570.0, 500.0));
+
+        board.selection = vec![second];
+        board.run(Command::Delete);
+        assert_eq!(ends(&board, line), points(570.0, 500.0));
+        let anchors = board
+            .document()
+            .node(line)
+            .unwrap()
+            .connector()
+            .unwrap()
+            .ends;
+        assert_eq!(anchors[1], Anchor::Point((570.0, 500.0).into()));
+        board.run(Command::Undo);
+        assert_eq!(ends(&board, line), points(570.0, 500.0));
+        assert!(board.document().node(second).is_some());
+    }
+
+    #[test]
+    fn copies_are_connected_with_each_other() {
+        let (mut board, all) = connected();
+        board.selection = all.to_vec();
+        board.run(Command::Duplicate);
+        let copies = board.selection().to_vec();
+        let copy = board.document().node(copies[2]).unwrap();
+        let expected = [(copies[0], Side::Right), (copies[1], Side::Left)];
+        let expected = expected.map(|(node, side)| Anchor::Layer { node, side });
+        assert_eq!(copy.connector().unwrap().ends, expected);
+
+        // Alone, it stays where it is.
+        board.selection = vec![all[2]];
+        let text = board.copy().unwrap();
+        let mut other = self::board();
+        other.paste(&text, PastePlace::Same);
+        let line = other.selection()[0];
+        assert_eq!(ends(&other, line), ends(&board, all[2]));
+    }
+
+    #[test]
+    fn an_end_can_be_moved() {
+        let (mut board, [first, _, line]) = connected();
+        drag(&mut board, (530.0, 200.0), (400.0, 400.0), Modifiers::NONE);
+        assert_eq!(ends(&board, line)[1], Point::new(400.0, 400.0));
+        assert_eq!(board.selection(), [line]);
+        drag(&mut board, (400.0, 400.0), (200.0, 235.0), Modifiers::NONE);
+        let connector = board.document().node(line).unwrap().connector().unwrap();
+        let side = Side::Bottom;
+        assert_eq!(connector.ends[1], Anchor::Layer { node: first, side });
     }
 }

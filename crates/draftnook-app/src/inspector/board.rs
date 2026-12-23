@@ -1,8 +1,8 @@
 //! The panel on the right of a whiteboard. It has less than that of a design.
 
-use draftnook_doc::{Color, Fill, NodeKind, Prop};
+use draftnook_doc::{Color, Fill, LineEnd, Node, NodeKind, Prop};
 use draftnook_editor::{Edit, Layers, NOTE_COLORS};
-use draftnook_ui::{Theme, color_swatches, section};
+use draftnook_ui::{Theme, color_swatches, section, toggle};
 use eframe::egui::{ScrollArea, Ui};
 
 use super::paints::{self, Look};
@@ -29,10 +29,19 @@ pub fn show(ui: &mut Ui, theme: &Theme, look: &mut Look) -> Requests {
                 true => typography::on_board(ui, look, &layers),
                 false => typography::show(ui, look, &layers),
             };
-            let fills = paints::fills(ui, look, &layers);
+            let arrows = arrows(ui, theme, &layers);
+            // A line has no area.
+            let is_line = layers.all(|node| node.connector().is_some());
+            let fills = match is_line {
+                true => None,
+                false => paints::fills(ui, look, &layers),
+            };
             let strokes = paints::strokes(ui, look, &layers);
             let (exports, files) = export::show(ui, theme, editor, &layers);
-            (color.or(text).or(fills).or(strokes).or(exports), files)
+            (
+                color.or(text).or(arrows).or(fills).or(strokes).or(exports),
+                files,
+            )
         })
         .inner;
     Requests {
@@ -67,6 +76,42 @@ fn colors(ui: &mut Ui, theme: &Theme, layers: &Layers) -> Option<Edit> {
             ops: layers.change(|_| vec![Prop::Fills(fills.clone())]),
             done: true,
         })
+    })
+    .1
+}
+
+/// The ends of connectors. `None` for all other layers.
+fn arrows(ui: &mut Ui, theme: &Theme, layers: &Layers) -> Option<Edit> {
+    if !layers.all(|node| node.connector().is_some()) {
+        return None;
+    }
+    section(ui, theme, "Arrows", None, |ui| {
+        let rows = ["At the start", "At the end"].into_iter().enumerate();
+        let edits = rows.map(|(index, name)| {
+            let mut state = layers.common(|node| {
+                let connector = node.connector();
+                connector.is_some_and(|line| line.caps[index] == LineEnd::Arrow)
+            });
+            if !toggle(ui, theme, name, &mut state) {
+                return None;
+            }
+            let cap = match state {
+                Some(true) => LineEnd::Arrow,
+                _ => LineEnd::Plain,
+            };
+            let change = |node: &Node| {
+                let mut node = node.clone();
+                if let Some(connector) = node.connector_mut() {
+                    connector.caps[index] = cap;
+                }
+                vec![Prop::Kind(node.kind)]
+            };
+            Some(Edit {
+                ops: layers.change(change),
+                done: true,
+            })
+        });
+        edits.fold(None, Option::or)
     })
     .1
 }

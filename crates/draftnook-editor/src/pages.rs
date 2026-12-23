@@ -52,13 +52,9 @@ impl Editor {
             },
             index: self.page_index(page) + 1,
         }];
-        let copies: Vec<_> = original
-            .children
-            .into_iter()
-            .filter_map(|node| Some((node, self.copy_of(node)?)))
-            .collect();
-        // Every screen was copied alone, so its links still lead to the old page.
-        // shortcut: screens in a section are not found, change it when somebody needs that.
+        let copies = self.copies_of(&original.children);
+        // shortcut: flows that start in a section are not found, change it when somebody needs
+        // that.
         let new_ids: BTreeMap<_, _> = copies.iter().map(|(old, copy)| (*old, copy.root)).collect();
         let new_id = |id| new_ids.get(&id).copied().unwrap_or(id);
         let flows = original.flows.into_iter().map(|flow| Flow {
@@ -66,9 +62,7 @@ impl Editor {
             ..flow
         });
         let flows: Vec<_> = flows.collect();
-        for (index, (_, mut subtree)) in copies.into_iter().enumerate() {
-            let nodes = subtree.nodes.values_mut();
-            nodes.for_each(|node| node.change_links(new_id));
+        for (index, (_, subtree)) in copies.into_iter().enumerate() {
             ops.push(Op::Insert {
                 subtree,
                 parent: Parent::Page(id),
