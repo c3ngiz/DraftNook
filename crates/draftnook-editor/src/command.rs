@@ -71,6 +71,7 @@ pub enum Command {
     ToggleGuides,
     PickColor,
     MoveTool,
+    ScaleTool,
     FrameTool,
     RectangleTool,
     EllipseTool,
@@ -208,6 +209,7 @@ pub const COMMANDS: &[CommandInfo] = &[
     info(Command::ToggleGuides, "Toggle layout guides", &["Shift+G"]),
     info(Command::PickColor, "Pick color", &["I"]),
     info(Command::MoveTool, "Move", &["V"]),
+    info(Command::ScaleTool, "Scale", &["K"]),
     info(Command::FrameTool, "Frame", &["F"]),
     info(Command::RectangleTool, "Rectangle", &["R"]),
     info(Command::EllipseTool, "Ellipse", &["O"]),
@@ -310,6 +312,7 @@ impl Editor {
             | Command::ToggleGuides
             | Command::PickColor
             | Command::MoveTool
+            | Command::ScaleTool
             | Command::FrameTool
             | Command::RectangleTool
             | Command::EllipseTool
@@ -494,6 +497,7 @@ impl Editor {
             Command::ZoomSelection => self.zoom_to_selection(),
             Command::ToggleGuides => self.hides_guides = !self.hides_guides,
             Command::MoveTool => self.tool = Tool::Move,
+            Command::ScaleTool => self.tool = Tool::Scale,
             Command::FrameTool => self.tool = Tool::Frame,
             Command::RectangleTool => self.tool = Tool::Rectangle,
             Command::EllipseTool => self.tool = Tool::Ellipse,

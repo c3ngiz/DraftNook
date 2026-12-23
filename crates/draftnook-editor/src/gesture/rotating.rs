@@ -3,7 +3,7 @@
 use draftnook_doc::Op;
 use draftnook_doc::kurbo::{Affine, Point, Vec2};
 
-use super::{Action, Gesture, HANDLE_REACH, SelectionBox, Tool};
+use super::{Action, Gesture, HANDLE_REACH, SelectionBox};
 use crate::Editor;
 
 /// How far from a corner a drag can start, in screen pixels.
@@ -21,7 +21,7 @@ impl Editor {
     }
 
     pub(super) fn can_rotate_at(&self, screen: Point) -> bool {
-        if self.tool != Tool::Move
+        if !self.tool.selects()
             || self.is_typing()
             || self.cropping.is_some()
             || self.is_structure_fixed()

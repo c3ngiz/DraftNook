@@ -513,7 +513,10 @@ impl EditorApp {
             .position(|(_, tool, _)| *tool == self.editor.tool);
         self.last_shape = shape.unwrap_or(self.last_shape);
         let left = [
-            (Command::MoveTool, Tool::Move, Icon::MousePointer2),
+            match self.editor.tool {
+                Tool::Scale => (Command::ScaleTool, Tool::Scale, Icon::Scaling),
+                _ => (Command::MoveTool, Tool::Move, Icon::MousePointer2),
+            },
             (Command::FrameTool, Tool::Frame, Icon::Frame),
             SHAPES[self.last_shape],
         ];
@@ -666,12 +669,12 @@ impl EditorApp {
             if self.editor.is_dragging() {
                 self.editor.cancel();
             }
-            if response.hovered() && self.editor.tool != Tool::Move && !space_down {
+            if response.hovered() && !self.editor.tool.selects() && !space_down {
                 ui.ctx().set_cursor_icon(CursorIcon::Crosshair);
             }
             return response;
         };
-        let name = frame_names::at(names, pointer).filter(|_| self.editor.tool == Tool::Move);
+        let name = frame_names::at(names, pointer).filter(|_| self.editor.tool.selects());
         let double_click =
             ui.input(|input| input.pointer.button_double_clicked(PointerButton::Primary));
         if double_click
