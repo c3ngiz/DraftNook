@@ -529,14 +529,34 @@ impl Transform {
         let rotation = (sign * b).atan2(sign * a).to_degrees();
         let half = size.to_vec2() / 2.0;
         let position = affine * half.to_point() - half;
-        // Many small rounding errors would add up to numbers like 89.99999999999999.
-        let round = |value: f64| (value * 1e9).round() / 1e9;
         Self {
             position: Point::new(round(position.x), round(position.y)),
             rotation: round(rotation),
             flip_x,
             flip_y: self.flip_y,
         }
+    }
+
+    /// Turned to this angle, which can be written in several ways: 270 becomes -90.
+    #[must_use]
+    pub fn with_rotation(self, degrees: f64) -> Self {
+        let rotation = 180.0 - (180.0 - round(degrees)).rem_euclid(360.0);
+        Self { rotation, ..self }
+    }
+
+    /// Where the top left corner of the box lies in the parent. A flip only changes what
+    /// is inside of the box.
+    pub fn corner(self, size: Size) -> Point {
+        let half = size.to_vec2() / 2.0;
+        let turned = Affine::rotate(self.rotation.to_radians()) * half.to_point();
+        let corner = self.position + half - turned.to_vec2();
+        Point::new(round(corner.x), round(corner.y))
+    }
+
+    #[must_use]
+    pub fn with_corner(self, corner: Point, size: Size) -> Self {
+        let position = self.position + (corner - self.corner(size));
+        Self { position, ..self }
     }
 
     /// Converts a point inside the layer, where (0, 0) is its top left corner, into a
@@ -550,6 +570,11 @@ impl Transform {
             * Affine::scale_non_uniform(sign(self.flip_x), sign(self.flip_y))
             * Affine::translate(Vec2::ZERO - center)
     }
+}
+
+/// Many small rounding errors would add up to numbers like 89.99999999999999.
+fn round(value: f64) -> f64 {
+    (value * 1e9).round() / 1e9
 }
 
 #[cfg(test)]
@@ -596,6 +621,27 @@ mod tests {
                 assert_eq!(transform.with_affine(affine, size), transform);
             }
         }
+    }
+
+    #[test]
+    fn four_quarter_turns_lead_back() {
+        let size = Size::new(100.0, 40.0);
+        let start = Transform::at(Point::new(10.5, 20.0));
+        for step in [90.0, 45.0, -30.0] {
+            let mut transform = start;
+            for _ in 0..(360.0_f64 / step).abs() as usize {
+                transform = transform.with_rotation(transform.rotation + step);
+                assert!((-180.0..=180.0).contains(&transform.rotation));
+                let corner = transform.corner(size);
+                assert_near(transform.to_affine(size) * Point::ZERO, corner.into());
+                let back = transform.with_corner((5.0, 6.0).into(), size).corner(size);
+                assert_near(back, (5.0, 6.0));
+            }
+            assert_eq!(transform, start);
+        }
+        assert_eq!(start.with_rotation(270.0).rotation, -90.0);
+        assert_eq!(start.with_rotation(-180.0).rotation, 180.0);
+        assert_eq!(start.corner(size), start.position);
     }
 
     #[test]
