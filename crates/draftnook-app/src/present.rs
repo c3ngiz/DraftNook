@@ -1,6 +1,7 @@
 //! The window that plays a prototype.
 
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
 
 use draftnook_doc::NodeId;
 use draftnook_doc::kurbo::{self, Affine};
@@ -11,10 +12,12 @@ use draftnook_ui::tokens::{Theme, height, space};
 use draftnook_ui::{ButtonKind, button, dropdown, segmented_control};
 use eframe::egui::emath::GuiRounding;
 use eframe::egui::{
-    CentralPanel, Color32, ColorImage, Context, CornerRadius, Event, Frame, Id, Key, Margin, Panel,
-    PointerButton, Pos2, Rect, Sense, Stroke, StrokeKind, TextureHandle, TextureOptions, Ui, Vec2,
-    ViewportBuilder, ViewportId, pos2, vec2,
+    CentralPanel, Color32, ColorImage, Context, CornerRadius, Event, Frame, Id, Key, Margin,
+    OpenUrl, Panel, PointerButton, Pos2, Rect, Sense, Stroke, StrokeKind, TextureHandle,
+    TextureOptions, Ui, Vec2, ViewportBuilder, ViewportId, pos2, vec2,
 };
+
+use crate::shortcuts;
 
 /// How wide the edge of the device is, in points.
 const DEVICE_EDGE: f32 = 12.0;
@@ -40,6 +43,10 @@ struct Stage {
     pictures: Vec<Picture>,
     /// When a click was beside everything that can be clicked.
     missed: Option<f64>,
+    /// The address that the prototype wants to open.
+    link: Option<String>,
+    /// When the last frame was drawn, in seconds.
+    last: Option<f64>,
     wants_restart: bool,
     is_closed: bool,
 }
@@ -64,6 +71,8 @@ impl Present {
             fits: true,
             pictures: vec![],
             missed: None,
+            link: None,
+            last: None,
             wants_restart: false,
             is_closed: false,
         };
@@ -125,6 +134,8 @@ impl Stage {
             .and_then(|start| Player::new(document.clone(), editor.page(), start, fonts));
         self.pictures.clear();
         self.missed = None;
+        self.link = None;
+        self.last = None;
     }
 
     fn show(&mut self, ui: &mut Ui) {
@@ -142,6 +153,11 @@ impl Stage {
         let area = Frame::new()
             .fill(theme.surface_app)
             .inner_margin(Margin::same(space::L as i8));
+        if let Some(link) = self.link.clone() {
+            Panel::bottom("present_link")
+                .frame(bar)
+                .show(ui, |ui| self.ask(ui, &theme, &link));
+        }
         CentralPanel::no_frame().frame(area).show(ui, |ui| {
             if self.player.is_some() {
                 self.stage(ui, &theme);
@@ -149,6 +165,21 @@ impl Stage {
                 ui.centered_and_justified(|ui| {
                     ui.weak("Add a starting point to play this page");
                 });
+            }
+        });
+    }
+
+    /// The design can come from anywhere, so it cannot open a web page on its own.
+    fn ask(&mut self, ui: &mut Ui, theme: &Theme, link: &str) {
+        ui.label("This prototype wants to open:");
+        ui.label(link);
+        ui.horizontal(|ui| {
+            let open = button(ui, theme, "Open in browser", ButtonKind::Primary).clicked();
+            if open {
+                ui.ctx().open_url(OpenUrl::new_tab(link));
+            }
+            if button(ui, theme, "Cancel", ButtonKind::Secondary).clicked() || open {
+                self.link = None;
             }
         });
     }
@@ -194,10 +225,22 @@ impl Stage {
             .rect_stroke(area, round, edge, StrokeKind::Outside);
 
         let response = ui.interact(area, Id::unique("stage"), Sense::click_and_drag());
-        for event in events(ui, response.contains_pointer(), area.min, zoom) {
-            if player.handle(event) == Reaction::Missed {
-                self.missed = Some(ui.input(|input| input.time));
+        let now = ui.input(|input| input.time);
+        // First the time until now, so that what an event starts begins at zero.
+        let passed = now - self.last.replace(now).unwrap_or(now);
+        let mut reactions = vec![player.tick(passed * 1000.0)];
+        let events = events(ui, response.contains_pointer(), area.min, zoom);
+        reactions.extend(events.into_iter().map(|event| player.handle(event)));
+        for reaction in reactions {
+            match reaction {
+                Reaction::None => {}
+                Reaction::Missed => self.missed = Some(now),
+                Reaction::Open(link) => self.link = Some(link),
             }
+        }
+        if let Some(delay) = player.next_delay() {
+            let delay = Duration::from_secs_f64(delay / 1000.0);
+            ui.ctx().request_repaint_after(delay);
         }
         let painter = ui.painter().with_clip_rect(area);
         let view = player.view();
@@ -214,7 +257,6 @@ impl Stage {
             let whole = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
             painter.image(texture, rect, whole, Color32::WHITE);
         }
-        let now = ui.input(|input| input.time);
         let Some(missed) = self.missed.filter(|missed| now - missed < HINT_TIME) else {
             return;
         };
@@ -246,6 +288,15 @@ fn events(ui: &Ui, is_over: bool, origin: Pos2, zoom: f32) -> Vec<PlayerEvent> {
             true => is_over.then(|| PlayerEvent::Press(place(pos))),
             false => Some(PlayerEvent::Release(place(pos))),
         },
+        Event::PointerMoved(at) => Some(PlayerEvent::Move(place(at))),
+        Event::PointerGone => Some(PlayerEvent::Move(kurbo::Point::new(-1.0, -1.0))),
+        Event::Key {
+            key,
+            pressed: true,
+            repeat: false,
+            modifiers,
+            ..
+        } => Some(PlayerEvent::Key(shortcuts::written(modifiers, key))),
         _ => None,
     };
     ui.input(|input| input.events.iter().filter_map(event).collect())
