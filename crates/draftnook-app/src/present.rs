@@ -229,7 +229,8 @@ impl Stage {
         // First the time until now, so that what an event starts begins at zero.
         let passed = now - self.last.replace(now).unwrap_or(now);
         let mut reactions = vec![player.tick(passed * 1000.0)];
-        let events = events(ui, response.contains_pointer(), area.min, zoom);
+        let mut events = events(ui, response.contains_pointer(), area.min, zoom);
+        events.extend(wheel(ui, response.contains_pointer(), area.min, zoom));
         reactions.extend(events.into_iter().map(|event| player.handle(event)));
         for reaction in reactions {
             match reaction {
@@ -301,6 +302,15 @@ fn events(ui: &Ui, is_over: bool, origin: Pos2, zoom: f32) -> Vec<PlayerEvent> {
         _ => None,
     };
     ui.input(|input| input.events.iter().filter_map(event).collect())
+}
+
+fn wheel(ui: &Ui, is_over: bool, origin: Pos2, zoom: f32) -> Option<PlayerEvent> {
+    let distance = -ui.input(|input| input.smooth_scroll_delta()) / zoom;
+    let at = ui.input(|input| input.pointer.hover_pos())? - origin;
+    (is_over && distance != Vec2::ZERO).then(|| PlayerEvent::Scroll {
+        at: kurbo::Point::new((at.x / zoom).into(), (at.y / zoom).into()),
+        by: kurbo::Vec2::new(distance.x.into(), distance.y.into()),
+    })
 }
 
 /// Moving a screen does not draw it again, because its place is not part of the picture.
