@@ -78,12 +78,15 @@ impl ImageMode {
 
     /// The mode that shows the same as this one now, but can be moved freely.
     pub fn to_crop(self, picture: Size, layer: Size) -> Self {
-        let area = self.area(picture, layer);
-        let part = Rect::from_origin_size(
+        Self::showing(self.area(picture, layer), layer)
+    }
+
+    /// The mode for which `area` returns this area.
+    pub fn showing(area: Rect, layer: Size) -> Self {
+        Self::Crop(Rect::from_origin_size(
             (-area.x0 / area.width(), -area.y0 / area.height()),
             (layer.width / area.width(), layer.height / area.height()),
-        );
-        Self::Crop(part)
+        ))
     }
 
     pub(crate) fn is_valid(self) -> bool {

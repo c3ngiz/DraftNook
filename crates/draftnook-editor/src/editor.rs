@@ -30,6 +30,8 @@ pub struct Editor {
     pub tool: Tool,
     pub(crate) gesture: Option<Gesture>,
     pub(crate) typing: Option<Typing>,
+    /// The layer whose picture is being moved behind its frame.
+    pub(crate) cropping: Option<NodeId>,
     /// The layers that were copied last.
     pub(crate) copied: Vec<NodeId>,
     pub(crate) duplicated: Option<Duplicated>,
@@ -62,6 +64,7 @@ impl Editor {
             tool: Tool::default(),
             gesture: None,
             typing: None,
+            cropping: None,
             copied: vec![],
             duplicated: None,
             copied_look: None,
@@ -150,6 +153,7 @@ impl Editor {
 
     /// The app calls this for every frame. The first time, everything is zoomed to fit.
     pub fn set_canvas_size(&mut self, size: Size) {
+        self.check_crop();
         if self.canvas_size.replace(size).is_none() {
             self.zoom_to_fit();
         }
