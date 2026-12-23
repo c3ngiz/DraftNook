@@ -8,8 +8,8 @@ use serde::{Deserialize, Serialize};
 use crate::node::is_length;
 use crate::validate::{MAX_DEPTH, check_tree};
 use crate::{
-    AssetId, AutoLayout, Color, Component, Document, Effect, ExportSetting, Fill, Limits, Node,
-    NodeId, NodeKind, Page, PageId, Parent, Sizing, Stroke, Transform,
+    AssetId, AutoLayout, Collection, Color, Component, Document, Effect, ExportSetting, Fill,
+    Limits, Node, NodeId, NodeKind, Page, PageId, Parent, Sizing, Stroke, Transform,
 };
 
 /// A change of the document. There is no other way to change one, so undo, saving and
@@ -51,6 +51,9 @@ pub enum Op {
         page: PageId,
         prop: PageProp,
     },
+    /// Replaces all variables. There are few of them, so one operation is enough for
+    /// adding, changing, sorting and deleting.
+    SetCollections(Vec<Collection>),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -124,6 +127,10 @@ pub enum OpError {
     ContainsItself,
     /// The image was not added to the document, or its content does not fit its name.
     MissingAsset,
+    /// Another variable in the collection has this name, or it is empty.
+    NameTaken,
+    /// A value is missing or does not fit the kind of the variable.
+    InvalidVariable,
     /// A number is too large, not a number, or negative where that makes no sense.
     InvalidNumber,
 }
@@ -134,7 +141,7 @@ impl OpError {
     pub fn is_limit(self) -> bool {
         matches!(
             self,
-            Self::TooDeep | Self::ContainsItself | Self::InvalidNumber
+            Self::TooDeep | Self::ContainsItself | Self::NameTaken | Self::InvalidNumber
         )
     }
 }
@@ -154,6 +161,8 @@ impl fmt::Display for OpError {
             Self::MoveIntoItself => "a layer cannot be moved into itself",
             Self::ContainsItself => "a component cannot contain itself",
             Self::MissingAsset => "an image is missing",
+            Self::NameTaken => "the name of a variable is taken or empty",
+            Self::InvalidVariable => "a value of a variable is not usable",
             Self::InvalidNumber => "a number is not usable",
         })
     }
@@ -236,6 +245,11 @@ impl Document {
                 let index = self.page_index(page)?;
                 let prop = prop.swap(&mut self.pages[index]);
                 Ok(Op::SetPage { page, prop })
+            }
+            Op::SetCollections(new) => {
+                self.check_collections(&new)?;
+                let old = mem::replace(&mut self.collections, new);
+                Ok(Op::SetCollections(old))
             }
         }
     }

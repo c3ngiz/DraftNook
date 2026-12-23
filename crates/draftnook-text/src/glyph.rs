@@ -80,13 +80,7 @@ fn color(font: FontRef, index: Option<u16>) -> Color {
         (Some(palette), Some(index)) if index < palette.len() => palette.get(index),
         _ => [0, 0, 0, 255],
     };
-    let [red, green, blue, alpha] = bytes.map(|byte| f32::from(byte) / 255.0);
-    Color {
-        red,
-        green,
-        blue,
-        alpha,
-    }
+    Color::new(bytes.map(|byte| f32::from(byte) / 255.0))
 }
 
 fn path(outline: impl PathData) -> BezPath {
