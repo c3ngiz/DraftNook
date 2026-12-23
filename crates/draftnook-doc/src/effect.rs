@@ -13,6 +13,8 @@ pub struct Effect {
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub enum EffectKind {
     DropShadow(Shadow),
+    /// As if the layer were a hole in a surface above it.
+    InnerShadow(Shadow),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -35,11 +37,19 @@ impl Effect {
     }
 
     pub(crate) fn is_valid(&self) -> bool {
-        let EffectKind::DropShadow(shadow) = self.kind;
+        let (EffectKind::DropShadow(shadow) | EffectKind::InnerShadow(shadow)) = self.kind;
         let numbers = [shadow.offset.x, shadow.offset.y, shadow.spread];
         shadow.color.is_finite()
             && is_length(shadow.blur)
             && numbers.iter().all(|number| is_length(number.abs()))
+    }
+}
+
+impl EffectKind {
+    pub fn shadow_mut(&mut self) -> &mut Shadow {
+        match self {
+            Self::DropShadow(shadow) | Self::InnerShadow(shadow) => shadow,
+        }
     }
 }
 

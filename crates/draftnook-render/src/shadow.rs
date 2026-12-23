@@ -3,7 +3,7 @@
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use draftnook_doc::kurbo::{Affine, Rect, Shape};
+use draftnook_doc::kurbo::{Affine, Rect, Shape, Vec2};
 use draftnook_doc::{Fill, GradientStop, LineJoin, Paint, Shadow};
 use draftnook_scene::{Scene, SceneItem, ShapeKind};
 use tiny_skia::{ColorU8, FillRule, FilterQuality, Mask, MaskType, Pixmap, PixmapPaint, Transform};
@@ -79,21 +79,27 @@ pub fn drop_shadow(
             item.transform.transform_rect_bbox(shape)
         }
     };
-    let offset = item.transform * shadow.offset.to_point() - item.transform.translation();
-    let view = view * Affine::translate(offset.to_vec2());
-    let blurred = blurred(pixmap, extent, shadow, view, |view, width, height| {
-        if caster != Caster::Content {
-            return shape(item, outwards + shadow.spread, view, width, height);
-        }
-        let mut content = Pixmap::new(width, height)?;
-        draw_content(&mut content, scene, index, item, view);
-        Some(Mask::from_pixmap(content.as_ref(), MaskType::Alpha))
-    });
+    let offset = offset(item, shadow);
+    let view = view * Affine::translate(offset);
+    let blurred = blurred(
+        pixmap,
+        extent,
+        (shadow, false),
+        view,
+        |view, width, height| {
+            if caster != Caster::Content {
+                return shape(item, outwards + shadow.spread, view, width, height);
+            }
+            let mut content = Pixmap::new(width, height)?;
+            draw_content(&mut content, scene, index, item, view);
+            Some(Mask::from_pixmap(content.as_ref(), MaskType::Alpha))
+        },
+    );
     let Some((picture, x, y)) = blurred else {
         return;
     };
     let hole = (caster == Caster::Transparent).then(|| {
-        let view = view * Affine::translate(-offset.to_vec2());
+        let view = view * Affine::translate(-offset);
         let mut mask = shape(item, outwards, view, pixmap.width(), pixmap.height())?;
         mask.invert();
         Some(mask)
@@ -106,6 +112,30 @@ pub fn drop_shadow(
         }
         None => stamp(pixmap, &picture, x, y),
     }
+}
+
+/// Belongs in front of the fills and behind the strokes.
+pub fn inner_shadow(pixmap: &mut Pixmap, item: &SceneItem, shadow: &Shadow, view: Affine) {
+    let extent = item
+        .transform
+        .transform_rect_bbox(item.painted().bounding_box());
+    let offset = offset(item, shadow);
+    let moved = view * Affine::translate(offset);
+    // The shadow of everything around a smaller and moved copy of the layer, and only
+    // where the layer itself is.
+    let draw = |view, width, height| shape(item, -shadow.spread, view, width, height);
+    let blurred = blurred(pixmap, extent - offset, (shadow, true), moved, draw);
+    let mask = shape(item, 0.0, view, pixmap.width(), pixmap.height());
+    if let (Some((picture, x, y)), Some(mask)) = (blurred, mask) {
+        let (paint, transform) = (PixmapPaint::default(), Transform::identity());
+        let picture = Pixmap::as_ref(&picture);
+        pixmap.draw_pixmap(x, y, picture, &paint, transform, Some(&mask));
+    }
+}
+
+/// On the page.
+fn offset(item: &SceneItem, shadow: &Shadow) -> Vec2 {
+    (item.transform * shadow.offset.to_point()).to_vec2() - item.transform.translation()
 }
 
 /// Puts the picture on top. This is much faster than `draw_pixmap`, which can do more,
@@ -174,11 +204,11 @@ fn shape(item: &SceneItem, distance: f64, view: Affine, width: u32, height: u32)
 }
 
 /// The finished shadow, and its place in the picture. `extent` is the area on the page
-/// that `draw` can cover. Only what matters for the visible part is calculated.
+/// that `draw` can cover, or that is needed. Only what matters for the visible part is calculated.
 fn blurred(
     pixmap: &Pixmap,
     extent: Rect,
-    shadow: &Shadow,
+    (shadow, is_inverted): (&Shadow, bool),
     view: Affine,
     draw: impl FnOnce(Affine, u32, u32) -> Option<Mask>,
 ) -> Option<(Arc<Pixmap>, i32, i32)> {
@@ -200,7 +230,13 @@ fn blurred(
     let deviation = deviation / step;
     let mut hasher = DefaultHasher::new();
     let color = shadow.color.to_bytes();
-    let numbers = (width, step.to_bits(), deviation.to_bits(), color);
+    let numbers = (
+        is_inverted,
+        width,
+        step.to_bits(),
+        deviation.to_bits(),
+        color,
+    );
     (mask.data(), numbers).hash(&mut hasher);
     let key = hasher.finish();
     // A crash of another thread leaves the memory in a usable state.
@@ -209,8 +245,11 @@ fn blurred(
     let picture = match known {
         Some(picture) => picture,
         None => {
-            let mut pixels = mask.data().iter().map(|pixel| f32::from(*pixel)).collect();
+            let mut pixels: Vec<f32> = mask.data().iter().map(|pixel| f32::from(*pixel)).collect();
             blur(&mut pixels, width as usize, deviation);
+            if is_inverted {
+                pixels.iter_mut().for_each(|pixel| *pixel = 255.0 - *pixel);
+            }
             let picture = Arc::new(enlarged(colored(&pixels, width, color)?, step)?);
             cache().insert(key, Arc::clone(&picture), picture.data().len());
             picture
