@@ -12,6 +12,7 @@ impl Command {
             self,
             Self::Palette
                 | Self::DevMode
+                | Self::Present
                 | Self::NewFile
                 | Self::ShowLibrary
                 | Self::NewWindow

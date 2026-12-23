@@ -18,8 +18,8 @@ pub struct Player {
     /// `None` makes the stage as large as the screen.
     device: Option<Size>,
     state: State,
-    /// The layers under the pointer when the button was pressed.
-    pressed: Vec<NodeId>,
+    /// The layers under the pointer when the button was pressed, as long as it is down.
+    pressed: Option<Vec<NodeId>>,
 }
 
 /// Everything that an action changes.
@@ -81,7 +81,7 @@ impl Player {
                 screen,
                 history: vec![],
             },
-            pressed: vec![],
+            pressed: None,
         })
     }
 
@@ -107,11 +107,13 @@ impl Player {
     pub fn handle(&mut self, event: PlayerEvent) -> Reaction {
         match event {
             PlayerEvent::Press(at) => {
-                self.pressed = self.path(at);
+                self.pressed = Some(self.path(at));
                 Reaction::None
             }
             PlayerEvent::Release(at) => {
-                let pressed = std::mem::take(&mut self.pressed);
+                let Some(pressed) = self.pressed.take() else {
+                    return Reaction::None;
+                };
                 let mut path = self.path(at);
                 // What the pointer left meanwhile was not clicked.
                 path.retain(|layer| pressed.contains(layer));
