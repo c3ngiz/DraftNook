@@ -5,6 +5,7 @@
 
 mod appearance;
 mod auto_layout;
+mod board;
 mod constraints;
 mod effects;
 mod export;
@@ -25,7 +26,7 @@ mod variants;
 
 use std::ops::RangeInclusive;
 
-use draftnook_doc::{Color, Node, NodeKind, Prop};
+use draftnook_doc::{Color, DocumentKind, Node, NodeKind, Prop};
 use draftnook_editor::{Command, Edit, Editor, Layers, StopPlace, Tool};
 use draftnook_ui::tokens::{height, space};
 use draftnook_ui::{
@@ -71,6 +72,9 @@ pub fn show(ui: &mut Ui, theme: &Theme, editor: &Editor, previews: &mut Previews
         request: None,
         edited: None,
     };
+    if editor.document().kind() == DocumentKind::Board {
+        return board::show(ui, theme, &mut look);
+    }
     let smoothness = pencil(ui, theme, editor);
     let layers = editor.layers();
     let Some(first) = layers.first() else {

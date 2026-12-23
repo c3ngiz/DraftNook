@@ -3,6 +3,7 @@
 mod align;
 mod arrange;
 mod auto_layout;
+mod board;
 mod bucket;
 mod clipboard;
 mod collections;

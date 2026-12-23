@@ -4,7 +4,7 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use draftnook_doc::kurbo::{Affine, Point, Rect, Vec2};
-use draftnook_doc::{Document, NodeId, NodeKind, Op, Prop, TextContent};
+use draftnook_doc::{Document, DocumentKind, NodeId, NodeKind, Op, Prop, TextContent};
 use draftnook_scene::{Scene, SceneItem};
 use draftnook_text::{TextLayout, caret};
 
@@ -129,6 +129,10 @@ impl Editor {
         });
         let document = full.as_ref().unwrap_or(document);
         let mut scene = draftnook_scene::build(document, self.page, &self.fonts);
+        if document.kind() == DocumentKind::Board {
+            // The app draws it, together with dots that the picture must not cover.
+            scene.background = None;
+        }
         if let Some(id) = self.cropping {
             add_hidden_part(document, &mut scene, id);
         }

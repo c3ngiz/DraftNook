@@ -6,6 +6,7 @@
 mod agents;
 mod ago;
 mod assets;
+mod board;
 mod canvas;
 mod deleting;
 mod dev_panel;

@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
-use draftnook_doc::Document;
+use draftnook_doc::{Document, DocumentKind};
 use draftnook_editor::{Command, Editor};
 use draftnook_file::{InUse, Leftover, Lock, Recovery, Stamp, stamp};
 use draftnook_import::FILE_ENDINGS;
@@ -95,7 +95,7 @@ pub enum Question {
 /// What happens after the question about unsaved changes.
 #[derive(Clone, Copy, PartialEq)]
 pub enum Next {
-    New,
+    New(DocumentKind),
     Open,
     Library,
     Quit,
@@ -118,7 +118,12 @@ impl EditorApp {
     /// window and stop everything else.
     pub(super) fn handle_files(&mut self, ctx: &Context, frame: &eframe::Frame) {
         match self.file_command.take() {
-            Some(Command::NewFile) => self.leave(Next::New, ctx, frame),
+            Some(Command::NewFile) => {
+                self.leave(Next::New(DocumentKind::Design), ctx, frame);
+            }
+            Some(Command::NewBoard) => {
+                self.leave(Next::New(DocumentKind::Board), ctx, frame);
+            }
             Some(Command::OpenFile) => self.leave(Next::Open, ctx, frame),
             Some(Command::ShowLibrary) => self.leave(Next::Library, ctx, frame),
             Some(Command::NewWindow) => self.open_window(None),
@@ -384,7 +389,7 @@ impl EditorApp {
 
     pub(super) fn go_on(&mut self, next: Next, ctx: &Context, frame: &eframe::Frame) {
         match next {
-            Next::New => self.create_design(),
+            Next::New(kind) => self.create_file(kind),
             Next::Library => {
                 self.show_document(Document::new(), CurrentFile::default());
                 self.show_library();

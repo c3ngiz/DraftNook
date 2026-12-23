@@ -6,8 +6,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::validate::check_tree;
 use crate::{
-    Asset, AssetId, AutoLayout, Collection, Color, Device, Fill, Flow, Modes, Node, Op, OpError,
-    Origin, Parent, Style, Subtree,
+    Asset, AssetId, AutoLayout, Collection, Color, Device, DocumentKind, Fill, Flow, Modes, Node,
+    Op, OpError, Origin, Parent, Style, Subtree,
 };
 
 /// Identifies a layer. Unique within a document and never used again after deleting.
@@ -88,6 +88,9 @@ impl Page {
 /// to change a document. See `Document::apply`.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct Document {
+    /// Never changes. Files from before there were boards are designs.
+    #[serde(default, skip_serializing_if = "DocumentKind::is_design")]
+    pub(crate) kind: DocumentKind,
     pub(crate) pages: Vec<Page>,
     // Unlike a HashMap, this always has the same order. Files and tests are repeatable.
     pub(crate) nodes: BTreeMap<NodeId, Node>,

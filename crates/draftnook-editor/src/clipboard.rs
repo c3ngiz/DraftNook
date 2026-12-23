@@ -161,7 +161,10 @@ impl Editor {
                 }
                 remove_foreign_links(&mut layer.subtree);
             }
-            let Ok(subtree) = self.source.renumber(&layer.subtree) else {
+            let Some(adapted) = self.source.adapted(layer.subtree.clone()) else {
+                return;
+            };
+            let Ok(subtree) = self.source.renumber(&adapted) else {
                 return;
             };
             layer.subtree = subtree;

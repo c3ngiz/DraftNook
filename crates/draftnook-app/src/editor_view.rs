@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::thread::{self, JoinHandle};
 
 use draftnook_doc::kurbo::{Point, Size, Vec2};
-use draftnook_doc::{Document, NodeId};
+use draftnook_doc::{Document, DocumentKind, NodeId};
 use draftnook_editor::{COMMANDS, Command, Deletion, Edit, Editor, Modifiers, PastePlace, Tool};
 use draftnook_export::Language;
 use draftnook_file::Recovery;
@@ -47,7 +47,8 @@ use crate::settings_dialog::SettingsDialog;
 use crate::simplify_dialog::SimplifyDialog;
 use crate::variables_screen::VariablesScreen;
 use crate::{
-    assets, grid_handles, handoff, inspector, menus, overlay, rulers, shortcuts, tools, typing,
+    assets, board, grid_handles, handoff, inspector, menus, overlay, rulers, shortcuts, tools,
+    typing,
 };
 use files::{CurrentFile, Message, Question};
 use inspector::{instance, styles};
@@ -76,11 +77,12 @@ const FRAME_PRESETS: [(&str, f64, f64); 3] = [
 ];
 
 /// Commands that make sense while something else is in the place of the canvas.
-const WITHOUT_CANVAS: [Command; 12] = [
+const WITHOUT_CANVAS: [Command; 13] = [
     Command::Present,
     Command::Palette,
     Command::Variables,
     Command::NewFile,
+    Command::NewBoard,
     Command::OpenFile,
     Command::ShowLibrary,
     Command::NewWindow,
@@ -276,6 +278,7 @@ impl EditorApp {
                 self.page_list.rename_current(&self.editor);
             }
             Command::NewFile
+            | Command::NewBoard
             | Command::OpenFile
             | Command::ShowLibrary
             | Command::NewWindow
@@ -431,8 +434,9 @@ impl EditorApp {
                 (LeftPanel::Assets, Icon::Component, "Assets"),
                 (LeftPanel::Tools, Icon::Wrench, "Tools"),
             ] {
-                // Both exist to change something.
-                if self.editor.is_dev_mode() && panel != LeftPanel::File {
+                // Both exist to change something, and only a design has it.
+                let has_all = self.editor.is_enabled(Command::Variables);
+                if !has_all && panel != LeftPanel::File {
                     continue;
                 }
                 let is_open = self.left_panel == Some(panel) && self.variables.is_none();
@@ -472,6 +476,7 @@ impl EditorApp {
         let items = [
             Command::ShowLibrary,
             Command::NewFile,
+            Command::NewBoard,
             Command::OpenFile,
             Command::Save,
             Command::SaveAs,
@@ -529,6 +534,9 @@ impl EditorApp {
             .map(|pointer| canvas_point(ui, pointer));
         self.canvas_menu(ui, &response, pointer);
         let scene = self.shown_scene();
+        if self.is_board() && !self.editor.shows_outlines() {
+            board::dots(ui, &self.theme, self.editor.view);
+        }
         self.canvas.show(ui, &scene, self.editor.view.to_affine());
         frame_names::show(ui, &names);
         overlay::show(ui, &self.theme, &self.editor, pointer);
@@ -555,11 +563,18 @@ impl EditorApp {
 
         let is_empty = self.editor.scene().items.is_empty();
         if is_empty && self.editor.tool == Tool::Move && !self.editor.is_dev_mode() {
-            self.pill(ui, area.center(), "Press F to draw a frame");
+            let hint = match self.is_board() {
+                true => "Press R to draw a shape, or T to write",
+                false => "Press F to draw a frame",
+            };
+            self.pill(ui, area.center(), hint);
         }
 
         if !self.hides_interface {
-            self.toolbar(ui);
+            match self.is_board() {
+                true => self.board_toolbar(ui),
+                false => self.toolbar(ui),
+            }
         }
         eyedropper::show(ui, &self.theme, &self.editor);
     }
@@ -657,17 +672,7 @@ impl EditorApp {
             false => (buttons, ARROW_WIDTH),
         };
         let width = buttons as f32 * (height::TOOLBAR_CONTROL + space::XS) + space::XS + arrow;
-        let size = vec2(width, height::TOOLBAR_CONTROL + 2.0 * space::XS);
-        let center = ui.max_rect().center_bottom() - vec2(0.0, space::L + size.y / 2.0);
-        let rect = Rect::from_center_size(center, size);
-        self.floating(ui, rect);
-        let inside = UiBuilder::new()
-            .max_rect(rect.shrink(space::XS))
-            .layout(Layout::left_to_right(Align::Center));
-        ui.scope_builder(inside, |ui| {
-            // The free space between two buttons must not start a gesture on the canvas.
-            ui.interact(rect, ui.scope_id().with("toolbar"), Sense::DRAG);
-            ui.spacing_mut().item_spacing.x = space::XS;
+        self.toolbar_area(ui, width).scope(|ui| {
             if is_dev_mode {
                 return self.dev_mode_button(ui);
             }
@@ -697,6 +702,35 @@ impl EditorApp {
             }
             self.dev_mode_button(ui);
         });
+    }
+
+    fn board_toolbar(&mut self, ui: &mut Ui) {
+        let width = board::TOOLS.len() as f32 * (height::TOOLBAR_CONTROL + space::XS) + space::XS;
+        self.toolbar_area(ui, width).scope(|ui| {
+            for tool in board::TOOLS {
+                self.tool(ui, *tool);
+            }
+        });
+    }
+
+    /// An empty bar at the bottom of the canvas, for buttons beside each other.
+    fn toolbar_area(&self, ui: &mut Ui, width: f32) -> Ui {
+        let size = vec2(width, height::TOOLBAR_CONTROL + 2.0 * space::XS);
+        let center = ui.max_rect().center_bottom() - vec2(0.0, space::L + size.y / 2.0);
+        let rect = Rect::from_center_size(center, size);
+        self.floating(ui, rect);
+        let inside = UiBuilder::new()
+            .max_rect(rect.shrink(space::XS))
+            .layout(Layout::left_to_right(Align::Center));
+        let mut ui = ui.new_child(inside);
+        // The free space between two buttons must not start a gesture on the canvas.
+        ui.interact(rect, ui.scope_id().with("toolbar"), Sense::DRAG);
+        ui.spacing_mut().item_spacing.x = space::XS;
+        ui
+    }
+
+    fn is_board(&self) -> bool {
+        self.editor.document().kind() == DocumentKind::Board
     }
 
     fn dev_mode_button(&mut self, ui: &mut Ui) {
@@ -729,6 +763,9 @@ impl EditorApp {
             if let Some(command) = menu_button(ui, &self.theme, "Zoom", &label, &items) {
                 self.run(ui.ctx(), command);
             }
+            if self.is_board() {
+                return;
+            }
             let info = Command::Present.info();
             let shortcut = Some(info.shortcut());
             if icon_button(ui, &self.theme, Icon::Play, info.name, shortcut, false).clicked() {
@@ -744,7 +781,7 @@ impl EditorApp {
         }
         let mut tab = Some(self.editor.is_prototyping);
         let tabs = [(false, "Design"), (true, "Prototype")];
-        if segmented_control(ui, &self.theme, &mut tab, &tabs) {
+        if !self.is_board() && segmented_control(ui, &self.theme, &mut tab, &tabs) {
             self.editor.is_prototyping = tab.unwrap_or_default();
         }
         if self.editor.tool == Tool::Frame {
