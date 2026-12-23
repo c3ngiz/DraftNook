@@ -31,6 +31,19 @@ pub struct GradientStop {
 }
 
 impl Gradient {
+    /// In its usual place: from the top to the bottom, or from the center to the edges.
+    pub fn new(kind: GradientKind, stops: Vec<GradientStop>) -> Self {
+        let transform = match kind {
+            GradientKind::Linear => Affine::new([0.0, 1.0, -1.0, 0.0, 0.5, 0.0]),
+            GradientKind::Radial => Affine::new([0.5, 0.0, 0.0, 0.5, 0.5, 0.5]),
+        };
+        Self {
+            kind,
+            stops,
+            transform,
+        }
+    }
+
     /// Leads from the gradient to a layer of this size.
     pub fn to_layer(&self, size: Size) -> Affine {
         Self::unit(size) * self.transform
