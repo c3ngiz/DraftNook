@@ -9,8 +9,8 @@ use std::mem;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    BindTarget, Document, Fill, Node, NodeId, NodeKind, Op, OpError, PageId, Paint, Parent, Prop,
-    Property, PropertyId, PropertyKind, PropertyValue,
+    Action, BindTarget, Document, Fill, Node, NodeId, NodeKind, Op, OpError, PageId, Paint, Parent,
+    Prop, Property, PropertyId, PropertyKind, PropertyValue,
 };
 
 /// What makes a frame a component. A set of components stores the same.
@@ -78,6 +78,8 @@ impl Prop {
                 | Self::Grid(_)
                 | Self::Exports(_)
                 | Self::Annotations(_)
+                | Self::Interactions(_)
+                | Self::WhenScrolled(_)
                 | Self::Ready(_)
                 | Self::Swap(_)
                 | Self::Link(..)
@@ -161,6 +163,11 @@ impl Node {
             }
             let preferred = property.preferred.iter_mut();
             preferred.for_each(|id| *id = change(*id));
+        }
+        let interactions = self.interactions.iter_mut();
+        let actions = interactions.flat_map(|interaction| &mut interaction.actions);
+        for target in actions.filter_map(Action::target_mut).flatten() {
+            *target = change(*target);
         }
         if let NodeKind::Instance(instance) = &mut self.kind {
             instance.component = change(instance.component);
