@@ -1,19 +1,23 @@
 //! The panel on the right of a whiteboard. It has less than that of a design.
 
 use draftnook_doc::{Color, Fill, LineEnd, Node, NodeKind, Prop};
-use draftnook_editor::{Edit, INK_COLORS, Ink, Layers, NOTE_COLORS};
-use draftnook_ui::{Theme, color_swatches, section, segmented_control, toggle};
-use eframe::egui::{ScrollArea, Ui};
+use draftnook_editor::{Edit, Editor, INK_COLORS, Ink, Layers, NOTE_COLORS, Stamp, Tool};
+use draftnook_ui::tokens::space;
+use draftnook_ui::{Theme, color_swatches, section, segmented_control, toggle, tool_button};
+use eframe::egui::{ScrollArea, Ui, vec2};
 
 use super::paints::{self, Look};
 use super::{Requests, align, export, header, typography};
+use crate::board::{STAMPS, stamp};
 use crate::layer_tree;
 
 pub fn show(ui: &mut Ui, theme: &Theme, look: &mut Look) -> Requests {
     let editor = look.editor;
     if let Some(old) = editor.ink() {
+        let is_stamp = editor.tool == Tool::Stamp;
         return Requests {
-            ink: ink(ui, theme, old),
+            stamp: is_stamp.then(|| stamps(ui, theme, editor)).flatten(),
+            ink: ink(ui, theme, old, is_stamp),
             ..Requests::default()
         };
     }
@@ -122,17 +126,46 @@ fn arrows(ui: &mut Ui, theme: &Theme, layers: &Layers) -> Option<Edit> {
     .1
 }
 
-/// Shown instead of the selection while a pen is chosen.
-fn ink(ui: &mut Ui, theme: &Theme, old: Ink) -> Option<Ink> {
+fn stamps(ui: &mut Ui, theme: &Theme, editor: &Editor) -> Option<Stamp> {
+    let Some(chosen) = &editor.stamp else {
+        // The first one is chosen from the start.
+        return stamp(STAMPS[0]);
+    };
+    section(ui, theme, "Stamp", None, |ui| {
+        let mut new = None;
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = vec2(space::XS, space::XS);
+            for (name, icon) in STAMPS {
+                if tool_button(ui, theme, icon, name, None, chosen.name == name).clicked() {
+                    new = stamp((name, icon));
+                }
+            }
+        });
+        new
+    })
+    .1
+}
+
+/// Shown instead of the selection while a pen or a stamp is chosen.
+fn ink(ui: &mut Ui, theme: &Theme, old: Ink, is_stamp: bool) -> Option<Ink> {
     let mut ink = old;
-    section(ui, theme, "Ink", None, |ui| {
+    section(ui, theme, "Color", None, |ui| {
         let colors = INK_COLORS.map(|(name, color)| (name, paints::rgba(color)));
         if let Some(color) = color_swatches(ui, theme, &colors, Some(paints::rgba(ink.color))) {
             ink.color = Color::new(color);
         }
     });
-    section(ui, theme, "Width", None, |ui| {
-        let widths = [(4.0, "4"), (8.0, "8"), (16.0, "16"), (32.0, "32")];
+    let (name, widths) = match is_stamp {
+        true => (
+            "Size",
+            [(24.0, "24"), (48.0, "48"), (96.0, "96"), (192.0, "192")],
+        ),
+        false => (
+            "Width",
+            [(4.0, "4"), (8.0, "8"), (16.0, "16"), (32.0, "32")],
+        ),
+    };
+    section(ui, theme, name, None, |ui| {
         let mut width = Some(ink.width);
         segmented_control(ui, theme, &mut width, &widths);
         ink.width = width.unwrap_or(ink.width);

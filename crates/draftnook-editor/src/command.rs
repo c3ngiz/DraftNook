@@ -115,6 +115,7 @@ pub enum Command {
     MarkerTool,
     HighlighterTool,
     EraserTool,
+    StampTool,
     StarTool,
 }
 
@@ -313,6 +314,7 @@ pub const COMMANDS: &[CommandInfo] = &[
     info(Command::MarkerTool, "Marker", &["M"]),
     info(Command::HighlighterTool, "Highlighter", &["Shift+M"]),
     info(Command::EraserTool, "Eraser", &["Shift+E"]),
+    info(Command::StampTool, "Stamp", &["E"]),
     info(Command::StarTool, "Star", &[]),
 ];
 
@@ -445,6 +447,7 @@ impl Editor {
             | Command::MarkerTool
             | Command::HighlighterTool
             | Command::EraserTool
+            | Command::StampTool
             | Command::StarTool => true,
             Command::SelectChildren if self.pen.is_some() => true,
             Command::SelectChildren if self.dev_mode => !self.selected_children().is_empty(),
@@ -715,6 +718,7 @@ impl Editor {
             Command::MarkerTool => self.tool = Tool::Marker,
             Command::HighlighterTool => self.tool = Tool::Highlighter,
             Command::EraserTool => self.tool = Tool::Eraser,
+            Command::StampTool => self.tool = Tool::Stamp,
             Command::StarTool => self.tool = Tool::Star,
         }
     }

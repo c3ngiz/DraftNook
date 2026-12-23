@@ -12,6 +12,6 @@ mod run;
 
 pub use case::shown_text;
 pub use fonts::{FontFamily, FontFile, Fonts, INTER};
-pub use glyph::LEAN;
+pub use glyph::{LEAN, icon};
 pub use layout::{Line, TextLayout};
 pub use run::{FontId, RunGlyph, TextRun};

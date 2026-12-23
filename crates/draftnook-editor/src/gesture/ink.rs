@@ -1,13 +1,13 @@
 //! Drawing on a board by hand, and removing what was drawn.
 
-use draftnook_doc::kurbo::Point;
+use draftnook_doc::kurbo::{Affine, BezPath, Point, Shape};
 use draftnook_doc::{
-    BlendMode, Color, FillRule, LineCap, LineJoin, Node, NodeId, NodeKind, Stroke,
+    BlendMode, Color, FillRule, LineCap, LineJoin, Node, NodeId, NodeKind, Op, Stroke,
 };
 use draftnook_vector::smooth;
 
 use super::pen::fitted;
-use super::{Action, INK, Tool};
+use super::{Action, Gesture, INK, Tool};
 use crate::Editor;
 
 /// The first one is for new lines of the marker.
@@ -25,10 +25,19 @@ pub const INK_COLORS: [(&str, Color); 8] = [
 /// How far beside a line the eraser still finds it, in screen pixels.
 const ERASER_REACH: f64 = 8.0;
 
+/// A small sign to put on a board.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Stamp {
+    pub name: String,
+    /// In a square of 1 × 1.
+    pub shape: BezPath,
+}
+
 /// What a pen draws with.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Ink {
     pub color: Color,
+    /// For a stamp, this is its size.
     pub width: f64,
 }
 
@@ -37,6 +46,7 @@ pub struct Ink {
 pub(crate) struct Inks {
     marker: Ink,
     highlighter: Ink,
+    stamp: Ink,
 }
 
 impl Default for Inks {
@@ -50,16 +60,21 @@ impl Default for Inks {
                 color: INK_COLORS[3].1,
                 width: 16.0,
             },
+            stamp: Ink {
+                color: INK_COLORS[4].1,
+                width: 48.0,
+            },
         }
     }
 }
 
 impl Editor {
-    /// `None` if the tool is no pen of a board.
+    /// `None` if the tool is no pen and no stamp of a board.
     pub fn ink(&self) -> Option<Ink> {
         match self.tool {
             Tool::Marker => Some(self.inks.marker),
             Tool::Highlighter => Some(self.inks.highlighter),
+            Tool::Stamp => Some(self.inks.stamp),
             _ => None,
         }
     }
@@ -69,6 +84,7 @@ impl Editor {
         match self.tool {
             Tool::Marker => self.inks.marker = ink,
             Tool::Highlighter => self.inks.highlighter = ink,
+            Tool::Stamp => self.inks.stamp = ink,
             _ => {}
         }
     }
@@ -103,6 +119,22 @@ impl Editor {
         self.selection.clear();
     }
 
+    /// The stamp is around the pointer.
+    pub(super) fn draw_stamp(&self, gesture: &Gesture, id: NodeId) -> Vec<Op> {
+        let (Some(stamp), size) = (&self.stamp, self.inks.stamp.width) else {
+            return vec![];
+        };
+        let at = self.page_point(gesture.now);
+        let shape = Affine::scale(size) * &stamp.shape;
+        let middle = shape.bounding_box().center();
+        let shape = Affine::translate(at - middle) * shape;
+        let (outline, area) = fitted(shape, FillRule::NonZero);
+        let parent = self.container_at(&gesture.before, at, &[], false);
+        let kind = NodeKind::Path(outline);
+        let node = Node::shape(parent, &stamp.name, area, self.inks.stamp.color, kind);
+        Vec::from_iter(self.insert(id, node))
+    }
+
     /// Adds the lines on the way to `now` to those that the eraser has touched.
     pub(super) fn erase(&mut self, now: Point) {
         let Some(gesture) = &self.gesture else {
@@ -134,7 +166,8 @@ impl Editor {
 
     fn is_drawn(&self, id: NodeId) -> bool {
         let node = self.document.node(id);
-        node.is_some_and(|node| matches!(node.kind, NodeKind::Path(_)))
+        // Stamps are paths, too, but with a fill.
+        node.is_some_and(|node| matches!(node.kind, NodeKind::Path(_)) && node.fills.is_empty())
     }
 }
 
@@ -142,7 +175,7 @@ impl Editor {
 mod tests {
     use super::*;
     use crate::{Command, Modifiers};
-    use draftnook_doc::kurbo::Size;
+    use draftnook_doc::kurbo::{Rect, Size};
     use draftnook_doc::{Document, DocumentKind};
 
     fn draw(editor: &mut Editor, y: f64) {
@@ -177,5 +210,35 @@ mod tests {
         assert_eq!(count(&board), 1);
         board.run(Command::Undo);
         assert_eq!(count(&board), 3);
+    }
+
+    #[test]
+    fn stamps_can_be_copied() {
+        let mut board = Editor::new(Document::of_kind(DocumentKind::Board));
+        board.set_canvas_size(Size::new(1000.0, 800.0));
+        board.stamp = Some(Stamp {
+            name: "Square".to_owned(),
+            shape: Rect::new(0.25, 0.25, 0.75, 0.75).to_path(0.1),
+        });
+        board.run(Command::StampTool);
+        for x in [100.0, 300.0] {
+            board.pointer_down((x, 100.0).into(), Modifiers::NONE);
+            board.pointer_up();
+        }
+        let stamps = board.document().pages()[0].children.clone();
+        assert_eq!(stamps.len(), 2);
+        board.selection = stamps;
+        let text = board.copy().unwrap();
+        // It is an ordinary path, so it also fits into a design.
+        let mut design = Editor::new(Document::new());
+        design.paste(&text, crate::PastePlace::Same);
+        let shown: Vec<_> = design
+            .scene()
+            .items
+            .iter()
+            .map(|item| item.bounds())
+            .collect();
+        let expected = [100.0, 300.0].map(|x| Rect::from_center_size((x, 100.0), (24.0, 24.0)));
+        assert_eq!(shown, expected);
     }
 }

@@ -1,6 +1,7 @@
 //! What a whiteboard shows in other ways than a design: its background and its tools.
 
-use draftnook_editor::{Command, Tool, View};
+use draftnook_editor::{Command, Stamp, Tool, View};
+use draftnook_ui::fonts::ICON_FONT;
 use draftnook_ui::{Icon, Theme};
 use eframe::egui::{Mesh, Rect, Shape, Ui, pos2, vec2};
 
@@ -14,7 +15,7 @@ type Tools = &'static [(Command, Tool, Icon)];
 
 /// The buttons of the toolbar. Tools of one group share a button, which shows the one that
 /// was used last, and a menu.
-pub const TOOLS: [Tools; 7] = [
+pub const TOOLS: [Tools; 8] = [
     &[(Command::MoveTool, Tool::Move, Icon::MousePointer2)],
     &[(Command::StickyTool, Tool::Sticky, Icon::StickyNote)],
     &[
@@ -34,9 +35,41 @@ pub const TOOLS: [Tools; 7] = [
         ),
         (Command::EraserTool, Tool::Eraser, Icon::Eraser),
     ],
+    &[(Command::StampTool, Tool::Stamp, Icon::Stamp)],
     &[(Command::TextTool, Tool::Text, Icon::Type)],
     &[(Command::SectionTool, Tool::Section, Icon::SquareDashed)],
 ];
+
+/// The signs that can be put on a board.
+pub const STAMPS: [(&str, Icon); 20] = [
+    ("Thumbs up", Icon::ThumbsUp),
+    ("Thumbs down", Icon::ThumbsDown),
+    ("Heart", Icon::Heart),
+    ("Star", Icon::Star),
+    ("Smile", Icon::Smile),
+    ("Check", Icon::CircleCheck),
+    ("Cross", Icon::CircleX),
+    ("Question", Icon::CircleQuestionMark),
+    ("Warning", Icon::TriangleAlert),
+    ("Idea", Icon::Lightbulb),
+    ("Flag", Icon::Flag),
+    ("Person", Icon::CircleUser),
+    ("Clock", Icon::Clock),
+    ("Lock", Icon::Lock),
+    ("Search", Icon::Search),
+    ("Fire", Icon::Flame),
+    ("Rocket", Icon::Rocket),
+    ("Target", Icon::Target),
+    ("Bug", Icon::Bug),
+    ("Money", Icon::CircleDollarSign),
+];
+
+pub fn stamp((name, icon): (&str, Icon)) -> Option<Stamp> {
+    Some(Stamp {
+        name: name.to_owned(),
+        shape: draftnook_text::icon(ICON_FONT, icon.into())?,
+    })
+}
 
 /// A grid of dots behind everything. It only helps the eye and is never exported.
 pub fn dots(ui: &Ui, theme: &Theme, view: View) {
