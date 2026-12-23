@@ -474,7 +474,7 @@ impl EditorApp {
         typing::show(ui, &self.theme, &self.editor);
         self.rename_on_canvas(ui, &names);
 
-        if self.editor.scene().items.is_empty() {
+        if self.editor.scene().items.is_empty() && self.editor.tool == Tool::Move {
             self.pill(ui, area.center(), "Press F to draw a frame");
         }
 
@@ -560,7 +560,10 @@ impl EditorApp {
             SHAPES[self.last_shape],
         ];
         // Between both parts is the arrow that opens the menu with the shapes.
-        let right = [(Command::TextTool, Tool::Text, Icon::Type)];
+        let right = [
+            (Command::PenTool, Tool::Pen, Icon::PenTool),
+            (Command::TextTool, Tool::Text, Icon::Type),
+        ];
         let buttons = (left.len() + right.len()) as f32;
         let width = buttons * (height::TOOLBAR_CONTROL + space::XS) + space::XS + ARROW_WIDTH;
         let size = vec2(width, height::TOOLBAR_CONTROL + 2.0 * space::XS);

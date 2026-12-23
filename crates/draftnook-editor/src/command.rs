@@ -82,6 +82,7 @@ pub enum Command {
     ScaleTool,
     FrameTool,
     SectionTool,
+    PenTool,
     RectangleTool,
     EllipseTool,
     LineTool,
@@ -254,6 +255,7 @@ pub const COMMANDS: &[CommandInfo] = &[
     info(Command::ScaleTool, "Scale", &["K"]),
     info(Command::FrameTool, "Frame", &["F"]),
     info(Command::SectionTool, "Section", &["Shift+S"]),
+    info(Command::PenTool, "Pen", &["P"]),
     info(Command::RectangleTool, "Rectangle", &["R"]),
     info(Command::EllipseTool, "Ellipse", &["O"]),
     info(Command::LineTool, "Line", &["L"]),
@@ -332,7 +334,7 @@ impl Editor {
             Command::Undo | Command::Redo if self.is_typing() => {
                 self.can_undo_typing(command == Command::Redo)
             }
-            Command::Undo => self.history.can_undo(),
+            Command::Undo => self.history.can_undo() || self.pen.is_some(),
             Command::Redo => self.history.can_redo(),
             Command::Palette
             | Command::Variables
@@ -362,6 +364,7 @@ impl Editor {
             | Command::ScaleTool
             | Command::FrameTool
             | Command::SectionTool
+            | Command::PenTool
             | Command::RectangleTool
             | Command::EllipseTool
             | Command::LineTool
@@ -369,6 +372,7 @@ impl Editor {
             | Command::TextTool
             | Command::PolygonTool
             | Command::StarTool => true,
+            Command::SelectChildren if self.pen.is_some() => true,
             Command::SelectChildren => {
                 let is_text = |node: &Node| matches!(node.kind, NodeKind::Text(_));
                 self.selected_nodes().any(is_text)
@@ -416,6 +420,7 @@ impl Editor {
             | Command::SelectSameStroke
             | Command::SelectSameStyle
             | Command::SelectSameComponent => !self.similar(command).is_empty(),
+            Command::Delete if self.pen.is_some() => true,
             Command::Cut
             | Command::Copy
             | Command::CopyAsPng
@@ -439,10 +444,38 @@ impl Editor {
         }
     }
 
+    /// Whether the command was only about the path that is being drawn. All commands that
+    /// need a finished path get one.
+    fn run_for_pen(&mut self, command: Command) -> bool {
+        if self.pen.is_none() {
+            return false;
+        }
+        match command {
+            Command::Undo | Command::Delete => self.undo_pen(),
+            Command::SelectChildren => self.finish_pen(false),
+            Command::Redo | Command::PenTool => {}
+            Command::ZoomActual
+            | Command::ZoomFit
+            | Command::ZoomSelection
+            | Command::ToggleGuides
+            | Command::ToggleRulers
+            | Command::TogglePixels
+            | Command::ToggleOutlines => return false,
+            _ => {
+                self.finish_pen(false);
+                return false;
+            }
+        }
+        true
+    }
+
     /// Does nothing if the command is not possible at the moment.
     pub fn run(&mut self, command: Command) {
         // During a gesture, the document must not change under it.
         if self.is_dragging() || !self.is_enabled(command) {
+            return;
+        }
+        if self.run_for_pen(command) {
             return;
         }
         match command {
@@ -562,6 +595,7 @@ impl Editor {
             Command::ScaleTool => self.tool = Tool::Scale,
             Command::FrameTool => self.tool = Tool::Frame,
             Command::SectionTool => self.tool = Tool::Section,
+            Command::PenTool => self.tool = Tool::Pen,
             Command::RectangleTool => self.tool = Tool::Rectangle,
             Command::EllipseTool => self.tool = Tool::Ellipse,
             Command::LineTool => self.tool = Tool::Line,

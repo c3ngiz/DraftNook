@@ -4,6 +4,7 @@ use draftnook_doc::kurbo::{Rect, Size};
 use draftnook_doc::{Color, Document, History, Node, NodeId, Op, PageId, Parent, Prop, Stroke};
 use draftnook_scene::{Scene, SceneItem};
 use draftnook_text::Fonts;
+use draftnook_vector::Anchor;
 
 use crate::arrange::in_page_order;
 use crate::clipboard::Duplicated;
@@ -38,6 +39,8 @@ pub struct Editor {
     /// The layer whose picture is being moved behind its frame.
     pub(crate) cropping: Option<NodeId>,
     pub(crate) path_edit: Option<PathEdit>,
+    /// The points of the path that the pen is drawing, on the page.
+    pub(crate) pen: Option<Vec<Anchor>>,
     /// The gradient that the canvas shows, and its layer.
     pub(crate) stop_place: Option<(NodeId, crate::StopPlace)>,
     /// The layers that were copied last.
@@ -82,6 +85,7 @@ impl Editor {
             typing: None,
             cropping: None,
             path_edit: None,
+            pen: None,
             stop_place: None,
             copied: vec![],
             copied_text_hash: 0,
@@ -201,6 +205,7 @@ impl Editor {
     pub fn set_canvas_size(&mut self, size: Size) {
         self.check_crop();
         self.check_path_edit();
+        self.check_pen();
         if self.canvas_size.replace(size).is_none() {
             self.zoom_to_fit();
         }

@@ -2,7 +2,7 @@
 
 use draftnook_doc::kurbo::{self, Affine, BezPath, Line, PathEl, Point, Rect as PageRect, Size};
 use draftnook_doc::{Color, GuideKind};
-use draftnook_editor::{Editor, GradientHandles, SelectionBox, ShownPath};
+use draftnook_editor::{Editor, GradientHandles, Modifiers, SelectionBox, ShownPath};
 use draftnook_ui::tokens::{Theme, radius, space};
 use draftnook_ui::{Icon, fonts};
 use eframe::egui::{
@@ -17,7 +17,7 @@ const PIXEL_GRID_ZOOM: f64 = 8.0;
 pub fn show(ui: &Ui, theme: &Theme, editor: &Editor, pointer: Option<Point>) {
     let mut theme = theme.clone();
     let mut selected_ids = editor.selection().iter();
-    if selected_ids.all(|id| editor.is_component(*id)) {
+    if !editor.selection().is_empty() && selected_ids.all(|id| editor.is_component(*id)) {
         theme.canvas_selection = theme.canvas_component;
     }
     let theme = &theme;
@@ -63,6 +63,18 @@ pub fn show(ui: &Ui, theme: &Theme, editor: &Editor, pointer: Option<Point>) {
         let stroke = Stroke::new(3.0, theme.canvas_selection);
         ui.painter().line_segment(ends, stroke);
     }
+    let modifiers = ui.input(|input| Modifiers {
+        shift: input.modifiers.shift,
+        alt: input.modifiers.alt,
+        ctrl: input.modifiers.ctrl,
+    });
+    if let Some(drawing) = editor.drawing(pointer, modifiers) {
+        let stroke = Stroke::new(1.0, theme.canvas_selection);
+        curve(ui, editor, &drawing.line, stroke);
+        for anchor in &drawing.anchors {
+            point(ui, theme, editor, anchor.point, false);
+        }
+    }
     if let Some(path) = editor.edited_path() {
         return edited_path(ui, theme, editor, &path);
     }
@@ -101,14 +113,19 @@ pub fn show(ui: &Ui, theme: &Theme, editor: &Editor, pointer: Option<Point>) {
 fn edited_path(ui: &Ui, theme: &Theme, editor: &Editor, path: &ShownPath) {
     let stroke = Stroke::new(1.0, theme.canvas_selection);
     curve(ui, editor, &path.line(), stroke);
-    for (index, point) in path.points() {
-        let fill = match path.selected.contains(&index) {
-            true => theme.canvas_selection,
-            false => theme.canvas_background,
-        };
-        let center = position(ui, editor, point);
-        ui.painter().circle(center, HANDLE_SIZE / 2.0, fill, stroke);
+    for (index, at) in path.points() {
+        point(ui, theme, editor, at, path.selected.contains(&index));
     }
+}
+
+fn point(ui: &Ui, theme: &Theme, editor: &Editor, at: Point, is_selected: bool) {
+    let stroke = Stroke::new(1.0, theme.canvas_selection);
+    let fill = match is_selected {
+        true => theme.canvas_selection,
+        false => theme.canvas_background,
+    };
+    let center = position(ui, editor, at);
+    ui.painter().circle(center, HANDLE_SIZE / 2.0, fill, stroke);
 }
 
 fn curve(ui: &Ui, editor: &Editor, path: &BezPath, stroke: Stroke) {

@@ -28,6 +28,7 @@ impl Editor {
             | Action::RulerLine(_)
             | Action::Crop { .. }
             | Action::Gradient(_)
+            | Action::Pen { .. }
             | Action::Points { .. }
             | Action::PointMarquee { .. }
             | Action::Marquee { .. } => Snap::default(),

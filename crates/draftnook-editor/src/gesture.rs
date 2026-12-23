@@ -5,6 +5,7 @@ mod cropping;
 mod gradients;
 mod inserting;
 mod path_editing;
+mod pen;
 mod rotating;
 mod snapping;
 
@@ -24,6 +25,7 @@ pub(crate) use cropping::add_hidden_part;
 pub use gradients::{GradientHandles, StopPlace};
 pub(crate) use path_editing::PathEdit;
 pub use path_editing::{PointIndex, ShownPath};
+pub use pen::Drawing;
 
 use crate::Editor;
 use crate::arrange::{Order, in_page_order};
@@ -63,6 +65,8 @@ pub enum Tool {
     Arrow,
     Polygon,
     Star,
+    /// Draws a path point by point.
+    Pen,
     Text,
 }
 
@@ -123,6 +127,10 @@ enum Action {
         corner: Option<Handle>,
     },
     Gradient(gradients::Part),
+    /// Adds a point to the path that is being drawn, or connects it with the start.
+    Pen {
+        closes: bool,
+    },
     /// Moves the selected points of a path.
     Points {
         pressed: PointIndex,
@@ -177,6 +185,7 @@ impl Editor {
             self.stop_crop();
         }
         if self.path_edit.is_some()
+            && self.tool.selects()
             && !self.is_on_ruler(now)
             && let Some(action) = self.press_path(now, modifiers)
         {
@@ -214,6 +223,7 @@ impl Editor {
                     }
                 }
             }
+            Tool::Pen => self.press_pen(now, modifiers),
             tool => Action::Draw {
                 tool,
                 id: self.source.reserve_id(),
@@ -418,6 +428,7 @@ impl Editor {
             Action::Move(Moving {
                 click: Some(click), ..
             }) if !gesture.moved => self.selection = click,
+            Action::Pen { closes: true } => self.finish_pen(true),
             Action::Points { pressed } if !gesture.moved => {
                 self.click_point(pressed, gesture.modifiers);
             }
@@ -428,6 +439,7 @@ impl Editor {
             | Action::RulerLine(_)
             | Action::Crop { .. }
             | Action::Gradient(_)
+            | Action::Pen { .. }
             | Action::Points { .. }
             | Action::PointMarquee { .. }
             | Action::Marquee { .. } => {}
@@ -443,6 +455,8 @@ impl Editor {
             self.finish_typing();
         } else if self.cropping.is_some() {
             self.stop_crop();
+        } else if self.pen.is_some() {
+            self.finish_pen(false);
         } else if self.path_edit.is_some() {
             self.path_edit = None;
         } else if self.tool != Tool::Move {
@@ -458,6 +472,7 @@ impl Editor {
         if let Some(gesture) = self.gesture.take() {
             match gesture.action {
                 Action::Marquee { before } => self.selection = before,
+                Action::Pen { closes: false } => self.undo_pen(),
                 Action::PointMarquee { before } => {
                     if let Some(edit) = &mut self.path_edit {
                         edit.selected = before;
@@ -539,7 +554,10 @@ impl Editor {
                 change.map(|(op, _)| op).into_iter().collect()
             }
             _ if !gesture.moved => vec![],
-            Action::Marquee { .. } | Action::PointMarquee { .. } | Action::Gradient(_) => vec![],
+            Action::Marquee { .. }
+            | Action::PointMarquee { .. }
+            | Action::Pen { .. }
+            | Action::Gradient(_) => vec![],
             Action::Move(moving) => {
                 let distance = self.move_snap(gesture, moving).offset;
                 self.drag_layers(gesture, moving, distance)
@@ -926,7 +944,7 @@ impl Editor {
 
     /// Inserts a layer in front of the others in its parent. Its transform is given for
     /// the page.
-    fn insert(&self, id: NodeId, node: Node) -> Option<Op> {
+    pub(super) fn insert(&self, id: NodeId, node: Node) -> Option<Op> {
         let parent = node.parent;
         let index = self.document.children(parent)?.len();
         Some(self.insert_at(Subtree::single(id, node), parent, index))
@@ -949,7 +967,7 @@ fn new_layer(tool: Tool, parent: Parent, rect: Rect) -> Node {
     match tool {
         Tool::Frame => Node::frame(parent, "Frame", rect),
         Tool::Section => Node::shape(parent, "Section", rect, SECTION_FILL, NodeKind::Section),
-        Tool::Move | Tool::Scale | Tool::Rectangle => {
+        Tool::Move | Tool::Scale | Tool::Pen | Tool::Rectangle => {
             Node::rectangle(parent, "Rectangle", rect, NEW_FILL)
         }
         Tool::Ellipse => Node::shape(parent, "Ellipse", rect, NEW_FILL, NodeKind::FULL_ELLIPSE),
