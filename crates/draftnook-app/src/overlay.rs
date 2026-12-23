@@ -121,6 +121,9 @@ pub fn show(ui: &Ui, theme: &Theme, editor: &Editor, pointer: Option<Point>) {
 fn edited_path(ui: &Ui, theme: &Theme, editor: &Editor, path: &ShownPath) {
     let stroke = Stroke::new(1.0, theme.canvas_selection);
     curve(ui, editor, &path.line(), stroke);
+    for (_, _, from, to) in path.handles() {
+        curve_handle(ui, theme, editor, from, to);
+    }
     for (index, at) in path.points() {
         point(ui, theme, editor, at, path.selected.contains(&index));
     }

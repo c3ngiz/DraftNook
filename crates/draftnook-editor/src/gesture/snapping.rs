@@ -33,6 +33,8 @@ impl Editor {
             | Action::Crop { .. }
             | Action::Gradient(_)
             | Action::Pen { .. }
+            | Action::CurveHandle { .. }
+            | Action::Bend { .. }
             | Action::PointMarquee { .. }
             | Action::Marquee { .. } => Snap::default(),
         }
