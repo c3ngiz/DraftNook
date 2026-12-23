@@ -146,7 +146,7 @@ fn name(prop: &Prop) -> &'static str {
         Prop::Grid(_) => "cells",
         Prop::Constraints(_) => "constraints",
         Prop::Absolute(_) => "place in the layout",
-        Prop::CornerRadii(_) => "corners",
+        Prop::CornerRadii(_) | Prop::CornerSmoothing(_) => "corners",
         Prop::Kind(NodeKind::Text(_)) => "typography",
         Prop::Kind(NodeKind::Frame { .. }) => "clip content",
         Prop::Kind(_) => "shape",

@@ -344,6 +344,7 @@ pub(crate) fn plain(look: &Node, parent: Parent, kind: NodeKind) -> Node {
     node.parent = parent;
     node.children = vec![];
     node.corner_radii = [0.0; 4];
+    node.corner_smoothing = 0.0;
     node.sizing = [Sizing::Fixed; 2];
     node.kind = kind;
     node.links.clear();

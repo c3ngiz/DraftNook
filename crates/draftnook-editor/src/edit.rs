@@ -156,6 +156,7 @@ fn look(source: &Node, target: &Node) -> Vec<Prop> {
     }
     if source.has_corners() && target.has_corners() {
         props.push(Prop::CornerRadii(source.corner_radii));
+        props.push(Prop::CornerSmoothing(source.corner_smoothing));
     }
     if let (NodeKind::Text(from), NodeKind::Text(to)) = (&source.kind, &target.kind) {
         let content = TextContent {
