@@ -17,7 +17,9 @@ base64 = "0.22"
 cosmic-text = { version = "0.19", default-features = false, features = ["std", "swash"] }
 kurbo = { version = "0.13", features = ["serde"] }
 tiny-skia = "0.12"
+hayro = "0.10"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
+krilla = { version = "0.8", default-features = false, features = ["raster-images"] }
 linesweeper = "0.5"
 lucide-icons = "1.95"
 rfd = { version = "0.18", default-features = false }

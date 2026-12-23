@@ -49,6 +49,7 @@ pub struct Scene {
 #[derive(Debug, Clone, PartialEq)]
 pub struct SceneItem {
     pub node: NodeId,
+    pub name: String,
     /// Converts a point of the layer, where (0, 0) is its top left corner, into a point
     /// of the page.
     pub transform: Affine,
@@ -457,6 +458,7 @@ impl Builder<'_> {
             }
             scene.items.push(SceneItem {
                 node: *id,
+                name: node.name.clone(),
                 transform,
                 size: node.size,
                 path,

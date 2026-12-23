@@ -18,7 +18,7 @@ static CACHE: Mutex<Cache<u64, Arc<Pixmap>>> = Mutex::new(Cache::new(200_000_000
 
 /// What casts the shadow of a layer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Caster {
+pub enum Caster {
     /// Its shape, and nothing shines through.
     Opaque,
     /// Its shape. The shadow must not be visible through the layer.
@@ -28,7 +28,7 @@ enum Caster {
 }
 
 impl Caster {
-    fn of(item: &SceneItem) -> Self {
+    pub fn of(item: &SceneItem) -> Self {
         let has_emoji = item
             .text
             .as_ref()

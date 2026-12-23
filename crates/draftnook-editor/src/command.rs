@@ -17,11 +17,13 @@ pub enum Command {
     SaveAs,
     PlaceImage,
     Export,
+    ExportPdf,
     Undo,
     Redo,
     Cut,
     Copy,
     CopyAsPng,
+    CopyAsSvg,
     Paste,
     PasteInPlace,
     PasteOver,
@@ -127,12 +129,14 @@ pub const COMMANDS: &[CommandInfo] = &[
         &["Ctrl+Shift+K"],
     ),
     info(Command::Export, "Export…", &["Ctrl+Shift+E"]),
+    info(Command::ExportPdf, "Export frames as PDF…", &[]),
     info(Command::Variables, "Variables", &[]),
     info(Command::Undo, "Undo", &["Ctrl+Z"]),
     info(Command::Redo, "Redo", &["Ctrl+Shift+Z", "Ctrl+Y"]),
     info(Command::Cut, "Cut", &["Ctrl+X"]),
     info(Command::Copy, "Copy", &["Ctrl+C"]),
     info(Command::CopyAsPng, "Copy as PNG", &["Ctrl+Shift+C"]),
+    info(Command::CopyAsSvg, "Copy as SVG", &[]),
     info(Command::Paste, "Paste", &["Ctrl+V"]),
     info(
         Command::PasteInPlace,
@@ -379,6 +383,7 @@ impl Editor {
             | Command::SaveAs
             | Command::PlaceImage
             | Command::Export
+            | Command::ExportPdf
             | Command::Paste
             | Command::PasteInPlace
             | Command::AddPage
@@ -466,6 +471,7 @@ impl Editor {
             Command::Cut
             | Command::Copy
             | Command::CopyAsPng
+            | Command::CopyAsSvg
             | Command::PasteOver
             | Command::Duplicate
             | Command::CopyProperties
@@ -598,8 +604,10 @@ impl Editor {
             | Command::SaveAs
             | Command::PlaceImage
             | Command::Export
+            | Command::ExportPdf
             | Command::Copy
             | Command::CopyAsPng
+            | Command::CopyAsSvg
             | Command::Paste
             | Command::PasteInPlace
             | Command::PasteOver

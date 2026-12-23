@@ -1,5 +1,6 @@
 //! Writes exported files into a folder, without stopping the window meanwhile.
 
+use std::fmt::Display;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -7,7 +8,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, channel};
 use std::thread;
 
-use draftnook_doc::{Document, ExportSetting, NodeId};
+use draftnook_doc::{Document, ExportFormat, ExportSetting, Node, NodeId, NodeKind, PageId};
 use draftnook_export::FileNames;
 use draftnook_text::Fonts;
 use draftnook_ui::tokens::space;
@@ -18,10 +19,13 @@ use rfd::FileDialog;
 /// Faster exports do not show a window, because it would only flicker. In seconds.
 const DELAY: f64 = 0.3;
 const LIST_HEIGHT: f32 = 320.0;
+/// Frames whose tops are closer than this are in the same row of a page.
+const ROW: f64 = 200.0;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct File {
-    pub node: NodeId,
+    /// Several only for a PDF, where each one gets its own page.
+    pub nodes: Vec<NodeId>,
     pub setting: ExportSetting,
     pub name: String,
 }
@@ -44,13 +48,38 @@ pub fn files(document: &Document, nodes: &[NodeId]) -> Vec<File> {
         };
         for setting in &node.exports {
             files.push(File {
-                node: *id,
+                nodes: vec![*id],
                 setting: setting.clone(),
                 name: names.add(&node.name, &setting.suffix, setting.format.ending()),
             });
         }
     }
     files
+}
+
+/// One PDF with all visible frames of a page, in reading order. `None` if there are none.
+pub fn frames(document: &Document, page: PageId) -> Option<File> {
+    let page = document.page(page)?;
+    let nodes = page.children.iter().copied();
+    let nodes = nodes.filter_map(|id| Some((id, document.node(id)?)));
+    let is_frame =
+        |(_, node): &(NodeId, &Node)| node.visible && matches!(node.kind, NodeKind::Frame { .. });
+    let mut frames: Vec<_> = nodes.filter(is_frame).collect();
+    // Frames in a row belong together, even if one is a little higher than the others.
+    let row = |node: &Node| (node.transform.position.y / ROW).round() as i64;
+    frames.sort_by(|(_, a), (_, b)| {
+        let across = a.transform.position.x.total_cmp(&b.transform.position.x);
+        row(a).cmp(&row(b)).then(across)
+    });
+    let setting = ExportSetting {
+        format: ExportFormat::Pdf,
+        ..ExportSetting::new(1.0)
+    };
+    (!frames.is_empty()).then(|| File {
+        nodes: frames.iter().map(|(id, _)| *id).collect(),
+        name: FileNames::default().add(&page.name, "", setting.format.ending()),
+        setting,
+    })
 }
 
 #[derive(Default)]
@@ -73,13 +102,27 @@ enum State {
     Running(Running),
 }
 
+/// What there is to say about a file, or why it is missing.
+type Outcome = Result<Option<String>, String>;
+
 struct Running {
     total: usize,
     started: f64,
     cancelled: Arc<AtomicBool>,
-    results: Receiver<Option<String>>,
+    results: Receiver<Outcome>,
     done: usize,
     errors: Vec<String>,
+    notes: Vec<String>,
+}
+
+impl Running {
+    fn add(&mut self, result: Outcome) {
+        self.done += 1;
+        match result {
+            Ok(note) => self.notes.extend(note),
+            Err(error) => self.errors.push(error),
+        }
+    }
 }
 
 impl Exporter {
@@ -155,12 +198,9 @@ impl Exporter {
                 };
             }
             State::Running(mut running) => {
-                running
-                    .errors
-                    .extend(running.results.try_iter().filter_map(|result| {
-                        running.done += 1;
-                        result
-                    }));
+                while let Ok(result) = running.results.try_recv() {
+                    running.add(result);
+                }
                 let is_cancelled = running.cancelled.load(Ordering::Relaxed);
                 if running.done == running.total || is_cancelled {
                     return Some(summary(&running));
@@ -236,9 +276,10 @@ fn run(
                 return;
             }
             let result = write(&document, &fonts, &file, &folder);
-            let error = result.err().map(|error| format!("{}: {error}", file.name));
+            let named = |text: &dyn Display| format!("{}: {text}", file.name);
+            let result = result.map(|note| note.map(|note| named(&note)));
             // Fails only if the window was closed meanwhile.
-            let _ = sender.send(error);
+            let _ = sender.send(result.map_err(|error| named(&error)));
             ctx2.request_repaint();
         }
     });
@@ -252,6 +293,7 @@ fn run(
         results,
         done: 0,
         errors: vec![],
+        notes: vec![],
     })
 }
 
@@ -260,10 +302,13 @@ fn write(
     fonts: &Fonts,
     file: &File,
     folder: &Path,
-) -> Result<(), Box<dyn std::error::Error>> {
-    let scene = draftnook_scene::build_layers(document, &[file.node], fonts);
-    let bytes = draftnook_export::file(&scene, &file.setting)?;
-    Ok(fs::write(folder.join(&file.name), bytes)?)
+) -> Result<Option<String>, Box<dyn std::error::Error>> {
+    let nodes = file.nodes.iter();
+    let scenes = nodes.map(|id| draftnook_scene::build_layers(document, &[*id], fonts));
+    let exported = draftnook_export::file(&Vec::from_iter(scenes), &file.setting, fonts)?;
+    fs::write(folder.join(&file.name), exported.bytes)?;
+    let notes = Vec::from_iter(exported.notes).join(", ");
+    Ok((!notes.is_empty()).then_some(notes))
 }
 
 fn summary(running: &Running) -> Result<String, String> {
@@ -273,13 +318,13 @@ fn summary(running: &Running) -> Result<String, String> {
         true => format!("{written} {files} exported."),
         false => format!("{written} of {} files exported.", running.total),
     };
-    if running.errors.is_empty() {
-        return Ok(text);
+    for line in running.errors.iter().chain(&running.notes) {
+        text = format!("{text}\n{line}");
     }
-    for error in &running.errors {
-        text = format!("{text}\n{error}");
+    match running.errors.is_empty() {
+        true => Ok(text),
+        false => Err(text),
     }
-    Err(text)
 }
 
 #[cfg(test)]
@@ -287,6 +332,27 @@ mod tests {
     use super::*;
     use draftnook_doc::kurbo::Rect;
     use draftnook_doc::{Color, ExportScale, Node, Parent};
+
+    #[test]
+    fn a_pdf_has_the_frames_in_reading_order() {
+        let mut document = Document::new();
+        let page = document.add_page("Page 1");
+        let empty = document.add_page("Page 2");
+        let mut add = |name: &str, x: f64, y: f64| {
+            let rect = Rect::new(x, y, x + 10.0, y + 10.0);
+            let node = Node::frame(Parent::Page(page), name, rect);
+            document.add_node(node).unwrap()
+        };
+        let [third, second, first] = [
+            add("Below", 0.0, 900.0),
+            add("Right", 500.0, 0.0),
+            add("Left", 0.0, 20.0),
+        ];
+        let file = frames(&document, page).unwrap();
+        assert_eq!(file.nodes, [first, second, third]);
+        assert_eq!(file.name, "Page 1.pdf");
+        assert_eq!(frames(&document, empty), None);
+    }
 
     #[test]
     fn a_failing_file_does_not_stop_the_others() {
@@ -320,9 +386,8 @@ mod tests {
         else {
             panic!("not started");
         };
-        for error in &running.results {
-            running.done += 1;
-            running.errors.extend(error);
+        while let Ok(result) = running.results.recv() {
+            running.add(result);
         }
         assert_eq!(existing(&files, &folder), 2);
         let text = summary(&running).unwrap_err();

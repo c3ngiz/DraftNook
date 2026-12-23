@@ -271,6 +271,15 @@ impl EditorApp {
                 let files = exporter::all_files(self.editor.document());
                 self.exporter.choose(files);
             }
+            Command::ExportPdf => {
+                let document = self.editor.document();
+                match exporter::frames(document, self.editor.page()) {
+                    Some(file) => self.exporter.start(vec![file]),
+                    None => {
+                        self.message = Some(Message::new("This page has no frames.".to_owned()))
+                    }
+                }
+            }
             Command::Palette => self.show_palette = true,
             Command::ToggleInterface => self.hides_interface = !self.hides_interface,
             Command::Settings => self.settings_dialog = Some(SettingsDialog::new(&self.settings)),
@@ -287,6 +296,18 @@ impl EditorApp {
                         let size = [picture.width() as usize, picture.height() as usize];
                         let image = ColorImage::from_rgba_premultiplied(size, picture.data());
                         ctx.copy_image(image);
+                    }
+                    Err(error) => self.message = Some(Message::new(error.to_string())),
+                }
+            }
+            Command::CopyAsSvg => {
+                match draftnook_export::svg(&self.editor.selected_scene(), 1.0, false) {
+                    Ok(exported) => {
+                        ctx.copy_text(String::from_utf8_lossy(&exported.bytes).into_owned());
+                        let notes = Vec::from_iter(exported.notes).join(", ");
+                        if !notes.is_empty() {
+                            self.message = Some(Message::new(format!("In the SVG, {notes}.")));
+                        }
                     }
                     Err(error) => self.message = Some(Message::new(error.to_string())),
                 }

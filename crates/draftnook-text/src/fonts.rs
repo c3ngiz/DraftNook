@@ -3,14 +3,15 @@ use std::ops::RangeInclusive;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use cosmic_text::fontdb::{Database, Language, Source};
-use cosmic_text::{CacheKey, FontSystem};
+use cosmic_text::{CacheKey, FontSystem, Weight};
 use draftnook_doc::TextContent;
 use draftnook_doc::kurbo::Size;
 use swash::scale::ScaleContext;
-use swash::tag_from_bytes;
+use swash::{FontRef, tag_from_bytes};
 
 use crate::glyph::GlyphShape;
 use crate::layout::{self, TextLayout};
+use crate::run::FontId;
 
 /// The font of the interface, and the default for text layers.
 pub static INTER: &[u8] = include_bytes!("../assets/InterVariable.ttf");
@@ -42,6 +43,12 @@ pub struct FontFamily {
     pub weights: Vec<u16>,
     /// Variable fonts also have everything between their weights.
     variable: Option<RangeInclusive<u16>>,
+}
+
+pub struct FontFile {
+    pub bytes: Vec<u8>,
+    /// Some files contain several fonts.
+    pub index: u32,
 }
 
 impl FontFamily {
@@ -79,6 +86,19 @@ impl Fonts {
         *self.lock() = new;
     }
 
+    /// The file of a font that a layout used. `None` if its license forbids to put it into
+    /// other files.
+    pub fn file(&self, font: FontId) -> Option<FontFile> {
+        let mut state = self.lock();
+        let weight = Weight(font.weight);
+        let loaded = state.system.get_font(font.id, weight)?;
+        let index = state.system.db().face(font.id)?.index;
+        can_embed(loaded.as_swash()).then(|| FontFile {
+            bytes: loaded.data().to_vec(),
+            index,
+        })
+    }
+
     /// Sorted by name.
     pub fn families(&self) -> Arc<[FontFamily]> {
         Arc::clone(&self.lock().families)
@@ -103,6 +123,15 @@ impl Fonts {
         state.layouts.insert(key, Arc::clone(&layout));
         layout
     }
+}
+
+/// Reads the permissions in the table "OS/2". Old fonts without them have no limits.
+fn can_embed(font: FontRef) -> bool {
+    let table = font.table(tag_from_bytes(b"OS/2"));
+    let flags = table.and_then(|table| table.get(8..10));
+    let flags = flags.map_or(0, |bytes| u16::from_be_bytes([bytes[0], bytes[1]]));
+    // Forbidden, only as a whole, or only as pictures.
+    flags & 0xF != 0x2 && flags & 0x300 == 0
 }
 
 /// Adds the font of the app. It replaces an installed one, so that texts have the same
@@ -224,6 +253,8 @@ mod tests {
         assert!(families.iter().any(|family| family.name == "Inter"));
         assert!(families.iter().all(|family| !family.weights.is_empty()));
         let after = fonts.layout(&TextContent::new("Größe"), Size::ZERO);
-        assert_eq!(before, after);
+        // The fonts have other numbers now, but the letters are the same.
+        assert_eq!(&before.lines, &after.lines);
+        assert_eq!(before.path, after.path);
     }
 }

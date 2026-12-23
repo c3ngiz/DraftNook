@@ -2,15 +2,16 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use cosmic_text::{
-    Align, Attrs, Buffer, Ellipsize, EllipsizeHeightLimit, Family, LayoutGlyph, Metrics, Shaping,
-    Style, Weight, Wrap,
+    Align, Attrs, Buffer, Ellipsize, EllipsizeHeightLimit, Family, LayoutGlyph, LayoutRun, Metrics,
+    Shaping, Style, Weight, Wrap,
 };
-use draftnook_doc::kurbo::{Affine, BezPath, Rect, Shape, Size, Vec2};
+use draftnook_doc::kurbo::{Affine, BezPath, Point, Rect, Shape, Size, Vec2};
 use draftnook_doc::{Color, TextAlign, TextContent, TextList, TextSizing, VerticalAlign};
 
 use crate::case::Shown;
 use crate::fonts::State;
 use crate::glyph::{self, GlyphShape, OUTLINE_SIZE};
+use crate::run::{self, TextRun};
 
 // All of these are relative to the size of the font.
 /// Between a bullet or number and the text.
@@ -32,10 +33,20 @@ pub struct TextLayout {
     /// Where each glyph starts in the elements of `path`, and where the last one ends. After
     /// that come the lines under and through the text.
     pub glyphs: Vec<usize>,
+    /// The same glyphs as text.
+    pub runs: Vec<TextRun>,
     /// Emoji bring their own colors. From back to front.
     pub colored: Vec<(BezPath, Color)>,
     /// What the outlines cover. Some letters reach out of their line.
     pub bounds: Rect,
+}
+
+impl TextLayout {
+    /// The lines under and through the text, which are part of `path`.
+    pub fn decoration(&self) -> BezPath {
+        let start = self.glyphs.last().copied().unwrap_or(0);
+        BezPath::from_vec(self.path.elements()[start..].to_vec())
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -63,8 +74,7 @@ pub(crate) struct Cluster {
 struct Glyph {
     line: usize,
     shape: Arc<GlyphShape>,
-    x: f64,
-    y: f64,
+    place: Point,
 }
 
 pub(crate) fn layout(state: &mut State, content: &TextContent, size: Size) -> TextLayout {
@@ -103,7 +113,7 @@ pub(crate) fn layout(state: &mut State, content: &TextContent, size: Size) -> Te
             let x = widest - line_width(marker);
             let baseline = line.baseline;
             for run in marker.layout_runs() {
-                result.add_glyphs(state, run.glyphs, first, x, baseline);
+                result.add_glyphs(state, content, &run, first, x, baseline);
             }
         }
         start += paragraph.len() + 1;
@@ -184,6 +194,8 @@ fn shape(
 struct Lines {
     lines: Vec<Line>,
     glyphs: Vec<Glyph>,
+    /// With the number of their line.
+    runs: Vec<(usize, TextRun)>,
 }
 
 impl Lines {
@@ -239,7 +251,7 @@ impl Lines {
                 clusters: clusters(run.glyphs, stored),
             };
             line.shift(Vec2::new(indent, 0.0));
-            self.add_glyphs(state, run.glyphs, self.lines.len(), indent, baseline);
+            self.add_glyphs(state, content, &run, self.lines.len(), indent, baseline);
             self.lines.push(line);
         }
     }
@@ -247,25 +259,37 @@ impl Lines {
     fn add_glyphs(
         &mut self,
         state: &mut State,
-        glyphs: &[LayoutGlyph],
+        content: &TextContent,
+        run: &LayoutRun,
         line: usize,
         x: f64,
         baseline: f64,
     ) {
-        for glyph in glyphs {
+        let place = |glyph: &LayoutGlyph| {
             let size = f64::from(glyph.font_size);
+            Point::new(
+                x + f64::from(glyph.x) + size * f64::from(glyph.x_offset),
+                baseline + f64::from(glyph.y) - size * f64::from(glyph.y_offset),
+            )
+        };
+        for glyph in run.glyphs {
             self.glyphs.push(Glyph {
                 line,
                 shape: glyph::shape(state, glyph),
-                x: x + f64::from(glyph.x) + size * f64::from(glyph.x_offset),
-                y: baseline + f64::from(glyph.y) - size * f64::from(glyph.y_offset),
+                place: place(glyph),
             });
         }
+        let runs = run::runs(state, content, run.text, run.glyphs, place);
+        self.runs.extend(runs.into_iter().map(|run| (line, run)));
     }
 
     /// Aligns everything. `width` is the one of the layer, if it does not follow the text.
     fn finish(self, content: &TextContent, width: Option<f64>, height: f64) -> TextLayout {
-        let Self { mut lines, glyphs } = self;
+        let Self {
+            mut lines,
+            glyphs,
+            mut runs,
+        } = self;
         let widest = lines.iter().map(|line| line.rect.x1).fold(0.0, f64::max);
         let size = Size::new(widest, lines.last().map_or(0.0, |line| line.rect.y1));
         let free = match content.sizing {
@@ -293,14 +317,19 @@ impl Lines {
         let mut starts = vec![0];
         let scale = Affine::scale(content.size / OUTLINE_SIZE);
         for glyph in glyphs {
-            let place = Vec2::new(glyph.x, glyph.y) + offsets[glyph.line];
-            let place = Affine::translate(place) * scale;
+            let place = glyph.place + offsets[glyph.line];
+            let place = Affine::translate(place.to_vec2()) * scale;
             path.extend(place * &glyph.shape.outline);
             starts.push(path.elements().len());
             let layers = glyph.shape.layers.iter();
             colored.extend(layers.map(|(outline, color)| (place * outline, *color)));
         }
         add_decoration(&mut path, content, &lines);
+        for (line, run) in &mut runs {
+            for glyph in &mut run.glyphs {
+                glyph.origin += offsets[*line];
+            }
+        }
         let all = colored.iter().map(|(path, _)| path).chain([&path]);
         let all = all.filter(|path| !path.is_empty()).map(Shape::bounding_box);
         TextLayout {
@@ -309,6 +338,7 @@ impl Lines {
             bounds: all.reduce(|all, path| all.union(path)).unwrap_or_default(),
             path,
             glyphs: starts,
+            runs: runs.into_iter().map(|(_, run)| run).collect(),
             colored,
         }
     }
@@ -401,6 +431,28 @@ mod tests {
         let size = size(&content);
         assert!((size.height - 3.0 * 19.2).abs() < 0.01, "{size:?}");
         assert!((90.0..120.0).contains(&size.width), "{size:?}");
+    }
+
+    #[test]
+    fn runs_know_the_text_of_their_glyphs() {
+        let mut content = TextContent::new("Größe\nab");
+        content.list = TextList::Numbers;
+        content.align = TextAlign::Right;
+        let layout = Fonts::new().layout(&content, Size::ZERO);
+        let texts: Vec<_> = layout.runs.iter().map(|run| &run.text[..]).collect();
+        assert_eq!(texts, ["Größe", "1.", "ab", "2."]);
+        let run = &layout.runs[0];
+        assert_eq!((&run.family[..], run.font.weight), ("Inter", 400));
+        let letters = run
+            .glyphs
+            .iter()
+            .map(|glyph| &run.text[glyph.range.clone()]);
+        assert!(letters.eq(["G", "r", "ö", "ß", "e"]));
+        let baselines = layout.lines.iter().map(|line| line.baseline);
+        let starts = [0, 2].map(|index| layout.runs[index].glyphs[0].origin.y);
+        assert!(baselines.eq(starts));
+        let last = run.glyphs.last().unwrap();
+        assert!((last.origin.x + last.width - layout.lines[0].rect.x1).abs() < 0.01);
     }
 
     #[test]

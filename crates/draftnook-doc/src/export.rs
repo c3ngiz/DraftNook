@@ -21,6 +21,12 @@ pub enum ExportFormat {
     Jpg {
         quality: u8,
     },
+    /// `text` keeps text that can be edited. It looks different where the font is missing.
+    /// Otherwise, its letters become shapes.
+    Svg {
+        text: bool,
+    },
+    Pdf,
 }
 
 /// The size of a picture. As text it is `2x`, `512w` or `512h`.
@@ -38,6 +44,8 @@ impl ExportFormat {
         match self {
             Self::Png => "png",
             Self::Jpg { .. } => "jpg",
+            Self::Svg { .. } => "svg",
+            Self::Pdf => "pdf",
         }
     }
 }
@@ -60,7 +68,7 @@ impl ExportSetting {
     pub(crate) fn is_valid(&self) -> bool {
         let quality = match self.format {
             ExportFormat::Jpg { quality } => quality,
-            ExportFormat::Png => 100,
+            ExportFormat::Png | ExportFormat::Svg { .. } | ExportFormat::Pdf => 100,
         };
         (1..=100).contains(&quality) && self.scale.is_valid()
     }

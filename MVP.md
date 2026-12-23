@@ -104,10 +104,11 @@ Versions checked on crates.io on 2026-12-22. Each is added in the first commit t
 | `serde`, `serde_json`, `zip` | 1, 1, 9 | File format, and layers on the clipboard |
 | `rfd` | 0.18 | Windows file dialogs |
 | `krilla` | 0.8 | PDF export |
+| `hayro` | 0.10 | Draws PDF files in tests, to compare them with the canvas |
 | `linesweeper` | 0.5 | Boolean operations. It keeps curves, and made no mistake with 60 pairs of icons, see [milestone 20](docs/milestones/milestone_20.md) |
 | `rmcp`, `axum`, `tokio` | 3.17, 0.8, 1 | MCP server and its local web server |
 | `sha2` | 0.11 | Naming images by their content |
-| `base64` | 0.22 | Images on the clipboard, which only takes text |
+| `base64` | 0.22 | Images on the clipboard and in SVG files, which only take text |
 
 tiny-skia has no blur, shadows or text. DraftNook draws glyphs as paths and implements blur itself.
 
