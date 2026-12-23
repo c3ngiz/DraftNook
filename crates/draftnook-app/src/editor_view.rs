@@ -562,6 +562,7 @@ impl EditorApp {
         // Between both parts is the arrow that opens the menu with the shapes.
         let right = [
             (Command::PenTool, Tool::Pen, Icon::PenTool),
+            (Command::PencilTool, Tool::Pencil, Icon::Pencil),
             (Command::TextTool, Tool::Text, Icon::Type),
         ];
         let buttons = (left.len() + right.len()) as f32;
@@ -639,6 +640,9 @@ impl EditorApp {
                 self.deleting = Deleting::start(&mut self.editor, Deletion::Style(style));
             }
             None => {}
+        }
+        if let Some(smoothness) = requests.smoothness {
+            self.editor.smoothness = smoothness;
         }
         if let Some(color) = requests.color {
             self.editor.select_color(color);

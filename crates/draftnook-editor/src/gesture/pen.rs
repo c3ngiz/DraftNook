@@ -5,7 +5,7 @@
 
 use draftnook_doc::kurbo::{Affine, BezPath, Point, Rect, Shape, Size, Vec2};
 use draftnook_doc::{FillRule, Node, NodeKind, Op, Outline, Parent, Stroke};
-use draftnook_vector::{Anchor, Contour, path};
+use draftnook_vector::{Anchor, Contour, contours, path, smooth};
 
 use super::snapping::SNAP_REACH;
 use super::{Action, HANDLE_REACH, INK};
@@ -52,6 +52,18 @@ impl Pen {
 impl Editor {
     /// `pointer` is where the next point would be, on the canvas.
     pub fn drawing(&self, pointer: Option<Point>, modifiers: Modifiers) -> Option<Drawing> {
+        if let Some(Action::Pencil { points }) = self.gesture.as_ref().map(|now| &now.action) {
+            let anchors = points.iter().copied().map(Anchor::corner).collect();
+            let line = Contour {
+                anchors,
+                is_closed: false,
+            };
+            return Some(Drawing {
+                line: path(&[line]),
+                anchors: vec![],
+                snap: Snap::default(),
+            });
+        }
         let anchors = self.pen.clone()?.anchors;
         let mut contour = Contour {
             anchors: anchors.clone(),
@@ -262,6 +274,32 @@ impl Editor {
         self.select_new(vec![id]);
     }
 
+    /// Adds a freehand line. Like a line of the pen, it is closed if it ends where it starts.
+    pub(super) fn finish_pencil(&mut self, points: &[Point]) {
+        let line = smooth(points, self.smoothness / self.view.zoom());
+        let Some(Contour { anchors, .. }) = contours(&line).into_iter().next() else {
+            return;
+        };
+        let reach = HANDLE_REACH / self.view.zoom();
+        let length: f64 = points
+            .windows(2)
+            .map(|pair| pair[0].distance(pair[1]))
+            .sum();
+        let is_closed = anchors.len() > 2
+            && length > 4.0 * reach
+            && anchors[0].point.distance(anchors[anchors.len() - 1].point) <= reach;
+        if self.path_edit.is_none() {
+            self.selection.clear();
+        }
+        self.pen = Some(Pen {
+            anchors,
+            continued: None,
+        });
+        self.finish_pen(is_closed);
+        // A drawing by hand has many lines.
+        self.tool = Tool::Pencil;
+    }
+
     /// Ends a drawing whose tool was changed, no matter how.
     pub(crate) fn check_pen(&mut self) {
         if self.pen.is_some() && self.tool != Tool::Pen {
@@ -468,6 +506,30 @@ mod tests {
         click(&mut editor, (0.0, 50.0), SHIFT);
         editor.run(Command::JoinPoints);
         assert_eq!(drawn(&editor), "M0,0 L50,0 L50,50 L0,50 Z");
+    }
+
+    #[test]
+    fn the_pencil_draws_a_closed_line() {
+        let mut editor = empty();
+        editor.run(Command::PencilTool);
+        let at = |step: u32| {
+            let angle = f64::from(step) / 60.0 * std::f64::consts::TAU;
+            Point::new(100.0, 100.0) + Vec2::from_angle(angle) * 50.0
+        };
+        editor.pointer_down(at(0), NONE);
+        for step in 1..60 {
+            editor.pointer_move(at(step), NONE);
+        }
+        assert!(editor.scene().items.is_empty());
+        editor.pointer_up();
+        assert_eq!(editor.tool, Tool::Pencil);
+        let drawn = drawn(&editor);
+        assert!(drawn.ends_with('Z'), "{drawn}");
+        assert!(drawn.matches('C').count() < 20, "{drawn}");
+        // A click draws nothing, and one undo step is one line.
+        click(&mut editor, (300.0, 300.0), NONE);
+        editor.run(Command::Undo);
+        assert!(editor.scene().items.is_empty());
     }
 
     #[test]
