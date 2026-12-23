@@ -37,6 +37,7 @@ mod saver;
 mod settings;
 mod settings_dialog;
 mod shortcuts;
+mod shortcuts_dialog;
 mod simplify_dialog;
 mod slide_list;
 mod slideshow;

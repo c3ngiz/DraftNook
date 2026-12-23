@@ -48,6 +48,7 @@ use crate::renaming_dialog::RenamingDialog;
 use crate::saver::{Saver, Timer};
 use crate::settings::Settings;
 use crate::settings_dialog::SettingsDialog;
+use crate::shortcuts_dialog::ShortcutsDialog;
 use crate::simplify_dialog::SimplifyDialog;
 use crate::slide_list::{self, SlideList};
 use crate::slideshow::Slideshow;
@@ -89,7 +90,7 @@ const FRAME_PRESETS: [(&str, f64, f64); 3] = [
 ];
 
 /// Commands that make sense while something else is in the place of the canvas.
-const WITHOUT_CANVAS: [Command; 18] = [
+const WITHOUT_CANVAS: [Command; 19] = [
     Command::Present,
     Command::Palette,
     Command::Variables,
@@ -104,6 +105,7 @@ const WITHOUT_CANVAS: [Command; 18] = [
     Command::ShowLibrary,
     Command::NewWindow,
     Command::Settings,
+    Command::Shortcuts,
     Command::Save,
     Command::SaveAs,
     Command::Undo,
@@ -133,6 +135,7 @@ pub struct EditorApp {
     libraries_dialog: Option<LibrariesDialog>,
     updates_dialog: Option<UpdatesDialog>,
     tokens_dialog: Option<TokensDialog>,
+    shortcuts_dialog: Option<ShortcutsDialog>,
     importer: Importer,
     exporter: Exporter,
     saver: Saver,
@@ -222,6 +225,7 @@ impl EditorApp {
             libraries_dialog: None,
             updates_dialog: None,
             tokens_dialog: None,
+            shortcuts_dialog: None,
             importer: Importer::new(),
             exporter: Exporter::default(),
             saver: Saver::new(ctx, Arc::clone(&fonts)),
@@ -375,6 +379,7 @@ impl EditorApp {
             }
             Command::Palette => self.show_palette = true,
             Command::ToggleInterface => self.hides_interface = !self.hides_interface,
+            Command::Shortcuts => self.shortcuts_dialog = Some(ShortcutsDialog::default()),
             Command::Settings => self.settings_dialog = Some(SettingsDialog::new(&self.settings)),
             Command::PickColor => draftnook_ui::eyedropper::start(ctx),
             Command::Copy | Command::Cut => {
@@ -519,6 +524,11 @@ impl EditorApp {
                 && icon_button(ui, &self.theme, Icon::Variable, name, None, is_open).clicked()
             {
                 self.run(ui.ctx(), Command::Variables);
+            }
+            let keys = Command::Shortcuts.info().shortcut();
+            let icon = Icon::CircleQuestionMark;
+            if icon_button(ui, &self.theme, icon, "Help", Some(keys), false).clicked() {
+                self.run(ui.ctx(), Command::Shortcuts);
             }
             self.agents.sign(ui, &self.theme);
         });
