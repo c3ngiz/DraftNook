@@ -68,7 +68,9 @@ impl SceneItem {
     fn with_shadows(&self) -> Rect {
         let mut all = self.extent;
         for effect in self.effects.iter().filter(|effect| effect.visible) {
-            let EffectKind::DropShadow(shadow) = effect.kind;
+            let EffectKind::DropShadow(shadow) = effect.kind else {
+                continue;
+            };
             let offset = self.transform * shadow.offset.to_point();
             let offset = offset - self.transform.translation().to_point();
             let reach = shadow.reach().max(0.0);
@@ -316,6 +318,10 @@ impl Builder<'_> {
             let painted = painted.inflate(reach, reach);
             let extent = transform.transform_rect_bbox(painted);
             let clip = matches!(node.kind, NodeKind::Frame { clip: true });
+            let mut effects = node.effects.clone();
+            // A group has no shape of its own.
+            effects
+                .retain(|effect| !is_group || !matches!(effect.kind, EffectKind::InnerShadow(_)));
             for id in node.assets() {
                 if let Some(asset) = document.asset(id) {
                     scene.assets.insert(id, asset.clone());
@@ -334,7 +340,7 @@ impl Builder<'_> {
                 text,
                 fills: node.fills.clone(),
                 strokes: node.strokes.clone(),
-                effects: node.effects.clone(),
+                effects,
                 opacity: node.opacity,
                 clip,
                 locked: node.locked,

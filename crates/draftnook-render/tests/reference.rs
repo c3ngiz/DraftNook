@@ -720,3 +720,44 @@ fn a_large_shadow_looks_the_same_at_every_zoom() {
         );
     }
 }
+
+#[test]
+fn inner_shadows() {
+    let mut document = Document::new();
+    let page = Parent::Page(document.add_page("Page 1"));
+    let inner = |offset: (f64, f64), blur, spread, color| {
+        Effect::new(EffectKind::InnerShadow(Shadow {
+            offset: offset.into(),
+            blur,
+            spread,
+            color: Color::hex(color).with_alpha(0.7),
+        }))
+    };
+    let star = NodeKind::Star {
+        points: 5,
+        inner_ratio: 0.5,
+    };
+    let all = [
+        (NodeKind::Rectangle, vec![inner((0.0, 4.0), 6.0, 0.0, 0)]),
+        (star, vec![inner((0.0, 0.0), 0.0, 2.0, 0)]),
+        // The last one is in front.
+        (
+            NodeKind::Rectangle,
+            vec![
+                drop_shadow((0.0, 3.0), 4.0, 0.0),
+                inner((6.0, 0.0), 0.0, 0.0, 0xFF0000),
+                inner((0.0, 6.0), 0.0, 0.0, 0x0000FF),
+            ],
+        ),
+    ];
+    for (index, (kind, effects)) in all.into_iter().enumerate() {
+        let x = 8.0 + 38.0 * index as f64;
+        let rect = Rect::new(x, 20.0, x + 28.0, 50.0);
+        let mut node = Node::shape(page, "Shape", rect, Color::hex(0xF2A33A), kind);
+        node.corner_radii = [6.0; 4];
+        node.effects = effects;
+        node.strokes = vec![Stroke::border(Color::hex(0xFFFFFF), 1.0)];
+        document.add_node(node).unwrap();
+    }
+    compare("inner_shadows", &document, Affine::IDENTITY);
+}

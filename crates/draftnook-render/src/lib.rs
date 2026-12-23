@@ -62,13 +62,14 @@ fn visible(pixmap: &Pixmap) -> Rect {
 
 fn draw_item(pixmap: &mut Pixmap, scene: &Scene, index: usize, item: &SceneItem, view: Affine) {
     for effect in item.effects.iter().filter(|effect| effect.visible) {
-        let EffectKind::DropShadow(shadow) = &effect.kind;
-        shadow::drop_shadow(pixmap, scene, index, shadow, view);
+        if let EffectKind::DropShadow(shadow) = &effect.kind {
+            shadow::drop_shadow(pixmap, scene, index, shadow, view);
+        }
     }
     draw_content(pixmap, scene, index, item, view);
 }
 
-/// Everything but the shadow of the layer.
+/// Everything but the drop shadows of the layer.
 fn draw_content(pixmap: &mut Pixmap, scene: &Scene, index: usize, item: &SceneItem, view: Affine) {
     let path = outline(item.painted(), view * item.transform);
     if let Some(path) = &path {
@@ -120,6 +121,11 @@ fn draw_paint(pixmap: &mut Pixmap, scene: &Scene, item: &SceneItem, path: &Path,
                 pixmap.fill_path(&area, paint, FillRule::Winding, transform, Some(&mask));
             }
         });
+    }
+    for effect in item.effects.iter().filter(|effect| effect.visible) {
+        if let EffectKind::InnerShadow(shadow) = &effect.kind {
+            shadow::inner_shadow(pixmap, item, shadow, view);
+        }
     }
     for stroke in item.strokes.iter().filter(|stroke| stroke.fill.visible) {
         let shape = item.stroke_shape(stroke);
