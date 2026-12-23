@@ -2,7 +2,7 @@
 
 use draftnook_doc::Color;
 use draftnook_doc::kurbo::{Affine, Line, Point, Rect as PageRect, Size};
-use draftnook_editor::{Editor, SelectionBox};
+use draftnook_editor::{Editor, GradientHandles, SelectionBox};
 use draftnook_ui::fonts;
 use draftnook_ui::tokens::{Theme, radius, space};
 use eframe::egui::{
@@ -52,6 +52,9 @@ pub fn show(ui: &Ui, theme: &Theme, editor: &Editor, pointer: Option<Point>) {
         handles(ui, theme, editor, &area);
     }
     size_label(ui, theme, editor, &area);
+    if let Some(handles) = editor.gradient_handles() {
+        gradient(ui, theme, &handles);
+    }
     if let Some(crop) = editor.crop() {
         let origin = crop.area.origin().to_vec2();
         let transform = crop.transform * Affine::translate(origin);
@@ -64,6 +67,34 @@ pub fn show(ui: &Ui, theme: &Theme, editor: &Editor, pointer: Option<Point>) {
             let stroke = Stroke::new(1.0, line);
             ui.painter().circle(center, HANDLE_SIZE / 2.0, fill, stroke);
         }
+    }
+}
+
+fn gradient(ui: &Ui, theme: &Theme, handles: &GradientHandles) {
+    let place = |point: Point| ui.max_rect().min + vec2(point.x as f32, point.y as f32);
+    let (start, end) = (place(handles.line.p0), place(handles.line.p1));
+    let width = handles.width.map(place);
+    let painter = ui.painter();
+    // A dark line below a light one is visible on every color.
+    let (dark, light) = (theme.surface_app, theme.text_primary);
+    for (width_of_line, color) in [(3.0, dark), (1.0, light)] {
+        let stroke = Stroke::new(width_of_line, color);
+        painter.line_segment([start, end], stroke);
+        if let Some(width) = width {
+            painter.line_segment([start, width], stroke);
+        }
+    }
+    for point in [Some(start), Some(end), width].into_iter().flatten() {
+        painter.circle(point, HANDLE_SIZE / 2.0, light, Stroke::new(1.0, dark));
+    }
+    for (index, (point, color)) in handles.stops.iter().enumerate() {
+        let rect = Rect::from_center_size(place(*point), Vec2::splat(1.5 * HANDLE_SIZE));
+        let ring = match index == handles.selected {
+            true => Stroke::new(3.0, theme.canvas_selection),
+            false => Stroke::new(2.0, light),
+        };
+        let fill = color32(color.with_alpha(1.0));
+        painter.rect(rect, CornerRadius::same(2), fill, ring, StrokeKind::Outside);
     }
 }
 

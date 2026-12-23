@@ -32,6 +32,8 @@ pub struct Editor {
     pub(crate) typing: Option<Typing>,
     /// The layer whose picture is being moved behind its frame.
     pub(crate) cropping: Option<NodeId>,
+    /// The gradient that the canvas shows, and its layer.
+    pub(crate) stop_place: Option<(NodeId, crate::StopPlace)>,
     /// The layers that were copied last.
     pub(crate) copied: Vec<NodeId>,
     /// Tells whether text on the clipboard comes from this document.
@@ -67,6 +69,7 @@ impl Editor {
             gesture: None,
             typing: None,
             cropping: None,
+            stop_place: None,
             copied: vec![],
             copied_text_hash: 0,
             duplicated: None,

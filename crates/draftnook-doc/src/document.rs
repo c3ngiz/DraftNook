@@ -123,17 +123,14 @@ impl Document {
         found.contains(&node)
     }
 
-    /// The colors of all fills and strokes on a page, the most frequent one first.
+    /// All colors on a page, the most frequent one first.
     pub fn colors(&self, page: PageId) -> Vec<Color> {
         let mut counts: BTreeMap<_, (usize, Color)> = BTreeMap::new();
         let top = self.children(Parent::Page(page)).unwrap_or_default();
         let nodes = top.iter().flat_map(|id| self.with_descendants(*id));
         for node in nodes.filter_map(|id| self.node(id)) {
-            let strokes = node.strokes.iter().map(|stroke| &stroke.fill);
-            for fill in node.fills.iter().chain(strokes) {
-                if let Some(color) = fill.color() {
-                    counts.entry(color.to_bytes()).or_insert((0, color)).0 += 1;
-                }
+            for color in node.colors() {
+                counts.entry(color.to_bytes()).or_insert((0, color)).0 += 1;
             }
         }
         let mut counts: Vec<_> = counts.into_values().collect();

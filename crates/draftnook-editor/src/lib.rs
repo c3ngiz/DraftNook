@@ -3,6 +3,7 @@
 mod align;
 mod arrange;
 mod clipboard;
+mod colors;
 mod command;
 mod edit;
 mod editor;
@@ -21,10 +22,13 @@ mod typing;
 mod view;
 
 pub use clipboard::PastePlace;
+pub use colors::UsedColor;
 pub use command::{COMMANDS, Command, CommandInfo};
 pub use edit::{Edit, Layers};
 pub use editor::Editor;
-pub use gesture::{Crop, Modifiers, NEW_FILL, NEW_STROKE, SelectionBox, Tool};
+pub use gesture::{
+    Crop, GradientHandles, Modifiers, NEW_FILL, NEW_STROKE, SelectionBox, StopPlace, Tool,
+};
 pub use snap::Snap;
 pub use typing::{Motion, TextCursor};
 pub use view::View;

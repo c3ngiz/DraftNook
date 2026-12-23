@@ -300,6 +300,7 @@ impl Editor {
             Command::Duplicate => self.duplicate(),
             Command::CopyProperties => self.copy_properties(),
             Command::PasteProperties => self.paste_properties(),
+            Command::Delete if self.delete_stop() => {}
             Command::Cut | Command::Delete => {
                 let ids = self.top_selection().into_iter();
                 self.commit(ids.map(|node| Op::Remove { node }).collect());

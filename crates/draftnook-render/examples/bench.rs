@@ -7,15 +7,41 @@
 use std::hint::black_box;
 use std::time::Instant;
 
-use draftnook_doc::kurbo::Affine;
-use draftnook_doc::sample;
+use draftnook_doc::kurbo::{Affine, Point, Rect, Vec2};
+use draftnook_doc::{Color, Document, Effect, EffectKind, Node, Parent, Shadow, sample};
 
 const RUNS: usize = 15;
 const WIDTH: u32 = 2560;
 const HEIGHT: u32 = 1440;
 
 fn main() {
-    let document = sample::cards(1000);
+    cards("1,000 layers", sample::cards(1000));
+    cards("200 cards with shadows", shadows());
+}
+
+fn shadows() -> Document {
+    let mut document = Document::new();
+    let page = Parent::Page(document.add_page("Page 1"));
+    for index in 0..200 {
+        let origin = Point::new(f64::from(index % 20) * 128.0, f64::from(index / 20) * 144.0);
+        let rect = Rect::from_origin_size(origin, (100.0, 116.0));
+        let mut card = Node::rectangle(page, "Card", rect, Color::hex(0xFFFFFF));
+        // Different sizes, or else they would all use the same result.
+        card.size.width -= f64::from(index) / 10.0;
+        card.corner_radii = [12.0; 4];
+        card.effects = vec![Effect::new(EffectKind::DropShadow(Shadow {
+            offset: Vec2::new(0.0, 4.0),
+            blur: 24.0,
+            spread: 0.0,
+            color: Color::hex(0).with_alpha(0.25),
+        }))];
+        document.add_node(card);
+    }
+    document
+}
+
+fn cards(name: &str, document: Document) {
+    println!("{name}");
     let page = document.pages()[0].id;
     let fonts = draftnook_text::Fonts::new();
     let scene = draftnook_scene::build(&document, page, &fonts);
@@ -26,6 +52,10 @@ fn main() {
     let zoom = (f64::from(WIDTH) / bounds.width()).min(f64::from(HEIGHT) / bounds.height());
     let view = Affine::scale(zoom);
 
+    let start = Instant::now();
+    black_box(draftnook_render::render(&scene, view, WIDTH, HEIGHT));
+    let first = start.elapsed().as_secs_f64() * 1000.0;
+    println!("Draw it for the first time: {first:.2} ms");
     measure("Build the scene", || {
         draftnook_scene::build(&document, page, &fonts)
     });

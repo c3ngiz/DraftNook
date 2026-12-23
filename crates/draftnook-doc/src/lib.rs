@@ -3,6 +3,7 @@
 mod asset;
 mod color;
 mod document;
+mod effect;
 mod gradient;
 mod group;
 mod history;
@@ -16,10 +17,12 @@ mod validate;
 pub use asset::{Asset, AssetId, ImageFormat, ImageMode, MAX_IMAGE_PIXELS};
 pub use color::{Color, InvalidColor};
 pub use document::{Document, NodeId, Page, PageId};
+pub use effect::{Effect, EffectKind, Shadow};
 pub use gradient::{Gradient, GradientKind, GradientStop};
 pub use history::History;
 pub use node::{
-    Fill, LineCap, LineEnd, LineJoin, MAX_LENGTH, Node, NodeKind, Paint, Parent, Stroke, Transform,
+    Dashes, Fill, LineCap, LineEnd, LineJoin, MAX_LENGTH, Node, NodeKind, Paint, Parent, Stroke,
+    StrokePosition, Transform,
 };
 pub use op::{Op, OpError, PageProp, Prop, Subtree};
 

@@ -8,7 +8,8 @@ use serde::{Deserialize, Serialize};
 use crate::node::is_length;
 use crate::validate::{MAX_DEPTH, check_tree};
 use crate::{
-    AssetId, Color, Document, Fill, Node, NodeId, NodeKind, Page, PageId, Parent, Stroke, Transform,
+    AssetId, Color, Document, Effect, Fill, Node, NodeId, NodeKind, Page, PageId, Parent, Stroke,
+    Transform,
 };
 
 /// A change of the document. There is no other way to change one, so undo, saving and
@@ -66,6 +67,7 @@ pub enum Prop {
     Size(Size),
     Fills(Vec<Fill>),
     Strokes(Vec<Stroke>),
+    Effects(Vec<Effect>),
     CornerRadii([f64; 4]),
     Kind(NodeKind),
     Opacity(f64),
@@ -329,6 +331,7 @@ impl Prop {
             Self::Size(new) => Self::Size(mem::replace(&mut node.size, new)),
             Self::Fills(new) => Self::Fills(mem::replace(&mut node.fills, new)),
             Self::Strokes(new) => Self::Strokes(mem::replace(&mut node.strokes, new)),
+            Self::Effects(new) => Self::Effects(mem::replace(&mut node.effects, new)),
             Self::CornerRadii(new) => Self::CornerRadii(mem::replace(&mut node.corner_radii, new)),
             Self::Kind(new) => Self::Kind(mem::replace(&mut node.kind, new)),
             Self::Opacity(new) => Self::Opacity(mem::replace(&mut node.opacity, new)),
@@ -355,6 +358,7 @@ impl Prop {
             Self::Size(size) => is_length(size.width) && is_length(size.height),
             Self::Fills(fills) => fills.iter().all(Fill::is_valid),
             Self::Strokes(strokes) => strokes.iter().all(Stroke::is_valid),
+            Self::Effects(effects) => effects.iter().all(Effect::is_valid),
             Self::Kind(kind) => kind.is_valid(),
             Self::Opacity(opacity) => (0.0..=1.0).contains(opacity),
             Self::CornerRadii(radii) => radii.iter().copied().all(is_length),
@@ -376,6 +380,7 @@ impl Node {
         Prop::Size(self.size).check()?;
         Prop::Fills(self.fills.clone()).check()?;
         Prop::Strokes(self.strokes.clone()).check()?;
+        Prop::Effects(self.effects.clone()).check()?;
         Prop::CornerRadii(self.corner_radii).check()
     }
 }

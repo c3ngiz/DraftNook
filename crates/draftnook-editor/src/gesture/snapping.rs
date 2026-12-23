@@ -22,7 +22,7 @@ impl Editor {
             Action::Draw { .. } => self.draw_snap(gesture).1,
             Action::Move(moving) => self.move_snap(gesture, moving),
             Action::Resize { handle } => self.resize_snap(gesture, *handle),
-            Action::Crop { .. } | Action::Marquee { .. } => Snap::default(),
+            Action::Crop { .. } | Action::Gradient(_) | Action::Marquee { .. } => Snap::default(),
         }
     }
 

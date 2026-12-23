@@ -8,10 +8,14 @@ use draftnook_doc::kurbo::{
     Size, Vec2,
 };
 use draftnook_doc::{
-    Asset, AssetId, Document, Fill, FillRule, LineEnd, Node, NodeId, NodeKind, PageId, Stroke,
-    kurbo,
+    Asset, AssetId, Document, Effect, EffectKind, Fill, FillRule, LineEnd, Node, NodeId, NodeKind,
+    PageId, Stroke, kurbo,
 };
 use draftnook_text::{Fonts, TextLayout};
+
+mod stroke;
+
+pub use stroke::{ShapeKind, StrokePart, StrokeShape};
 
 /// How far curves may differ from the exact shape. At the largest zoom of 6400% this is
 /// a sixteenth of a pixel.
@@ -42,9 +46,11 @@ pub struct SceneItem {
     /// The shape of the layer. For text, this is its box.
     pub path: BezPath,
     pub fill_rule: FillRule,
+    pub kind: ShapeKind,
     pub text: Option<Arc<TextLayout>>,
     pub fills: Vec<Fill>,
     pub strokes: Vec<Stroke>,
+    pub effects: Vec<Effect>,
     /// Belongs to the layer together with everything inside it.
     pub opacity: f64,
     /// Hides everything inside this layer that is outside of its path.
@@ -58,6 +64,21 @@ pub struct SceneItem {
 }
 
 impl SceneItem {
+    /// The extent together with its shadows.
+    fn with_shadows(&self) -> Rect {
+        let mut all = self.extent;
+        for effect in self.effects.iter().filter(|effect| effect.visible) {
+            let EffectKind::DropShadow(shadow) = effect.kind else {
+                continue;
+            };
+            let offset = self.transform * shadow.offset.to_point();
+            let offset = offset - self.transform.translation().to_point();
+            let reach = shadow.reach().max(0.0);
+            all = all.union(self.extent.inflate(reach, reach) + offset);
+        }
+        all
+    }
+
     /// The smallest upright rectangle around the item, in page coordinates.
     pub fn bounds(&self) -> Rect {
         self.transform.transform_rect_bbox(self.size.to_rect())
@@ -115,12 +136,11 @@ impl SceneItem {
         if !is_line && self.is_inside(point) {
             return true;
         }
-        let width = widest(&self.strokes);
-        let reach = if is_line {
-            reach.max(width / 2.0)
-        } else {
-            width / 2.0
-        };
+        let strokes = self.strokes.iter();
+        let beside = strokes
+            .map(|stroke| self.kind.outwards(stroke))
+            .fold(0.0, f64::max);
+        let reach = if is_line { reach.max(beside) } else { beside };
         // Finding the closest point is slow, so only do it where it can succeed.
         reach > 0.0
             && self
@@ -285,8 +305,8 @@ impl Builder<'_> {
             let transform = parent * node.transform.to_affine(node.size);
             let index = scene.items.len();
             let path = path(&node);
-            let width = widest(&node.strokes);
-            // Sharp corners of a stroke reach up to twice its width beyond the outline.
+            let kind = ShapeKind::of(&node, &path);
+            let reach = SceneItem::stroke_reach(kind, &node.strokes);
             let text = match &node.kind {
                 NodeKind::Text(content) => Some(fonts.layout(content, node.size)),
                 _ => None,
@@ -295,9 +315,13 @@ impl Builder<'_> {
             if let Some(text) = &text {
                 painted = painted.union(text.bounds);
             }
-            let painted = painted.inflate(2.0 * width, 2.0 * width);
+            let painted = painted.inflate(reach, reach);
             let extent = transform.transform_rect_bbox(painted);
             let clip = matches!(node.kind, NodeKind::Frame { clip: true });
+            let mut effects = node.effects.clone();
+            // A group has no shape of its own.
+            effects
+                .retain(|effect| !is_group || !matches!(effect.kind, EffectKind::InnerShadow(_)));
             for id in node.assets() {
                 if let Some(asset) = document.asset(id) {
                     scene.assets.insert(id, asset.clone());
@@ -308,6 +332,7 @@ impl Builder<'_> {
                 transform,
                 size: node.size,
                 path,
+                kind,
                 fill_rule: match &node.kind {
                     NodeKind::Path(outline) => outline.fill_rule,
                     _ => FillRule::NonZero,
@@ -315,6 +340,7 @@ impl Builder<'_> {
                 text,
                 fills: node.fills.clone(),
                 strokes: node.strokes.clone(),
+                effects,
                 opacity: node.opacity,
                 clip,
                 locked: node.locked,
@@ -332,6 +358,8 @@ impl Builder<'_> {
                 let all = own.chain(content).reduce(|all, child| all.union(child));
                 scene.items[index].extent = all.unwrap_or(extent);
             }
+            let item = &mut scene.items[index];
+            item.extent = item.with_shadows();
         }
     }
 }
