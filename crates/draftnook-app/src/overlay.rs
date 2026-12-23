@@ -39,7 +39,8 @@ pub fn show(ui: &Ui, theme: &Theme, editor: &Editor, pointer: Option<Point>) {
         }
         return selected(ui, theme, editor);
     }
-    if let Some(pointer) = pointer.filter(|_| ui.input(|input| input.modifiers.alt)) {
+    let measures = editor.is_dev_mode() || ui.input(|input| input.modifiers.alt);
+    if let Some(pointer) = pointer.filter(|_| measures) {
         for distance in editor.distances(pointer) {
             measure(ui, theme, editor, distance);
         }
