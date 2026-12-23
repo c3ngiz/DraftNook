@@ -35,7 +35,16 @@ impl Editor {
     /// How far the pointer has moved on the page.
     pub(super) fn distance(&self, gesture: &Gesture) -> Vec2 {
         let start = self.view.to_page(gesture.start);
-        (self.view.to_page(gesture.now) - start).round()
+        let distance = self.view.to_page(gesture.now) - start;
+        self.to_pixel(distance.to_point()).to_vec2()
+    }
+
+    /// Changes the distance so that the point ends at a pixel. It can start between two.
+    fn whole(&self, start: Point, distance: Vec2) -> Vec2 {
+        let whole = self.to_pixel(start + distance) - start;
+        // Nothing moves in a direction without a distance.
+        let axis = |whole: f64, old: f64| if old == 0.0 { 0.0 } else { whole };
+        Vec2::new(axis(whole.x, distance.x), axis(whole.y, distance.y))
     }
 
     /// How far the dragged layers move, and the guides that belong to it.
@@ -56,6 +65,7 @@ impl Editor {
                 false => distance.x = 0.0,
             }
         }
+        distance = self.whole(bounds.origin(), distance);
         let mut dragged = snap::Moving::all(bounds + distance);
         if gesture.modifiers.shift {
             match is_horizontal {
@@ -77,7 +87,7 @@ impl Editor {
 
     /// Like `move_snap`, for the corner or side that is being dragged.
     pub(super) fn resize_snap(&self, gesture: &Gesture, handle: Handle) -> Snap {
-        let distance = self.distance(gesture);
+        let mut distance = self.distance(gesture);
         let nothing = Snap {
             offset: distance,
             ..Snap::default()
@@ -95,7 +105,11 @@ impl Editor {
             side(handle.x, area.size.width),
             side(handle.y, area.size.height),
         );
-        let point = area.transform * point + distance;
+        let point = area.transform * point;
+        if !area.is_line {
+            distance = self.whole(point, distance);
+        }
+        let point = point + distance;
         let mut dragged = snap::Moving {
             bounds: Rect::from_points(point, point),
             x: vec![point.x],

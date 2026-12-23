@@ -145,7 +145,7 @@ impl Editor {
         // Back on its ruler, the line is gone.
         let is_removed = [now.x, now.y][axis] < RULER_SIZE;
         let new = (!is_removed).then(|| {
-            let page = self.page_point(now);
+            let page = self.view.to_page(now).round();
             let frames = self.scene().top_items().map(|(_, item)| item);
             // The last one lies in front of the others.
             let is_under =

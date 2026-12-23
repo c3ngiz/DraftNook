@@ -11,6 +11,7 @@ use eframe::egui::{
 };
 
 const HANDLE_SIZE: f32 = 8.0;
+const PIXEL_GRID_ZOOM: f64 = 8.0;
 
 /// `pointer` is where the pointer is while it is over the canvas.
 pub fn show(ui: &Ui, theme: &Theme, editor: &Editor, pointer: Option<Point>) {
@@ -20,6 +21,7 @@ pub fn show(ui: &Ui, theme: &Theme, editor: &Editor, pointer: Option<Point>) {
         theme.canvas_selection = theme.canvas_component;
     }
     let theme = &theme;
+    pixel_grid(ui, theme, editor);
     layout_guides(ui, theme, editor);
     if let Some(area) = editor.marquee() {
         let corners = [(area.x0, area.y0), (area.x1, area.y1)];
@@ -86,6 +88,27 @@ pub fn show(ui: &Ui, theme: &Theme, editor: &Editor, pointer: Option<Point>) {
             let stroke = Stroke::new(1.0, line);
             ui.painter().circle(center, HANDLE_SIZE / 2.0, fill, stroke);
         }
+    }
+}
+
+/// Lines between the pixels, once they are large enough to see them.
+fn pixel_grid(ui: &Ui, theme: &Theme, editor: &Editor) {
+    if editor.view.zoom() < PIXEL_GRID_ZOOM {
+        return;
+    }
+    let area = ui.max_rect();
+    let start = editor.view.to_page(Point::ZERO).ceil();
+    let end = area.size();
+    let end = Point::new(end.x.into(), end.y.into());
+    let end = editor.view.to_page(end);
+    let stroke = Stroke::new(1.0, theme.canvas_text.gamma_multiply(0.15));
+    for x in start.x as i64..=end.x as i64 {
+        let x = position(ui, editor, Point::new(x as f64, 0.0)).x;
+        ui.painter().vline(x, area.y_range(), stroke);
+    }
+    for y in start.y as i64..=end.y as i64 {
+        let y = position(ui, editor, Point::new(0.0, y as f64)).y;
+        ui.painter().hline(area.x_range(), y, stroke);
     }
 }
 
