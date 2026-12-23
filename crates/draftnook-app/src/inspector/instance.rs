@@ -153,6 +153,7 @@ fn name(prop: &Prop) -> &'static str {
         Prop::Text(_) => "text",
         Prop::Swap(_) | Prop::Component(_) | Prop::ComponentSet(_) => "component",
         Prop::Opacity(_) => "opacity",
+        Prop::Mask(_) => "mask",
         Prop::Visible(_) => "visibility",
         Prop::Locked(_) => "lock",
         Prop::Binding(..) => "variable",

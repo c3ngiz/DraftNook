@@ -9,11 +9,12 @@ mod shadow;
 
 use draftnook_doc::kurbo::{Affine, BezPath, PathEl, Point, Rect, Shape, Size};
 use draftnook_doc::{
-    Color, EffectKind, Fill, GradientKind, ImageMode, LineCap, LineJoin, Paint, Stroke,
+    Color, EffectKind, Fill, GradientKind, ImageMode, LineCap, LineJoin, MaskMode, Paint, Stroke,
 };
 use draftnook_scene::{Scene, SceneItem, Siblings, StrokePart, StrokeShape};
 use tiny_skia::{
-    FillRule, FilterQuality, Mask, Path, PathBuilder, Pattern, PixmapPaint, SpreadMode, Transform,
+    FillRule, FilterQuality, Mask, MaskType, Path, PathBuilder, Pattern, PixmapPaint, SpreadMode,
+    Transform,
 };
 
 /// The picture type. Its colors are already multiplied by their alpha.
@@ -46,23 +47,73 @@ pub fn render(scene: &Scene, view: Affine, width: u32, height: u32) -> Option<Pi
 }
 
 /// `view` converts page coordinates into pixels of this picture.
-fn draw(pixmap: &mut Pixmap, scene: &Scene, items: Siblings, view: Affine) {
-    let visible = visible(pixmap);
-    for (index, item) in items {
+fn draw(pixmap: &mut Pixmap, scene: &Scene, mut items: Siblings, view: Affine) {
+    while let Some((index, item)) = items.next() {
+        let Some(mode) = item.mask else {
+            draw_layer(pixmap, scene, index, item, view);
+            continue;
+        };
+        // All others are drawn into a picture of their own. If there is another mask among
+        // them, they are cut by both.
         let extent = view.transform_rect_bbox(item.extent);
-        if !extent.overlaps(visible) || item.opacity <= 0.0 {
-            continue;
-        }
-        if item.opacity >= 1.0 {
-            draw_item(pixmap, scene, index, item, view);
-            continue;
-        }
-        // Everything becomes transparent together. Otherwise, the back of the layer would
-        // shine through its front.
-        draw_apart(pixmap, extent, item.opacity, view, |layer, view| {
-            draw_item(layer, scene, index, item, view);
+        draw_apart(pixmap, extent, 1.0, view, |layer, view| {
+            draw(layer, scene, items, view);
+            if let Some(mask) = mask(layer, scene, index, item, mode, view) {
+                layer.apply_mask(&mask);
+            }
         });
+        return;
     }
+}
+
+/// How much of each pixel in `layer` stays visible.
+fn mask(
+    layer: &Pixmap,
+    scene: &Scene,
+    index: usize,
+    item: &SceneItem,
+    mode: MaskMode,
+    view: Affine,
+) -> Option<Mask> {
+    let (width, height) = (layer.width(), layer.height());
+    let kind = match mode {
+        MaskMode::Outline => {
+            let mut mask = Mask::new(width, height)?;
+            add_shapes(&mut mask, scene, index, item, view);
+            return Some(mask);
+        }
+        MaskMode::Alpha => MaskType::Alpha,
+        MaskMode::Brightness => MaskType::Luminance,
+    };
+    let mut picture = Pixmap::new(width, height)?;
+    draw_layer(&mut picture, scene, index, item, view);
+    Some(Mask::from_pixmap(picture.as_ref(), kind))
+}
+
+fn add_shapes(mask: &mut Mask, scene: &Scene, index: usize, item: &SceneItem, view: Affine) {
+    if let Some(path) = outline(item.painted(), view * item.transform) {
+        mask.fill_path(&path, fill_rule(item), true, Transform::identity());
+    }
+    if !item.clip && !item.is_combined {
+        for (index, child) in scene.children(index) {
+            add_shapes(mask, scene, index, child, view);
+        }
+    }
+}
+
+fn draw_layer(pixmap: &mut Pixmap, scene: &Scene, index: usize, item: &SceneItem, view: Affine) {
+    let extent = view.transform_rect_bbox(item.extent);
+    if !extent.overlaps(visible(pixmap)) || item.opacity <= 0.0 {
+        return;
+    }
+    if item.opacity >= 1.0 {
+        return draw_item(pixmap, scene, index, item, view);
+    }
+    // Everything becomes transparent together. Otherwise, the back of the layer would
+    // shine through its front.
+    draw_apart(pixmap, extent, item.opacity, view, |layer, view| {
+        draw_item(layer, scene, index, item, view);
+    });
 }
 
 fn visible(pixmap: &Pixmap) -> Rect {
@@ -91,6 +142,9 @@ fn draw_content(pixmap: &mut Pixmap, scene: &Scene, index: usize, item: &SceneIt
             let transform = Transform::identity();
             pixmap.fill_path(&path, &paint, FillRule::Winding, transform, None);
         }
+    }
+    if item.is_combined {
+        return;
     }
     let children = scene.children(index);
     if !item.clip || !needs_clip(item, children.clone(), view, visible(pixmap)) {

@@ -82,6 +82,10 @@ pub fn show(ui: &mut Ui, theme: &Theme, editor: &Editor, previews: &mut Previews
     };
     let icon = layer_tree::icon(editor.document(), editor.selection()[0]);
     let mut command = header(ui, theme, editor, &layers, first, icon).or(align(ui, theme, editor));
+    if not_combined(editor) {
+        let text = "These shapes could not be combined. The parts are shown instead.";
+        ui.label(RichText::new(text).color(theme.status_danger));
+    }
     let (mut color, mut export, mut instance) = (None, None, None);
     let edit = ScrollArea::vertical()
         // Fields of other layers are other fields. Otherwise, a number that is still
@@ -176,6 +180,17 @@ fn named_row<T>(ui: &mut Ui, name: &str, control: impl FnOnce(&mut Ui) -> T) -> 
         });
     };
     pair(ui, label, |ui| ui.push_id(name, control).inner).1
+}
+
+/// Whether the calculation of the selected boolean group failed.
+fn not_combined(editor: &Editor) -> bool {
+    let [id] = editor.selection() else {
+        return false;
+    };
+    let node = editor.document().node(*id);
+    let is_boolean = node.is_some_and(|node| matches!(node.kind, NodeKind::Boolean { .. }));
+    let item = editor.scene().item(*id);
+    is_boolean && item.is_some_and(|item| !item.is_combined)
 }
 
 fn header(

@@ -30,6 +30,7 @@ mod saver;
 mod settings;
 mod settings_dialog;
 mod shortcuts;
+mod simplify_dialog;
 mod thumbnails;
 mod tools;
 mod typing;

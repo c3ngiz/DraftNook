@@ -325,7 +325,7 @@ pub(super) fn on_other(line: Contour, transform: Affine) -> Contour {
 }
 
 /// The path so that it starts at (0, 0), and where its box was.
-pub(super) fn fitted(path: BezPath, fill_rule: FillRule) -> (Outline, Rect) {
+pub(crate) fn fitted(path: BezPath, fill_rule: FillRule) -> (Outline, Rect) {
     let bounds = path.bounding_box();
     let length = |length: f64| if length < MIN_SIZE { 0.0 } else { length };
     let size = Size::new(length(bounds.width()), length(bounds.height()));

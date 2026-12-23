@@ -43,7 +43,7 @@ pub use expression::{ExpressionError, evaluate};
 pub use fonts::{Icon, icon};
 pub use gradient_bar::{ColorStop, gradient_bar};
 pub use list::table_row;
-pub use menu::{ARROW_WIDTH, MenuItem, arrow_menu, context_menu, main_menu, menu_button};
+pub use menu::{ARROW_WIDTH, MenuItem, context_menu, icon_menu, main_menu, menu_button};
 pub use nine_places::nine_places;
 pub use number_field::{NumberChange, NumberEdit, number_field};
 pub use palette::{PaletteResult, palette};

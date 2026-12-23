@@ -24,10 +24,10 @@ use draftnook_vector::Side;
 pub use cropping::Crop;
 pub(crate) use cropping::add_hidden_part;
 pub use gradients::{GradientHandles, StopPlace};
-pub(crate) use path_editing::PathEdit;
+pub(crate) use path_editing::{PathEdit, with_contours};
 pub use path_editing::{PointIndex, SelectedPoints, ShownPath};
 pub use pen::Drawing;
-pub(crate) use pen::Pen;
+pub(crate) use pen::{Pen, fitted};
 
 use crate::Editor;
 use crate::arrange::{Order, in_page_order};
@@ -70,11 +70,13 @@ pub enum Tool {
     /// Draws a path point by point.
     Pen,
     Pencil,
+    /// Fills the areas between the lines of a path.
+    Bucket,
     Text,
 }
 
 impl Tool {
-    /// Whether a click selects a layer. All others draw one.
+    /// Whether a click selects a layer. All others draw or fill one.
     pub fn selects(self) -> bool {
         matches!(self, Self::Move | Self::Scale)
     }
@@ -214,6 +216,9 @@ impl Editor {
         }
         if let Some(action) = self.press_gradient(now) {
             return self.start(action, now, modifiers);
+        }
+        if self.tool == Tool::Bucket {
+            return self.pour(now);
         }
         let handle = self.handle_at(now);
         let action = match self.tool {
@@ -1014,7 +1019,7 @@ fn new_layer(tool: Tool, parent: Parent, rect: Rect) -> Node {
     match tool {
         Tool::Frame => Node::frame(parent, "Frame", rect),
         Tool::Section => Node::shape(parent, "Section", rect, SECTION_FILL, NodeKind::Section),
-        Tool::Move | Tool::Scale | Tool::Pen | Tool::Pencil | Tool::Rectangle => {
+        Tool::Move | Tool::Scale | Tool::Pen | Tool::Pencil | Tool::Bucket | Tool::Rectangle => {
             Node::rectangle(parent, "Rectangle", rect, NEW_FILL)
         }
         Tool::Ellipse => Node::shape(parent, "Ellipse", rect, NEW_FILL, NodeKind::FULL_ELLIPSE),

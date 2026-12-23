@@ -77,6 +77,22 @@ const PICTURES: &[(&str, u8, &str)] = &[
         16,
         r##"<image x="4" y="6" width="16" height="12" preserveAspectRatio="none" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="/>"##,
     ),
+    (
+        "round clip path",
+        // Two steps of the smoothing, at the edges of the curves.
+        32,
+        r##"<clipPath id="c" transform="translate(1 1)"><circle cx="8" cy="9" r="7"/><circle cx="15" cy="13" r="6"/></clipPath><g clip-path="url(#c)" transform="scale(1.1)" opacity=".7"><path d="M2 2h18v9H2z" fill="red"/><path d="M4 8h16v12H4z" fill="blue"/></g>"##,
+    ),
+    (
+        "brightness mask",
+        20,
+        r##"<mask id="m" maskUnits="userSpaceOnUse" x="0" y="0" width="24" height="24"><path d="M0 0h24v24H0z" fill="white"/><circle cx="12" cy="12" r="6" fill="#808080"/></mask><path d="M2 2h20v20H2z" fill="green" mask="url(#m)"/>"##,
+    ),
+    (
+        "alpha mask with a clip path",
+        32,
+        r##"<clipPath id="c"><circle cx="9" cy="12" r="8"/></clipPath><mask id="m" mask-type="alpha" maskUnits="userSpaceOnUse" x="0" y="0" width="24" height="24"><circle cx="15" cy="12" r="8" fill-opacity=".5"/></mask><path d="M2 2h20v20H2z" fill="green" mask="url(#m)" clip-path="url(#c)"/>"##,
+    ),
 ];
 
 fn icon(content: &str) -> String {

@@ -43,8 +43,8 @@ pub use guide::{GuideKind, GuideTracks, LayoutGuide, MAX_GUIDE_TRACKS};
 pub use history::History;
 pub use home_screen::home_screens;
 pub use node::{
-    Dashes, Fill, LineCap, LineEnd, LineJoin, MAX_LENGTH, Node, NodeKind, Paint, Parent, Stroke,
-    StrokePosition, Transform,
+    BooleanOperation, Dashes, Fill, LineCap, LineEnd, LineJoin, MAX_LENGTH, MaskMode, Node,
+    NodeKind, Paint, Parent, Stroke, StrokePosition, Transform,
 };
 pub use op::{Op, OpError, PageProp, Prop, Subtree};
 pub use property::{Property, PropertyId, PropertyKind, PropertyValue};

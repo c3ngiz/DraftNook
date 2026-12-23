@@ -29,6 +29,9 @@ pub struct TextLayout {
     pub lines: Vec<Line>,
     /// The outlines of all glyphs that take the color of the layer.
     pub path: BezPath,
+    /// Where each glyph starts in the elements of `path`, and where the last one ends. After
+    /// that come the lines under and through the text.
+    pub glyphs: Vec<usize>,
     /// Emoji bring their own colors. From back to front.
     pub colored: Vec<(BezPath, Color)>,
     /// What the outlines cover. Some letters reach out of their line.
@@ -287,11 +290,13 @@ impl Lines {
         }
         let mut path = BezPath::new();
         let mut colored = vec![];
+        let mut starts = vec![0];
         let scale = Affine::scale(content.size / OUTLINE_SIZE);
         for glyph in glyphs {
             let place = Vec2::new(glyph.x, glyph.y) + offsets[glyph.line];
             let place = Affine::translate(place) * scale;
             path.extend(place * &glyph.shape.outline);
+            starts.push(path.elements().len());
             let layers = glyph.shape.layers.iter();
             colored.extend(layers.map(|(outline, color)| (place * outline, *color)));
         }
@@ -303,6 +308,7 @@ impl Lines {
             lines,
             bounds: all.reduce(|all, path| all.union(path)).unwrap_or_default(),
             path,
+            glyphs: starts,
             colored,
         }
     }

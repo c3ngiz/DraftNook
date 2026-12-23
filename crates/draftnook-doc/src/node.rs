@@ -82,6 +82,10 @@ pub struct Node {
     /// From 0 to 1. The layer and everything inside it become transparent together.
     #[serde(default = "opaque")]
     pub opacity: f64,
+    /// Makes the layer a mask: it is not drawn itself, but decides what is visible of the
+    /// following layers in the same parent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mask: Option<MaskMode>,
     /// A hidden layer also hides everything inside it.
     pub visible: bool,
     /// A locked layer and everything inside it cannot be selected on the canvas.
@@ -185,6 +189,7 @@ impl Node {
             styles: BTreeMap::new(),
             modes: Modes::new(),
             opacity: 1.0,
+            mask: None,
             visible: true,
             locked: false,
         }
@@ -257,6 +262,11 @@ pub enum NodeKind {
     /// Holds layers together, but has no look of its own. Its `size` stays zero, see
     /// `Document::measured`.
     Group,
+    /// A group whose layers are combined into one shape. Only the operation is saved. The
+    /// shape follows from the layers, so they can still be changed.
+    Boolean {
+        operation: BooleanOperation,
+    },
     /// An area that organizes the canvas, with its name as the title. It lies on a page or
     /// in another section, never in a frame, because it is not part of a design.
     Section,
@@ -288,6 +298,26 @@ pub enum NodeKind {
     Text(TextContent),
     /// Shows a component. It has no children in the document, see `Document::resolved`.
     Instance(Instance),
+}
+
+impl NodeKind {
+    /// Whether the size follows from the layers inside, see `Document::measured`.
+    pub fn is_group(&self) -> bool {
+        matches!(self, Self::Group | Self::Boolean { .. })
+    }
+}
+
+/// How the shapes of several layers become one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum BooleanOperation {
+    /// What is in any of them.
+    Union,
+    /// What is in the layer at the back, but in none of the others.
+    Subtract,
+    /// What is in all of them.
+    Intersect,
+    /// What is in an odd number of them. For two layers, this leaves out what they share.
+    Exclude,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -322,6 +352,7 @@ impl NodeKind {
             Self::Instance(instance) => instance.is_valid(),
             Self::Frame { .. }
             | Self::Group
+            | Self::Boolean { .. }
             | Self::Section
             | Self::Rectangle
             | Self::Line { .. } => true,
@@ -348,6 +379,17 @@ pub struct Fill {
     /// From 0 to 1, in addition to the transparency of the paint itself.
     pub opacity: f64,
     pub visible: bool,
+}
+
+/// What of a mask decides how visible the layers after it are.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum MaskMode {
+    /// How opaque it is.
+    Alpha,
+    /// Only its shape, no matter which fills it has.
+    Outline,
+    /// How bright it is. Black hides, and so does nothing at all.
+    Brightness,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
