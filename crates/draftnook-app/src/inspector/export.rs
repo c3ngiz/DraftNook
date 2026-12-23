@@ -77,6 +77,7 @@ fn setting_row(ui: &mut Ui, theme: &Theme, old: &ExportSetting) -> Option<(Expor
         (ExportFormat::Png, "PNG"),
         (ExportFormat::Jpg { quality: QUALITY }, "JPG"),
         (ExportFormat::Svg { text: false }, "SVG"),
+        (ExportFormat::Pdf, "PDF"),
     ];
     let mut format = Some(match old.format {
         ExportFormat::Jpg { .. } => ExportFormat::Jpg { quality: QUALITY },
@@ -141,7 +142,7 @@ fn quality(
 fn info(ui: &mut Ui, theme: &Theme, preview: &Preview, file: &File) {
     let size = |factor: f64| match file.setting.format {
         // Has no pixels, so it also has no limit.
-        ExportFormat::Svg { .. } => {
+        ExportFormat::Svg { .. } | ExportFormat::Pdf => {
             let size = preview.layer.bounds().unwrap_or_default().size() * factor;
             Ok(format!("{} × {}", size.width.round(), size.height.round()))
         }

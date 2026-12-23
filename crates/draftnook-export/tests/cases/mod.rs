@@ -6,6 +6,8 @@ use draftnook_doc::{
     GradientKind, GradientStop, ImageFormat, ImageMode, LineCap, LineEnd, LineJoin, MaskMode, Node,
     NodeKind, Noise, Paint, Parent, Progress, Shadow, Stroke, StrokePosition, TextContent, Texture,
 };
+use draftnook_scene::{Scene, build_layers};
+use draftnook_text::Fonts;
 use resvg::tiny_skia::{ColorU8, Pixmap};
 
 pub struct Case {
@@ -15,6 +17,33 @@ pub struct Case {
     pub different: usize,
     /// What cannot be written like on the canvas.
     pub notes: Vec<&'static str>,
+}
+
+impl Case {
+    pub fn scene(&self) -> Scene {
+        let layers = &self.document.pages()[0].children;
+        build_layers(&self.document, layers, &Fonts::new())
+    }
+}
+
+/// Edges are smoothed in 16 steps. Numbers with three decimals move them by up to three.
+const EDGE: u8 = 48;
+
+/// How much a channel of a pixel differs at most, and how many pixels differ visibly. Some
+/// programs leave out a last pixel that is only partly covered.
+pub fn difference(expected: &draftnook_render::Pixmap, actual: &[u8], width: u32) -> (u8, usize) {
+    fn rows(data: &[u8], width: u32) -> std::slice::Chunks<'_, u8> {
+        data.chunks(4 * width as usize)
+    }
+    let rows = rows(expected.data(), expected.width()).zip(rows(actual, width));
+    let pairs = rows.flat_map(|(a, b)| a.chunks(4).zip(b.chunks(4)));
+    let differences = pairs.map(|(a, b)| {
+        let channels = a.iter().zip(b).map(|(a, b)| a.abs_diff(*b));
+        channels.max().unwrap()
+    });
+    let differences: Vec<_> = differences.collect();
+    let visible = differences.iter().filter(|difference| **difference > EDGE);
+    (*differences.iter().max().unwrap(), visible.count())
 }
 
 const VIOLET: Color = Color::hex(0x7C3AED);

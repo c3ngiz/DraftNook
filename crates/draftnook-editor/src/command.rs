@@ -17,6 +17,7 @@ pub enum Command {
     SaveAs,
     PlaceImage,
     Export,
+    ExportPdf,
     Undo,
     Redo,
     Cut,
@@ -128,6 +129,7 @@ pub const COMMANDS: &[CommandInfo] = &[
         &["Ctrl+Shift+K"],
     ),
     info(Command::Export, "Export…", &["Ctrl+Shift+E"]),
+    info(Command::ExportPdf, "Export frames as PDF…", &[]),
     info(Command::Variables, "Variables", &[]),
     info(Command::Undo, "Undo", &["Ctrl+Z"]),
     info(Command::Redo, "Redo", &["Ctrl+Shift+Z", "Ctrl+Y"]),
@@ -381,6 +383,7 @@ impl Editor {
             | Command::SaveAs
             | Command::PlaceImage
             | Command::Export
+            | Command::ExportPdf
             | Command::Paste
             | Command::PasteInPlace
             | Command::AddPage
@@ -601,6 +604,7 @@ impl Editor {
             | Command::SaveAs
             | Command::PlaceImage
             | Command::Export
+            | Command::ExportPdf
             | Command::Copy
             | Command::CopyAsPng
             | Command::CopyAsSvg

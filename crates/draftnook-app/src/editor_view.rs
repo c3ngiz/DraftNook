@@ -271,6 +271,15 @@ impl EditorApp {
                 let files = exporter::all_files(self.editor.document());
                 self.exporter.choose(files);
             }
+            Command::ExportPdf => {
+                let document = self.editor.document();
+                match exporter::frames(document, self.editor.page()) {
+                    Some(file) => self.exporter.start(vec![file]),
+                    None => {
+                        self.message = Some(Message::new("This page has no frames.".to_owned()))
+                    }
+                }
+            }
             Command::Palette => self.show_palette = true,
             Command::ToggleInterface => self.hides_interface = !self.hides_interface,
             Command::Settings => self.settings_dialog = Some(SettingsDialog::new(&self.settings)),

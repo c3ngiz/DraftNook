@@ -3,6 +3,7 @@
 mod drawing;
 mod fallback;
 mod names;
+mod pdf;
 mod picture;
 mod svg;
 mod thumbnail;
@@ -14,6 +15,7 @@ use draftnook_doc::{ExportFormat, ExportScale, ExportSetting};
 use draftnook_scene::Scene;
 
 pub use names::FileNames;
+pub use pdf::pdf;
 pub use picture::{jpg, picture, pixels, png};
 pub use svg::svg;
 pub use thumbnail::thumbnail;
@@ -55,13 +57,16 @@ pub struct Exported {
     pub notes: BTreeSet<&'static str>,
 }
 
-/// The file for one setting of a layer. The scene comes from `draftnook_scene::build_layers`.
-pub fn file(scene: &Scene, setting: &ExportSetting) -> Result<Exported, ExportError> {
+/// The file for one setting. The scenes come from `draftnook_scene::build_layers`. Only a PDF
+/// can have more than one.
+pub fn file(scenes: &[Scene], setting: &ExportSetting) -> Result<Exported, ExportError> {
+    let scene = scenes.first().ok_or(ExportError::Empty)?;
     let scale = factor(scene, setting.scale)?;
     let bytes = match setting.format {
         ExportFormat::Png => png(scene, scale)?,
         ExportFormat::Jpg { quality } => jpg(scene, scale, quality)?,
         ExportFormat::Svg { text } => return svg(scene, scale, text),
+        ExportFormat::Pdf => return pdf(scenes, setting.scale),
     };
     let notes = BTreeSet::new();
     Ok(Exported { bytes, notes })
