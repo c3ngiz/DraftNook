@@ -10,8 +10,9 @@ use std::path::Path;
 
 use draftnook_doc::kurbo::{Affine, BezPath, Rect, Size};
 use draftnook_doc::{
-    Color, Document, Fill, FillRule, LineEnd, Node, NodeKind, Outline, Parent, Stroke, TextAlign,
-    TextCase, TextContent, TextList, TextSizing, VerticalAlign,
+    Asset, AssetId, Color, Document, Fill, FillRule, ImageFormat, ImageMode, LineEnd, Node,
+    NodeKind, Outline, Paint, Parent, Stroke, TextAlign, TextCase, TextContent, TextList,
+    TextSizing, VerticalAlign,
 };
 use draftnook_render::{Pixmap, render};
 use draftnook_text::Fonts;
@@ -106,6 +107,85 @@ fn paths() {
         document.add_node(node).unwrap();
     }
     compare("paths", &document, Affine::IDENTITY);
+}
+
+/// Adds a picture whose pixels are calculated.
+fn add_picture(
+    document: &mut Document,
+    [width, height]: [u32; 2],
+    color: impl Fn(f64, f64) -> [u8; 3],
+) -> AssetId {
+    let mut pixmap = Pixmap::new(width, height).unwrap();
+    let pixels = pixmap.data_mut().as_chunks_mut::<4>().0;
+    for (index, pixel) in pixels.iter_mut().enumerate() {
+        let index = index as u32;
+        let [red, green, blue] = color((index % width).into(), (index / width).into());
+        *pixel = [red, green, blue, 255];
+    }
+    document.add_asset(Asset {
+        format: ImageFormat::Png,
+        width,
+        height,
+        bytes: pixmap.encode_png().unwrap().into(),
+    })
+}
+
+fn image_layer(parent: Parent, rect: Rect, asset: AssetId, mode: ImageMode) -> Node {
+    let mut node = Node::rectangle(parent, "Image", rect, Color::hex(0));
+    node.fills[0].paint = Paint::Image { asset, mode };
+    node
+}
+
+#[test]
+fn images() {
+    let mut document = Document::new();
+    // A yellow sun on the left of a sky that gets brighter.
+    let asset = add_picture(&mut document, [40, 20], |x, y| {
+        match (x - 10.0).hypot(y - 10.0) < 7.0 {
+            true => [250, 200, 40],
+            false => [60, 90, (100.0 + 3.5 * x) as u8],
+        }
+    });
+    let page = Parent::Page(document.add_page("Page 1"));
+    let left = ImageMode::Crop(Rect::new(0.0, 0.0, 0.5, 1.0));
+    let modes = [
+        ImageMode::Fill,
+        ImageMode::Fit,
+        left,
+        ImageMode::Tile { scale: 0.25 },
+    ];
+    for (index, mode) in modes.into_iter().enumerate() {
+        let x = 5.0 + 28.0 * index as f64;
+        let top = Rect::new(x, 5.0, x + 25.0, 40.0);
+        let mut node = image_layer(page, top, asset, mode);
+        node.strokes = vec![Stroke {
+            fill: Fill::solid(Color::hex(0x1B1A18)),
+            width: 1.0,
+        }];
+        document.add_node(node.clone()).unwrap();
+        // Below: turned, round and half transparent.
+        node.transform.position.y = 48.0;
+        node.transform.rotation = 20.0;
+        node.kind = NodeKind::FULL_ELLIPSE;
+        node.fills[0].opacity = 0.5;
+        document.add_node(node).unwrap();
+    }
+    compare("images", &document, Affine::IDENTITY);
+}
+
+#[test]
+fn a_photo_at_a_tenth_of_its_size() {
+    let mut document = Document::new();
+    let page = Parent::Page(document.add_page("Page 1"));
+    // Thin lines that lie closer and closer. Skipping pixels would turn them into noise.
+    let asset = add_picture(&mut document, [1200, 900], |x, y| {
+        let wave = (x * x / 900.0 + y).sin();
+        [(127.0 + 127.0 * wave) as u8; 3]
+    });
+    let rect = Rect::new(0.0, 0.0, 1200.0, 900.0);
+    let node = image_layer(page, rect, asset, ImageMode::Fill);
+    document.add_node(node).unwrap();
+    compare("photo", &document, Affine::scale(0.1));
 }
 
 #[test]

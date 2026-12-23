@@ -12,13 +12,11 @@ pub mod sample;
 mod text;
 mod validate;
 
-pub use asset::{Asset, AssetId, ImageFormat};
+pub use asset::{Asset, AssetId, ImageFormat, ImageMode, MAX_IMAGE_PIXELS};
 pub use color::{Color, InvalidColor};
 pub use document::{Document, NodeId, Page, PageId};
 pub use history::History;
-pub use node::{
-    Fill, ImageMode, LineEnd, MAX_LENGTH, Node, NodeKind, Paint, Parent, Stroke, Transform,
-};
+pub use node::{Fill, LineEnd, MAX_LENGTH, Node, NodeKind, Paint, Parent, Stroke, Transform};
 pub use op::{Op, OpError, PageProp, Prop, Subtree};
 
 pub use outline::{FillRule, Outline};

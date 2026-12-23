@@ -6,10 +6,14 @@ use std::fmt;
 use std::str::FromStr;
 use std::sync::Arc;
 
+use kurbo::{Point, Rect, Size, Vec2};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::{Document, Fill, Node, OpError, Paint};
+
+/// Larger pictures are refused, before they need all of the memory.
+pub const MAX_IMAGE_PIXELS: u64 = 100_000_000;
 
 /// The SHA-256 of the content. The same image always gets the same name, and a changed
 /// one can be noticed.
@@ -34,6 +38,57 @@ pub enum ImageFormat {
     Png,
     Jpeg,
     WebP,
+}
+
+/// How a picture is placed in a layer of another size.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub enum ImageMode {
+    /// Covers the layer. What sticks out is cut off, equally on both sides.
+    Fill,
+    /// Shows the entire picture. The rest of the layer stays empty.
+    Fit,
+    /// Stretches this part of the picture over the layer. (0, 0) is the top left corner of
+    /// the picture, and (1, 1) the bottom right one.
+    Crop(Rect),
+    /// Repeats the picture. At a scale of 1, one pixel is one unit.
+    Tile { scale: f64 },
+}
+
+impl ImageMode {
+    /// Where the entire picture lies in the coordinates of a layer. For tiles, this is the
+    /// first one.
+    pub fn area(self, picture: Size, layer: Size) -> Rect {
+        let scale = Vec2::new(layer.width / picture.width, layer.height / picture.height);
+        let centered = |scale: f64| {
+            let size = picture * scale;
+            let origin = (layer.to_vec2() - size.to_vec2()) / 2.0;
+            Rect::from_origin_size(origin.to_point(), size)
+        };
+        match self {
+            Self::Fill => centered(scale.x.max(scale.y)),
+            Self::Fit => centered(scale.x.min(scale.y)),
+            Self::Crop(part) => {
+                let size = Size::new(layer.width / part.width(), layer.height / part.height());
+                let origin = Point::new(-part.x0 * size.width, -part.y0 * size.height);
+                Rect::from_origin_size(origin, size)
+            }
+            Self::Tile { scale } => (picture * scale).to_rect(),
+        }
+    }
+
+    pub(crate) fn is_valid(self) -> bool {
+        // Tiny values would enlarge the picture without a limit.
+        match self {
+            Self::Fill | Self::Fit => true,
+            Self::Crop(area) => {
+                let sizes = [area.width(), area.height()];
+                let places = [area.x0.abs(), area.y0.abs()];
+                sizes.iter().all(|size| (0.001..=1000.0).contains(size))
+                    && places.iter().all(|place| *place <= 1000.0)
+            }
+            Self::Tile { scale } => (0.01..=100.0).contains(&scale),
+        }
+    }
 }
 
 impl AssetId {
@@ -94,7 +149,8 @@ impl Document {
 }
 
 impl Node {
-    pub(crate) fn assets(&self) -> impl Iterator<Item = AssetId> {
+    /// The images in its fills and strokes.
+    pub fn assets(&self) -> impl Iterator<Item = AssetId> {
         let strokes = self.strokes.iter().map(|stroke| &stroke.fill);
         self.fills.iter().chain(strokes).filter_map(Fill::asset)
     }
@@ -163,8 +219,7 @@ impl FromStr for AssetId {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Color, ImageMode, Op, Parent, Prop};
-    use kurbo::Rect;
+    use crate::{Color, Op, Parent, Prop};
 
     fn asset(content: &[u8]) -> Asset {
         Asset {
@@ -183,6 +238,20 @@ mod tests {
         assert_eq!(first, second);
         assert_ne!(first, other);
         assert_eq!(document.assets.len(), 2);
+    }
+
+    #[test]
+    fn modes_place_the_picture() {
+        let picture = Size::new(200.0, 100.0);
+        let layer = Size::new(50.0, 50.0);
+        let area = |mode: ImageMode| mode.area(picture, layer);
+        assert_eq!(area(ImageMode::Fill), Rect::new(-25.0, 0.0, 75.0, 50.0));
+        assert_eq!(area(ImageMode::Fit), Rect::new(0.0, 12.5, 50.0, 37.5));
+        // The right half fills the layer.
+        let half = ImageMode::Crop(Rect::new(0.5, 0.0, 1.0, 1.0));
+        assert_eq!(area(half), Rect::new(-50.0, 0.0, 50.0, 50.0));
+        let tile = ImageMode::Tile { scale: 0.1 };
+        assert_eq!(area(tile), Rect::new(0.0, 0.0, 20.0, 10.0));
     }
 
     #[test]

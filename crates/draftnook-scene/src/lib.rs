@@ -1,5 +1,6 @@
 //! Turns a document into a scene: resolving, auto layout, constraints and hit testing.
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use draftnook_doc::kurbo::{
@@ -7,7 +8,8 @@ use draftnook_doc::kurbo::{
     Size, Vec2,
 };
 use draftnook_doc::{
-    Document, Fill, FillRule, LineEnd, Node, NodeId, NodeKind, PageId, Stroke, kurbo,
+    Asset, AssetId, Document, Fill, FillRule, LineEnd, Node, NodeId, NodeKind, PageId, Stroke,
+    kurbo,
 };
 use draftnook_text::{Fonts, TextLayout};
 
@@ -21,6 +23,8 @@ const TOLERANCE: f64 = 0.001;
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Scene {
     pub items: Vec<SceneItem>,
+    /// The images that the items use.
+    pub assets: BTreeMap<AssetId, Asset>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -268,6 +272,11 @@ fn add(scene: &mut Scene, document: &Document, fonts: &Fonts, nodes: &[NodeId], 
         let painted = painted.inflate(2.0 * width, 2.0 * width);
         let extent = transform.transform_rect_bbox(painted);
         let clip = matches!(node.kind, NodeKind::Frame { clip: true });
+        for id in node.assets() {
+            if let Some(asset) = document.asset(id) {
+                scene.assets.insert(id, asset.clone());
+            }
+        }
         scene.items.push(SceneItem {
             node: *id,
             transform,
