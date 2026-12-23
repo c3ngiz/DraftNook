@@ -8,8 +8,8 @@ use serde::{Deserialize, Serialize};
 use crate::node::is_length;
 use crate::validate::{MAX_DEPTH, check_tree};
 use crate::{
-    AssetId, Color, Document, Effect, ExportSetting, Fill, Node, NodeId, NodeKind, Page, PageId,
-    Parent, Stroke, Transform,
+    AssetId, AutoLayout, Color, Document, Effect, ExportSetting, Fill, Node, NodeId, NodeKind,
+    Page, PageId, Parent, Stroke, Transform,
 };
 
 /// A change of the document. There is no other way to change one, so undo, saving and
@@ -69,6 +69,7 @@ pub enum Prop {
     Strokes(Vec<Stroke>),
     Effects(Vec<Effect>),
     Exports(Vec<ExportSetting>),
+    Layout(Option<AutoLayout>),
     CornerRadii([f64; 4]),
     Kind(NodeKind),
     Opacity(f64),
@@ -333,6 +334,7 @@ impl Prop {
             Self::Fills(new) => Self::Fills(mem::replace(&mut node.fills, new)),
             Self::Strokes(new) => Self::Strokes(mem::replace(&mut node.strokes, new)),
             Self::Effects(new) => Self::Effects(mem::replace(&mut node.effects, new)),
+            Self::Layout(new) => Self::Layout(mem::replace(&mut node.layout, new)),
             Self::Exports(new) => Self::Exports(mem::replace(&mut node.exports, new)),
             Self::CornerRadii(new) => Self::CornerRadii(mem::replace(&mut node.corner_radii, new)),
             Self::Kind(new) => Self::Kind(mem::replace(&mut node.kind, new)),
@@ -361,6 +363,7 @@ impl Prop {
             Self::Fills(fills) => fills.iter().all(Fill::is_valid),
             Self::Strokes(strokes) => strokes.iter().all(Stroke::is_valid),
             Self::Effects(effects) => effects.iter().all(Effect::is_valid),
+            Self::Layout(layout) => layout.as_ref().is_none_or(AutoLayout::is_valid),
             Self::Exports(exports) => exports.iter().all(ExportSetting::is_valid),
             Self::Kind(kind) => kind.is_valid(),
             Self::Opacity(opacity) => (0.0..=1.0).contains(opacity),
@@ -385,6 +388,7 @@ impl Node {
         Prop::Strokes(self.strokes.clone()).check()?;
         Prop::Effects(self.effects.clone()).check()?;
         Prop::Exports(self.exports.clone()).check()?;
+        Prop::Layout(self.layout.clone()).check()?;
         Prop::CornerRadii(self.corner_radii).check()
     }
 }
@@ -392,7 +396,7 @@ impl Node {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::sample;
+    use crate::{Direction, sample};
     use kurbo::{Point, Rect};
 
     /// Page 1 with the layers a and b. The layer c is inside a.
@@ -446,6 +450,7 @@ mod tests {
             set(Prop::Kind(NodeKind::FULL_ELLIPSE)),
             set(Prop::Opacity(0.5)),
             set(Prop::Exports(vec![ExportSetting::new(2.0)])),
+            set(Prop::Layout(Some(AutoLayout::new(Direction::Row)))),
             set(Prop::Visible(false)),
             set(Prop::Locked(true)),
             Op::InsertPage {
