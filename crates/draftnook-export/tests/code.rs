@@ -8,12 +8,12 @@ use std::path::Path;
 
 use draftnook_doc::kurbo::{Rect, Size, Vec2};
 use draftnook_doc::{
-    Align, Alignment, AutoLayout, BindTarget, Collection, Color, Component, Dashes, Direction,
-    Document, Effect, EffectKind, Fill, FillRule, Gap, Gradient, GradientKind, GradientStop, Grid,
-    GridPlacement, History, Instance, Mode, Modes, Node, NodeId, NodeKind, Noise, Op, Outline,
-    Paint, Parent, Prop, Property, PropertyKind, PropertyValue, Shadow, Sizing, Stroke, TextAlign,
-    TextCase, TextContent, TextSizing, Track, Variable, VariableId, VariableKind, VariableValue,
-    kurbo,
+    Align, Alignment, Annotation, AutoLayout, BindTarget, Collection, Color, Component, Dashes,
+    Direction, Document, Effect, EffectKind, ExportFormat, ExportSetting, Fill, FillRule, Gap,
+    Gradient, GradientKind, GradientStop, Grid, GridPlacement, History, Instance, Mode, Modes,
+    Node, NodeId, NodeKind, Noise, Op, Outline, Paint, Parent, Prop, Property, PropertyKind,
+    PropertyValue, Shadow, Sizing, Stroke, TextAlign, TextCase, TextContent, TextSizing, Track,
+    Variable, VariableId, VariableKind, VariableValue, kurbo,
 };
 use draftnook_export::{Language, code};
 use draftnook_text::Fonts;
@@ -405,4 +405,33 @@ fn equal_pictures_share_a_file() {
         .collect();
     assert_eq!(names, ["icon.svg"]);
     assert_eq!(code.text.matches("src=\"icon.svg\"").count(), 2);
+}
+
+#[test]
+fn notes_stay_in_the_document() {
+    let (_, mut document, root) = card();
+    let note = Annotation {
+        text: "SECRET".to_owned(),
+        link: "https://example.com/SECRET".to_owned(),
+        ..Annotation::default()
+    };
+    let op = Op::Set {
+        node: root,
+        prop: Prop::Annotations(vec![note]),
+    };
+    History::default().commit(&mut document, vec![op]).unwrap();
+    let fonts = Fonts::new();
+    for (language, _) in Language::ALL {
+        let code = code(&document, root, &fonts, language).unwrap();
+        assert!(!code.text.contains("SECRET"));
+    }
+    let scene = draftnook_scene::build_layers(&document, &[root], &fonts);
+    for format in [ExportFormat::Svg { text: true }, ExportFormat::Pdf] {
+        let setting = ExportSetting {
+            format,
+            ..ExportSetting::new(1.0)
+        };
+        let file = draftnook_export::file(std::slice::from_ref(&scene), &setting, &fonts).unwrap();
+        assert!(!String::from_utf8_lossy(&file.bytes).contains("SECRET"));
+    }
 }

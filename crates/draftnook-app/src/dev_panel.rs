@@ -17,6 +17,7 @@ use eframe::egui::{
 };
 
 use crate::exporter::File;
+use crate::handoff;
 use crate::inspector::paints::rgba;
 use crate::layer_tree;
 
@@ -38,14 +39,17 @@ struct Shown {
 
 impl DevPanel {
     /// Returns the files that should be exported.
-    pub fn show(&mut self, ui: &mut Ui, theme: &Theme, editor: &Editor) -> Option<Vec<File>> {
+    pub fn show(&mut self, ui: &mut Ui, theme: &Theme, editor: &mut Editor) -> Option<Vec<File>> {
         let [id] = *editor.selection() else {
             ui.weak("Select a layer to inspect it.");
+            handoff::ready_list(ui, theme, editor);
             return None;
         };
         title(ui, theme, editor, id);
         let area = ScrollArea::vertical().id_salt(id);
         let files = area.show(ui, |ui| {
+            handoff::status(ui, theme, editor, id);
+            handoff::notes(ui, theme, editor, id);
             properties(ui, theme, editor, id);
             section(ui, theme, "Code", None, |ui| {
                 self.code(ui, theme, editor, id)

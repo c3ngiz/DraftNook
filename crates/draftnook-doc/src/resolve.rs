@@ -236,6 +236,8 @@ impl Document {
             constraints: node.constraints,
             grid: node.grid,
             exports: node.exports.clone(),
+            annotations: node.annotations.clone(),
+            ready: node.ready.clone(),
             ..root.clone()
         };
         for change in &instance.overrides {
@@ -265,6 +267,8 @@ impl Node {
             constraints: self.constraints,
             grid: self.grid,
             exports: self.exports,
+            annotations: self.annotations,
+            ready: self.ready,
             links: self.links,
             bindings,
             ..Self::new(self.parent, self.name, rect, NodeKind::Instance(instance))

@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use draftnook_doc::{NodeId, NodeKind};
-use draftnook_editor::Editor;
+use draftnook_editor::{Editor, ReadyFrame};
 use draftnook_scene::{SceneItem, Siblings};
 use draftnook_ui::fonts;
 use draftnook_ui::tokens::{Theme, space};
@@ -19,7 +19,8 @@ pub struct FrameName {
     color: Color32,
 }
 
-pub fn layout(ui: &Ui, theme: &Theme, editor: &Editor) -> Vec<FrameName> {
+/// `ready` are the frames whose status is shown.
+pub fn layout(ui: &Ui, theme: &Theme, editor: &Editor, ready: &[ReadyFrame]) -> Vec<FrameName> {
     let mut items = vec![];
     add_items(editor, editor.scene().top_items(), &mut items);
     let names = items.into_iter().filter_map(|item| {
@@ -32,8 +33,14 @@ pub fn layout(ui: &Ui, theme: &Theme, editor: &Editor) -> Vec<FrameName> {
             true => theme.canvas_component,
             false => theme.canvas_text,
         };
+        let ready = ready.iter().find(|ready| ready.node == item.node);
+        let text = match ready.map(|ready| ready.changed) {
+            None => node.name.clone(),
+            Some(false) => format!("{} · Ready", node.name),
+            Some(true) => format!("{} · Changed", node.name),
+        };
         let format = TextFormat::simple(font, color);
-        let mut job = LayoutJob::single_section(node.name.clone(), format);
+        let mut job = LayoutJob::single_section(text, format);
         // Longer names end with "…".
         job.wrap.max_width = width as f32;
         job.wrap.max_rows = 1;

@@ -138,6 +138,8 @@ fn name(prop: &Prop) -> &'static str {
         Prop::Strokes(_) => "stroke",
         Prop::Effects(_) => "effects",
         Prop::Exports(_) => "export",
+        Prop::Annotations(_) => "notes",
+        Prop::Ready(_) => "status",
         Prop::Layout(_) => "auto layout",
         Prop::Sizing(_) => "resizing",
         Prop::Guides(_) => "layout guides",

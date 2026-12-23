@@ -20,6 +20,7 @@ mod gesture;
 mod grid;
 mod group;
 mod guides;
+mod handoff;
 mod instances;
 mod measure;
 mod pages;
@@ -53,6 +54,7 @@ pub use gesture::{
     SelectionBox, ShownPath, StopPlace, Tool,
 };
 pub use grid::{Axis, SelectedGrid, TrackEdit};
+pub use handoff::ReadyFrame;
 pub use properties::{PropertyChoice, PropertyEdit};
 pub use renaming::Renaming;
 pub use rulers::{RULER_SIZE, RulerLine};

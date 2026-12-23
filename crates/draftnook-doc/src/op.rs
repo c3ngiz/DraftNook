@@ -8,11 +8,11 @@ use serde::{Deserialize, Serialize};
 use crate::node::is_length;
 use crate::validate::{MAX_DEPTH, check_tree};
 use crate::{
-    AssetId, AutoLayout, BindTarget, BlendMode, Collection, CollectionId, Color, Component,
-    Constraint, Document, Effect, ExportSetting, Fill, GridPlacement, LayoutGuide, Limits,
-    MaskMode, ModeId, Modes, Node, NodeId, NodeKind, Page, PageId, Parent, PropertyId,
-    PropertyKind, PropertyValue, RulerLines, Sizing, Stroke, Style, StyleId, StyleKind, Transform,
-    VariableId,
+    Annotation, AssetId, AutoLayout, BindTarget, BlendMode, Collection, CollectionId, Color,
+    Component, Constraint, Document, Effect, ExportSetting, Fill, GridPlacement, LayoutGuide,
+    Limits, MaskMode, ModeId, Modes, Node, NodeId, NodeKind, Page, PageId, Parent, PropertyId,
+    PropertyKind, PropertyValue, Ready, RulerLines, Sizing, Stroke, Style, StyleId, StyleKind,
+    Transform, VariableId,
 };
 
 /// A change of the document. There is no other way to change one, so undo, saving and
@@ -80,6 +80,8 @@ pub enum Prop {
     Strokes(Vec<Stroke>),
     Effects(Vec<Effect>),
     Exports(Vec<ExportSetting>),
+    Annotations(Vec<Annotation>),
+    Ready(Option<Ready>),
     Layout(Option<AutoLayout>),
     /// In the horizontal and the vertical direction.
     Sizing([Sizing; 2]),
@@ -487,6 +489,8 @@ impl Prop {
             Self::Sizing(new) => Self::Sizing(mem::replace(&mut node.sizing, new)),
             Self::Layout(new) => Self::Layout(mem::replace(&mut node.layout, new)),
             Self::Exports(new) => Self::Exports(mem::replace(&mut node.exports, new)),
+            Self::Annotations(new) => Self::Annotations(mem::replace(&mut node.annotations, new)),
+            Self::Ready(new) => Self::Ready(mem::replace(&mut node.ready, new)),
             Self::CornerRadii(new) => Self::CornerRadii(mem::replace(&mut node.corner_radii, new)),
             Self::CornerSmoothing(new) => {
                 Self::CornerSmoothing(mem::replace(&mut node.corner_smoothing, new))
@@ -584,6 +588,7 @@ impl Prop {
             Self::Grid(place) => place.is_none_or(|place| place.is_valid()),
             Self::Limits(limits) => limits.iter().all(|limits| limits.is_valid()),
             Self::Layout(layout) => layout.as_ref().is_none_or(AutoLayout::is_valid),
+            Self::Annotations(_) | Self::Ready(_) => true,
             Self::Exports(exports) => exports.iter().all(ExportSetting::is_valid),
             Self::Kind(kind) => kind.is_valid(),
             Self::Opacity(share) | Self::CornerSmoothing(share) => (0.0..=1.0).contains(share),
@@ -713,6 +718,11 @@ mod tests {
             set(Prop::Blend(Some(BlendMode::Multiply))),
             set(Prop::Mask(Some(MaskMode::Outline))),
             set(Prop::Exports(vec![ExportSetting::new(2.0)])),
+            set(Prop::Annotations(vec![Annotation::default()])),
+            set(Prop::Ready(Some(Ready {
+                since: 1,
+                fingerprint: "a".to_owned(),
+            }))),
             set(Prop::Layout(Some(AutoLayout::new(Direction::Row)))),
             set(Prop::Sizing([Sizing::Hug, Sizing::Fixed])),
             set(Prop::Limits(
