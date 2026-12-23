@@ -5,8 +5,8 @@
 use draftnook_ui::tokens::space;
 use draftnook_ui::{
     ButtonKind, Card, ColorStop, Icon, MenuItem, MessageKind, MessageResult, PaletteResult, Rgba,
-    Theme, ValueRow, button, card, checkbox, chip, color_button, dialog, dropdown, fonts,
-    gradient_bar, icon_button, live_field, menu_button, message, nine_places, number_field,
+    Theme, ValueRow, button, card, checkbox, chip, color_button, color_swatches, dialog, dropdown,
+    fonts, gradient_bar, icon_button, live_field, menu_button, message, nine_places, number_field,
     palette, pins, search_dropdown, segmented_control, table_row, tabs, text_field, toggle,
     value_row,
 };
@@ -332,6 +332,10 @@ impl GalleryApp {
                 self.color = edit.color;
             }
             color_button(ui, &self.theme, "Mixed colors", None, &used);
+            let named = [("Orange", used[0]), ("Other", used[1])];
+            if let Some(color) = color_swatches(ui, &self.theme, &named, Some(self.color)) {
+                self.color = color;
+            }
         });
         gradient_bar(ui, &self.theme, &mut self.stops, &mut self.selected_stop);
     }

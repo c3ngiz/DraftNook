@@ -6,10 +6,10 @@ use kurbo::{Affine, Point, Rect, Size, Vec2};
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    Annotation, AssetId, AutoLayout, BindTarget, BlendMode, Color, Component, Constraint, Effect,
-    ExportSetting, Gradient, GridPlacement, ImageMode, Instance, Interaction, LayoutGuide, Limits,
-    Modes, NodeId, Outline, PageId, Prop, PropertyId, PropertyKind, Ready, RulerLines, Scroll,
-    Sizing, StyleId, StyleKind, TextContent, VariableId, WhenScrolled,
+    Annotation, AssetId, AutoLayout, BindTarget, BlendMode, BoardLayer, Color, Component,
+    Constraint, Effect, ExportSetting, Gradient, GridPlacement, ImageMode, Instance, Interaction,
+    LayoutGuide, Limits, Modes, NodeId, Outline, PageId, Prop, PropertyId, PropertyKind, Ready,
+    RulerLines, Scroll, Sizing, StyleId, StyleKind, TextContent, VariableId, WhenScrolled,
 };
 
 /// One layer. Its ID is not stored here, because the document already files it there.
@@ -328,6 +328,8 @@ pub enum NodeKind {
     Text(TextContent),
     /// Shows a component. It has no children in the document, see `Document::resolved`.
     Instance(Instance),
+    /// A note, a connector and everything else that only a whiteboard has.
+    Board(BoardLayer),
 }
 
 impl NodeKind {
@@ -380,6 +382,7 @@ impl NodeKind {
             Self::Path(outline) => outline.is_valid(),
             Self::Text(content) => content.is_valid(),
             Self::Instance(instance) => instance.is_valid(),
+            Self::Board(layer) => layer.is_valid(),
             Self::Frame { .. }
             | Self::Group
             | Self::Boolean { .. }

@@ -2,7 +2,8 @@ use std::borrow::Cow;
 
 use draftnook_doc::kurbo::{BezPath, Ellipse, Rect, RoundedRectRadii, Shape, Size};
 use draftnook_doc::{
-    BooleanOperation, FillRule, LineCap, LineJoin, Node, NodeKind, Stroke, StrokePosition, kurbo,
+    BoardLayer, BooleanOperation, FillRule, LineCap, LineJoin, Node, NodeKind, Stroke,
+    StrokePosition, kurbo,
 };
 use draftnook_vector::{combine, smooth_corners};
 
@@ -85,7 +86,7 @@ impl ShapeKind {
                 Self::Rectangle(Corners::of(node))
             }
             kind if *kind == NodeKind::FULL_ELLIPSE => Self::Ellipse,
-            NodeKind::Line { .. } => Self::Open,
+            NodeKind::Line { .. } | NodeKind::Board(BoardLayer::Connector(_)) => Self::Open,
             NodeKind::Path(_) if closed(path) != *path => Self::Open,
             _ => Self::Other,
         }

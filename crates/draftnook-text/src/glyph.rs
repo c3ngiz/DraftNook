@@ -4,7 +4,8 @@ use std::sync::Arc;
 
 use cosmic_text::{CacheKey, CacheKeyFlags, LayoutGlyph};
 use draftnook_doc::Color;
-use draftnook_doc::kurbo::BezPath;
+use draftnook_doc::kurbo::{Affine, BezPath};
+use swash::scale::ScaleContext;
 use swash::scale::outline::Outline;
 use swash::zeno::{Angle, Command, PathData, Transform};
 use swash::{FontRef, tag_from_bytes};
@@ -70,6 +71,16 @@ fn read(state: &mut State, glyph: &LayoutGlyph) -> Option<GlyphShape> {
         outline: path(outline.path()),
         layers: vec![],
     })
+}
+
+/// The shape of a character in this font, in a square of 1 × 1. For fonts that contain
+/// icons instead of letters.
+pub fn icon(font: &[u8], character: char) -> Option<BezPath> {
+    let font = FontRef::from_index(font, 0)?;
+    let mut context = ScaleContext::new();
+    let mut scaler = context.builder(font).size(OUTLINE_SIZE as f32).build();
+    let outline = scaler.scale_outline(font.charmap().map(character))?;
+    Some(Affine::scale(1.0 / OUTLINE_SIZE) * path(outline.path()))
 }
 
 /// shortcut: a layer in "the color of the text" is black. Give the layout the color of the

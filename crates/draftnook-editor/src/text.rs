@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use draftnook_doc::{
     Document, Node, NodeId, NodeKind, Op, OpError, Parent, Prop, Sizing, TextContent, TextSizing,
 };
-use draftnook_scene::fitted;
+use draftnook_scene::{board_size, fitted};
 use draftnook_text::Fonts;
 
 use crate::Editor;
@@ -21,11 +21,14 @@ impl Editor {
     pub fn missing_fonts(&self) -> BTreeMap<String, Vec<String>> {
         let families = self.fonts.families();
         let mut missing: BTreeMap<_, Vec<_>> = BTreeMap::new();
-        for (node, content) in self.texts() {
-            let is_missing = !families.iter().any(|family| family.name == content.family);
-            if let Some(node) = self.document.node(node).filter(|_| is_missing) {
-                let layers = missing.entry(content.family.clone()).or_default();
-                layers.push(node.name.clone());
+        let layers = self.text_layers().into_iter();
+        for node in layers.filter_map(|id| self.document.node(id)) {
+            let used: BTreeSet<_> = node.kind.texts().iter().map(|text| &text.family).collect();
+            for family in used {
+                if !families.iter().any(|installed| installed.name == *family) {
+                    let layers = missing.entry(family.clone()).or_default();
+                    layers.push(node.name.clone());
+                }
             }
         }
         missing
@@ -33,26 +36,37 @@ impl Editor {
 
     /// Uses other fonts on all pages, as one undo step. Maps old names to new ones.
     pub fn replace_fonts(&mut self, replacements: &BTreeMap<String, String>) {
-        let ops = self.texts().filter_map(|(node, content)| {
-            let family = replacements.get(&content.family)?.clone();
-            let content = TextContent {
-                family,
-                ..content.clone()
+        let mut ops = vec![];
+        for node in self.text_layers() {
+            let Some(old) = self.document.node(node).map(|node| &node.kind) else {
+                continue;
             };
-            let prop = Prop::Kind(NodeKind::Text(content));
-            Some(Op::Set { node, prop })
-        });
-        self.commit(ops.collect());
+            let mut kind = old.clone();
+            for content in kind.texts_mut() {
+                if let Some(family) = replacements.get(&content.family) {
+                    content.family.clone_from(family);
+                }
+            }
+            if kind != *old {
+                let prop = Prop::Kind(kind);
+                ops.push(Op::Set { node, prop });
+            }
+        }
+        self.commit(ops);
     }
 
-    /// All text layers of all pages. Those of components come before their copies in
+    /// All layers with text on all pages. Those of components come before their copies in
     /// instances, which follow them.
-    fn texts(&self) -> impl Iterator<Item = (NodeId, &TextContent)> {
+    fn text_layers(&self) -> Vec<NodeId> {
         let top = self.document.pages().iter().flat_map(|page| &page.children);
         let all = top.flat_map(|id| self.document.with_descendants(*id));
-        let mut all: Vec<_> = all.collect();
+        let has_text = |id: &NodeId| {
+            let node = self.document.node(*id);
+            node.is_some_and(|node| !node.kind.texts().is_empty())
+        };
+        let mut all: Vec<_> = all.filter(has_text).collect();
         all.sort_by_key(|id| self.document.is_inside_instance(*id));
-        all.into_iter().filter_map(|id| Some((id, self.text(id)?)))
+        all
     }
 
     /// Call this when more fonts were loaded. The document stays as it is.
@@ -109,6 +123,7 @@ impl Editor {
                 ops.push(op);
             }
         }
+        self.release_connectors(&mut document, &mut ops)?;
         self.fit_bound_texts(&mut document, &mut ops)?;
         remove_empty(&mut document, parents, &mut ops)?;
         Ok((document, ops))
@@ -140,6 +155,17 @@ fn fixed(old: &Node, node: &Node) -> Option<Prop> {
 /// What must change so that the layer fits its text again. `old` is the layer before
 /// someone gave it another size.
 fn fit(fonts: &Fonts, old: Option<&Node>, node: &Node) -> Vec<Prop> {
+    if let NodeKind::Board(layer) = &node.kind {
+        let size = board_size(fonts, node.size, layer);
+        let place = node.transform.to_affine(node.size);
+        return match size == node.size {
+            true => vec![],
+            false => vec![
+                Prop::Size(size),
+                Prop::Transform(node.transform.with_affine(place, size)),
+            ],
+        };
+    }
     let NodeKind::Text(content) = &node.kind else {
         return vec![];
     };

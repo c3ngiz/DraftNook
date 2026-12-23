@@ -13,6 +13,7 @@ pub const MAIN: &[(&str, Sections)] = &[
         &[
             &[
                 Command::NewFile,
+                Command::NewBoard,
                 Command::OpenFile,
                 Command::ShowLibrary,
                 Command::NewWindow,
@@ -73,7 +74,7 @@ pub const MAIN: &[(&str, Sections)] = &[
     ),
     (
         "Object",
-        &[GROUPING, &SHAPES, PATHS, COMPONENT, ORDER, STATE],
+        &[GROUPING, &SHAPES, PATHS, COMPONENT, ORDER, STATE, TABLE],
     ),
     (
         "Arrange",
@@ -117,6 +118,18 @@ pub const MAIN: &[(&str, Sections)] = &[
                 Command::ArrowTool,
                 Command::PolygonTool,
                 Command::StarTool,
+            ],
+            &[
+                Command::StickyTool,
+                Command::RoundedTool,
+                Command::DiamondTool,
+                Command::ConnectorTool,
+                Command::MarkerTool,
+                Command::HighlighterTool,
+                Command::EraserTool,
+                Command::StampTool,
+                Command::TableTool,
+                Command::CodeTool,
             ],
             &[Command::PickColor],
         ],
@@ -165,6 +178,17 @@ const STATE: &[Command] = &[
     Command::ToggleLocked,
 ];
 
+pub const TABLE: &[Command] = &[
+    Command::AddRow,
+    Command::MoveRowUp,
+    Command::MoveRowDown,
+    Command::RemoveRow,
+    Command::AddColumn,
+    Command::MoveColumnLeft,
+    Command::MoveColumnRight,
+    Command::RemoveColumn,
+];
+
 /// For selected layers, on the canvas and in the list.
 pub const LAYERS: Sections = &[
     &[
@@ -209,11 +233,16 @@ pub fn item(editor: &Editor, command: Command) -> MenuItem<'static, Command> {
 }
 
 pub fn sections(editor: &Editor, sections: Sections) -> Vec<Vec<MenuItem<'static, Command>>> {
+    let kind = editor.document().kind();
     let items = |commands: &&[Command]| {
-        let items = commands.iter().map(|command| item(editor, *command));
+        let commands = commands.iter().filter(|command| command.works_on(kind));
+        let items = commands.map(|command| item(editor, *command));
         items.collect()
     };
-    sections.iter().map(items).collect()
+    let sections = sections.iter().map(items);
+    sections
+        .filter(|items: &Vec<_>| !items.is_empty())
+        .collect()
 }
 
 #[cfg(test)]

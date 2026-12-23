@@ -94,19 +94,44 @@ fn used_colors(ui: &mut Ui, theme: &Theme, used: &[Rgba]) -> Option<ColorEdit> {
         return None;
     }
     ui.label(RichText::new("On this page").color(theme.text_muted));
-    let mut chosen = None;
     ui.set_max_width(WIDTH);
+    let used = used.iter().take(MAX_USED);
+    let named: Vec<_> = used.map(|color| (to_hex(*color), *color)).collect();
+    let color = color_swatches(ui, theme, &named, None)?;
+    Some(ColorEdit { color, done: true })
+}
+
+/// Small fields with colors to choose from, in as many rows as needed. `selected` gets a
+/// thicker border.
+pub fn color_swatches(
+    ui: &mut Ui,
+    theme: &Theme,
+    colors: &[(impl AsRef<str>, Rgba)],
+    selected: Option<Rgba>,
+) -> Option<Rgba> {
+    let mut chosen = None;
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = Vec2::splat(space::XS);
-        for color in used.iter().take(MAX_USED) {
+        for (name, color) in colors {
+            let name = name.as_ref();
+            let is_selected = selected.is_some_and(|other| to_hex(other) == to_hex(*color));
             let (rect, response) = ui.allocate_exact_size(Vec2::splat(USED_SIZE), Sense::click());
-            let name = to_hex(*color);
-            response.widget_info(|| WidgetInfo::labeled(Role::Button, true, &name));
-            let (offset, color) = (0.0, *color);
-            swatch(ui, theme, rect, &[ColorStop { offset, color }]);
+            response.widget_info(|| {
+                WidgetInfo::selected(Role::Button, ui.is_enabled(), is_selected, name)
+            });
+            let stop = ColorStop {
+                offset: 0.0,
+                color: *color,
+            };
+            swatch(ui, theme, rect, &[stop]);
+            if is_selected {
+                let line = Stroke::new(2.0, theme.accent);
+                ui.painter()
+                    .rect_stroke(rect, 0.0, line, StrokeKind::Outside);
+            }
             paint::ring(ui, theme, rect, response.has_focus());
             if response.on_hover_text(name).clicked() {
-                chosen = Some(ColorEdit { color, done: true });
+                chosen = Some(*color);
             }
         }
     });

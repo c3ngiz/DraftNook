@@ -233,6 +233,7 @@ fn is_picture(document: &Document, node: &Node) -> bool {
         kind @ NodeKind::Ellipse { .. } => has_image || *kind != NodeKind::FULL_ELLIPSE,
         NodeKind::Rectangle => has_image,
         NodeKind::Text(_) => false,
+        NodeKind::Board(_) => true,
         NodeKind::Frame { .. } | NodeKind::Group | NodeKind::Section | NodeKind::Instance(_) => {
             let children = node.children.iter().filter_map(|id| document.node(*id));
             let mut children = children.filter(|child| child.visible).peekable();

@@ -16,12 +16,19 @@ use draftnook_text::{Fonts, TextLayout};
 use draftnook_vector::{closed, combine};
 
 mod between;
+mod board;
+mod code;
+mod connector;
 mod grid;
 mod layout;
 mod stroke;
+mod table;
 mod text;
 
+use board::Part;
+
 pub use between::between;
+pub use board::board_size;
 pub use grid::{GridPlaces, grid_places};
 pub use layout::laid_out;
 pub use stroke::{Corners, ShapeKind, StrokePart, StrokeShape};
@@ -51,6 +58,9 @@ pub struct Scene {
 #[derive(Debug, Clone, PartialEq)]
 pub struct SceneItem {
     pub node: NodeId,
+    /// Set for a text inside of a board layer: its place in `NodeKind::texts`. The layer
+    /// itself is the item before.
+    pub part: Option<usize>,
     pub name: String,
     /// Converts a point of the layer, where (0, 0) is its top left corner, into a point
     /// of the page.
@@ -171,7 +181,7 @@ impl SceneItem {
     /// `reach` is how far beside a line the pointer still finds it.
     fn contains(&self, page: Point, reach: f64) -> bool {
         let point = self.transform.inverse() * page;
-        let is_line = self.size.height == 0.0;
+        let is_line = self.kind == ShapeKind::Open && self.fills.is_empty();
         if !is_line && self.is_inside(point) {
             return true;
         }
@@ -430,9 +440,14 @@ impl Builder<'_> {
             let transform = parent * node.transform.to_affine(node.size);
             let index = scene.items.len();
             let is_combined = combined.is_some();
-            let path = match combined {
-                Some(path) => transform.inverse() * inside * path,
-                None => path(&node),
+            let mut parts = vec![];
+            let path = if let Some(path) = combined {
+                transform.inverse() * inside * path
+            } else if let Some(look) = board::look(document, *id, &node, fonts) {
+                parts = look.parts;
+                look.path
+            } else {
+                path(&node)
             };
             let kind = ShapeKind::of(&node, &path);
             let reach = SceneItem::stroke_reach(kind, &node.strokes);
@@ -460,6 +475,7 @@ impl Builder<'_> {
             }
             scene.items.push(SceneItem {
                 node: *id,
+                part: None,
                 name: node.name.clone(),
                 transform,
                 size: node.size,
@@ -487,6 +503,10 @@ impl Builder<'_> {
                 end: 0,
                 extent,
             });
+            for part in parts {
+                let item = self.part(&scene.items[index], part, scene.items.len());
+                scene.items.push(item);
+            }
             self.add(scene, &node.children, inside);
 
             // Only now it is known how many items lie inside, and how far they reach.
@@ -510,6 +530,37 @@ impl Builder<'_> {
 }
 
 impl Builder<'_> {
+    /// The item for a text inside of a layer, which is `whole`.
+    fn part(&self, whole: &SceneItem, part: Part, index: usize) -> SceneItem {
+        let transform = whole.transform * Affine::translate(part.area.origin().to_vec2());
+        let size = part.area.size();
+        let mut text = self.fonts.layout(&part.content, size);
+        if let Some(shown) = &part.only {
+            let is_shown = |index| shown.iter().any(|range| range.contains(&index));
+            text = Arc::new(text.only(is_shown));
+        }
+        SceneItem {
+            part: Some(part.index),
+            transform,
+            size,
+            path: size.to_rect().to_path(TOLERANCE),
+            kind: ShapeKind::Other,
+            fill_rule: FillRule::NonZero,
+            extent: transform.transform_rect_bbox(size.to_rect().union(text.bounds)),
+            text: Some(text),
+            fills: part.fills,
+            strokes: vec![],
+            effects: vec![],
+            opacity: 1.0,
+            blend: None,
+            mask: None,
+            // A click selects the whole layer.
+            locked: true,
+            end: index + 1,
+            ..whole.clone()
+        }
+    }
+
     /// The shape of a boolean group, in its own coordinates. `None` for other layers, and if
     /// the calculation fails.
     fn combined(&self, node: &Node) -> Option<BezPath> {
@@ -573,7 +624,8 @@ fn path(node: &Node) -> BezPath {
         NodeKind::Path(outline) => outline.stretched(node.size),
         // Its component is missing. This way, it can still be found and removed.
         NodeKind::Instance(_) => Rect::from_origin_size(Point::ZERO, node.size).to_path(0.1),
-        NodeKind::Text(_) => rect.to_path(TOLERANCE),
+        // See `board::look`.
+        NodeKind::Text(_) | NodeKind::Board(_) => rect.to_path(TOLERANCE),
         NodeKind::Frame { .. } | NodeKind::Section | NodeKind::Rectangle
             if node.corner_radii == [0.0; 4] =>
         {
