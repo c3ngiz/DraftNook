@@ -34,6 +34,7 @@ pub(crate) use pen::{Pen, fitted};
 
 use crate::Editor;
 use crate::arrange::{Order, in_page_order};
+use crate::board::{board_click_size, new_sticky};
 use crate::clipboard::{Copied, copied_ids};
 use crate::group::{place, stretch};
 use crate::pick::{PickMode, pick};
@@ -76,6 +77,7 @@ pub enum Tool {
     /// Fills the areas between the lines of a path.
     Bucket,
     Text,
+    Sticky,
 }
 
 impl Tool {
@@ -325,9 +327,9 @@ impl Editor {
             self.edit_path(id);
         }
         if let Some(id) = hit
-            && self.text(id).is_some()
+            && let Some(part) = self.part_at(id, screen)
         {
-            self.type_into(id, false);
+            self.type_into_part(id, part, false);
             self.click_text(screen, false);
             self.stop_text_drag();
         }
@@ -484,7 +486,7 @@ impl Editor {
             Action::Draw { id, tool } => {
                 self.selection = vec![id];
                 self.tool = Tool::Move;
-                if tool == Tool::Text {
+                if matches!(tool, Tool::Text | Tool::Sticky) {
                     self.type_into(id, true);
                 }
             }
@@ -954,6 +956,8 @@ impl Editor {
         } else if tool == Tool::Text {
             // The first line is centered on the pointer.
             Rect::from_origin_size(start - Vec2::new(0.0, 10.0), Size::ZERO)
+        } else if let Some(size) = board_click_size(tool) {
+            Rect::from_center_size(start, size)
         } else {
             Rect::from_origin_size(start, CLICK_SIZE)
         };
@@ -1075,6 +1079,7 @@ fn new_layer(tool: Tool, parent: Parent, rect: Rect) -> Node {
             };
             new_text(parent, rect, content)
         }
+        Tool::Sticky => new_sticky(parent, rect),
         Tool::Line => new_line(parent, "Line", LineEnd::Plain),
         Tool::Arrow => new_line(parent, "Arrow", LineEnd::Arrow),
     }

@@ -119,6 +119,7 @@ pub const MAIN: &[(&str, Sections)] = &[
                 Command::PolygonTool,
                 Command::StarTool,
             ],
+            &[Command::StickyTool],
             &[Command::PickColor],
         ],
     ),

@@ -564,7 +564,7 @@ impl EditorApp {
         let is_empty = self.editor.scene().items.is_empty();
         if is_empty && self.editor.tool == Tool::Move && !self.editor.is_dev_mode() {
             let hint = match self.is_board() {
-                true => "Press R to draw a shape, or T to write",
+                true => "Press S and click to add a sticky note",
                 false => "Press F to draw a frame",
             };
             self.pill(ui, area.center(), hint);

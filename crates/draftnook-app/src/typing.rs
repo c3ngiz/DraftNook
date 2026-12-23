@@ -109,7 +109,7 @@ fn press(editor: &mut Editor, key: Key, modifiers: Modifiers) {
         Key::Delete if word => return editor.delete_text(Motion::WordRight),
         Key::Delete => return editor.delete_text(Motion::Right),
         Key::Enter => return editor.insert_text("\n"),
-        Key::Tab => return editor.insert_text("\t"),
+        Key::Tab => return editor.press_tab(modifiers.shift),
         Key::A if modifiers.ctrl => return editor.select_all_text(),
         _ => return,
     };

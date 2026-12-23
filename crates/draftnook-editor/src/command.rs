@@ -108,6 +108,7 @@ pub enum Command {
     ArrowTool,
     TextTool,
     PolygonTool,
+    StickyTool,
     StarTool,
 }
 
@@ -299,6 +300,7 @@ pub const COMMANDS: &[CommandInfo] = &[
     info(Command::ArrowTool, "Arrow", &["Shift+L"]),
     info(Command::TextTool, "Text", &["T"]),
     info(Command::PolygonTool, "Polygon", &[]),
+    info(Command::StickyTool, "Sticky note", &["S"]),
     info(Command::StarTool, "Star", &[]),
 ];
 
@@ -424,11 +426,12 @@ impl Editor {
             | Command::ArrowTool
             | Command::TextTool
             | Command::PolygonTool
+            | Command::StickyTool
             | Command::StarTool => true,
             Command::SelectChildren if self.pen.is_some() => true,
             Command::SelectChildren if self.dev_mode => !self.selected_children().is_empty(),
             Command::SelectChildren => {
-                let is_text = |node: &Node| matches!(node.kind, NodeKind::Text(_));
+                let is_text = |node: &Node| !node.kind.texts().is_empty();
                 self.selected_nodes().any(is_text)
                     || !self.selected_children().is_empty()
                     || matches!(self.selection[..], [id] if self.can_crop(id) || self.can_edit_path(id))
@@ -653,7 +656,7 @@ impl Editor {
                 [id] if self.selected_children().is_empty() && self.can_crop(id) => {
                     self.start_crop(id);
                 }
-                [id] if self.text(id).is_some() => {
+                [id] if self.text_part(id, 0).is_some() => {
                     self.type_into(id, false);
                     self.select_all_text();
                 }
@@ -687,6 +690,7 @@ impl Editor {
             Command::ArrowTool => self.tool = Tool::Arrow,
             Command::TextTool => self.tool = Tool::Text,
             Command::PolygonTool => self.tool = Tool::Polygon,
+            Command::StickyTool => self.tool = Tool::Sticky,
             Command::StarTool => self.tool = Tool::Star,
         }
     }

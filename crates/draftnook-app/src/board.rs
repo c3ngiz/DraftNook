@@ -12,6 +12,7 @@ const DOT_SIZE: f32 = 1.5;
 
 pub const TOOLS: &[(Command, Tool, Icon)] = &[
     (Command::MoveTool, Tool::Move, Icon::MousePointer2),
+    (Command::StickyTool, Tool::Sticky, Icon::StickyNote),
     (Command::RectangleTool, Tool::Rectangle, Icon::Square),
     (Command::EllipseTool, Tool::Ellipse, Icon::Circle),
     (Command::PolygonTool, Tool::Polygon, Icon::Triangle),
