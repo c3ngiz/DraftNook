@@ -11,7 +11,7 @@ use draftnook_scene::{Scene, SceneItem};
 
 use crate::Editor;
 use crate::pick::{PickMode, pick};
-use crate::resize::{Handle, line_between, resize};
+use crate::resize::{Handle, line_between, resize, scaled};
 
 /// A shorter movement still counts as a click, in screen pixels.
 const DRAG_DISTANCE: f64 = 3.0;
@@ -76,9 +76,28 @@ pub(crate) struct Gesture {
 
 #[derive(Debug, Clone)]
 enum Action {
-    Draw { tool: Tool, id: NodeId },
-    Move,
-    Resize { id: NodeId, handle: Handle },
+    Draw {
+        tool: Tool,
+        id: NodeId,
+    },
+    Move {
+        /// What a click selects, so if the pointer does not move.
+        click: Option<Vec<NodeId>>,
+    },
+    Resize {
+        handle: Handle,
+    },
+}
+
+/// The box with the handles. It is turned if a single rotated layer is selected.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SelectionBox {
+    /// Leads from the box, whose top left corner is (0, 0), to the page.
+    pub transform: Affine,
+    pub size: Size,
+    /// A line has only its two ends.
+    pub is_line: bool,
+    pub is_locked: bool,
 }
 
 impl Editor {
@@ -92,19 +111,22 @@ impl Editor {
         }
         let handle = self.handle_at(now);
         let action = match self.tool {
-            Tool::Move if let Some((id, handle)) = handle => Action::Resize { id, handle },
+            Tool::Move if let Some(handle) = handle => Action::Resize { handle },
             Tool::Move => {
                 let mode = if modifiers.ctrl {
                     PickMode::Deepest
                 } else {
                     PickMode::Click
                 };
-                let hit = self.pick(now, mode);
-                self.selection = Vec::from_iter(hit);
-                if hit.is_none() {
+                let Some(hit) = self.pick(now, mode) else {
+                    if !modifiers.shift {
+                        self.selection.clear();
+                    }
                     return;
+                };
+                Action::Move {
+                    click: self.press(hit, modifiers.shift),
                 }
-                Action::Move
             }
             tool => Action::Draw {
                 tool,
@@ -112,6 +134,28 @@ impl Editor {
             },
         };
         self.start(action, now, modifiers);
+    }
+
+    /// Selects what is under the pointer, so that it can be moved at once. Returns the
+    /// selection for the case that this is only a click.
+    fn press(&mut self, hit: NodeId, shift: bool) -> Option<Vec<NodeId>> {
+        let is_selected = self.selection.contains(&hit);
+        match (shift, is_selected) {
+            (true, true) => {
+                let others = self.selection.iter().copied();
+                Some(others.filter(|id| *id != hit).collect())
+            }
+            (true, false) => {
+                self.toggle(hit);
+                None
+            }
+            // All selected layers may be moved, but a click means only this one.
+            (false, true) => Some(vec![hit]),
+            (false, false) => {
+                self.selection = vec![hit];
+                None
+            }
+        }
     }
 
     /// Selects one level deeper. The two clicks before have already selected something.
@@ -149,8 +193,9 @@ impl Editor {
 
     /// Selects this layer and starts to move it, no matter what lies in front of it.
     pub fn pick_up(&mut self, node: NodeId, now: Point, modifiers: Modifiers) {
-        self.select(node);
-        self.start(Action::Move, now, modifiers);
+        self.finish_typing();
+        let click = self.press(node, modifiers.shift);
+        self.start(Action::Move { click }, now, modifiers);
     }
 
     fn start(&mut self, action: Action, now: Point, modifiers: Modifiers) {
@@ -198,7 +243,8 @@ impl Editor {
                     self.type_into(id, true);
                 }
             }
-            Action::Move | Action::Resize { .. } => {}
+            Action::Move { click: Some(click) } if !gesture.moved => self.selection = click,
+            Action::Move { .. } | Action::Resize { .. } => {}
         }
     }
 
@@ -234,7 +280,7 @@ impl Editor {
         match gesture.action {
             Action::Draw { tool, id } => self.draw(gesture, tool, id),
             _ if !gesture.moved => vec![],
-            Action::Move => {
+            Action::Move { .. } => {
                 let start = self.view.to_page(gesture.start);
                 let distance = (self.view.to_page(gesture.now) - start).round();
                 let distance = if !gesture.modifiers.shift {
@@ -246,49 +292,74 @@ impl Editor {
                 };
                 self.drag_selection(gesture, distance)
             }
-            Action::Resize { id, handle } => self.resize(gesture, id, handle).unwrap_or_default(),
+            Action::Resize { handle } => self.resize(gesture, handle).unwrap_or_default(),
         }
     }
 
-    fn handle_at(&self, screen: Point) -> Option<(NodeId, Handle)> {
-        // Several selected layers get handles together with multi-selection.
-        let [id] = self.selection[..] else {
-            return None;
-        };
+    /// The box around everything selected.
+    pub fn selection_box(&self) -> Option<SelectionBox> {
+        self.box_in(self.scene())
+    }
+
+    fn box_in(&self, scene: &Scene) -> Option<SelectionBox> {
+        let items = self.selection.iter().filter_map(|id| scene.item(*id));
+        let items: Vec<_> = items.collect();
+        if let [item] = items[..] {
+            return Some(SelectionBox {
+                transform: item.transform,
+                size: item.size,
+                is_line: self.is_line(item.node),
+                is_locked: item.locked,
+            });
+        }
+        let bounds = items.iter().map(|item| item.bounds());
+        let bounds = bounds.reduce(|all, item| all.union(item))?;
+        Some(SelectionBox {
+            transform: Affine::translate(bounds.origin().to_vec2()),
+            size: bounds.size(),
+            is_line: false,
+            is_locked: items.iter().any(|item| item.locked),
+        })
+    }
+
+    fn handle_at(&self, screen: Point) -> Option<Handle> {
         if self.is_typing() {
             return None;
         }
-        let item = self.scene().item(id).filter(|item| !item.locked)?;
-        let point = item.transform.inverse() * self.view.to_page(screen);
+        let area = self.selection_box().filter(|area| !area.is_locked)?;
+        let point = area.transform.inverse() * self.view.to_page(screen);
         let reach = HANDLE_REACH / self.view.zoom();
-        if self.is_line(id) {
-            let ends = [(-1, 0.0), (1, item.size.width)];
+        if area.is_line {
+            let ends = [(-1, 0.0), (1, area.size.width)];
             let end = ends
                 .iter()
                 .find(|(_, x)| point.distance(Point::new(*x, 0.0)) <= reach)?;
-            return Some((id, Handle { x: end.0, y: 0 }));
+            return Some(Handle { x: end.0, y: 0 });
         }
-        Some((id, Handle::at(point, item.size, reach)?))
+        Handle::at(point, area.size, reach)
     }
 
-    pub fn is_line(&self, id: NodeId) -> bool {
+    fn is_line(&self, id: NodeId) -> bool {
         let node = self.document.node(id);
         node.is_some_and(|node| matches!(node.kind, NodeKind::Line { .. }))
     }
 
     /// The direction on the screen in which the pointer could resize the selection here.
     pub fn resize_direction(&self, screen: Point) -> Option<Vec2> {
-        let (id, handle) = match &self.gesture {
+        let handle = match &self.gesture {
             None if self.tool == Tool::Move => self.handle_at(screen)?,
-            Some(gesture) if let Action::Resize { id, handle } = gesture.action => (id, handle),
+            Some(gesture) if let Action::Resize { handle } = gesture.action => handle,
             _ => return None,
         };
-        let transform = self.scene().item(id)?.transform;
+        let transform = self.selection_box()?.transform;
         let direction = Point::new(handle.x.into(), handle.y.into());
         Some(transform * direction - transform * Point::ZERO)
     }
 
-    fn resize(&self, gesture: &Gesture, id: NodeId, handle: Handle) -> Option<Vec<Op>> {
+    fn resize(&self, gesture: &Gesture, handle: Handle) -> Option<Vec<Op>> {
+        let [id] = self.selection[..] else {
+            return self.resize_all(gesture, handle);
+        };
         let node = self.document.node(id)?;
         let item = gesture.before.item(id)?;
         let start = self.view.to_page(gesture.start);
@@ -316,10 +387,38 @@ impl Editor {
         } else {
             let to_layer = item.transform.inverse();
             let distance = to_layer * distance.to_point() - to_layer * Point::ZERO;
-            resize(node, handle, distance, gesture.modifiers)
+            let place = (node.transform, node.size);
+            resize(place, handle, distance, gesture.modifiers)
         };
         let set = |prop| Op::Set { node: id, prop };
         Some(vec![set(Prop::Transform(transform)), set(Prop::Size(size))])
+    }
+
+    /// Stretches several layers together with the box around them.
+    fn resize_all(&self, gesture: &Gesture, handle: Handle) -> Option<Vec<Op>> {
+        let area = self.box_in(&gesture.before)?;
+        let start = self.view.to_page(gesture.start);
+        let distance = (self.view.to_page(gesture.now) - start).round();
+        let origin = area.transform.translation();
+        let old = Transform::at(origin.to_point());
+        let (new, size) = resize((old, area.size), handle, distance, gesture.modifiers);
+        // A box around lines can have no width or height. Then nothing stretches there.
+        let factor = |new: f64, old: f64| if old > 0.0 { new / old } else { 1.0 };
+        let factors = (
+            factor(size.width, area.size.width),
+            factor(size.height, area.size.height),
+        );
+        let scale = new.to_affine(size)
+            * Affine::scale_non_uniform(factors.0, factors.1)
+            * Affine::translate(-origin);
+        let ops = self.top_selection().into_iter().filter_map(|id| {
+            let node = self.document.node(id)?;
+            let parent = parent_transform(&gesture.before, id, node)?;
+            let (transform, size) = scaled(node, parent, scale);
+            let set = |prop| Op::Set { node: id, prop };
+            Some([set(Prop::Transform(transform)), set(Prop::Size(size))])
+        });
+        Some(ops.flatten().collect())
     }
 
     /// Moves the selection, and puts it into the frame under the pointer.
@@ -345,7 +444,7 @@ impl Editor {
     /// The frame that would receive the layers if the current drag ended now.
     pub fn drop_target(&self) -> Option<&SceneItem> {
         let gesture = self.gesture.as_ref()?;
-        if !gesture.moved || !matches!(gesture.action, Action::Move) {
+        if !gesture.moved || !matches!(gesture.action, Action::Move { .. }) {
             return None;
         }
         match self.new_container(gesture)? {

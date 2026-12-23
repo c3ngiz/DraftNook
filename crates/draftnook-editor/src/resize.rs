@@ -1,5 +1,5 @@
-use draftnook_doc::kurbo::{Point, Rect, Size, Vec2};
-use draftnook_doc::{Node, Transform};
+use draftnook_doc::kurbo::{Affine, Point, Rect, Size, Vec2};
+use draftnook_doc::{Node, NodeKind, Transform};
 
 use crate::Modifiers;
 
@@ -56,12 +56,13 @@ pub(crate) fn line_between(start: Point, end: Point, modifiers: Modifiers) -> (T
 /// in place, or with Alt the center. Shift keeps the proportions. Dragging past the
 /// opposite side flips the layer, so its size never becomes negative.
 pub(crate) fn resize(
-    start: &Node,
+    start: (Transform, Size),
     handle: Handle,
     distance: Vec2,
     modifiers: Modifiers,
 ) -> (Transform, Size) {
-    let Size { width, height } = start.size;
+    let (start, old_size) = start;
+    let Size { width, height } = old_size;
     // From the center, both sides move, so the size changes twice as fast.
     let speed = if modifiers.alt { 2.0 } else { 1.0 };
     let mut new_width = width + f64::from(handle.x) * distance.x * speed;
@@ -81,14 +82,44 @@ pub(crate) fn resize(
     let rect = Rect::new(x0, y0, x1, y1).abs();
     let size = rect.size();
     // Rotation turns around the center, so the new center decides about the position.
-    let center = start.transform.to_affine(start.size) * rect.center();
+    let center = start.to_affine(old_size) * rect.center();
     let transform = Transform {
         position: center - size.to_vec2() / 2.0,
-        flip_x: start.transform.flip_x ^ (x1 < x0),
-        flip_y: start.transform.flip_y ^ (y1 < y0),
-        ..start.transform
+        flip_x: start.flip_x ^ (x1 < x0),
+        flip_y: start.flip_y ^ (y1 < y0),
+        ..start
     };
     (transform, size)
+}
+
+/// The place of a layer after `scale`, which stretches and moves the page. `parent` leads
+/// from the parent to the page. A rotated layer stays a rectangle, so it only follows
+/// roughly.
+pub(crate) fn scaled(node: &Node, parent: Affine, scale: Affine) -> (Transform, Size) {
+    let old = node.transform.to_affine(node.size);
+    let place = parent.inverse() * scale * parent * old;
+    if matches!(node.kind, NodeKind::Line { .. }) {
+        let end = Point::new(node.size.width, 0.0);
+        return line_between(place * Point::ZERO, place * end, Modifiers::NONE);
+    }
+    // The first two pairs of numbers tell where the sides of a layer point to.
+    let [a, b, c, d, ..] = place.as_coeffs();
+    let (right, down) = (Vec2::new(a, b), Vec2::new(c, d));
+    let size = Size::new(
+        node.size.width * right.hypot(),
+        node.size.height * down.hypot(),
+    );
+    let direction = match right.hypot() {
+        0.0 => Vec2::from_angle(node.transform.rotation.to_radians()),
+        length => right / length,
+    };
+    let turn = if place.determinant() < 0.0 { -1.0 } else { 1.0 };
+    let center = place * node.size.to_rect().center();
+    let [x, y] = [direction.x, direction.y];
+    let straight = Affine::new([x, y, -y * turn, x * turn, 0.0, 0.0]);
+    let corner = center - (straight * size.to_rect().center()).to_vec2();
+    let affine = Affine::translate(corner.to_vec2()) * straight;
+    (node.transform.with_affine(affine, size), size)
 }
 
 /// Where a side from 0 to `old` starts and ends when it gets a new length.
@@ -113,6 +144,10 @@ mod tests {
         Node::rectangle(page, "Rectangle", rect, Color::hex(0))
     }
 
+    fn place(node: &Node) -> (Transform, Size) {
+        (node.transform, node.size)
+    }
+
     fn handle(x: i8, y: i8) -> Handle {
         Handle { x, y }
     }
@@ -130,7 +165,7 @@ mod tests {
             (-1, 1, Rect::new(15.0, 20.0, 110.0, 67.0)),
             (-1, 0, Rect::new(15.0, 20.0, 110.0, 60.0)),
         ] {
-            let (transform, size) = resize(&layer(), handle(x, y), distance, NONE);
+            let (transform, size) = resize(place(&layer()), handle(x, y), distance, NONE);
             let rect = Rect::from_origin_size(transform.position, size);
             assert_eq!(rect, expected, "handle {x}, {y}");
         }
@@ -138,7 +173,7 @@ mod tests {
 
     #[test]
     fn dragging_past_the_opposite_side_flips() {
-        let (transform, size) = resize(&layer(), handle(1, 0), Vec2::new(-130.0, 0.0), NONE);
+        let (transform, size) = resize(place(&layer()), handle(1, 0), Vec2::new(-130.0, 0.0), NONE);
         assert_eq!(size, Size::new(30.0, 40.0));
         assert_eq!(transform.position, Point::new(-20.0, 20.0));
         assert!(transform.flip_x && !transform.flip_y);
@@ -150,7 +185,7 @@ mod tests {
         start.transform.rotation = 30.0;
         start.transform.flip_x = true;
         let before = start.transform.to_affine(start.size) * Point::ZERO;
-        let (transform, size) = resize(&start, handle(1, 1), Vec2::new(40.0, 25.0), NONE);
+        let (transform, size) = resize(place(&start), handle(1, 1), Vec2::new(40.0, 25.0), NONE);
         assert_eq!(size, Size::new(140.0, 65.0));
         let after = transform.to_affine(size) * Point::ZERO;
         assert!(before.distance(after) < 1e-9, "{before:?} {after:?}");
@@ -178,7 +213,7 @@ mod tests {
             (both, 1, 0, Rect::new(-10.0, 12.0, 130.0, 68.0)),
         ] {
             let distance = Vec2::new(20.0, 2.0);
-            let (transform, size) = resize(&layer(), handle(x, y), distance, modifiers);
+            let (transform, size) = resize(place(&layer()), handle(x, y), distance, modifiers);
             let rect = Rect::from_origin_size(transform.position, size);
             let difference = (rect.x0 - expected.x0).abs()
                 + (rect.y0 - expected.y0).abs()
