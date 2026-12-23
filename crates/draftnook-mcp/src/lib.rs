@@ -13,5 +13,5 @@ mod system;
 mod tools;
 mod write;
 
-pub use queue::Design;
+pub use queue::{Change, Design};
 pub use server::{Server, new_token};

@@ -409,6 +409,7 @@ impl EditorApp {
             if icon_button(ui, &self.theme, Icon::Variable, name, None, is_open).clicked() {
                 self.run(ui.ctx(), Command::Variables);
             }
+            self.agents.sign(ui, &self.theme);
         });
     }
 
@@ -488,6 +489,7 @@ impl EditorApp {
         self.canvas.show(ui, &scene, self.editor.view.to_affine());
         frame_names::show(ui, &names);
         overlay::show(ui, &self.theme, &self.editor, pointer);
+        overlay::highlight(ui, &self.theme, &self.editor, self.agents.changed(ui.ctx()));
         let is_on_name = |at| frame_names::at(&names, at).is_some();
         let is_busy = self.editor.is_dragging();
         if let Some(at) = response.interact_pointer_pos().or(response.hover_pos())
@@ -903,10 +905,7 @@ impl eframe::App for EditorApp {
             return;
         }
         let name = self.file.name();
-        let design = Design {
-            editor: &mut self.editor,
-            name: &name,
-        };
+        let design = Design::new(&mut self.editor, &name);
         self.agents.answer((!self.in_library).then_some(design));
     }
 
