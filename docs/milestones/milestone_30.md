@@ -16,11 +16,13 @@ All 8 planned commits exist. The names of three differ: `docs: measure the speed
 - The installer builds the Visual C++ runtime into the program. Without it, DraftNook would not start on a new computer.
 - `about.toml` contains the allowed licenses. There is no second list for `cargo deny`.
 
-**Checked:** in the app: replacing one text, the contrast check, the shortcut list. All controls of the editor, the library, a board and a deck have a name, and the start view of each was walked through with Tab. The four speed budgets, see [Measured speed](#measured-speed). A design with spaces and umlauts in its path opens. The build script runs with a stand-in for the compiler of the installer. `cargo audit` and `cargo deny` found no known weakness.
+**Checked:** in the app: replacing one text, the contrast check, the shortcut list. All controls of the editor, the library, a board and a deck have a name, and the start view of each was walked through with Tab. The four speed budgets, see [Measured speed](#measured-speed). A design with spaces and umlauts in its path opens. `cargo audit` and `cargo deny` found no known weakness.
+
+**The installer, checked on 2026-12-24** with Inno Setup 6.7.3 on the development computer: it installs without an administrator, opening a `.dnk` file by its type starts the installed program, a second installation replaces the first, and uninstalling removes the program, its shortcut and the file type. Settings and designs were the same before and after.
 
 **Not checked**
 
-- **The installer.** Inno Setup is not on this computer, so `draftnook.iss` was never compiled. Installing, the double click on a design and uninstalling are therefore open too.
+- The installer on a computer without Rust or the Visual C++ runtime, its windows (the test ran without them), and the warning of Windows for a downloaded file.
 - The Windows Narrator itself. Only the names that it receives were read.
 - "Replace all" with the mouse. A test covers it.
 - The workflow for GitHub.
@@ -33,7 +35,7 @@ All 8 planned commits exist. The names of three differ: `docs: measure the speed
 - The contrast check found seven small white texts on the violet card of Marlow with 4.2:1. The example keeps them.
 - For a few packages without a license file, `THIRD_PARTY.md` contains the general text without a name.
 
-**Next step for you:** build and try the installer as in the [README](../../README.md#make-an-installer), then decide on the list in [publishing.md](../publishing.md).
+**Next step for you:** decide on the list in [publishing.md](../publishing.md).
 
 ## Goal
 
