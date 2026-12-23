@@ -1,6 +1,6 @@
 //! Working with the slides of a deck.
 
-use draftnook_doc::{DocumentKind, NodeId, Op, Parent, Subtree, TextContent};
+use draftnook_doc::{DocumentKind, NodeId, Op, Parent, Prop, Subtree, TextContent};
 
 use crate::Editor;
 
@@ -52,6 +52,18 @@ impl Editor {
             index: index + 1,
         }]);
         self.show_slide(id);
+    }
+
+    /// Everything until `finish_notes` becomes one undo step.
+    pub fn write_notes(&mut self, slide: NodeId, notes: String) {
+        let joins = self.writing == Some((slide, self.position()));
+        let prop = Prop::Notes(notes);
+        self.change(vec![Op::Set { node: slide, prop }], joins);
+        self.writing = Some((slide, self.position()));
+    }
+
+    pub fn finish_notes(&mut self) {
+        self.writing = None;
     }
 
     /// `to` is its new place in the list of slides.
@@ -117,5 +129,24 @@ mod tests {
         deck.refresh();
         deck.select(layer);
         assert_eq!(deck.current_slide(), Some(first));
+    }
+
+    #[test]
+    fn notes_are_one_undo_step_per_session() {
+        let mut deck = Editor::new(Document::of_kind(DocumentKind::Deck));
+        let slide = deck.document().slides()[0];
+        let notes = |deck: &Editor| deck.document().node(slide).unwrap().notes.clone();
+        for text in ["S", "Sa", "Say"] {
+            deck.write_notes(slide, text.to_owned());
+        }
+        deck.finish_notes();
+        deck.write_notes(slide, "Say hello".to_owned());
+        deck.run(Command::Undo);
+        assert_eq!(notes(&deck), "Say");
+        deck.write_notes(slide, "Say hi".to_owned());
+        deck.run(Command::Undo);
+        assert_eq!(notes(&deck), "Say");
+        deck.run(Command::Undo);
+        assert_eq!(notes(&deck), "");
     }
 }

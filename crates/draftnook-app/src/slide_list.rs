@@ -4,7 +4,7 @@ use draftnook_doc::NodeId;
 use draftnook_doc::SLIDE_SIZE;
 use draftnook_editor::{Command, Editor};
 use draftnook_ui::tokens::{radius, space};
-use draftnook_ui::{Icon, Theme, context_menu, fonts, icon_button};
+use draftnook_ui::{Icon, Theme, context_menu, fonts, icon_button, text_area};
 use eframe::egui::{Align, Align2, Layout, Rect, ScrollArea, Sense, Stroke, StrokeKind, Ui, vec2};
 
 use crate::menus;
@@ -138,5 +138,24 @@ impl SlideList {
         let old = slides.iter().position(|other| *other == slide);
         let old = old.unwrap_or(0);
         editor.move_slide(slide, gap - usize::from(gap > old));
+    }
+}
+
+/// What to say while the current slide is shown (DCK-2).
+pub fn notes(ui: &mut Ui, theme: &Theme, editor: &mut Editor) {
+    let Some(slide) = editor.current_slide() else {
+        return;
+    };
+    let node = editor.document().node(slide);
+    let mut notes = node.map_or(String::new(), |node| node.notes.clone());
+    // Each slide has its own caret.
+    let response = ui.push_id(slide, |ui| {
+        text_area(ui, theme, "Speaker notes", &mut notes)
+    });
+    if response.inner.changed() {
+        editor.write_notes(slide, notes);
+    }
+    if !response.inner.has_focus() {
+        editor.finish_notes();
     }
 }

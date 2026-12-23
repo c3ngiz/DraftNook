@@ -46,7 +46,7 @@ use crate::saver::{Saver, Timer};
 use crate::settings::Settings;
 use crate::settings_dialog::SettingsDialog;
 use crate::simplify_dialog::SimplifyDialog;
-use crate::slide_list::SlideList;
+use crate::slide_list::{self, SlideList};
 use crate::variables_screen::VariablesScreen;
 use crate::{
     assets, board, grid_handles, handoff, inspector, menus, overlay, rulers, shortcuts, tools,
@@ -61,6 +61,9 @@ const RAIL_WIDTH: f32 = 56.0;
 const PANEL_WIDTH: f32 = 240.0;
 /// At the smallest window size the canvas keeps a usable width between both panels.
 const PANEL_WIDTHS: std::ops::RangeInclusive<f32> = 200.0..=320.0;
+
+const NOTES_HEIGHT: f32 = 96.0;
+const NOTES_HEIGHTS: std::ops::RangeInclusive<f32> = 48.0..=320.0;
 
 /// The shapes share one place in the toolbar, which shows the one that was used last.
 const SHAPES: [(Command, Tool, Icon); 6] = [
@@ -1168,6 +1171,16 @@ impl eframe::App for EditorApp {
                     if let Some(command) = self.file_panel(ui) {
                         self.run(ui.ctx(), command);
                     }
+                });
+        }
+        if self.is(DocumentKind::Deck) && !self.hides_interface {
+            Panel::bottom("notes")
+                .default_size(NOTES_HEIGHT)
+                .size_range(NOTES_HEIGHTS)
+                .resizable(true)
+                .frame(panel)
+                .show(ui, |ui| {
+                    slide_list::notes(ui, &self.theme, &mut self.editor)
                 });
         }
         let page = self.editor.shown().page(self.editor.page());

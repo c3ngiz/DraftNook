@@ -148,8 +148,8 @@ mod tests {
     use super::*;
     use draftnook_doc::kurbo::Rect;
     use draftnook_doc::{
-        Asset, Color, Component, ImageFormat, ImageMode, Instance, Node, NodeKind, Op, Page,
-        PageId, Paint, Parent, sample,
+        Asset, Color, Component, DocumentKind, ImageFormat, ImageMode, Instance, Node, NodeKind,
+        Op, Page, PageId, Paint, Parent, Prop, sample,
     };
     use std::io::Cursor;
 
@@ -166,6 +166,19 @@ mod tests {
         let again = read(Cursor::new(bytes(&original))).unwrap();
         assert_eq!(again, original);
         assert_eq!(original.pages(), sample::cards(60).pages());
+    }
+
+    #[test]
+    fn the_notes_of_a_deck_are_saved() {
+        let mut deck = Document::of_kind(DocumentKind::Deck);
+        deck.add_page("Page 1");
+        deck.tidy_slides().unwrap();
+        let node = deck.slides()[0];
+        let prop = Prop::Notes("Say \"hello\"\nand go on".to_owned());
+        deck.apply(Op::Set { node, prop }).unwrap();
+        let opened = read(Cursor::new(bytes(&deck))).unwrap();
+        assert_eq!(opened.slides(), [node]);
+        assert_eq!(opened.node(node), deck.node(node));
     }
 
     /// Two layers with the same picture, and a picture without a layer.
