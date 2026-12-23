@@ -25,6 +25,7 @@ impl Editor {
             Action::Resize { handle } => self.resize_snap(gesture, *handle),
             Action::Scale { .. }
             | Action::Rotate
+            | Action::RulerLine(_)
             | Action::Crop { .. }
             | Action::Gradient(_)
             | Action::Marquee { .. } => Snap::default(),
@@ -167,7 +168,14 @@ impl Editor {
             .map(SceneItem::bounds)
             .filter(|bounds| bounds.overlaps(visible));
         let others: Vec<_> = others.collect();
-        let edges = frame.map_or_else(Default::default, |frame| self.guide_edges(frame));
+        let mut edges = self.ruler_edges(ignored);
+        if let Some(frame) = frame {
+            let guides = self.guide_edges(frame).into_iter();
+            edges
+                .iter_mut()
+                .zip(guides)
+                .for_each(|(all, new)| all.extend(new));
+        }
         snap(dragged, &others, &edges, SNAP_REACH / self.view.zoom())
     }
 }

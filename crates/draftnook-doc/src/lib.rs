@@ -34,7 +34,7 @@ pub use bind::BindTarget;
 pub use color::{Color, InvalidColor};
 pub use component::{Component, Instance, Override, web_link};
 pub use constraints::Constraint;
-pub use document::{Document, NodeId, Page, PageId};
+pub use document::{Document, NodeId, Page, PageId, RulerLines};
 pub use effect::{Effect, EffectKind, Shadow};
 pub use export::{ExportFormat, ExportScale, ExportSetting, InvalidScale};
 pub use gradient::{Gradient, GradientKind, GradientStop};

@@ -24,6 +24,7 @@ mod overlay;
 mod page_list;
 mod previews;
 mod renderer;
+mod rulers;
 mod saver;
 mod settings;
 mod settings_dialog;

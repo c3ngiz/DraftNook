@@ -38,7 +38,7 @@ use crate::saver::{Saver, Timer};
 use crate::settings::Settings;
 use crate::settings_dialog::SettingsDialog;
 use crate::variables_screen::VariablesScreen;
-use crate::{assets, grid_handles, inspector, menus, overlay, shortcuts, tools, typing};
+use crate::{assets, grid_handles, inspector, menus, overlay, rulers, shortcuts, tools, typing};
 use files::{CurrentFile, Message, Question};
 use inspector::{instance, styles};
 
@@ -434,6 +434,7 @@ impl EditorApp {
             overlay::turning_pointer(ui, &self.theme, at, angle);
         }
         self.canvas_edit = grid_handles::show(ui, &self.theme, &self.editor);
+        rulers::show(ui, &self.theme, &self.editor);
         typing::show(ui, &self.theme, &self.editor);
         self.rename_on_canvas(ui, &names);
 
@@ -674,7 +675,9 @@ impl EditorApp {
             }
             return response;
         };
-        let name = frame_names::at(names, pointer).filter(|_| self.editor.tool.selects());
+        let name = frame_names::at(names, pointer).filter(|_| {
+            self.editor.tool.selects() && !self.editor.is_on_ruler(canvas_point(ui, pointer))
+        });
         let double_click =
             ui.input(|input| input.pointer.button_double_clicked(PointerButton::Primary));
         if double_click

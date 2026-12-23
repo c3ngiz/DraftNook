@@ -46,6 +46,9 @@ impl Node {
         node.guides
             .iter_mut()
             .for_each(|guide| scale_guide(guide, factor));
+        for line in node.ruler_lines.iter_mut().flatten() {
+            *line *= factor;
+        }
         if let Some(layout) = &mut node.layout {
             layout.padding = layout.padding.map(|side| side * factor);
             layout.wrap = layout.wrap.map(|gap| gap * factor);

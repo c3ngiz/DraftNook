@@ -45,6 +45,10 @@ impl Editor {
                     (new.limits != node.limits, Prop::Limits(new.limits)),
                     (new.layout != node.layout, Prop::Layout(new.layout)),
                     (new.guides != node.guides, Prop::Guides(new.guides)),
+                    (
+                        new.ruler_lines != node.ruler_lines,
+                        Prop::RulerLines(new.ruler_lines),
+                    ),
                     (new.fills != node.fills, Prop::Fills(new.fills)),
                     (new.strokes != node.strokes, Prop::Strokes(new.strokes)),
                     (new.effects != node.effects, Prop::Effects(new.effects)),

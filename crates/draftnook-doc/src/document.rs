@@ -50,8 +50,18 @@ pub struct Page {
     /// For everything on the page, unless a frame chooses another one.
     #[serde(default, skip_serializing_if = "Modes::is_empty")]
     pub modes: Modes,
+    #[serde(default, skip_serializing_if = "no_lines")]
+    pub ruler_lines: RulerLines,
     /// The layers directly on the page, from back to front.
     pub children: Vec<NodeId>,
+}
+
+/// Lines that were dragged out of the rulers: the x of vertical ones, and the y of
+/// horizontal ones. They count from the frame or page that owns them.
+pub type RulerLines = [Vec<f64>; 2];
+
+pub(crate) fn no_lines(lines: &RulerLines) -> bool {
+    lines.iter().all(Vec::is_empty)
 }
 
 impl Page {
@@ -61,6 +71,7 @@ impl Page {
             name: name.into(),
             background: Color::hex(0xE4E2DD),
             modes: Modes::new(),
+            ruler_lines: RulerLines::default(),
             children: vec![],
         }
     }

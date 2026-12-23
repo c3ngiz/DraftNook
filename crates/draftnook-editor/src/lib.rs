@@ -25,6 +25,7 @@ mod pick;
 mod placing;
 mod properties;
 mod resize;
+mod rulers;
 mod scale;
 mod snap;
 mod styles;
@@ -47,6 +48,7 @@ pub use gesture::{
 };
 pub use grid::{Axis, SelectedGrid, TrackEdit};
 pub use properties::{PropertyChoice, PropertyEdit};
+pub use rulers::{RULER_SIZE, RulerLine};
 pub use snap::Snap;
 pub use typing::{Motion, TextCursor};
 pub use variants::{VariantChoice, VariantEdit};
