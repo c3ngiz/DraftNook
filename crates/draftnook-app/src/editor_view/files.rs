@@ -125,6 +125,13 @@ impl EditorApp {
         {
             self.missing_fonts = None;
         }
+        let document = self.editor.document();
+        let exported = self
+            .exporter
+            .show(ctx, &self.theme, frame, document, &self.fonts);
+        if let Some(text) = exported {
+            self.message = Some(Message::new(text));
+        }
         if let Some(Message { text, save_as }) = &self.message {
             match message(ctx, &self.theme, text, save_as.then_some("Save as")) {
                 MessageResult::Open => {}
