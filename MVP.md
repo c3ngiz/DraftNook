@@ -170,6 +170,7 @@ my-app.dnk (zip)
 - **Atomic save:** write a temporary file in the same folder, flush it, then replace the original.
 - **Autosave:** 2 seconds after the last change, and when closing. It runs off the interface thread on a copy of the document.
 - **Upgrades:** older versions are upgraded in memory step by step, with a test file kept for every version. A newer version is refused with a clear message.
+- **Library:** a normal folder. `library.json` only knows stars and recent designs, `.trash` holds deleted ones with their origin, and `.<name>.lock` marks an open design while Windows keeps it locked. Settings are in `%APPDATA%\DraftNook\settings.json`.
 - **Recovery:** unsaved work is copied to `%LOCALAPPDATA%\DraftNook\recovery`. A normal exit removes the copy.
 - **Limits:** 200 MB per entry after unpacking, 100 levels of nesting, lengths up to 10 million. Operations have the same limits, so everything that can be drawn can be opened again.
 - **Untrusted input:** `.dnk`, SVG and image files are checked for size and valid references. Zip entries are never unpacked to paths they name. SVGs may not load external files.
@@ -305,7 +306,7 @@ IDs are stable. Milestones and commit messages refer to them.
 |---|---|
 | SEL-1 | Click selects the outermost layer, double-click goes deeper, Ctrl+click selects the deepest. Enter and Shift+Enter move to children and parent |
 | SEL-2 | Shift+click adds or removes. Dragging on empty canvas draws a selection box |
-| SEL-3 | Move by dragging, Shift locks the axis. Arrow keys move 1, Shift+arrow 10 |
+| SEL-3 | Move by dragging, Shift locks the axis. Arrow keys move 1, Shift+arrow 10, both can be changed |
 | SEL-4 | Resize with 8 handles. Shift keeps proportions, Alt resizes from the center |
 | SEL-5 | Smart guides snap to edges, centers, equal gaps and guides. Holding Ctrl turns snapping off |
 | SEL-6 | Hold Alt to measure the distance to another layer |
