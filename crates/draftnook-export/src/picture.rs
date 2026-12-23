@@ -1,6 +1,8 @@
 use draftnook_doc::kurbo::Affine;
-use draftnook_render::{Pixmap, render};
+use draftnook_render::{Pixmap, PremultipliedColorU8, render};
 use draftnook_scene::Scene;
+use image::codecs::jpeg::JpegEncoder;
+use image::{ExtendedColorType, ImageEncoder};
 
 use crate::{ExportError, MAX_SIDE};
 
@@ -10,6 +12,24 @@ pub fn png(scene: &Scene, scale: f64) -> Result<Vec<u8>, ExportError> {
     let picture = picture(scene, scale)?;
     let bytes = picture.encode_png();
     bytes.map_err(|error| ExportError::Encoding(error.to_string()))
+}
+
+/// On white, because this format knows no transparency.
+pub fn jpg(scene: &Scene, scale: f64, quality: u8) -> Result<Vec<u8>, ExportError> {
+    let picture = picture(scene, scale)?;
+    // The colors are already multiplied by their alpha. The rest of the light comes from
+    // the white background.
+    let rgb = |pixel: &PremultipliedColorU8| {
+        let light = 255 - pixel.alpha();
+        [pixel.red(), pixel.green(), pixel.blue()].map(|part| part + light)
+    };
+    let data: Vec<u8> = picture.pixels().iter().flat_map(rgb).collect();
+    let mut bytes = vec![];
+    let encoder = JpegEncoder::new_with_quality(&mut bytes, quality);
+    let (width, height) = (picture.width(), picture.height());
+    let result = encoder.write_image(&data, width, height, ExtendedColorType::Rgb8);
+    result.map_err(|error| ExportError::Encoding(error.to_string()))?;
+    Ok(bytes)
 }
 
 /// The same function draws the canvas, so both always look the same.
@@ -44,7 +64,8 @@ mod tests {
     use super::*;
     use draftnook_doc::kurbo::{Rect, Vec2};
     use draftnook_doc::{
-        Color, Document, Effect, EffectKind, Node, NodeId, NodeKind, Op, Parent, Prop, Shadow,
+        Color, Document, Effect, EffectKind, ExportFormat, ExportScale, ExportSetting, Node,
+        NodeId, NodeKind, Op, Parent, Prop, Shadow,
     };
     use draftnook_scene::{build, build_layer};
     use draftnook_text::Fonts;
@@ -100,6 +121,23 @@ mod tests {
         let view = Affine::scale(2.0) * Affine::translate(-area.origin().to_vec2());
         let canvas = render(&canvas, view, exported.width(), exported.height()).unwrap();
         assert_eq!(exported.data(), canvas.data());
+    }
+
+    #[test]
+    fn a_jpg_has_a_white_background() {
+        let (document, _, child) = document();
+        let scene = build_layer(&document, child, &Fonts::new());
+        let setting = ExportSetting {
+            format: ExportFormat::Jpg { quality: 90 },
+            scale: ExportScale::Width(200.0),
+            suffix: String::new(),
+        };
+        let bytes = crate::file(&scene, &setting).unwrap();
+        let picture = image::load_from_memory(&bytes).unwrap().into_rgb8();
+        assert_eq!(picture.width(), 200);
+        assert!(picture.get_pixel(0, 0).0.iter().all(|part| *part > 250));
+        let middle = picture.get_pixel(100, picture.height() / 2);
+        assert!(middle.0[1] < 10, "{middle:?}");
     }
 
     #[test]
