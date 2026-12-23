@@ -14,6 +14,16 @@ cargo run
 
 The first build takes about a minute and needs about 2 GB of disk space, and more once you also make release builds. `cargo clean` frees it again.
 
+## Make an installer
+
+```powershell
+powershell -ExecutionPolicy Bypass -File installer\build.ps1
+```
+
+This needs [Inno Setup 6](https://jrsoftware.org/isinfo.php) (`winget install JRSoftware.InnoSetup`). The installer is written to `target\installer`. It installs for the current user without an administrator, and a double click on a `.dnk` file then opens DraftNook. Uninstalling keeps designs and settings.
+
+The installer is not signed, so Windows shows a warning at the first start: choose "More info", then "Run anyway".
+
 ## Work on it
 
 [MVP.md](MVP.md) defines the product and its rules. [docs/milestones](docs/milestones) contains the plan for each step.
