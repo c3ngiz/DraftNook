@@ -276,16 +276,15 @@ impl Editor {
         copies.flatten().collect()
     }
 
-    /// Inserts copies in front of all layers in `target`, or else each one right in front
-    /// of its original.
+    /// Inserts copies at one place, or else each one right in front of its original.
     pub(crate) fn insert_copies(
         &self,
         copies: &[(NodeId, Copied)],
-        target: Option<Parent>,
+        target: Option<(Parent, usize)>,
         distance: Vec2,
     ) -> Vec<Op> {
         let place_of = |copy: &(NodeId, Copied)| match target {
-            Some(target) => Some((target, self.document.children(target)?.len())),
+            Some(target) => Some(target),
             None => {
                 let (parent, index) = self.document.place(copy.0)?;
                 Some((parent, index + 1))
