@@ -1,4 +1,6 @@
-use draftnook_doc::{MAX_LENGTH, Node, NodeKind, Prop, TextContent};
+use draftnook_doc::{
+    MAX_LENGTH, Node, NodeKind, Prop, TextAlign, TextCase, TextContent, TextList, VerticalAlign,
+};
 use draftnook_editor::{Edit, Editor, Layers};
 use draftnook_text::FontFamily;
 use draftnook_ui::tokens::{height, space};
@@ -30,25 +32,9 @@ pub fn show(ui: &mut Ui, theme: &Theme, editor: &Editor, layers: &Layers) -> Opt
                 )
             },
         );
-        let (line_height, italic) = pair(
+        let (line_height, letters) = pair(
             ui,
             |ui| line_height(ui, theme, layers),
-            |ui| {
-                // Otherwise, the button would become as wide as the column.
-                ui.horizontal(|ui| {
-                    let is_italic =
-                        layers.all(|node| content(node).is_some_and(|text| text.italic));
-                    let button = icon_button(ui, theme, Icon::Italic, "Italic", None, is_italic);
-                    button.clicked().then(|| Edit {
-                        ops: layers.change(|node| change(node, |text| text.italic = !is_italic)),
-                        done: true,
-                    })
-                })
-                .inner
-            },
-        );
-        let (letters, paragraphs) = pair(
-            ui,
             |ui| {
                 number("Letters", TextContent::LETTER_SPACINGS, "%").show(
                     ui,
@@ -58,6 +44,9 @@ pub fn show(ui: &mut Ui, theme: &Theme, editor: &Editor, layers: &Layers) -> Opt
                     |node, spacing| change(node, |text| text.letter_spacing = spacing),
                 )
             },
+        );
+        let (paragraphs, case) = pair(
+            ui,
             |ui| {
                 number("Paragraphs", 0.0..=MAX_LENGTH, "").show(
                     ui,
@@ -67,19 +56,118 @@ pub fn show(ui: &mut Ui, theme: &Theme, editor: &Editor, layers: &Layers) -> Opt
                     |node, spacing| change(node, |text| text.paragraph_spacing = spacing),
                 )
             },
+            |ui| case(ui, theme, layers),
         );
+        let alignment = buttons(ui, theme, layers, &ALIGNMENT);
+        let style = buttons(ui, theme, layers, &STYLE);
         let edits = [
             family,
             weight,
             size,
             line_height,
-            italic,
             letters,
             paragraphs,
+            case,
+            alignment,
+            style,
         ];
         edits.into_iter().flatten().next()
     });
     edit
+}
+
+/// Buttons that turn something on and off. A function gets whether it should be on.
+type Switch = (Icon, &'static str, fn(&mut TextContent, bool));
+
+const ALIGNMENT: [Switch; 7] = [
+    (Icon::TextAlignStart, "Align left", |text, _| {
+        text.align = TextAlign::Left;
+    }),
+    (Icon::TextAlignCenter, "Align center", |text, _| {
+        text.align = TextAlign::Center;
+    }),
+    (Icon::TextAlignEnd, "Align right", |text, _| {
+        text.align = TextAlign::Right;
+    }),
+    (Icon::TextAlignJustify, "Justify", |text, _| {
+        text.align = TextAlign::Justified;
+    }),
+    (Icon::AlignVerticalJustifyStart, "Align top", |text, _| {
+        text.vertical = VerticalAlign::Top;
+    }),
+    (
+        Icon::AlignVerticalJustifyCenter,
+        "Align middle",
+        |text, _| {
+            text.vertical = VerticalAlign::Middle;
+        },
+    ),
+    (Icon::AlignVerticalJustifyEnd, "Align bottom", |text, _| {
+        text.vertical = VerticalAlign::Bottom;
+    }),
+];
+
+const STYLE: [Switch; 5] = [
+    (Icon::Italic, "Italic", |text, on| text.italic = on),
+    (Icon::Underline, "Underline", |text, on| text.underline = on),
+    (Icon::Strikethrough, "Strikethrough", |text, on| {
+        text.strikethrough = on;
+    }),
+    (Icon::List, "Bullets", |text, on| {
+        text.list = if on {
+            TextList::Bullets
+        } else {
+            TextList::None
+        };
+    }),
+    (Icon::ListOrdered, "Numbers", |text, on| {
+        text.list = if on {
+            TextList::Numbers
+        } else {
+            TextList::None
+        };
+    }),
+];
+
+fn buttons(ui: &mut Ui, theme: &Theme, layers: &Layers, switches: &[Switch]) -> Option<Edit> {
+    let row = ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = space::XS;
+        let mut edit = None;
+        for (icon, name, set) in switches {
+            // It is on where turning it on changes nothing.
+            let is_on = layers.all(|node| {
+                content(node).is_some_and(|text| {
+                    let mut changed = text.clone();
+                    set(&mut changed, true);
+                    changed == *text
+                })
+            });
+            if icon_button(ui, theme, *icon, name, None, is_on).clicked() {
+                let ops = layers.change(|node| change(node, |text| set(text, !is_on)));
+                edit = Some(Edit { ops, done: true });
+            }
+        }
+        edit
+    });
+    row.inner
+}
+
+fn case(ui: &mut Ui, theme: &Theme, layers: &Layers) -> Option<Edit> {
+    const CASES: [(TextCase, &str); 4] = [
+        (TextCase::Original, "As typed"),
+        (TextCase::Upper, "UPPER"),
+        (TextCase::Lower, "lower"),
+        (TextCase::Title, "Title"),
+    ];
+    let mut value = layers
+        .common(|node| content(node).map(|text| text.case))
+        .flatten();
+    let changed = dropdown(ui, theme, "Case", &mut value, &CASES);
+    let case = value.filter(|_| changed)?;
+    Some(Edit {
+        ops: layers.change(|node| change(node, |text| text.case = case)),
+        done: true,
+    })
 }
 
 fn content(node: &Node) -> Option<&TextContent> {

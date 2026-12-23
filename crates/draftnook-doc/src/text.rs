@@ -25,6 +25,18 @@ pub struct TextContent {
     #[serde(default)]
     pub paragraph_spacing: f64,
     pub align: TextAlign,
+    /// Where the text goes if the layer is higher than its lines.
+    #[serde(default)]
+    pub vertical: VerticalAlign,
+    /// Only for display. `text` keeps what was typed.
+    #[serde(default)]
+    pub case: TextCase,
+    #[serde(default)]
+    pub underline: bool,
+    #[serde(default)]
+    pub strikethrough: bool,
+    #[serde(default)]
+    pub list: TextList,
     pub sizing: TextSizing,
 }
 
@@ -34,6 +46,33 @@ pub enum TextAlign {
     Center,
     Right,
     Justified,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum VerticalAlign {
+    #[default]
+    Top,
+    Middle,
+    Bottom,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum TextCase {
+    #[default]
+    Original,
+    Upper,
+    Lower,
+    /// Each word starts with a capital letter.
+    Title,
+}
+
+/// What stands in front of each paragraph.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum TextList {
+    #[default]
+    None,
+    Bullets,
+    Numbers,
 }
 
 /// Which sides of the layer follow the text.
@@ -69,6 +108,11 @@ impl TextContent {
             letter_spacing: 0.0,
             paragraph_spacing: 0.0,
             align: TextAlign::Left,
+            vertical: VerticalAlign::Top,
+            case: TextCase::Original,
+            underline: false,
+            strikethrough: false,
+            list: TextList::None,
             sizing: TextSizing::AutoWidth,
         }
     }
