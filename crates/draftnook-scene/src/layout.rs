@@ -4,15 +4,19 @@
 //! editor works with a second document that contains them, see `laid_out`.
 
 use draftnook_doc::kurbo::{Point, Size};
-use draftnook_doc::{AutoLayout, Direction, Document, Node, NodeId, NodeKind, Op, Parent, Prop};
+use draftnook_doc::{
+    Align, Alignment, AutoLayout, Direction, Document, Gap, Node, NodeId, NodeKind, Op, Parent,
+    Prop,
+};
 use draftnook_text::Fonts;
 use taffy::prelude::{
-    AlignItems, AvailableSpace, Display, FlexDirection, LengthPercentage, TaffyTree, length,
+    AlignItems, AvailableSpace, Display, FlexDirection, JustifyContent, LengthPercentage,
+    TaffyTree, length,
 };
-use taffy::{Rect, Style, TaffyResult};
+use taffy::{Baselines, Rect, Style, TaffyResult, compute_leaf_layout};
 
 /// The same document, but every layer inside of an auto layout has its real position.
-pub fn laid_out(document: &Document, _fonts: &Fonts) -> Document {
+pub fn laid_out(document: &Document, fonts: &Fonts) -> Document {
     let mut document = document.clone();
     let tops = document.pages().iter().flat_map(|page| &page.children);
     let all: Vec<_> = tops
@@ -21,7 +25,11 @@ pub fn laid_out(document: &Document, _fonts: &Fonts) -> Document {
         .collect();
     // The inner ones first: a group is as large as the layouts inside of it.
     for root in all.into_iter().rev() {
-        let mut tree = Tree::default();
+        let mut tree = Tree {
+            fonts,
+            taffy: TaffyTree::new(),
+            nodes: vec![],
+        };
         // Can only fail for nodes that are not in the tree.
         let ops = tree.calculate(&document, root).unwrap_or_default();
         for op in ops {
@@ -50,13 +58,14 @@ fn is_root(document: &Document, id: NodeId) -> bool {
 }
 
 /// What taffy calculates, and which layer each of its nodes stands for.
-#[derive(Default)]
-struct Tree {
-    taffy: TaffyTree<()>,
+struct Tree<'a> {
+    fonts: &'a Fonts,
+    /// Each text knows the height of its first line.
+    taffy: TaffyTree<Baselines>,
     nodes: Vec<(NodeId, taffy::NodeId)>,
 }
 
-impl Tree {
+impl Tree<'_> {
     fn calculate(&mut self, document: &Document, root: NodeId) -> TaffyResult<Vec<Op>> {
         // Fractions are fine, and a rounded text would break too early.
         self.taffy.disable_rounding();
@@ -67,7 +76,14 @@ impl Tree {
             width: AvailableSpace::MaxContent,
             height: AvailableSpace::MaxContent,
         };
-        self.taffy.compute_layout(top, space)?;
+        self.taffy
+            .compute_layout_with_measure(top, space, |input, _, baselines, style| {
+                let size = |_, _| taffy::Size::ZERO;
+                let mut output = compute_leaf_layout(input, style, |_, _| 0.0, size);
+                // Without one, the bottom of the layer counts.
+                output.baselines = baselines.map_or(Baselines::NONE, |known| *known);
+                output
+            })?;
         let mut ops = vec![];
         for (id, item) in &self.nodes {
             let place = self.taffy.layout(*item)?;
@@ -96,6 +112,11 @@ impl Tree {
                 children.extend(self.add(document, *child)?);
             }
             self.taffy.new_with_children(style, &children)?
+        } else if let NodeKind::Text(content) = &node.kind {
+            let text = self.fonts.layout(content, node.size);
+            let first = text.lines.first().map(|line| line.baseline as f32);
+            let baselines = Baselines::from_first(first);
+            self.taffy.new_leaf_with_context(style, baselines)?
         } else {
             self.taffy.new_leaf(style)?
         };
@@ -106,12 +127,33 @@ impl Tree {
 
 /// How a frame arranges its children.
 fn arrange(style: &mut Style, layout: &AutoLayout) {
-    let gap = to_length(layout.gap);
+    let gap = to_length(match layout.gap {
+        Gap::Fixed(gap) => gap,
+        Gap::Auto => 0.0,
+    });
     let [top, right, bottom, left] = layout.padding.map(to_length);
+    let Alignment {
+        horizontal,
+        vertical,
+        baseline,
+    } = layout.align;
+    let (direction, main, cross) = match layout.direction {
+        Direction::Row => (FlexDirection::Row, horizontal, vertical),
+        Direction::Column => (FlexDirection::Column, vertical, horizontal),
+    };
     style.display = Display::Flex;
-    style.flex_direction = match layout.direction {
-        Direction::Row => FlexDirection::Row,
-        Direction::Column => FlexDirection::Column,
+    style.flex_direction = direction;
+    style.justify_content = match (layout.gap, main) {
+        (Gap::Auto, _) => JustifyContent::SPACE_BETWEEN,
+        (_, Align::Start) => JustifyContent::START,
+        (_, Align::Center) => JustifyContent::CENTER,
+        (_, Align::End) => JustifyContent::END,
+    };
+    style.align_items = match cross {
+        _ if baseline && layout.direction == Direction::Row => AlignItems::BASELINE,
+        Align::Start => AlignItems::START,
+        Align::Center => AlignItems::CENTER,
+        Align::End => AlignItems::END,
     };
     style.gap = taffy::Size {
         width: gap,
@@ -123,7 +165,6 @@ fn arrange(style: &mut Style, layout: &AutoLayout) {
         top,
         bottom,
     };
-    style.align_items = AlignItems::START;
 }
 
 /// A turned layer needs the space of the box around it.
@@ -167,14 +208,14 @@ fn exact(value: f32) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use draftnook_doc::Color;
     use draftnook_doc::kurbo::Rect;
+    use draftnook_doc::{Color, TextContent};
 
     fn frame(document: &mut Document, parent: Parent, direction: Direction) -> NodeId {
         let rect = Rect::new(5.0, 6.0, 205.0, 106.0);
         let mut node = Node::frame(parent, "Frame", rect);
         node.layout = Some(AutoLayout {
-            gap: 8.0,
+            gap: Gap::Fixed(8.0),
             padding: [1.0, 2.0, 3.0, 4.0],
             ..AutoLayout::new(direction)
         });
@@ -184,6 +225,14 @@ mod tests {
     fn item(document: &mut Document, parent: NodeId, width: f64, height: f64) -> NodeId {
         let rect = Rect::new(-7.0, 500.0, -7.0 + width, 500.0 + height);
         let node = Node::rectangle(Parent::Node(parent), "Item", rect, Color::hex(0));
+        document.add_node(node).unwrap()
+    }
+
+    fn text(document: &mut Document, parent: NodeId, size: f64) -> NodeId {
+        let mut content = TextContent::new("Text");
+        content.size = size;
+        let rect = Fonts::new().layout(&content, Size::ZERO).size.to_rect();
+        let node = Node::new(Parent::Node(parent), "Text", rect, NodeKind::Text(content));
         document.add_node(node).unwrap()
     }
 
@@ -218,6 +267,94 @@ mod tests {
         assert_eq!(origin(&result, c), (4.0, 25.1));
         // A second time changes nothing.
         assert_eq!(laid_out(&result, &Fonts::new()), result);
+    }
+
+    #[test]
+    fn children_can_lie_at_nine_places() {
+        // The frame is 200 x 100. Without the padding, 194 x 96 are left.
+        let sides = [Align::Start, Align::Center, Align::End];
+        for (direction, second) in [
+            (Direction::Row, (28.0, 0.0)),
+            (Direction::Column, (0.0, 18.0)),
+        ] {
+            for (x, horizontal) in sides.into_iter().enumerate() {
+                for (y, vertical) in sides.into_iter().enumerate() {
+                    let mut document = Document::new();
+                    let page = Parent::Page(document.add_page("Page 1"));
+                    let id = frame(&mut document, page, direction);
+                    let first = item(&mut document, id, 20.0, 10.0);
+                    item(&mut document, id, 20.0, 10.0);
+                    let mut layout = document.node(id).unwrap().layout.clone().unwrap();
+                    layout.align = Alignment {
+                        horizontal,
+                        vertical,
+                        baseline: false,
+                    };
+                    let prop = Prop::Layout(Some(layout));
+                    document.apply(Op::Set { node: id, prop }).unwrap();
+                    let free = (174.0 - second.0, 86.0 - second.1);
+                    let place = (4.0 + free.0 * x as f64 / 2.0, 1.0 + free.1 * y as f64 / 2.0);
+                    let result = laid_out(&document, &Fonts::new());
+                    assert_eq!(origin(&result, first), place, "{horizontal:?} {vertical:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn an_automatic_gap_spreads_the_children() {
+        let mut document = Document::new();
+        let page = Parent::Page(document.add_page("Page 1"));
+        let row = frame(&mut document, page, Direction::Row);
+        let prop = Prop::Layout(Some(AutoLayout {
+            gap: Gap::Auto,
+            ..AutoLayout::new(Direction::Row)
+        }));
+        document.apply(Op::Set { node: row, prop }).unwrap();
+        let first = item(&mut document, row, 20.0, 10.0);
+        let result = laid_out(&document, &Fonts::new());
+        assert_eq!(origin(&result, first), (0.0, 0.0));
+        let second = item(&mut document, row, 20.0, 10.0);
+        let third = item(&mut document, row, 40.0, 10.0);
+        let result = laid_out(&document, &Fonts::new());
+        assert_eq!(origin(&result, second), (80.0, 0.0));
+        assert_eq!(origin(&result, third), (160.0, 0.0));
+    }
+
+    #[test]
+    fn texts_of_different_sizes_stand_on_one_line() {
+        let mut document = Document::new();
+        let page = Parent::Page(document.add_page("Page 1"));
+        let row = frame(&mut document, page, Direction::Row);
+        let mut layout = AutoLayout::new(Direction::Row);
+        layout.align.baseline = true;
+        let prop = Prop::Layout(Some(layout.clone()));
+        document.apply(Op::Set { node: row, prop }).unwrap();
+        let fonts = Fonts::new();
+        let texts = [12.0, 40.0].map(|size| text(&mut document, row, size));
+        // A text inside of a button counts too, and an icon stands on the line.
+        let button = frame(&mut document, Parent::Node(row), Direction::Row);
+        let mut layout = document.node(button).unwrap().layout.clone().unwrap();
+        layout.align.vertical = Align::Center;
+        let prop = Prop::Layout(Some(layout));
+        document.apply(Op::Set { node: button, prop }).unwrap();
+        let label = text(&mut document, button, 16.0);
+        let icon = item(&mut document, row, 10.0, 10.0);
+
+        let result = laid_out(&document, &fonts);
+        let baseline = |id| {
+            let node = result.node(id).unwrap();
+            let top = result.to_page(node.parent) * node.transform.position;
+            let bottom = match &node.kind {
+                NodeKind::Text(content) => fonts.layout(content, node.size).lines[0].baseline,
+                _ => node.size.height,
+            };
+            top.y + bottom
+        };
+        let expected = baseline(texts[1]);
+        for id in [texts[0], label, icon] {
+            assert!((baseline(id) - expected).abs() < 0.01, "{id:?}");
+        }
     }
 
     #[test]

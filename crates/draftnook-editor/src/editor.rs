@@ -243,7 +243,7 @@ impl Editor {
 mod tests {
     use super::*;
     use crate::{Command, Modifiers};
-    use draftnook_doc::{AutoLayout, Color, Direction, sample};
+    use draftnook_doc::{AutoLayout, Color, Direction, Gap, sample};
 
     const NONE: Modifiers = Modifiers::NONE;
 
@@ -253,7 +253,7 @@ mod tests {
         let page = Parent::Page(document.add_page("Page 1"));
         let mut frame = Node::frame(page, "Frame", Rect::new(10.0, 0.0, 200.0, 100.0));
         frame.layout = Some(AutoLayout {
-            gap: 5.0,
+            gap: Gap::Fixed(5.0),
             ..AutoLayout::new(Direction::Row)
         });
         let frame = document.add_node(frame).unwrap();
