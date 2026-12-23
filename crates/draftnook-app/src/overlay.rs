@@ -71,6 +71,14 @@ pub fn show(ui: &Ui, theme: &Theme, editor: &Editor, pointer: Option<Point>) {
     if let Some(drawing) = editor.drawing(pointer, modifiers) {
         let stroke = Stroke::new(1.0, theme.canvas_selection);
         curve(ui, editor, &drawing.line, stroke);
+        for line in &drawing.snap.guides {
+            guide(ui, theme, editor, *line);
+        }
+        if let Some(last) = drawing.anchors.last() {
+            for handle in [last.before, last.after] {
+                curve_handle(ui, theme, editor, last.point, last.point + handle);
+            }
+        }
         for anchor in &drawing.anchors {
             point(ui, theme, editor, anchor.point, false);
         }
@@ -116,6 +124,20 @@ fn edited_path(ui: &Ui, theme: &Theme, editor: &Editor, path: &ShownPath) {
     for (index, at) in path.points() {
         point(ui, theme, editor, at, path.selected.contains(&index));
     }
+}
+
+/// The line from a point of a path to one of its handles.
+fn curve_handle(ui: &Ui, theme: &Theme, editor: &Editor, from: Point, to: Point) {
+    if from == to {
+        return;
+    }
+    let stroke = Stroke::new(1.0, theme.canvas_selection);
+    let ends = [from, to].map(|end| position(ui, editor, end));
+    ui.painter().line_segment(ends, stroke);
+    let square = Rect::from_center_size(ends[1], Vec2::splat(HANDLE_SIZE - 2.0));
+    let (fill, side) = (theme.canvas_background, StrokeKind::Middle);
+    ui.painter()
+        .rect(square, CornerRadius::ZERO, fill, stroke, side);
 }
 
 fn point(ui: &Ui, theme: &Theme, editor: &Editor, at: Point, is_selected: bool) {

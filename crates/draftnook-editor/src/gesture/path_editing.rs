@@ -8,6 +8,7 @@ use draftnook_vector::{Contour, contours, path};
 
 use super::pen::fitted;
 use super::{Action, Gesture, HANDLE_REACH};
+use crate::snap::Snap;
 use crate::{Editor, Modifiers};
 
 /// Which contour, and which of its anchors.
@@ -148,6 +149,15 @@ impl Editor {
     }
 
     pub(super) fn drag_points(&self, gesture: &Gesture, pressed: PointIndex) -> Option<Vec<Op>> {
+        self.move_points(self.points_snap(gesture, pressed)?.0)
+    }
+
+    /// How far the points move on the page. The pressed one snaps to those that stay.
+    pub(super) fn points_snap(
+        &self,
+        gesture: &Gesture,
+        pressed: PointIndex,
+    ) -> Option<(Vec2, Snap)> {
         let shown = self.path_in(&self.document)?;
         let start = shown.points().find(|(index, _)| *index == pressed)?.1;
         let mut distance = self.view.to_page(gesture.now) - self.view.to_page(gesture.start);
@@ -156,8 +166,14 @@ impl Editor {
                 true => distance.y = 0.0,
                 false => distance.x = 0.0,
             }
+            return Some((self.whole(start, distance), Snap::default()));
         }
-        self.move_points(self.whole(start, distance))
+        let distance = self.whole(start, distance);
+        let others = shown.points();
+        let others = others.filter(|(index, _)| !shown.selected.contains(index));
+        let others: Vec<_> = others.map(|(_, point)| point).collect();
+        let snap = self.snap_to_points(start + distance, &others, gesture.modifiers);
+        Some((distance + snap.offset, snap))
     }
 
     /// Moves the selected points by a distance on the page.
