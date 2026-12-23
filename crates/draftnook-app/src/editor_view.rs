@@ -63,6 +63,7 @@ const PANEL_WIDTH: f32 = 240.0;
 /// At the smallest window size the canvas keeps a usable width between both panels.
 const PANEL_WIDTHS: std::ops::RangeInclusive<f32> = 200.0..=320.0;
 
+const ALL_HIDDEN: &str = "All slides are hidden.";
 const NOTES_HEIGHT: f32 = 96.0;
 const NOTES_HEIGHTS: std::ops::RangeInclusive<f32> = 48.0..=320.0;
 
@@ -319,11 +320,22 @@ impl EditorApp {
                     }
                 }
             }
+            Command::ExportSlides => {
+                match exporter::slides(self.editor.document(), &self.file.name()) {
+                    Some(file) => self.exporter.start(vec![file]),
+                    None => self.message = Some(Message::new(ALL_HIDDEN.to_owned())),
+                }
+            }
+            Command::ExportSlide => {
+                let slide = self.editor.current_slide();
+                let file = slide.and_then(|id| exporter::slide(self.editor.document(), id));
+                self.exporter.start(Vec::from_iter(file));
+            }
             Command::Present if self.is(DocumentKind::Deck) => {
                 let fonts = Arc::clone(&self.fonts);
                 self.slideshow = Slideshow::new(&self.editor, fonts, self.file.name());
                 if self.slideshow.is_none() {
-                    self.message = Some(Message::new("All slides are hidden.".to_owned()));
+                    self.message = Some(Message::new(ALL_HIDDEN.to_owned()));
                 }
             }
             Command::Present => {

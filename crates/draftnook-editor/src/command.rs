@@ -23,6 +23,8 @@ pub enum Command {
     PlaceImage,
     Export,
     ExportPdf,
+    ExportSlides,
+    ExportSlide,
     Undo,
     Redo,
     Cut,
@@ -158,6 +160,8 @@ pub const COMMANDS: &[CommandInfo] = &[
     ),
     info(Command::Export, "Export…", &["Ctrl+Shift+E"]),
     info(Command::ExportPdf, "Export frames as PDF…", &[]),
+    info(Command::ExportSlides, "Export slides as PDF…", &[]),
+    info(Command::ExportSlide, "Export this slide as PDF…", &[]),
     info(Command::Variables, "Variables", &[]),
     info(Command::Present, "Present", &["Ctrl+Alt+Enter", "F5"]),
     info(Command::DevMode, "Dev mode", &["Shift+D"]),
@@ -440,6 +444,8 @@ impl Editor {
             | Command::PlaceImage
             | Command::Export
             | Command::ExportPdf
+            | Command::ExportSlides
+            | Command::ExportSlide
             | Command::Paste
             | Command::PasteInPlace
             | Command::AddPage
@@ -702,6 +708,8 @@ impl Editor {
             | Command::PlaceImage
             | Command::Export
             | Command::ExportPdf
+            | Command::ExportSlides
+            | Command::ExportSlide
             | Command::Copy
             | Command::CopyAsPng
             | Command::CopyAsSvg

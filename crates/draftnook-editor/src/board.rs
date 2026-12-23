@@ -108,8 +108,12 @@ impl Command {
                 | Self::RenamePage
                 | Self::DevMode
                 | Self::CopyAsCss
+                | Self::ExportPdf
         );
-        let is_for_deck = self == Self::AddSlide;
+        let is_for_deck = matches!(
+            self,
+            Self::AddSlide | Self::ExportSlides | Self::ExportSlide
+        );
         match kind {
             DocumentKind::Design => !is_for_board && !is_for_deck,
             DocumentKind::Board => !is_for_design && !is_for_deck,
