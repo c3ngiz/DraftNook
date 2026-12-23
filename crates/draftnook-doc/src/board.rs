@@ -1,8 +1,10 @@
 //! Whiteboards, and what makes them different from designs.
 
+use std::slice;
+
 use serde::{Deserialize, Serialize};
 
-use crate::{Document, Node, OpError, Prop, Subtree};
+use crate::{Document, Node, NodeKind, OpError, Prop, Subtree, TextAlign, TextContent, TextSizing};
 
 /// What a document is for. Everything else about it is the same, so all kinds share the
 /// canvas, the file format and most of the layers.
@@ -13,6 +15,72 @@ pub enum DocumentKind {
     Design,
     /// A whiteboard for ideas and diagrams.
     Board,
+}
+
+/// A layer that only exists on boards. All of them share one `NodeKind`, so the rest of the
+/// program knows only that there are such layers.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum BoardLayer {
+    /// A note whose text becomes smaller until it fits. The size of the text is the largest
+    /// one. The height of the layer follows from its width and its text.
+    Sticky { wide: bool, text: TextContent },
+}
+
+impl BoardLayer {
+    /// The smallest text that a note shrinks to. After that, the note grows.
+    pub const SMALLEST_TEXT: f64 = 12.0;
+
+    pub fn sticky(wide: bool) -> Self {
+        let text = TextContent {
+            size: 24.0,
+            align: TextAlign::Left,
+            sizing: TextSizing::AutoHeight,
+            ..TextContent::new("")
+        };
+        Self::Sticky { wide, text }
+    }
+
+    /// What a new layer of this kind is called.
+    pub fn name(&self) -> &'static str {
+        match self {
+            Self::Sticky { .. } => "Sticky note",
+        }
+    }
+
+    pub fn texts(&self) -> &[TextContent] {
+        match self {
+            Self::Sticky { text, .. } => slice::from_ref(text),
+        }
+    }
+
+    fn texts_mut(&mut self) -> &mut [TextContent] {
+        match self {
+            Self::Sticky { text, .. } => slice::from_mut(text),
+        }
+    }
+
+    pub(crate) fn is_valid(&self) -> bool {
+        self.texts().iter().all(TextContent::is_valid)
+    }
+}
+
+impl NodeKind {
+    /// Everything that can be written in this layer. A table has a text for each cell.
+    pub fn texts(&self) -> &[TextContent] {
+        match self {
+            Self::Text(content) => slice::from_ref(content),
+            Self::Board(layer) => layer.texts(),
+            _ => &[],
+        }
+    }
+
+    pub fn texts_mut(&mut self) -> &mut [TextContent] {
+        match self {
+            Self::Text(content) => slice::from_mut(content),
+            Self::Board(layer) => layer.texts_mut(),
+            _ => &mut [],
+        }
+    }
 }
 
 impl DocumentKind {
@@ -41,13 +109,22 @@ impl Document {
         self.kind
     }
 
-    /// Components and prototypes only exist in designs.
+    /// Components and prototypes only exist in designs, and notes only on boards.
     pub(crate) fn check_belongs(&self, node: &Node) -> Result<(), OpError> {
         let is_for_design = node.component.is_some()
             || node.component_set.is_some()
             || node.instance().is_some()
             || !node.interactions.is_empty();
-        match self.kind == DocumentKind::Board && is_for_design {
+        let is_for_board = matches!(node.kind, NodeKind::Board(_));
+        self.check_side(is_for_design, is_for_board)
+    }
+
+    fn check_side(&self, is_for_design: bool, is_for_board: bool) -> Result<(), OpError> {
+        let is_wrong = match self.kind {
+            DocumentKind::Design => is_for_board,
+            DocumentKind::Board => is_for_design,
+        };
+        match is_wrong {
             true => Err(OpError::WrongDocument),
             false => Ok(()),
         }
@@ -57,13 +134,13 @@ impl Document {
         let is_for_design = match prop {
             Prop::Component(new) | Prop::ComponentSet(new) => new.is_some(),
             Prop::Interactions(new) => !new.is_empty(),
-            Prop::Kind(crate::NodeKind::Instance(_)) => true,
+            Prop::Kind(NodeKind::Instance(_)) => true,
             _ => false,
         };
-        match self.kind == DocumentKind::Board && is_for_design {
-            true => Err(OpError::WrongDocument),
-            false => Ok(()),
-        }
+        self.check_side(
+            is_for_design,
+            matches!(prop, Prop::Kind(NodeKind::Board(_))),
+        )
     }
 
     /// Makes copied layers fit into this document. `None` if that is not possible.
@@ -111,5 +188,17 @@ mod tests {
         let id = board.reserve_id();
         let copy = board.adapted(Subtree::single(id, component)).unwrap();
         assert_eq!(copy.nodes[&id].component, None);
+    }
+
+    #[test]
+    fn a_design_has_no_notes() {
+        let mut design = Document::new();
+        let page = Parent::Page(design.add_page("Page 1"));
+        let rect = Rect::new(0.0, 0.0, 10.0, 10.0);
+        let kind = NodeKind::Board(BoardLayer::sticky(false));
+        let note = Node::new(page, "Note", rect, kind);
+        assert_eq!(design.add_node(note.clone()), None);
+        let id = design.reserve_id();
+        assert!(design.adapted(Subtree::single(id, note)).is_none());
     }
 }

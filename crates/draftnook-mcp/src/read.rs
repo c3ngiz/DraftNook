@@ -1,7 +1,7 @@
 //! Answers about the design. Each one stays small, because an agent has to read it all.
 
 use draftnook_doc::{
-    Document, NodeId, NodeKind, PageId, Parent, PropertyValue, Variable, VariableKind,
+    BoardLayer, Document, NodeId, NodeKind, PageId, Parent, PropertyValue, Variable, VariableKind,
     VariableValue,
 };
 use serde_json::{Map, Value, json};
@@ -203,6 +203,7 @@ fn kind(kind: &NodeKind) -> &'static str {
         NodeKind::Path(_) => "path",
         NodeKind::Text(_) => "text",
         NodeKind::Instance(_) => "instance",
+        NodeKind::Board(BoardLayer::Sticky { .. }) => "sticky",
     }
 }
 

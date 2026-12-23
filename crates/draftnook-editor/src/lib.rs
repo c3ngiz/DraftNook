@@ -44,6 +44,7 @@ mod variables;
 mod variants;
 mod view;
 
+pub use board::NOTE_COLORS;
 pub use clipboard::PastePlace;
 pub use collections::{group_of, keep_groups_together};
 pub use colors::UsedColor;

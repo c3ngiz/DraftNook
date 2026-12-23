@@ -1,13 +1,15 @@
 use std::cell::RefCell;
 
 use draftnook_doc::{
-    BindTarget, MAX_LENGTH, Node, NodeKind, Prop, StyleKind, TextAlign, TextCase, TextContent,
-    TextList, TextSizing, VerticalAlign,
+    BindTarget, MAX_LENGTH, Node, Prop, StyleKind, TextAlign, TextCase, TextContent, TextList,
+    TextSizing, VerticalAlign,
 };
 use draftnook_editor::{Edit, Editor, Layers};
 use draftnook_text::FontFamily;
 use draftnook_ui::tokens::{height, space};
-use draftnook_ui::{Icon, Theme, dropdown, icon_button, pair, search_dropdown, section_with};
+use draftnook_ui::{
+    Icon, Theme, dropdown, icon_button, pair, search_dropdown, section, section_with,
+};
 use eframe::egui::{Align, Layout, Ui, vec2};
 
 use super::paints::Look;
@@ -60,6 +62,27 @@ pub fn show(ui: &mut Ui, look: &mut Look, layers: &Layers) -> Option<Edit> {
         edits.into_iter().flatten().next()
     });
     edit.or(chosen)
+}
+
+/// What matters on a board, where all texts of a layer have the same look.
+pub fn on_board(ui: &mut Ui, look: &Look, layers: &Layers) -> Option<Edit> {
+    if !layers.all(|node| content(node).is_some()) {
+        return None;
+    }
+    let theme = look.theme;
+    section(ui, theme, "Text", None, |ui| {
+        let size = number("Size", TextContent::SIZES, "").show(
+            ui,
+            theme,
+            layers,
+            |node| content(node).map_or(0.0, |text| text.size),
+            |node, size| change(node, |text| text.size = size),
+        );
+        let alignment = buttons(ui, theme, layers, &ALIGNMENT[..3]);
+        let style = buttons(ui, theme, layers, &[BOLD, STYLE[0], STYLE[1], STYLE[2]]);
+        size.or(alignment).or(style)
+    })
+    .1
 }
 
 /// The part that a text style contains.
@@ -141,6 +164,10 @@ const ALIGNMENT: [Switch; 7] = [
         text.vertical = VerticalAlign::Bottom;
     }),
 ];
+
+const BOLD: Switch = (Icon::Bold, "Bold", |text, on| {
+    text.weight = if on { 700 } else { 400 };
+});
 
 const STYLE: [Switch; 5] = [
     (Icon::Italic, "Italic", |text, on| text.italic = on),
@@ -241,18 +268,13 @@ fn truncate(ui: &mut Ui, theme: &Theme, layers: &Layers) -> Option<Edit> {
 }
 
 fn content(node: &Node) -> Option<&TextContent> {
-    match &node.kind {
-        NodeKind::Text(content) => Some(content),
-        _ => None,
-    }
+    node.kind.texts().first()
 }
 
-fn change(node: &Node, change: impl FnOnce(&mut TextContent)) -> Vec<Prop> {
-    let Some(mut content) = content(node).cloned() else {
-        return vec![];
-    };
-    change(&mut content);
-    vec![Prop::Kind(NodeKind::Text(content))]
+fn change(node: &Node, change: impl Fn(&mut TextContent)) -> Vec<Prop> {
+    let mut kind = node.kind.clone();
+    kind.texts_mut().iter_mut().for_each(change);
+    vec![Prop::Kind(kind)]
 }
 
 fn number<'a>(label: &'a str, range: std::ops::RangeInclusive<f64>, unit: &'a str) -> Number<'a> {

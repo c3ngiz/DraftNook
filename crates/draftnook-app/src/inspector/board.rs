@@ -1,6 +1,8 @@
 //! The panel on the right of a whiteboard. It has less than that of a design.
 
-use draftnook_ui::Theme;
+use draftnook_doc::{Color, Fill, NodeKind, Prop};
+use draftnook_editor::{Edit, Layers, NOTE_COLORS};
+use draftnook_ui::{Theme, color_swatches, section};
 use eframe::egui::{ScrollArea, Ui};
 
 use super::paints::{self, Look};
@@ -22,11 +24,15 @@ pub fn show(ui: &mut Ui, theme: &Theme, look: &mut Look) -> Requests {
     let area = ScrollArea::vertical().id_salt(editor.selection());
     let (edit, export) = area
         .show(ui, |ui| {
-            let text = typography::show(ui, look, &layers);
+            let color = colors(ui, theme, &layers);
+            let text = match layers.all(|node| matches!(node.kind, NodeKind::Board(_))) {
+                true => typography::on_board(ui, look, &layers),
+                false => typography::show(ui, look, &layers),
+            };
             let fills = paints::fills(ui, look, &layers);
             let strokes = paints::strokes(ui, look, &layers);
             let (exports, files) = export::show(ui, theme, editor, &layers);
-            (text.or(fills).or(strokes).or(exports), files)
+            (color.or(text).or(fills).or(strokes).or(exports), files)
         })
         .inner;
     Requests {
@@ -37,4 +43,22 @@ pub fn show(ui: &mut Ui, theme: &Theme, look: &mut Look) -> Requests {
         style: look.request.take(),
         ..Requests::default()
     }
+}
+
+/// The colors for notes and shapes. The list of fills below allows all others.
+fn colors(ui: &mut Ui, theme: &Theme, layers: &Layers) -> Option<Edit> {
+    if !layers.all(|node| node.fills.len() == 1) {
+        return None;
+    }
+    let common = layers.common(|node| node.fills.first().and_then(Fill::color));
+    section(ui, theme, "Color", None, |ui| {
+        let colors = NOTE_COLORS.map(|(name, color)| (name, paints::rgba(color)));
+        let chosen = color_swatches(ui, theme, &colors, common.flatten().map(paints::rgba))?;
+        let fills = vec![Fill::solid(Color::new(chosen))];
+        Some(Edit {
+            ops: layers.change(|_| vec![Prop::Fills(fills.clone())]),
+            done: true,
+        })
+    })
+    .1
 }
