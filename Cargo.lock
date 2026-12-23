@@ -861,6 +861,7 @@ version = "0.1.0"
 dependencies = [
  "draftnook-doc",
  "draftnook-editor",
+ "draftnook-export",
  "draftnook-file",
  "draftnook-import",
  "draftnook-render",

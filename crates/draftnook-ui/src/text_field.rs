@@ -4,8 +4,8 @@ use egui::text_selection::CCursorRange;
 use egui::{Align2, Frame, Id, Key, Margin, Rect, Sense, TextEdit, Ui, UiBuilder, vec2};
 
 use crate::fonts::{self, Icon};
-use crate::paint;
 use crate::tokens::{Theme, height, space};
+use crate::{list, paint};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FieldResult {
@@ -39,7 +39,13 @@ pub fn text_field(
         };
         paint::frame(ui, rect, theme.surface_field, outline);
         let result = text_input(ui, theme, id, name, value, rect);
-        paint::ring(ui, theme, rect, ui.memory(|memory| memory.has_focus(id)));
+        let has_focus = ui.memory(|memory| memory.has_focus(id));
+        paint::ring(ui, theme, rect, has_focus);
+        if value.is_empty() && !has_focus {
+            // Without a value, nobody would know what belongs here.
+            let area = rect.shrink2(vec2(space::S, 0.0));
+            list::draw_text(ui, area, name, theme.text_muted);
+        }
 
         if let Some(error) = error {
             ui.horizontal(|ui| {

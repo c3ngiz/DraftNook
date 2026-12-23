@@ -5,6 +5,7 @@
 
 mod appearance;
 mod effects;
+mod export;
 mod paints;
 mod position;
 mod stroke;
@@ -18,6 +19,7 @@ use draftnook_ui::tokens::space;
 use draftnook_ui::{Icon, Theme, fonts, icon_button, number_field};
 use eframe::egui::{Align, Label, Layout, RichText, ScrollArea, Ui};
 
+use crate::exporter::File;
 use crate::layer_tree;
 
 /// What the inspector asks for in one frame.
@@ -28,6 +30,7 @@ pub struct Requests {
     pub stop: Option<StopPlace>,
     /// Selects the layers with this color.
     pub color: Option<Color>,
+    pub export: Option<Vec<File>>,
 }
 
 pub fn show(ui: &mut Ui, theme: &Theme, editor: &Editor) -> Requests {
@@ -49,7 +52,7 @@ pub fn show(ui: &mut Ui, theme: &Theme, editor: &Editor) -> Requests {
         colors: &colors,
         stop: None,
     };
-    let mut color = None;
+    let (mut color, mut export) = (None, None);
     let edit = ScrollArea::vertical()
         // Fields of other layers are other fields. Otherwise, a number that is still
         // being typed could end up in the layer that was clicked meanwhile.
@@ -72,7 +75,9 @@ pub fn show(ui: &mut Ui, theme: &Theme, editor: &Editor) -> Requests {
                 color = chosen;
                 edit = edit.or(colors);
             }
-            edit
+            let (exports, files) = export::show(ui, theme, editor, &layers);
+            export = files;
+            edit.or(exports)
         })
         .inner;
     let stop = look.stop;
@@ -81,6 +86,7 @@ pub fn show(ui: &mut Ui, theme: &Theme, editor: &Editor) -> Requests {
         command,
         stop,
         color,
+        export,
     }
 }
 

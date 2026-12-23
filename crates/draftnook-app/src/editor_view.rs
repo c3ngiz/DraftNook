@@ -22,6 +22,7 @@ use eframe::egui::{
 };
 
 use crate::canvas::Canvas;
+use crate::exporter::Exporter;
 use crate::eyedropper;
 use crate::frame_names::{self, FrameName};
 use crate::importer::Importer;
@@ -70,6 +71,7 @@ pub struct EditorApp {
     fonts_checked: bool,
     missing_fonts: Option<MissingFonts>,
     importer: Importer,
+    exporter: Exporter,
     saver: Saver,
     save_timer: Timer,
     /// Where copies of unsaved work go. Tests and tools run without one.
@@ -114,6 +116,7 @@ impl EditorApp {
             fonts_checked: false,
             missing_fonts: None,
             importer: Importer::new(),
+            exporter: Exporter::default(),
             saver: Saver::new(ctx),
             save_timer: Timer::default(),
             recovery: None,
@@ -416,6 +419,9 @@ impl EditorApp {
         }
         let requests = inspector::show(ui, &self.theme, &self.editor);
         self.editor.edit(requests.edit);
+        if let Some(files) = requests.export {
+            self.exporter.start(files);
+        }
         if let Some(color) = requests.color {
             self.editor.select_color(color);
         }

@@ -1,0 +1,256 @@
+//! Writes exported files into a folder, without stopping the window meanwhile.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{Receiver, channel};
+use std::thread;
+
+use draftnook_doc::{Document, ExportSetting, NodeId};
+use draftnook_export::FileNames;
+use draftnook_text::Fonts;
+use draftnook_ui::{ButtonKind, Theme, dialog};
+use eframe::egui::Context;
+use rfd::FileDialog;
+
+/// Faster exports do not show a window, because it would only flicker. In seconds.
+const DELAY: f64 = 0.3;
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct File {
+    pub node: NodeId,
+    pub setting: ExportSetting,
+    pub name: String,
+}
+
+/// One file for every export setting of these layers.
+pub fn files(document: &Document, nodes: &[NodeId]) -> Vec<File> {
+    let mut names = FileNames::default();
+    let mut files = vec![];
+    for id in nodes {
+        let Some(node) = document.node(*id) else {
+            continue;
+        };
+        for setting in &node.exports {
+            files.push(File {
+                node: *id,
+                setting: setting.clone(),
+                name: names.add(&node.name, &setting.suffix, setting.format.ending()),
+            });
+        }
+    }
+    files
+}
+
+#[derive(Default)]
+pub struct Exporter {
+    state: State,
+    /// Where the last files went.
+    folder: Option<PathBuf>,
+}
+
+#[derive(Default)]
+enum State {
+    #[default]
+    Idle,
+    /// The folder is still unknown.
+    Ready(Vec<File>),
+    /// Some of the files exist, and nobody has allowed to replace them.
+    Replace(Vec<File>, PathBuf),
+    Running(Running),
+}
+
+struct Running {
+    total: usize,
+    started: f64,
+    cancelled: Arc<AtomicBool>,
+    results: Receiver<Option<String>>,
+    done: usize,
+    errors: Vec<String>,
+}
+
+impl Exporter {
+    pub fn start(&mut self, files: Vec<File>) {
+        if matches!(self.state, State::Idle) && !files.is_empty() {
+            self.state = State::Ready(files);
+        }
+    }
+
+    /// Asks and shows what is necessary. Returns a message at the end.
+    pub fn show(
+        &mut self,
+        ctx: &Context,
+        theme: &Theme,
+        frame: &eframe::Frame,
+        document: &Document,
+        fonts: &Arc<Fonts>,
+    ) -> Option<String> {
+        match std::mem::take(&mut self.state) {
+            State::Idle => {}
+            State::Ready(files) => {
+                let mut dialog = FileDialog::new().set_parent(frame);
+                if let Some(folder) = &self.folder {
+                    dialog = dialog.set_directory(folder);
+                }
+                let folder = dialog.pick_folder()?;
+                self.folder = Some(folder.clone());
+                self.state = if existing(&files, &folder) > 0 {
+                    State::Replace(files, folder)
+                } else {
+                    run(ctx, document, fonts, files, folder)
+                };
+            }
+            State::Replace(files, folder) => {
+                let title = match existing(&files, &folder) {
+                    1 => "Replace 1 file?".to_owned(),
+                    count => format!("Replace {count} files?"),
+                };
+                let text = format!("They are already in {}.", folder.display());
+                let choices = [
+                    (true, "Replace", ButtonKind::Danger),
+                    (false, "Cancel", ButtonKind::Secondary),
+                ];
+                self.state = match dialog(ctx, theme, &title, &text, &choices) {
+                    Some(true) => run(ctx, document, fonts, files, folder),
+                    Some(false) => State::Idle,
+                    None => State::Replace(files, folder),
+                };
+            }
+            State::Running(mut running) => {
+                running
+                    .errors
+                    .extend(running.results.try_iter().filter_map(|result| {
+                        running.done += 1;
+                        result
+                    }));
+                let is_cancelled = running.cancelled.load(Ordering::Relaxed);
+                if running.done == running.total || is_cancelled {
+                    return Some(summary(&running));
+                }
+                if ctx.input(|input| input.time) - running.started > DELAY {
+                    let text = format!("{} of {} files are finished.", running.done, running.total);
+                    let choices = [((), "Cancel", ButtonKind::Secondary)];
+                    if dialog(ctx, theme, "Exporting…", &text, &choices).is_some() {
+                        running.cancelled.store(true, Ordering::Relaxed);
+                        ctx.request_repaint();
+                    }
+                }
+                self.state = State::Running(running);
+            }
+        }
+        None
+    }
+}
+
+fn existing(files: &[File], folder: &Path) -> usize {
+    let exists = |file: &&File| folder.join(&file.name).exists();
+    files.iter().filter(exists).count()
+}
+
+fn run(
+    ctx: &Context,
+    document: &Document,
+    fonts: &Arc<Fonts>,
+    files: Vec<File>,
+    folder: PathBuf,
+) -> State {
+    let (document, fonts, ctx2) = (document.clone(), Arc::clone(fonts), ctx.clone());
+    let cancelled = Arc::new(AtomicBool::new(false));
+    let is_cancelled = Arc::clone(&cancelled);
+    let (sender, results) = channel();
+    let total = files.len();
+    thread::spawn(move || {
+        for file in files {
+            if is_cancelled.load(Ordering::Relaxed) {
+                return;
+            }
+            let result = write(&document, &fonts, &file, &folder);
+            let error = result.err().map(|error| format!("{}: {error}", file.name));
+            // Fails only if the window was closed meanwhile.
+            let _ = sender.send(error);
+            ctx2.request_repaint();
+        }
+    });
+    let started = ctx.input(|input| input.time);
+    // Without a movement of the mouse, nothing else would show the progress.
+    ctx.request_repaint_after_secs(DELAY as f32 + 0.01);
+    State::Running(Running {
+        total,
+        started,
+        cancelled,
+        results,
+        done: 0,
+        errors: vec![],
+    })
+}
+
+fn write(
+    document: &Document,
+    fonts: &Fonts,
+    file: &File,
+    folder: &Path,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let scene = draftnook_scene::build_layer(document, file.node, fonts);
+    let bytes = draftnook_export::file(&scene, &file.setting)?;
+    Ok(fs::write(folder.join(&file.name), bytes)?)
+}
+
+fn summary(running: &Running) -> String {
+    let written = running.done - running.errors.len();
+    let files = if written == 1 { "file" } else { "files" };
+    let mut text = match written == running.total {
+        true => format!("{written} {files} exported."),
+        false => format!("{written} of {} files exported.", running.total),
+    };
+    for error in &running.errors {
+        text = format!("{text}\n{error}");
+    }
+    text
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use draftnook_doc::kurbo::Rect;
+    use draftnook_doc::{Color, ExportScale, Node, Parent};
+
+    #[test]
+    fn a_failing_file_does_not_stop_the_others() {
+        let mut document = Document::new();
+        let page = Parent::Page(document.add_page("Page 1"));
+        let rect = Rect::new(0.0, 0.0, 10.0, 10.0);
+        let mut node = Node::rectangle(page, "Card", rect, Color::hex(0));
+        let huge = ExportSetting {
+            scale: ExportScale::Width(1e5),
+            ..ExportSetting::new(2.0)
+        };
+        node.exports = vec![ExportSetting::new(1.0), huge, ExportSetting::new(2.0)];
+        let id = document.add_node(node).unwrap();
+        let files = files(&document, &[id]);
+        let names: Vec<_> = files.iter().map(|file| &file.name).collect();
+        assert_eq!(names, ["Card.png", "Card@2x.png", "Card@2x 2.png"]);
+
+        let folder = std::env::temp_dir().join(format!("draftnook-export-{}", std::process::id()));
+        fs::create_dir_all(&folder).unwrap();
+        assert_eq!(existing(&files, &folder), 0);
+        let fonts = Arc::new(Fonts::new());
+        let ctx = Context::default();
+        let State::Running(mut running) =
+            run(&ctx, &document, &fonts, files.clone(), folder.clone())
+        else {
+            panic!("not started");
+        };
+        for error in &running.results {
+            running.done += 1;
+            running.errors.extend(error);
+        }
+        assert_eq!(existing(&files, &folder), 2);
+        let text = summary(&running);
+        assert!(
+            text.starts_with("2 of 3 files exported.\nCard@2x.png: 100000 x"),
+            "{text}"
+        );
+        fs::remove_dir_all(folder).unwrap();
+    }
+}
