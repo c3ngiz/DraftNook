@@ -566,7 +566,10 @@ impl EditorApp {
         // Between both parts is the arrow that opens the menu with the shapes.
         let right = [
             (Command::PenTool, Tool::Pen, Icon::PenTool),
-            (Command::PencilTool, Tool::Pencil, Icon::Pencil),
+            match self.editor.tool {
+                Tool::Bucket => (Command::BucketTool, Tool::Bucket, Icon::PaintBucket),
+                _ => (Command::PencilTool, Tool::Pencil, Icon::Pencil),
+            },
             (Command::TextTool, Tool::Text, Icon::Type),
         ];
         // Only there while it is of use, because the toolbar has little room.

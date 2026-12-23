@@ -495,7 +495,7 @@ Boards and decks use the same document, renderer and file format as designs, wit
 | `K` | Scale | `Ctrl+Alt+G` | Frame selection |
 | `F` | Frame | `Shift+A` | Add auto layout |
 | `R` / `O` / `L` | Rectangle / ellipse / line | `Ctrl+Alt+K` | Create component |
-| `P` / `Shift+P` | Pen / pencil | `Ctrl+Alt+B` | Detach instance |
+| `P` / `Shift+P` / `B` | Pen / pencil / paint bucket | `Ctrl+Alt+B` | Detach instance |
 | `T` | Text | `Ctrl+D` | Duplicate |
 | `Ctrl+Shift+K` | Place image | `Ctrl+R` | Rename |
 | `I` | Eyedropper | `Ctrl+Shift+H` / `Ctrl+Shift+L` | Hide / lock |
@@ -505,7 +505,7 @@ Boards and decks use the same document, renderer and file format as designs, wit
 | `Ctrl+Shift+E` | Export | `Ctrl+\` or `Ctrl+.` | Hide interface |
 | `Shift+R` / `Shift+G` | Rulers / layout guides | `Ctrl+Shift+3` | Outline view |
 | `Shift+S` | Section | `Shift+H` / `Shift+V` | Flip |
-| `Ctrl+J` | Join points | `Alt+Shift+U/S/I/E` | Union, subtract, intersect, exclude |
+| `Ctrl+J` / `Ctrl+E` / `Ctrl+Alt+O` | Join points / flatten / outline strokes | `Alt+Shift+U/S/I/E` | Union, subtract, intersect, exclude |
 
 Single-letter shortcuts are off while typing. Matching follows the typed character, so German and other keyboard layouts work. Alternatives must exist for keys that need AltGr, such as `[`, `]` and `\`.
 
