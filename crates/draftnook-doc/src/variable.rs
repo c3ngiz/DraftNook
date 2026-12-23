@@ -6,6 +6,7 @@ use std::rc::Rc;
 
 use serde::{Deserialize, Serialize};
 
+use crate::validate::has_loop;
 use crate::{Color, Document, Node, NodeId, NodeKind, OpError, Parent};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -318,32 +319,19 @@ fn check_aliases(collections: &[Collection]) -> Result<(), OpError> {
         });
         targets.collect::<Vec<_>>()
     };
-    let mut pointed: BTreeMap<_, usize> = all.keys().map(|id| (*id, 0)).collect();
     for variable in all.values() {
-        for target in targets(variable) {
-            if all.get(&target).map(|target| target.kind) != Some(variable.kind) {
-                return Err(OpError::InvalidVariable);
-            }
-            *pointed.entry(target).or_default() += 1;
+        let kind = |target| all.get(&target).map(|target| target.kind);
+        if targets(variable)
+            .into_iter()
+            .any(|target| kind(target) != Some(variable.kind))
+        {
+            return Err(OpError::InvalidVariable);
         }
     }
-    // Removes variables that nothing points to, again and again. Only loops remain.
-    let free = pointed.iter().filter(|(_, count)| **count == 0);
-    let mut free: Vec<_> = free.map(|(id, _)| *id).collect();
-    let mut removed = 0;
-    while let Some(id) = free.pop() {
-        removed += 1;
-        for target in targets(all[&id]) {
-            let count = pointed.entry(target).or_default();
-            *count -= 1;
-            if *count == 0 {
-                free.push(target);
-            }
-        }
-    }
-    match removed == all.len() {
-        true => Ok(()),
-        false => Err(OpError::ContainsItself),
+    let next = all.iter().map(|(id, variable)| (*id, targets(variable)));
+    match has_loop(&next.collect()) {
+        true => Err(OpError::ContainsItself),
+        false => Ok(()),
     }
 }
 

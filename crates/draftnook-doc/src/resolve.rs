@@ -93,9 +93,8 @@ impl Document {
 
     /// What an instance shows at this place, before auto layout.
     pub fn shown_in(&self, instance: &Node, path: &[NodeId]) -> Option<Node> {
-        // Every ID is good enough to find the layers again.
-        let id = NodeId::default();
         let Some((first, rest)) = path.split_first() else {
+            let id = NodeId::default();
             let mut content = self.expanded(id, instance)?;
             let node = content.nodes.remove(&id);
             // Another component can look the same.
@@ -104,14 +103,19 @@ impl Document {
                 ..node
             });
         };
-        let inner = self
-            .expanded(id, instance)?
-            .nodes
-            .remove(&id.inside(*first))?;
+        let inner = self.layer_in(instance, *first)?;
         match inner.instance() {
             Some(_) => self.shown_in(&inner, rest),
             None => rest.is_empty().then_some(inner),
         }
+    }
+
+    /// A layer of the component, as this instance shows it.
+    fn layer_in(&self, instance: &Node, layer: NodeId) -> Option<Node> {
+        // Every ID is good enough to find it again.
+        let root = NodeId::default();
+        let mut content = self.expanded(root, instance)?;
+        content.nodes.remove(&root.inside(layer))
     }
 
     /// A layer for copying: instances have no content, but know their changes.
@@ -139,9 +143,7 @@ impl Document {
         let Some((first, rest)) = path.split_first() else {
             return Some(shown.component);
         };
-        let root = NodeId::default();
-        let mut content = self.expanded(root, instance)?.nodes;
-        self.component_in(&content.remove(&root.inside(*first))?, rest)
+        self.component_in(&self.layer_in(instance, *first)?, rest)
     }
 
     /// The value of a property for an instance, or for one inside of it.
@@ -157,9 +159,7 @@ impl Document {
             let property = properties.find(|property| property.id == id)?;
             return Some(shown.value(property).unwrap_or(&property.default).clone());
         };
-        let root = NodeId::default();
-        let mut content = self.expanded(root, instance)?.nodes;
-        self.value_in(&content.remove(&root.inside(*first))?, rest, id)
+        self.value_in(&self.layer_in(instance, *first)?, rest, id)
     }
 
     fn collapsed_if(&self, root: NodeId, stays: impl Fn(NodeId) -> bool) -> Option<Subtree> {
@@ -214,8 +214,7 @@ impl Document {
     fn expanded(&self, id: NodeId, node: &Node) -> Option<Subtree> {
         let instance = node.instance()?;
         let component = instance.component;
-        let is_frame = |node: &&Node| matches!(node.kind, NodeKind::Frame { .. });
-        self.node(component).filter(is_frame)?;
+        self.node(component).filter(|node| node.is_frame())?;
         let new_id = |old: NodeId| match old == component {
             true => id,
             false => id.inside(old),
@@ -236,28 +235,23 @@ impl Document {
         }
         let root = nodes.get_mut(&id)?;
         // Whether it is visible is up to the instance.
-        let mut bindings = root.bindings.clone();
-        bindings.remove(&BindTarget::Visible);
-        bindings.extend(&node.bindings);
-        *root = Node {
-            bindings,
-            name: node.name.clone(),
-            parent: node.parent,
-            transform: node.transform,
-            visible: node.visible,
-            locked: node.locked,
-            absolute: node.absolute,
-            constraints: node.constraints,
-            grid: node.grid,
-            exports: node.exports.clone(),
-            annotations: node.annotations.clone(),
-            notes: node.notes.clone(),
-            // Only its own ones. See `Document::interactions`.
-            interactions: node.interactions.clone(),
-            when_scrolled: node.when_scrolled,
-            ready: node.ready.clone(),
-            ..root.clone()
-        };
+        root.bindings.remove(&BindTarget::Visible);
+        root.bindings.extend(&node.bindings);
+        root.name = node.name.clone();
+        root.parent = node.parent;
+        root.transform = node.transform;
+        root.visible = node.visible;
+        root.locked = node.locked;
+        root.absolute = node.absolute;
+        root.constraints = node.constraints;
+        root.grid = node.grid;
+        root.exports = node.exports.clone();
+        root.annotations = node.annotations.clone();
+        root.notes = node.notes.clone();
+        // Only its own ones. See `Document::interactions`.
+        root.interactions = node.interactions.clone();
+        root.when_scrolled = node.when_scrolled;
+        root.ready = node.ready.clone();
         for change in &instance.overrides {
             let (target, path) = match change.path.split_first() {
                 Some((first, rest)) => (id.inside(*first), rest),
@@ -299,18 +293,14 @@ impl Node {
 
 impl Subtree {
     /// Components become instances of themselves, if `name` knows them.
-    pub fn with_instances(mut self, name: impl Fn(NodeId) -> Option<String>) -> Self {
-        let mut copy = Self {
-            root: self.root,
-            nodes: BTreeMap::new(),
-        };
+    pub fn with_instances(self, name: impl Fn(NodeId) -> Option<String>) -> Self {
+        let mut copy = BTreeMap::new();
         // The component keeps its ID, so its instance needs another one.
         let is_component = |node: &Node, id| node.component.is_some() && name(id).is_some();
         let new_id = |nodes: &BTreeMap<NodeId, Node>, id: NodeId| match nodes.get(&id) {
             Some(node) if is_component(node, id) => id.inside(id),
             _ => id,
         };
-        copy.root = new_id(&self.nodes, self.root);
         let mut open = vec![self.root];
         while let Some(id) = open.pop() {
             let key = new_id(&self.nodes, id);
@@ -333,10 +323,12 @@ impl Subtree {
             for child in &mut node.children {
                 *child = new_id(&self.nodes, *child);
             }
-            copy.nodes.insert(key, node);
+            copy.insert(key, node);
         }
-        self.nodes.clear();
-        copy
+        Self {
+            root: new_id(&self.nodes, self.root),
+            nodes: copy,
+        }
     }
 }
 

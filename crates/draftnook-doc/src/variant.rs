@@ -72,9 +72,7 @@ impl Document {
     /// The set that this component is a variant of.
     pub fn set_of(&self, component: NodeId) -> Option<NodeId> {
         let node = self.node(component)?;
-        let Parent::Node(parent) = node.parent else {
-            return None;
-        };
+        let parent = node.parent.node()?;
         let is_set = self.node(parent)?.component_set.is_some();
         (is_set && node.component.is_some()).then_some(parent)
     }
@@ -87,10 +85,7 @@ impl Document {
         while let Some(id) = next {
             let shown = self.instance(id).map_or(id, |shown| shown.component);
             found.extend(self.set_of(shown).map(|set| (id, set)));
-            next = self.node(id).and_then(|node| match node.parent {
-                Parent::Node(parent) => Some(parent),
-                Parent::Page(_) => None,
-            });
+            next = self.node(id).and_then(|node| node.parent.node());
         }
         found
     }
