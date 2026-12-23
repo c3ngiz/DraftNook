@@ -544,6 +544,11 @@ impl Transform {
         Self { rotation, ..self }
     }
 
+    /// Whether the width still runs from left to right or back.
+    pub fn is_upright(self) -> bool {
+        self.rotation % 180.0 == 0.0
+    }
+
     /// Where the top left corner of the box lies in the parent. A flip only changes what
     /// is inside of the box.
     pub fn corner(self, size: Size) -> Point {
