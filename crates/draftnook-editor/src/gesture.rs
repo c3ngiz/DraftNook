@@ -207,6 +207,16 @@ impl Editor {
         self.select_around(true);
     }
 
+    /// Before a context menu opens: selects the layer there, unless it is part of the
+    /// selection already.
+    pub fn select_at(&mut self, screen: Point) {
+        self.finish_typing();
+        let hit = self.pick(screen, PickMode::Click);
+        if !hit.is_some_and(|id| self.selection.contains(&id)) {
+            self.selection = Vec::from_iter(hit);
+        }
+    }
+
     pub(crate) fn pick(&self, screen: Point, mode: PickMode) -> Option<NodeId> {
         let path =
             self.scene()

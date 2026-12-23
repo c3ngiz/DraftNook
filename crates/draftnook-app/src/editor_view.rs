@@ -12,8 +12,8 @@ use draftnook_file::Recovery;
 use draftnook_text::Fonts;
 use draftnook_ui::tokens::{height, radius, space};
 use draftnook_ui::{
-    ARROW_WIDTH, ButtonKind, Icon, MenuItem, PaletteResult, Theme, arrow_menu, button, fonts,
-    icon_button, menu_button, palette, rename_field, tool_button,
+    ARROW_WIDTH, ButtonKind, Icon, PaletteResult, Theme, arrow_menu, button, context_menu, fonts,
+    icon_button, main_menu, menu_button, palette, rename_field, tool_button,
 };
 use eframe::egui::{
     Align, CentralPanel, Context, CursorIcon, Event, Frame, Key, Layout, Margin, Panel,
@@ -28,7 +28,7 @@ use crate::layer_tree::LayerTree;
 use crate::missing_fonts::MissingFonts;
 use crate::page_list::PageList;
 use crate::saver::{Saver, Timer};
-use crate::{inspector, overlay, shortcuts, typing};
+use crate::{inspector, menus, overlay, shortcuts, typing};
 use files::{CurrentFile, Message, Question};
 
 const RAIL_WIDTH: f32 = 56.0;
@@ -157,6 +157,10 @@ impl EditorApp {
                 self.show_left_panel = true;
                 self.layer_tree.rename_selected(&self.editor);
             }
+            Command::RenamePage => {
+                self.show_left_panel = true;
+                self.page_list.rename_current(&self.editor);
+            }
             Command::NewFile | Command::OpenFile | Command::Save | Command::SaveAs => {
                 self.file_command = Some(command);
             }
@@ -190,7 +194,7 @@ impl EditorApp {
         }
         let items: Vec<_> = COMMANDS
             .iter()
-            .map(|info| menu_item(info.command))
+            .map(|info| menus::item(&self.editor, info.command))
             .collect();
         let find = |query: &str| {
             let found = self.editor.find_commands(query, &self.recent).into_iter();
@@ -214,6 +218,15 @@ impl EditorApp {
 
     fn rail(&mut self, ui: &mut Ui) {
         ui.vertical_centered(|ui| {
+            let logo = icon_button(ui, &self.theme, Icon::Menu, "Main menu", None, false);
+            let menus = menus::MAIN.iter();
+            let menus =
+                menus.map(|(name, commands)| (*name, menus::sections(&self.editor, commands)));
+            let menus: Vec<_> = menus.collect();
+            if let Some(command) = main_menu(ui, &self.theme, &logo, &menus) {
+                self.run(ui.ctx(), command);
+            }
+            ui.add_space(space::S);
             let open = self.show_left_panel;
             if icon_button(ui, &self.theme, Icon::File, "File", None, open).clicked() {
                 self.show_left_panel = !open;
@@ -228,7 +241,7 @@ impl EditorApp {
             Command::Save,
             Command::SaveAs,
         ];
-        let items = items.map(menu_item);
+        let items = items.map(|command| menus::item(&self.editor, command));
         if let Some(command) = menu_button(ui, &self.theme, "File", &self.file.name(), &items) {
             self.run(ui.ctx(), command);
         }
@@ -246,6 +259,7 @@ impl EditorApp {
         let pointer = response
             .hover_pos()
             .map(|pointer| canvas_point(ui, pointer));
+        self.canvas_menu(ui, &response, pointer);
         self.canvas
             .show(ui, self.editor.scene(), self.editor.view.to_affine());
         frame_names::show(ui, &self.theme, &names);
@@ -329,7 +343,7 @@ impl EditorApp {
                 self.tool(ui, tool);
             }
             ui.spacing_mut().item_spacing.x = 0.0;
-            let shapes = SHAPES.map(|(command, ..)| menu_item(command));
+            let shapes = SHAPES.map(|(command, ..)| menus::item(&self.editor, command));
             let control = height::TOOLBAR_CONTROL;
             if let Some(command) = arrow_menu(ui, &self.theme, "Shapes", control, &shapes) {
                 self.run(ui.ctx(), command);
@@ -356,7 +370,7 @@ impl EditorApp {
             Command::ZoomFit,
             Command::ZoomSelection,
         ];
-        let items = zoom.map(menu_item);
+        let items = zoom.map(|command| menus::item(&self.editor, command));
         let label = format!("{:.0}%", self.editor.view.zoom() * 100.0);
         ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
             if let Some(command) = menu_button(ui, &self.theme, "Zoom", &label, &items) {
@@ -381,6 +395,24 @@ impl EditorApp {
             if button(ui, &self.theme, &label, ButtonKind::Secondary).clicked() {
                 self.editor.add_frame(name, Size::new(width, height));
             }
+        }
+    }
+
+    fn canvas_menu(&mut self, ui: &Ui, response: &Response, pointer: Option<Point>) {
+        let is_clicked = ui.input(|input| input.pointer.secondary_clicked());
+        let is_clicked = is_clicked && !self.editor.is_dragging();
+        let pointer = pointer.filter(|_| is_clicked);
+        if let Some(pointer) = pointer {
+            self.editor.select_at(pointer);
+        }
+        let commands = match self.editor.selection().is_empty() {
+            true => menus::CANVAS,
+            false => menus::LAYERS,
+        };
+        let sections = menus::sections(&self.editor, commands);
+        if let Some(command) = context_menu(ui, &self.theme, response, pointer.is_some(), &sections)
+        {
+            self.run(ui.ctx(), command);
         }
     }
 
@@ -507,15 +539,6 @@ impl EditorApp {
     }
 }
 
-fn menu_item(command: Command) -> MenuItem<'static, Command> {
-    let info = command.info();
-    MenuItem {
-        action: command,
-        label: info.name,
-        shortcut: info.shortcut(),
-    }
-}
-
 /// A press outside of the focused text field ends typing right away. Without this, the
 /// press would select another layer first, and the typed value would be lost.
 fn leave_text_field(ui: &Ui) {
@@ -591,9 +614,12 @@ impl eframe::App for EditorApp {
                 .show(ui, |ui| {
                     self.file_menu(ui);
                     ui.separator();
-                    self.page_list.show(ui, &self.theme, &mut self.editor);
+                    let page = self.page_list.show(ui, &self.theme, &mut self.editor);
                     ui.separator();
-                    self.layer_tree.show(ui, &self.theme, &mut self.editor)
+                    let layer = self.layer_tree.show(ui, &self.theme, &mut self.editor);
+                    if let Some(command) = page.or(layer) {
+                        self.run(ui.ctx(), command);
+                    }
                 });
         }
         let page = self.editor.shown().page(self.editor.page());

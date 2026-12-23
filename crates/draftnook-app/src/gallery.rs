@@ -197,9 +197,13 @@ impl GalleryApp {
             action,
             label,
             shortcut,
+            enabled: true,
         };
         let items = [
-            item(0, "Reset the clicks", "Ctrl+0"),
+            MenuItem {
+                enabled: self.clicks > 0,
+                ..item(0, "Reset the clicks", "Ctrl+0")
+            },
             item(self.clicks + 1, "Add a click", ""),
         ];
         let label = format!("{} clicks", self.clicks);
@@ -257,6 +261,7 @@ impl GalleryApp {
                 action: (),
                 label,
                 shortcut: "",
+                enabled: true,
             });
             // A real palette would sort by how well each item matches.
             let find = |query: &str| {

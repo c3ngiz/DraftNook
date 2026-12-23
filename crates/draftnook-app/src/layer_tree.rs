@@ -3,10 +3,14 @@
 use std::collections::HashSet;
 
 use draftnook_doc::{Document, NodeId, NodeKind, PageId, Parent};
-use draftnook_editor::Editor;
+use draftnook_editor::{Command, Editor};
 use draftnook_ui::tokens::{height, radius};
-use draftnook_ui::{INDENT, Icon, RowAction, Theme, TreeRow, rename_field, search_field, tree_row};
+use draftnook_ui::{
+    INDENT, Icon, RowAction, Theme, TreeRow, context_menu, rename_field, search_field, tree_row,
+};
 use eframe::egui::{CursorIcon, Key, Rect, ScrollArea, Stroke, StrokeKind, Ui};
+
+use crate::menus;
 
 /// What only the panel knows. It is not part of the document.
 #[derive(Default)]
@@ -44,7 +48,8 @@ impl LayerTree {
         self.last_selection.clear();
     }
 
-    pub fn show(&mut self, ui: &mut Ui, theme: &Theme, editor: &mut Editor) {
+    /// Returns what was chosen in the menu of a layer.
+    pub fn show(&mut self, ui: &mut Ui, theme: &Theme, editor: &mut Editor) -> Option<Command> {
         search_field(ui, theme, "Search layers", &mut self.filter);
         let mut scroll_to = None;
         if self.last_selection != editor.selection() {
@@ -70,21 +75,28 @@ impl LayerTree {
         let output = area.show_rows(ui, height::CONTROL, rows.len(), |ui, visible| {
             let top = ui.max_rect().top();
             let first = visible.start;
+            let mut command = None;
             for row in &rows[visible] {
-                self.row(ui, theme, editor, row);
+                command = command.or(self.row(ui, theme, editor, row));
             }
             if self.dragged.is_some() {
                 let offset = first as f32 * height::CONTROL;
                 self.drop(ui, theme, editor, &rows, top - offset);
             }
+            command
         });
         self.visible = (output.state.clamped_offset().y, output.inner_rect.height());
+        output.inner
     }
 
-    fn row(&mut self, ui: &mut Ui, theme: &Theme, editor: &mut Editor, row: &Row) {
-        let Some(node) = editor.document().node(row.node) else {
-            return;
-        };
+    fn row(
+        &mut self,
+        ui: &mut Ui,
+        theme: &Theme,
+        editor: &mut Editor,
+        row: &Row,
+    ) -> Option<Command> {
+        let node = editor.document().node(row.node)?;
         let (visible, locked) = (node.visible, node.locked);
         let actions = [
             RowAction {
@@ -126,7 +138,7 @@ impl LayerTree {
             {
                 editor.rename(node, &name);
             }
-            return;
+            return None;
         }
         if result.response.double_clicked() {
             editor.select(row.node);
@@ -144,6 +156,13 @@ impl LayerTree {
             // The row is visible already, so nothing has to scroll.
             self.last_selection = editor.selection().to_vec();
         }
+        let is_clicked = result.response.secondary_clicked();
+        if is_clicked && !editor.selection().contains(&row.node) {
+            editor.select(row.node);
+            self.last_selection = editor.selection().to_vec();
+        }
+        let sections = menus::sections(editor, menus::LAYERS);
+        context_menu(ui, theme, &result.response, is_clicked, &sections)
     }
 
     /// Shows where the dragged layer would go, and puts it there when it is released.

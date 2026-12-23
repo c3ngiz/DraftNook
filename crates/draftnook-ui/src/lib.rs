@@ -34,7 +34,7 @@ pub use dialog::{MessageResult, dialog, dialog_with, message};
 pub use dropdown::dropdown;
 pub use expression::{ExpressionError, evaluate};
 pub use fonts::{Icon, icon};
-pub use menu::{ARROW_WIDTH, MenuItem, arrow_menu, menu_button};
+pub use menu::{ARROW_WIDTH, MenuItem, arrow_menu, context_menu, main_menu, menu_button};
 pub use number_field::{NumberChange, NumberEdit, number_field};
 pub use palette::{PaletteResult, palette};
 pub use search_dropdown::search_dropdown;
