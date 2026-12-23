@@ -8,6 +8,7 @@ mod gesture;
 mod pages;
 mod pick;
 mod resize;
+mod text;
 mod view;
 
 pub use command::{COMMANDS, Command, CommandInfo};
