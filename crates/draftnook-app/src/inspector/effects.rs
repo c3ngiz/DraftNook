@@ -4,12 +4,12 @@ use std::cell::RefCell;
 use std::mem::discriminant;
 
 use draftnook_doc::{
-    Blur, Color, Effect, EffectKind, MAX_LENGTH, Node, NodeKind, Prop, Shadow, StyleKind,
+    Blur, Color, Effect, EffectKind, MAX_LENGTH, Node, NodeKind, Progress, Prop, Shadow, StyleKind,
     kurbo::Vec2,
 };
 use draftnook_editor::{Edit, Layers};
 use draftnook_ui::tokens::{height, space};
-use draftnook_ui::{Theme, dropdown, pair, section};
+use draftnook_ui::{Theme, checkbox, dropdown, pair, section};
 use eframe::egui::{Ui, vec2};
 
 use super::paints::{Look, color, eye, list};
@@ -68,9 +68,9 @@ pub fn show(ui: &mut Ui, look: &mut Look, layers: &Layers) -> Option<Edit> {
 const KINDS: [(EffectKind, &str); 4] = [
     (EffectKind::DropShadow(NEW_SHADOW), "Drop shadow"),
     (EffectKind::InnerShadow(NEW_SHADOW), "Inner shadow"),
-    (EffectKind::LayerBlur(Blur { blur: 8.0 }), "Layer blur"),
+    (EffectKind::LayerBlur(Blur::new(8.0)), "Layer blur"),
     (
-        EffectKind::BackgroundBlur(Blur { blur: 24.0 }),
+        EffectKind::BackgroundBlur(Blur::new(24.0)),
         "Background blur",
     ),
 ];
@@ -111,7 +111,14 @@ fn kind_and_color(
         Some(done)
     });
     let color = color.map(|done| (Effect { kind, visible }, done));
-    result.inner.or(color)
+    let progress = kind.blur_mut().and_then(|blur| {
+        let mut is_progressive = Some(blur.progress.is_some());
+        let changed = checkbox(ui, theme, "Progressive", &mut is_progressive);
+        blur.progress = is_progressive?.then_some(blur.progress.unwrap_or(Progress::DOWN));
+        changed.then_some(true)
+    });
+    let progress = progress.map(|done| (Effect { kind, visible }, done));
+    result.inner.or(color).or(progress)
 }
 
 /// Keeps what both kinds have.

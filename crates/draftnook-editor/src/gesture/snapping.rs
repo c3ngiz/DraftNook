@@ -32,6 +32,7 @@ impl Editor {
             | Action::RulerLine(_)
             | Action::Crop { .. }
             | Action::Gradient(_)
+            | Action::BlurEnd { .. }
             | Action::Pen { .. }
             | Action::Pencil { .. }
             | Action::CurveHandle { .. }

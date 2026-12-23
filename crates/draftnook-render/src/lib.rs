@@ -8,10 +8,11 @@ mod merge;
 mod pattern;
 mod shadow;
 
-use blur::{blurred_part, draw_blurred, step};
-use draftnook_doc::kurbo::{Affine, BezPath, PathEl, Point, Rect, Shape, Size};
+use blur::{Outside, blurred_part, draw_blurred, reach};
+use draftnook_doc::kurbo::{Affine, BezPath, Line, PathEl, Point, Rect, Shape, Size};
 use draftnook_doc::{
-    Color, EffectKind, Fill, GradientKind, ImageMode, LineCap, LineJoin, MaskMode, Paint, Stroke,
+    Blur, Color, EffectKind, Fill, GradientKind, ImageMode, LineCap, LineJoin, MaskMode, Paint,
+    Stroke,
 };
 use draftnook_scene::{Scene, SceneItem, Siblings, StrokePart, StrokeShape};
 use merge::{Merge, draw_apart, draw_cut};
@@ -134,7 +135,8 @@ fn draw_layer(pixmap: &mut Pixmap, scene: &Scene, index: usize, item: &SceneItem
         };
         let extent = view.transform_rect_bbox(item.extent);
         let deviation = blur.deviation() * view.determinant().abs().sqrt();
-        draw_blurred(layer, extent, deviation, view, |picture, view| {
+        let strength = (deviation, blur_line(item, &blur, view));
+        draw_blurred(layer, extent, strength, view, |picture, view| {
             draw_item(picture, scene, index, item, view);
         });
     });
@@ -151,8 +153,12 @@ fn background_blur(pixmap: &mut Pixmap, item: &SceneItem, view: Affine) {
         let shape = (view * item.transform).transform_rect_bbox(item.painted().bounding_box());
         let area = shape.intersect(visible(pixmap));
         let deviation = blur.deviation() * view.determinant().abs().sqrt();
-        let part = blurred_part(pixmap, area, deviation, step(deviation));
-        let Some((blurred, x, y)) = part else {
+        let reach = reach(deviation);
+        let around = area.inflate(reach, reach);
+        let around = around.intersect(visible(pixmap)).expand();
+        let line = blur_line(item, &blur, view);
+        let part = blurred_part(pixmap, around, deviation, line, Outside::Unknown);
+        let Some(blurred) = part else {
             continue;
         };
         draw_cut(pixmap, area, view, |layer, view| {
@@ -164,7 +170,8 @@ fn background_blur(pixmap: &mut Pixmap, item: &SceneItem, view: Affine) {
                 ..Default::default()
             };
             let transform = Transform::identity();
-            let (x, y) = (x + offset.x as i32, y + offset.y as i32);
+            let place = around.origin() + offset;
+            let (x, y) = (place.x as i32, place.y as i32);
             layer.draw_pixmap(x, y, blurred.as_ref(), &paint, transform, None);
             let path = outline(item.painted(), view * item.transform)?;
             let mut mask = Mask::new(layer.width(), layer.height())?;
@@ -175,6 +182,15 @@ fn background_blur(pixmap: &mut Pixmap, item: &SceneItem, view: Affine) {
             Some(mask)
         });
     }
+}
+
+/// Where a progressive blur starts and ends, in pixels.
+fn blur_line(item: &SceneItem, blur: &Blur, view: Affine) -> Option<Line> {
+    let progress = blur.progress?;
+    let to_pixels = view * item.transform;
+    let size = item.size;
+    let place = to_pixels * Affine::scale_non_uniform(size.width, size.height);
+    Some(Line::new(place * progress.start, place * progress.end))
 }
 
 fn visible(pixmap: &Pixmap) -> Rect {
