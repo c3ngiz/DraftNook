@@ -2,8 +2,8 @@
 
 use draftnook_doc::kurbo::{Affine, BezPath, Point, Rect, Size};
 use draftnook_doc::{
-    BooleanOperation, Effect, EffectKind, Fill, FillRule, Node, NodeId, NodeKind, Op, Parent, Prop,
-    Sizing, StyleKind, Subtree, Transform,
+    BooleanOperation, Effect, Fill, FillRule, Node, NodeId, NodeKind, Op, Parent, Prop, Sizing,
+    StyleKind, Subtree, Transform,
 };
 use draftnook_scene::{SceneItem, ShapeKind};
 use draftnook_vector::{Contour, combine, contours, simplified};
@@ -184,7 +184,7 @@ impl Editor {
             // Its place is that of the parent, so nothing inside has to move.
             let mut group = Node::new(parent, old.name.clone(), Rect::ZERO, NodeKind::Group);
             group.opacity = old.opacity;
-            let is_inner = |effect: &Effect| matches!(effect.kind, EffectKind::InnerShadow(_));
+            let is_inner = |effect: &Effect| effect.kind.needs_shape();
             let (inner, outer) = old.effects.iter().cloned().partition(is_inner);
             group.effects = outer;
             let inside = Parent::Node(top);

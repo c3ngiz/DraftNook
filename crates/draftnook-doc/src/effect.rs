@@ -15,6 +15,14 @@ pub enum EffectKind {
     DropShadow(Shadow),
     /// As if the layer were a hole in a surface above it.
     InnerShadow(Shadow),
+    /// Makes the layer and everything inside it blurry.
+    LayerBlur(Blur),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Blur {
+    /// Measured like the blur of a shadow.
+    pub blur: f64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -37,31 +45,66 @@ impl Effect {
     }
 
     pub(crate) fn is_valid(&self) -> bool {
-        let (EffectKind::DropShadow(shadow) | EffectKind::InnerShadow(shadow)) = self.kind;
-        let numbers = [shadow.offset.x, shadow.offset.y, shadow.spread];
-        shadow.color.is_finite()
-            && is_length(shadow.blur)
-            && numbers.iter().all(|number| is_length(number.abs()))
-    }
-}
-
-impl EffectKind {
-    pub fn shadow_mut(&mut self) -> &mut Shadow {
-        match self {
-            Self::DropShadow(shadow) | Self::InnerShadow(shadow) => shadow,
+        match self.kind {
+            EffectKind::DropShadow(shadow) | EffectKind::InnerShadow(shadow) => {
+                let numbers = [shadow.offset.x, shadow.offset.y, shadow.spread];
+                shadow.color.is_finite()
+                    && is_length(shadow.blur)
+                    && numbers.iter().all(|number| is_length(number.abs()))
+            }
+            EffectKind::LayerBlur(blur) => is_length(blur.blur),
         }
     }
 }
 
-impl Shadow {
-    /// The blur in the form that everybody calculates with, also CSS and SVG.
-    pub fn deviation(&self) -> f64 {
-        self.blur / 2.0
+impl EffectKind {
+    pub fn shadow_mut(&mut self) -> Option<&mut Shadow> {
+        match self {
+            Self::DropShadow(shadow) | Self::InnerShadow(shadow) => Some(shadow),
+            Self::LayerBlur(_) => None,
+        }
     }
 
-    /// How far the shadow reaches beyond the layer, without its offset. Farther away
-    /// than three deviations, nothing is visible anymore.
+    pub fn blur_mut(&mut self) -> Option<&mut Blur> {
+        match self {
+            Self::LayerBlur(blur) => Some(blur),
+            Self::DropShadow(_) | Self::InnerShadow(_) => None,
+        }
+    }
+
+    /// Whether it needs the shape of the layer. A group has none.
+    pub fn needs_shape(&self) -> bool {
+        matches!(self, Self::InnerShadow(_))
+    }
+}
+
+/// The form in which everybody calculates a blur, also CSS and SVG.
+fn deviation(blur: f64) -> f64 {
+    blur / 2.0
+}
+
+/// Farther away than this, nothing is visible anymore.
+fn reach(blur: f64) -> f64 {
+    3.0 * deviation(blur)
+}
+
+impl Blur {
+    pub fn deviation(&self) -> f64 {
+        deviation(self.blur)
+    }
+
     pub fn reach(&self) -> f64 {
-        self.spread + 3.0 * self.deviation()
+        reach(self.blur)
+    }
+}
+
+impl Shadow {
+    pub fn deviation(&self) -> f64 {
+        deviation(self.blur)
+    }
+
+    /// How far the shadow reaches beyond the layer, without its offset.
+    pub fn reach(&self) -> f64 {
+        self.spread + reach(self.blur)
     }
 }

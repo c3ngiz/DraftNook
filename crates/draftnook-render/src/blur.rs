@@ -1,5 +1,79 @@
-//! Blurs a mask. A real Gaussian blur would look at every pixel within its reach. Three
+//! Blurs masks and pictures. A real Gaussian blur would look at every pixel within its reach. Three
 //! box blurs one after the other look the same, and take the same time for every size.
+
+use draftnook_doc::kurbo::{Affine, Rect};
+use tiny_skia::{FilterQuality, Pixmap, PixmapPaint, Transform};
+
+use crate::visible;
+
+/// From here on, a blur is calculated with fewer pixels. Nobody can see that, because
+/// nothing in the result is smaller than the deviation.
+const MAX_DEVIATION: f64 = 8.0;
+
+/// How many pixels on each side become one.
+pub fn step(deviation: f64) -> f64 {
+    (deviation / MAX_DEVIATION).log2().ceil().max(0.0).exp2()
+}
+
+/// Draws something blurry into `pixmap`. `extent` is what it can cover, together with its
+/// soft edge, and `deviation` is in pixels.
+pub fn draw_blurred(
+    pixmap: &mut Pixmap,
+    extent: Rect,
+    deviation: f64,
+    view: Affine,
+    draw: impl FnOnce(&mut Pixmap, Affine),
+) {
+    let step = step(deviation);
+    // What is not visible itself can still shine into the picture.
+    let reach = 3.0 * deviation + 2.0 * step;
+    let area = extent
+        .intersect(visible(pixmap).inflate(reach, reach))
+        .expand();
+    let [width, height] = [area.width(), area.height()].map(|side| (side / step).ceil() as u32);
+    let Some(mut picture) = Pixmap::new(width, height) else {
+        return;
+    };
+    let to_area = Affine::scale(1.0 / step) * Affine::translate(-area.origin().to_vec2());
+    draw(&mut picture, to_area * view);
+    blur_picture(&mut picture, deviation / step);
+    if let Some(picture) = enlarged(picture, step) {
+        let (x, y) = (area.x0 as i32, area.y0 as i32);
+        let (paint, transform) = (PixmapPaint::default(), Transform::identity());
+        pixmap.draw_pixmap(x, y, picture.as_ref(), &paint, transform, None);
+    }
+}
+
+pub fn blur_picture(picture: &mut Pixmap, deviation: f64) {
+    let width = picture.width() as usize;
+    // The colors are multiplied by their alpha. So a transparent pixel, which is black in
+    // memory, does not make its neighbors darker.
+    for channel in 0..4 {
+        let values = picture.data().iter().skip(channel).step_by(4);
+        let mut values: Vec<f32> = values.map(|value| f32::from(*value)).collect();
+        blur(&mut values, width, deviation);
+        let pixels = picture.data_mut().iter_mut().skip(channel).step_by(4);
+        for (to, from) in pixels.zip(values) {
+            *to = from.round() as u8;
+        }
+    }
+}
+
+/// Every pixel becomes `step` pixels wide and high, with soft steps between them.
+pub fn enlarged(picture: Pixmap, step: f64) -> Option<Pixmap> {
+    if step == 1.0 {
+        return Some(picture);
+    }
+    let size = |pixels: u32| (f64::from(pixels) * step) as u32;
+    let mut large = Pixmap::new(size(picture.width()), size(picture.height()))?;
+    let paint = PixmapPaint {
+        quality: FilterQuality::Bilinear,
+        ..Default::default()
+    };
+    let transform = Transform::from_scale(step as f32, step as f32);
+    large.draw_pixmap(0, 0, picture.as_ref(), &paint, transform, None);
+    Some(large)
+}
 
 /// `pixels` are rows of this width. What lies outside counts as 0.
 pub fn blur(pixels: &mut Vec<f32>, width: usize, deviation: f64) {
@@ -84,6 +158,37 @@ mod tests {
             (sum.sum::<f64>() / total) as f32
         };
         (0..pixels.len()).map(value).collect()
+    }
+
+    #[test]
+    fn transparent_edges_stay_as_bright_as_the_rest() {
+        let mut pixmap = Pixmap::new(80, 80).unwrap();
+        let extent = Rect::new(0.0, 0.0, 80.0, 80.0);
+        let view = Affine::IDENTITY;
+        // The second one is calculated with fewer pixels.
+        for deviation in [3.0, 9.0] {
+            pixmap.fill(tiny_skia::Color::TRANSPARENT);
+            draw_blurred(&mut pixmap, extent, deviation, view, |picture, view| {
+                let side = |x: f64| (view * draftnook_doc::kurbo::Point::new(x, x)).x as f32;
+                let (start, end) = (side(30.0), side(50.0));
+                let rect = tiny_skia::Rect::from_ltrb(start, start, end, end).unwrap();
+                let mut paint = tiny_skia::Paint::default();
+                paint.set_color_rgba8(255, 255, 255, 255);
+                picture.fill_rect(rect, &paint, Transform::identity(), None);
+            });
+            let pixels = pixmap.pixels();
+            assert!(
+                pixels
+                    .iter()
+                    .any(|pixel| (10..200).contains(&pixel.alpha()))
+            );
+            for pixel in pixels {
+                assert_eq!([pixel.red(), pixel.green()], [pixel.alpha(); 2]);
+            }
+            let sum: f64 = pixels.iter().map(|pixel| f64::from(pixel.alpha())).sum();
+            let expected = 20.0 * 20.0 * 255.0;
+            assert!((sum / expected - 1.0).abs() < 0.03, "{deviation}: {sum}");
+        }
     }
 
     #[test]

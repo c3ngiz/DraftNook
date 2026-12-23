@@ -1,9 +1,11 @@
 //! The list of effects. The first row is in front.
 
 use std::cell::RefCell;
+use std::mem::discriminant;
 
 use draftnook_doc::{
-    Color, Effect, EffectKind, MAX_LENGTH, Node, NodeKind, Prop, Shadow, StyleKind, kurbo::Vec2,
+    Blur, Color, Effect, EffectKind, MAX_LENGTH, Node, NodeKind, Prop, Shadow, StyleKind,
+    kurbo::Vec2,
 };
 use draftnook_editor::{Edit, Layers};
 use draftnook_ui::tokens::{height, space};
@@ -45,7 +47,9 @@ pub fn show(ui: &mut Ui, look: &mut Look, layers: &Layers) -> Option<Edit> {
         button,
         |ui, effect, index| {
             let edit = kind_and_color(ui, &look.borrow(), effect, has_group);
-            numbers = numbers.take().or(shadow_numbers(ui, theme, layers, index));
+            numbers = numbers
+                .take()
+                .or(settings(ui, theme, layers, effect.kind, index));
             edit
         },
     );
@@ -60,13 +64,14 @@ pub fn show(ui: &mut Ui, look: &mut Look, layers: &Layers) -> Option<Edit> {
     Some(Edit { ops, done })
 }
 
-#[derive(Clone, Copy, PartialEq)]
-enum Kind {
-    DropShadow,
-    InnerShadow,
-}
+/// What a new effect of each kind looks like.
+const KINDS: [(EffectKind, &str); 3] = [
+    (EffectKind::DropShadow(NEW_SHADOW), "Drop shadow"),
+    (EffectKind::InnerShadow(NEW_SHADOW), "Inner shadow"),
+    (EffectKind::LayerBlur(Blur { blur: 8.0 }), "Layer blur"),
+];
 
-/// Groups have no shape that an inner shadow could lie in.
+/// Groups only offer what works without a shape.
 fn kind_and_color(
     ui: &mut Ui,
     look: &Look,
@@ -75,70 +80,112 @@ fn kind_and_color(
 ) -> Option<(Effect, bool)> {
     let theme = look.theme;
     let Effect { mut kind, visible } = *effect;
-    let mut shadow = *kind.shadow_mut();
     let width = ui.available_width() - height::CONTROL - space::XS;
+    let is_kind = |new: &EffectKind| discriminant(new) == discriminant(&kind);
+    let options = KINDS.iter().enumerate();
+    let options = options.filter(|(_, (kind, _))| !has_group || !kind.needs_shape());
+    let options: Vec<_> = options.map(|(index, (_, name))| (index, *name)).collect();
+    let mut chosen = KINDS.iter().position(|(kind, _)| is_kind(kind));
     let result = ui.horizontal(|ui| {
-        let options = [
-            (Kind::DropShadow, "Drop shadow"),
-            (Kind::InnerShadow, "Inner shadow"),
-        ];
-        let options = if has_group { &options[..1] } else { &options };
-        let mut chosen = Some(match kind {
-            EffectKind::DropShadow(_) => Kind::DropShadow,
-            EffectKind::InnerShadow(_) => Kind::InnerShadow,
-        });
         let changed = ui.allocate_ui(vec2(width, height::CONTROL), |ui| {
-            dropdown(ui, theme, "Kind", &mut chosen, options)
+            dropdown(ui, theme, "Kind", &mut chosen, &options)
         });
         let visible = eye(ui, theme, visible) != visible;
-        if let Some(chosen) = chosen.filter(|_| changed.inner) {
-            kind = match chosen {
-                Kind::DropShadow => EffectKind::DropShadow(shadow),
-                Kind::InnerShadow => EffectKind::InnerShadow(shadow),
-            };
+        if let Some((new, _)) = chosen.and_then(|index| KINDS.get(index))
+            && changed.inner
+        {
+            kind = changed_kind(kind, *new);
         }
         let new = Effect { kind, visible };
         (new != *effect).then_some((new, true))
     });
-    let edit = ui.horizontal(|ui| color(ui, look, shadow.color, width));
-    let color = edit.inner.map(|(color, done)| {
+    let color = kind.shadow_mut().and_then(|shadow| {
+        let (color, done) = ui
+            .horizontal(|ui| color(ui, look, shadow.color, width))
+            .inner?;
         shadow.color = color;
-        *kind.shadow_mut() = shadow;
-        (Effect { kind, visible }, done)
+        Some(done)
     });
+    let color = color.map(|done| (Effect { kind, visible }, done));
     result.inner.or(color)
 }
 
-fn shadow_numbers(ui: &mut Ui, theme: &Theme, layers: &Layers, index: usize) -> Option<Edit> {
-    let field = |ui: &mut Ui, label, min: f64, part: fn(&mut Shadow) -> &mut f64| {
-        let number = Number {
-            label,
-            range: min..=MAX_LENGTH,
-            unit: "",
-        };
+/// Keeps what both kinds have.
+fn changed_kind(mut old: EffectKind, mut new: EffectKind) -> EffectKind {
+    if let (Some(old), Some(new)) = (old.shadow_mut(), new.shadow_mut()) {
+        *new = *old;
+    }
+    if let (Some(old), Some(new)) = (old.blur_mut(), new.blur_mut()) {
+        *new = *old;
+    }
+    new
+}
+
+/// A number of an effect. Kinds that do not have it return `None`.
+struct Setting {
+    number: Number<'static>,
+    part: fn(&mut EffectKind) -> Option<&mut f64>,
+}
+
+const fn length(
+    label: &'static str,
+    min: f64,
+    part: fn(&mut EffectKind) -> Option<&mut f64>,
+) -> Setting {
+    let number = Number {
+        label,
+        range: min..=MAX_LENGTH,
+        unit: "",
+    };
+    Setting { number, part }
+}
+
+const SETTINGS: [Setting; 5] = [
+    length("X", -MAX_LENGTH, |kind| {
+        Some(&mut kind.shadow_mut()?.offset.x)
+    }),
+    length("Y", -MAX_LENGTH, |kind| {
+        Some(&mut kind.shadow_mut()?.offset.y)
+    }),
+    length("Blur", 0.0, |kind| Some(&mut kind.shadow_mut()?.blur)),
+    length("Spread", -MAX_LENGTH, |kind| {
+        Some(&mut kind.shadow_mut()?.spread)
+    }),
+    length("Blur", 0.0, |kind| Some(&mut kind.blur_mut()?.blur)),
+];
+
+/// The settings that this kind has, two in a row.
+fn settings(
+    ui: &mut Ui,
+    theme: &Theme,
+    layers: &Layers,
+    mut kind: EffectKind,
+    index: usize,
+) -> Option<Edit> {
+    let field = |ui: &mut Ui, Setting { number, part }: &Setting| {
         let get = |node: &Node| {
-            node.effects.get(index).map_or(0.0, |effect| {
-                let mut kind = effect.kind;
-                *part(kind.shadow_mut())
-            })
+            let mut kind = node.effects.get(index).map(|effect| effect.kind);
+            kind.as_mut().and_then(part).map_or(0.0, |part| *part)
         };
         number.show(ui, theme, layers, get, |node, value| {
             let mut effects = node.effects.clone();
-            if let Some(effect) = effects.get_mut(index) {
-                *part(effect.kind.shadow_mut()) = value;
+            let kind = effects.get_mut(index).map(|effect| &mut effect.kind);
+            if let Some(part) = kind.and_then(part) {
+                *part = value;
             }
             vec![Prop::Effects(effects)]
         })
     };
-    let (x, y) = pair(
-        ui,
-        |ui| field(ui, "X", -MAX_LENGTH, |shadow| &mut shadow.offset.x),
-        |ui| field(ui, "Y", -MAX_LENGTH, |shadow| &mut shadow.offset.y),
-    );
-    let (blur, spread) = pair(
-        ui,
-        |ui| field(ui, "Blur", 0.0, |shadow| &mut shadow.blur),
-        |ui| field(ui, "Spread", -MAX_LENGTH, |shadow| &mut shadow.spread),
-    );
-    x.or(y).or(blur).or(spread)
+    let settings = SETTINGS.iter();
+    let settings = settings.filter(|setting| (setting.part)(&mut kind).is_some());
+    let mut edit = None;
+    for row in settings.collect::<Vec<_>>().chunks(2) {
+        let (left, right) = pair(
+            ui,
+            |ui| field(ui, row[0]),
+            |ui| row.get(1).and_then(|setting| field(ui, setting)),
+        );
+        edit = edit.or(left).or(right);
+    }
+    edit
 }
