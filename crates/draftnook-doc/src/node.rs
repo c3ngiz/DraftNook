@@ -142,6 +142,12 @@ impl Node {
         }
     }
 
+    /// How this layer arranges its children, if it does.
+    pub fn auto_layout(&self) -> Option<&AutoLayout> {
+        let is_frame = matches!(self.kind, NodeKind::Frame { .. });
+        self.layout.as_ref().filter(|_| is_frame)
+    }
+
     /// Whether the corners can be round.
     pub fn has_corners(&self) -> bool {
         matches!(self.kind, NodeKind::Frame { .. } | NodeKind::Rectangle)

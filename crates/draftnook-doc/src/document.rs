@@ -5,7 +5,7 @@ use kurbo::Affine;
 use serde::{Deserialize, Serialize};
 
 use crate::validate::check_tree;
-use crate::{Asset, AssetId, Color, Fill, Node, Op, OpError, Paint, Parent, Subtree};
+use crate::{Asset, AssetId, AutoLayout, Color, Fill, Node, Op, OpError, Paint, Parent, Subtree};
 
 /// Identifies a layer. Unique within a document and never used again after deleting.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -105,6 +105,14 @@ impl Document {
             next += 1;
         }
         found
+    }
+
+    /// The auto layout that decides where this layer lies.
+    pub fn layout_around(&self, node: &Node) -> Option<&AutoLayout> {
+        match node.parent {
+            Parent::Node(parent) => self.node(parent)?.auto_layout(),
+            Parent::Page(_) => None,
+        }
     }
 
     /// Converts coordinates inside the parent into coordinates of the page. Unlike the
