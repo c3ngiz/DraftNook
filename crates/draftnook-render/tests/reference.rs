@@ -74,6 +74,28 @@ fn frames_clip_their_content() {
 }
 
 #[test]
+fn a_transparent_layer_is_drawn_as_one() {
+    let mut document = Document::new();
+    let page = Parent::Page(document.add_page("Page 1"));
+    let behind = Rect::new(0.0, 40.0, 120.0, 50.0);
+    let behind = Node::rectangle(page, "Behind", behind, Color::hex(0x1B1A18));
+    document.add_node(behind).unwrap();
+    // Two children overlap each other and the edge of a turned frame.
+    let mut group = Node::frame(page, "Group", Rect::new(15.0, 15.0, 95.0, 75.0));
+    group.transform.rotation = 10.0;
+    group.opacity = 0.5;
+    let group = Parent::Node(document.add_node(group).unwrap());
+    for (rect, color) in [
+        (Rect::new(-10.0, 10.0, 50.0, 40.0), 0xF2A33A),
+        (Rect::new(30.0, 25.0, 100.0, 55.0), 0x7C3AED),
+    ] {
+        let node = Node::rectangle(group, "Rectangle", rect, Color::hex(color));
+        document.add_node(node).unwrap();
+    }
+    compare("group_opacity", &document, Affine::IDENTITY);
+}
+
+#[test]
 fn ellipses() {
     let mut document = Document::new();
     let page = document.add_page("Page 1");

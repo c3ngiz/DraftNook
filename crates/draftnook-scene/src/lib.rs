@@ -28,6 +28,8 @@ pub struct SceneItem {
     pub path: BezPath,
     pub fills: Vec<Fill>,
     pub strokes: Vec<Stroke>,
+    /// Belongs to the layer together with everything inside it.
+    pub opacity: f64,
     /// Hides everything inside this layer that is outside of its path.
     pub clip: bool,
     /// Clicks on the canvas ignore this layer and everything inside it.
@@ -221,6 +223,7 @@ fn add(scene: &mut Scene, document: &Document, nodes: &[NodeId], parent: Affine)
             path,
             fills: node.fills.clone(),
             strokes: node.strokes.clone(),
+            opacity: node.opacity,
             clip,
             locked: node.locked,
             end: 0,

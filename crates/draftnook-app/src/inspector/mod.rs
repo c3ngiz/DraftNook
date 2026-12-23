@@ -3,6 +3,7 @@
 //! Data flows down and edits flow up: each section reads the layers and returns what
 //! should change. Only the editor changes the document.
 
+mod appearance;
 mod position;
 
 use std::ops::RangeInclusive;
@@ -32,7 +33,11 @@ pub fn show(ui: &mut Ui, theme: &Theme, editor: &Editor) -> Requests {
         // Fields of other layers are other fields. Otherwise, a number that is still
         // being typed could end up in the layer that was clicked meanwhile.
         .id_salt(editor.selection())
-        .show(ui, |ui| position::show(ui, theme, &layers))
+        .show(ui, |ui| {
+            let position = position::show(ui, theme, &layers);
+            let appearance = appearance::show(ui, theme, &layers);
+            position.or(appearance)
+        })
         .inner;
     Requests { edit, command }
 }
