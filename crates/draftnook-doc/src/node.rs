@@ -49,6 +49,10 @@ pub struct Node {
     /// Only for frames.
     #[serde(default)]
     pub component: Option<Component>,
+    /// Makes a frame a set. The components directly inside are its variants, and what they
+    /// have in common is stored here.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub component_set: Option<Component>,
     /// Properties that follow a variable. Their own value is only a rest from before, and
     /// counts if the variable is gone.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -156,6 +160,7 @@ impl Node {
             corner_radii: [0.0; 4],
             kind,
             component: None,
+            component_set: None,
             bindings: BTreeMap::new(),
             styles: BTreeMap::new(),
             modes: Modes::new(),

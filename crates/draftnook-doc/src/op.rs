@@ -89,6 +89,7 @@ pub enum Prop {
     /// Another component for an instance.
     Swap(NodeId),
     Component(Option<Component>),
+    ComponentSet(Option<Component>),
     Opacity(f64),
     Visible(bool),
     Locked(bool),
@@ -428,6 +429,9 @@ impl Prop {
                 _ => Self::Swap(new),
             },
             Self::Component(new) => Self::Component(mem::replace(&mut node.component, new)),
+            Self::ComponentSet(new) => {
+                Self::ComponentSet(mem::replace(&mut node.component_set, new))
+            }
             Self::Opacity(new) => Self::Opacity(mem::replace(&mut node.opacity, new)),
             Self::Visible(new) => Self::Visible(mem::replace(&mut node.visible, new)),
             Self::Locked(new) => Self::Locked(mem::replace(&mut node.locked, new)),
@@ -472,6 +476,7 @@ impl Prop {
             | Self::Text(_)
             | Self::Swap(_)
             | Self::Component(_)
+            | Self::ComponentSet(_)
             | Self::Sizing(_)
             | Self::Name(_)
             | Self::Visible(_)

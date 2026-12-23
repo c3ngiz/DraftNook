@@ -101,7 +101,8 @@ impl Editor {
 
     /// A copy with new IDs. A copied component is an instance.
     pub(crate) fn copy_of(&mut self, id: NodeId) -> Option<Subtree> {
-        let subtree = self.document.collapsed(id)?.with_instances(|_| true);
+        let name = |id| self.document.component_name(id).map(str::to_owned);
+        let subtree = self.document.collapsed(id)?.with_instances(name);
         self.source.renumber(&subtree).ok()
     }
 
@@ -151,8 +152,8 @@ impl Editor {
                 continue;
             }
             if is_ours {
-                let exists = |id| self.source.node(id).is_some();
-                layer.subtree = layer.subtree.clone().with_instances(exists);
+                let name = |id| self.source.component_name(id).map(str::to_owned);
+                layer.subtree = layer.subtree.clone().with_instances(name);
             } else {
                 if let Some(plain) = layer.plain.take() {
                     layer.subtree = plain;

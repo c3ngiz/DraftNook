@@ -101,6 +101,7 @@ const GROUPING: &[Command] = &[
 ];
 const COMPONENT: &[Command] = &[
     Command::CreateComponent,
+    Command::CombineVariants,
     Command::GoToComponent,
     Command::ResetInstance,
     Command::DetachInstance,

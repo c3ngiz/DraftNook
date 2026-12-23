@@ -138,7 +138,7 @@ fn name(prop: &Prop) -> &'static str {
         Prop::Kind(NodeKind::Frame { .. }) => "clip content",
         Prop::Kind(_) => "shape",
         Prop::Text(_) => "text",
-        Prop::Swap(_) | Prop::Component(_) => "component",
+        Prop::Swap(_) | Prop::Component(_) | Prop::ComponentSet(_) => "component",
         Prop::Opacity(_) => "opacity",
         Prop::Visible(_) => "visibility",
         Prop::Locked(_) => "lock",
