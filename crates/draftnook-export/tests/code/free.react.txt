@@ -1,0 +1,82 @@
+import "./free.css";
+
+export function Free() {
+  return (
+    <div className="free">
+      <div className="turned"></div>
+      <div className="group">
+        <div className="left"></div>
+        <div className="right"></div>
+      </div>
+      <img className="icon" src="icon.svg" alt="" />
+      <img className="icon-2" src="icon.svg" alt="" />
+    </div>
+  );
+}
+
+/* free.css */
+* { box-sizing: border-box; margin: 0; font-optical-sizing: none; }
+
+.free {
+  position: relative;
+  width: 200px;
+  height: 120px;
+  overflow: hidden;
+  background: #FFFFFF;
+}
+
+.turned {
+  position: absolute;
+  left: 10px;
+  top: 10px;
+  width: 40px;
+  height: 20px;
+  transform: rotate(30deg);
+  background: #7C3AED;
+  outline: 2px dashed #F2A33A;
+  outline-offset: -1px;
+}
+
+.group {
+  position: absolute;
+  left: 80px;
+  top: 20px;
+  width: 30px;
+  height: 40px;
+}
+
+.left {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 10px;
+  height: 40px;
+  background: #7C3AED;
+}
+
+.right {
+  position: absolute;
+  left: 15px;
+  top: 0;
+  width: 15px;
+  height: 40px;
+  background: #15172A;
+}
+
+/* a picture: icon.svg */
+.icon {
+  position: absolute;
+  left: 126px;
+  top: 16px;
+  width: 28px;
+  height: 18px;
+}
+
+/* a picture: icon.svg */
+.icon-2 {
+  position: absolute;
+  left: 156px;
+  top: 16px;
+  width: 28px;
+  height: 18px;
+}

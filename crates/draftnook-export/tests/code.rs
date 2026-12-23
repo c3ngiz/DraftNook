@@ -8,11 +8,12 @@ use std::path::Path;
 
 use draftnook_doc::kurbo::{Rect, Size, Vec2};
 use draftnook_doc::{
-    Align, Alignment, AutoLayout, BindTarget, Collection, Color, Dashes, Direction, Document,
-    Effect, EffectKind, Fill, FillRule, Gap, Gradient, GradientKind, GradientStop, Grid,
-    GridPlacement, History, Mode, Modes, Node, NodeId, NodeKind, Noise, Op, Outline, Paint, Parent,
-    Shadow, Sizing, Stroke, TextAlign, TextCase, TextContent, TextSizing, Track, Variable,
-    VariableId, VariableKind, VariableValue, kurbo,
+    Align, Alignment, AutoLayout, BindTarget, Collection, Color, Component, Dashes, Direction,
+    Document, Effect, EffectKind, Fill, FillRule, Gap, Gradient, GradientKind, GradientStop, Grid,
+    GridPlacement, History, Instance, Mode, Modes, Node, NodeId, NodeKind, Noise, Op, Outline,
+    Paint, Parent, Prop, Property, PropertyKind, PropertyValue, Shadow, Sizing, Stroke, TextAlign,
+    TextCase, TextContent, TextSizing, Track, Variable, VariableId, VariableKind, VariableValue,
+    kurbo,
 };
 use draftnook_export::{Language, code};
 use draftnook_text::Fonts;
@@ -319,16 +320,67 @@ fn looks() -> (String, Document, NodeId) {
     example("looks", builder.document, root)
 }
 
+/// Three instances of a row: one with other values, one without a layer, and one with
+/// another color, for which there is no parameter.
+fn components() -> (String, Document, NodeId) {
+    let mut builder = Builder::new();
+    let layout = padded(Direction::Row, 8.0, [8.0; 4]);
+    let mut row = builder.frame(builder.page, "Row", (200.0, 40.0), layout);
+    let title = PropertyValue::Text("Title".to_owned());
+    let property = Property {
+        id: builder.document.reserve_property_id(),
+        name: "Main title".to_owned(),
+        default: title,
+        preferred: vec![],
+    };
+    let title = property.id;
+    row.component = Some(Component {
+        properties: vec![property],
+        ..Component::default()
+    });
+    let row = builder.add(row);
+    let mut label = builder.text(row, "Title", |_| {});
+    label.links.insert(PropertyKind::Text, title);
+    builder.add(label);
+    let detail = builder.text(row, "Detail", |_| {});
+    let detail = builder.add(detail);
+
+    let layout = padded(Direction::Column, 0.0, [0.0; 4]);
+    let list = builder.frame(builder.page, "List", (200.0, 200.0), layout);
+    let list = builder.add(list);
+    let special = "<b> {x} {{ x }} \"y\" \\ $z".to_owned();
+    let fills = vec![Fill::solid(ORANGE)];
+    for change in [
+        Prop::Value(title, PropertyValue::Text(special)),
+        Prop::Visible(false),
+        Prop::Fills(fills),
+    ] {
+        let kind = NodeKind::Instance(Instance::new(row));
+        let rect = Rect::new(0.0, 0.0, 200.0, 40.0);
+        let mut instance = Node::new(Parent::Node(list), "Row", rect, kind);
+        let path = match change {
+            Prop::Visible(_) => vec![detail],
+            _ => vec![],
+        };
+        instance.change(&path, change);
+        builder.add(instance);
+    }
+    example("components", builder.document.resolved(), list)
+}
+
 #[test]
 fn code_stays_the_same() {
     let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/code");
     let fonts = Fonts::new();
     let mut different = vec![];
-    for (name, document, root) in [card(), texts(), grid(), free(), looks()] {
+    for (name, document, root) in [card(), texts(), grid(), free(), looks(), components()] {
         let document = draftnook_scene::laid_out(&document, &fonts);
         for (language, title) in Language::ALL {
             let code = code(&document, root, &fonts, language).unwrap();
-            let file = folder.join(format!("{name}.{}.txt", title.to_lowercase()));
+            let file = folder.join(format!(
+                "{name}.{}.txt",
+                title.to_lowercase().replace(' ', "-")
+            ));
             if std::env::var_os("UPDATE_REFERENCE").is_some() {
                 std::fs::write(&file, &code.text).unwrap();
             }

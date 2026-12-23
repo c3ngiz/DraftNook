@@ -1,6 +1,7 @@
 //! Turns a layer into code. `model` finds out what the layer is, and every other file only
 //! knows how to write that in one language.
 
+mod components;
 mod css;
 mod markup;
 mod model;
@@ -11,6 +12,7 @@ use std::fmt;
 use draftnook_doc::{Document, NodeId};
 use draftnook_text::Fonts;
 
+use components::components;
 use model::Model;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -19,13 +21,21 @@ pub enum Language {
     Html,
     /// HTML with the classes of Tailwind.
     Tailwind,
+    React,
+    ReactTailwind,
+    Vue,
+    VueTailwind,
 }
 
 impl Language {
-    pub const ALL: [(Self, &str); 3] = [
+    pub const ALL: [(Self, &str); 7] = [
         (Self::Css, "CSS"),
         (Self::Html, "HTML"),
         (Self::Tailwind, "Tailwind"),
+        (Self::React, "React"),
+        (Self::ReactTailwind, "React with Tailwind"),
+        (Self::Vue, "Vue"),
+        (Self::VueTailwind, "Vue with Tailwind"),
     ];
 }
 
@@ -44,7 +54,15 @@ pub fn code(document: &Document, id: NodeId, fonts: &Fonts, language: Language) 
     let text = match language {
         Language::Css => css::sheet(&model).to_string(),
         Language::Html => markup::html(&model),
-        Language::Tailwind => markup::tailwind(&model),
+        Language::Tailwind => markup::html_with_tailwind(&model),
+        Language::React | Language::ReactTailwind => {
+            let tailwind = language == Language::ReactTailwind;
+            markup::react(&model, components(&model, document), tailwind)
+        }
+        Language::Vue | Language::VueTailwind => {
+            let tailwind = language == Language::VueTailwind;
+            markup::vue(&model, components(&model, document), tailwind)
+        }
     };
     Some(Code {
         text,
@@ -122,3 +140,42 @@ fn kebab(name: &str) -> String {
         Some(_) => name,
     }
 }
+
+/// `surfaceCard`
+fn camel(name: &str) -> String {
+    let mut words = words(name).into_iter();
+    let first = words.next().unwrap_or_else(|| "layer".to_owned());
+    let first = match first.starts_with(|letter: char| letter.is_ascii_digit()) {
+        true => format!("n{first}"),
+        false => first,
+    };
+    first + &words.map(|word| capital(&word)).collect::<String>()
+}
+
+/// `SurfaceCard`
+fn pascal(name: &str) -> String {
+    capital(&camel(name))
+}
+
+fn capital(word: &str) -> String {
+    let (first, rest) = word.split_at(word.len().min(1));
+    first.to_ascii_uppercase() + rest
+}
+
+/// Adds a number if the name is taken already, or a word of a language.
+fn unique(name: String, taken: &mut Vec<String>) -> String {
+    let is_free = |name: &String| !taken.contains(name) && !KEYWORDS.contains(&name.as_str());
+    let numbers = (2..).map(|number| format!("{name}{number}"));
+    let mut names = std::iter::once(name.clone()).chain(numbers);
+    // The numbers never end.
+    let name = names.find(is_free).unwrap_or_default();
+    taken.push(name.clone());
+    name
+}
+
+/// Words with a meaning in one of the languages that could be the name of a layer.
+const KEYWORDS: [&str; 28] = [
+    "break", "case", "catch", "class", "const", "continue", "default", "delete", "do", "else",
+    "enum", "export", "false", "for", "function", "if", "import", "in", "new", "null", "return",
+    "switch", "this", "true", "try", "var", "while", "with",
+];

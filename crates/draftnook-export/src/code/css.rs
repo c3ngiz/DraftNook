@@ -45,22 +45,26 @@ pub(crate) fn variables(model: &Model) -> Sheet {
 
 pub(crate) fn sheet(model: &Model) -> Sheet {
     let mut sheet = variables(model);
-    sheet.add_all(model, &model.root, None);
+    add_all(&mut sheet, model, &model.root, None);
     sheet
 }
 
-impl Sheet {
-    fn add_all(&mut self, model: &Model, element: &Element, parent: Option<&Element>) {
-        self.class(model, element, parent);
-        for child in element.children() {
-            self.add_all(model, child, Some(element));
-        }
+fn add_all(sheet: &mut Sheet, model: &Model, element: &Element, parent: Option<&Element>) {
+    let style = style(model, element, parent);
+    sheet.class(model, &element.node.name, element, style);
+    for child in element.children() {
+        add_all(sheet, model, child, Some(element));
     }
+}
 
-    /// The name for the style of this element. Equal layers with the same name share it.
-    pub fn class(&mut self, model: &Model, element: &Element, parent: Option<&Element>) -> String {
-        let base = kebab(&element.node.name);
-        let style = style(model, element, parent);
+impl Sheet {
+    /// The name for a style of this element, or nothing without a style. Elements with the same
+    /// name share it if they look the same.
+    pub fn class(&mut self, model: &Model, name: &str, element: &Element, style: Style) -> String {
+        if style.is_empty() {
+            return String::new();
+        }
+        let base = kebab(name);
         let mut same = self.rules.iter().filter(|rule| rule.base == base);
         if let Some(rule) = same.clone().find(|rule| rule.style == style) {
             return rule.name.clone();
@@ -119,6 +123,12 @@ pub(crate) fn style(model: &Model, element: &Element, parent: Option<&Element>) 
 /// How the element lies in its parent, and how large it is.
 pub(crate) fn place(model: &Model, element: &Element, parent: Option<&Element>) -> Style {
     let mut style = Style::new();
+    // The mode is chosen where a component is used, and not by the component.
+    let names = element.variables.iter();
+    let changed = names.filter_map(|(id, value)| Some((model.variable(*id)?, value)));
+    for (name, value) in changed {
+        style.push((VARIABLE, format!("{name}: {}", value_text(value))));
+    }
     let node = &element.node;
     let Point { mut x, mut y } = node.transform.position;
     let mut size = node.size;
@@ -144,7 +154,7 @@ pub(crate) fn place(model: &Model, element: &Element, parent: Option<&Element>) 
         style.push(("position", "absolute".to_owned()));
         style.push(("left", px(x)));
         style.push(("top", px(y)));
-    } else if element.children().iter().any(|child| !child.in_flow) {
+    } else if element.children().any(|child| !child.in_flow) {
         style.push(("position", "relative".to_owned()));
     }
     let layout = parent.and_then(|parent| parent.node.auto_layout());
@@ -232,11 +242,6 @@ fn lengths(
 pub(crate) fn look(model: &Model, element: &Element) -> Style {
     let mut style = Style::new();
     let node = &element.node;
-    let names = element.variables.iter();
-    let changed = names.filter_map(|(id, value)| Some((model.variable(*id)?, value)));
-    for (name, value) in changed {
-        style.push((VARIABLE, format!("{name}: {}", value_text(value))));
-    }
     if matches!(element.content, Content::Picture(..)) {
         // Color, shadow and opacity are in the picture.
         return style;
@@ -245,7 +250,7 @@ pub(crate) fn look(model: &Model, element: &Element) -> Style {
         arrange(model, element, layout, &mut style);
     }
     let clips = matches!(node.kind, NodeKind::Frame { clip: true });
-    if clips && !element.children().is_empty() {
+    if clips && element.children().next().is_some() {
         style.push(("overflow", "hidden".to_owned()));
     }
     paint(model, element, &mut style);
@@ -444,7 +449,7 @@ fn text(model: &Model, element: &Element, content: &TextContent, style: &mut Sty
     // Names with spaces or numbers need quotes, and all others may have them.
     let family = content
         .family
-        .replace(|c: char| c.is_control() || "\"\\;<".contains(c), "");
+        .replace(|c: char| c.is_control() || "\"'\\;<>`${}".contains(c), "");
     style.push(("font-family", format!("\"{family}\", sans-serif")));
     let size = model.number(&element.node, BindTarget::FontSize);
     style.push((

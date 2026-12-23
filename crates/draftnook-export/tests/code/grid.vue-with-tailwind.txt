@@ -1,0 +1,8 @@
+<!-- Grid.vue -->
+<template>
+  <div class="w-75 h-50 grid grid-cols-[80px_1fr_auto] grid-rows-[40px] gap-x-2 gap-y-1 justify-items-start items-start p-2.5 overflow-hidden bg-white">
+    <div class="w-7.5 h-5 bg-[#7C3AED]"></div>
+    <div class="justify-self-stretch self-stretch [grid-column:2_/_span_2] [grid-row:1] bg-[#7C3AED]"></div>
+    <div class="w-7.5 h-5 bg-[#7C3AED]"></div>
+  </div>
+</template>
