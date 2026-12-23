@@ -7,6 +7,7 @@ use crate::{Editor, Tool};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Command {
     Palette,
+    Variables,
     NewFile,
     OpenFile,
     Save,
@@ -93,6 +94,7 @@ pub const COMMANDS: &[CommandInfo] = &[
         &["Ctrl+Shift+K"],
     ),
     info(Command::Export, "Export…", &["Ctrl+Shift+E"]),
+    info(Command::Variables, "Variables", &[]),
     info(Command::Undo, "Undo", &["Ctrl+Z"]),
     info(Command::Redo, "Redo", &["Ctrl+Shift+Z", "Ctrl+Y"]),
     info(Command::Cut, "Cut", &["Ctrl+X"]),
@@ -271,6 +273,7 @@ impl Editor {
             Command::Undo => self.history.can_undo(),
             Command::Redo => self.history.can_redo(),
             Command::Palette
+            | Command::Variables
             | Command::NewFile
             | Command::OpenFile
             | Command::Save
@@ -418,6 +421,7 @@ impl Editor {
             // The app handles files and the clipboard, shows the palette and picks colors.
             // For a new name, it opens a text field and then calls `Editor::rename`.
             Command::Palette
+            | Command::Variables
             | Command::NewFile
             | Command::OpenFile
             | Command::Save

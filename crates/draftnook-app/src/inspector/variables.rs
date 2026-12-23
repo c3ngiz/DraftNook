@@ -25,12 +25,14 @@ pub fn bindable(
 ) -> Option<Edit> {
     let editor = layers.editor();
     let current = bound(layers, targets);
+    let kind = targets.first()?.kind();
+    let open = |button: &Response| popup(theme, editor, kind, current, None, button);
     if let Some(variable) = current.and_then(|id| editor.document().variable(id)) {
         let chip = chip(ui, theme, label, &variable.name, "Detach variable");
         if chip.removed {
             return Some(connect(layers, targets, None));
         }
-        let chosen = popup(theme, layers, targets, &chip.response)?;
+        let chosen = open(&chip.response)?;
         return Some(connect(layers, targets, Some(chosen)));
     }
     let response = ui.scope(field);
@@ -40,7 +42,7 @@ pub fn bindable(
     let rect = response.response.rect;
     let name = format!("Use a variable for {label}");
     let button = field_button(ui, theme, rect, Icon::Variable, &name);
-    let chosen = popup(theme, layers, targets, &button);
+    let chosen = open(&button);
     let chosen = chosen.map(|id| connect(layers, targets, Some(id)));
     response.inner.or(chosen)
 }
@@ -63,7 +65,7 @@ pub fn only_variable(
     }
     let text = format!("{label} from a variable");
     let button = button(ui, theme, &text, ButtonKind::Secondary);
-    let chosen = popup(theme, layers, targets, &button)?;
+    let chosen = popup(theme, layers.editor(), target.kind(), None, None, &button)?;
     Some(connect(layers, targets, Some(chosen)))
 }
 
@@ -89,20 +91,21 @@ fn has_variables(layers: &Layers, targets: &[BindTarget]) -> bool {
     variables.any(|variable| Some(variable.kind) == kind)
 }
 
-fn popup(
+/// Opens the list below a button.
+pub fn popup(
     theme: &Theme,
-    layers: &Layers,
-    targets: &[BindTarget],
+    editor: &Editor,
+    kind: VariableKind,
+    current: Option<VariableId>,
+    edited: Option<VariableId>,
     button: &Response,
 ) -> Option<VariableId> {
-    let kind = targets.first()?.kind();
-    let current = bound(layers, targets);
     let popup = Popup::menu(button)
         .align(RectAlign::LEFT_START)
         .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
         .gap(space::L);
     let shown = popup.show(|ui| {
-        let chosen = choose(ui, theme, layers.editor(), kind, current);
+        let chosen = choose(ui, theme, editor, kind, current, edited);
         if chosen.is_some() {
             ui.close();
         }
@@ -111,14 +114,17 @@ fn popup(
     shown?.inner
 }
 
-/// Shows the variables of this kind and returns the one that was clicked.
+/// Shows the variables of this kind and returns the one that was clicked. `edited` is a
+/// variable that should use it, which leaves out everything that depends on it.
 pub fn choose(
     ui: &mut Ui,
     theme: &Theme,
     editor: &Editor,
     kind: VariableKind,
     current: Option<VariableId>,
+    edited: Option<VariableId>,
 ) -> Option<VariableId> {
+    let document = editor.document();
     ui.set_width(WIDTH);
     let id = ui.scope_id().with("filter");
     let mut filter: String = ui.data(|data| data.get_temp(id).unwrap_or_default());
@@ -131,10 +137,11 @@ pub fn choose(
         .max_height(LIST_HEIGHT)
         .show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
-            for collection in editor.document().collections() {
+            for collection in document.collections() {
                 let variables = collection.variables.iter();
                 let mut variables = variables
                     .filter(|variable| variable.kind == kind)
+                    .filter(|variable| edited.is_none_or(|id| document.can_alias(id, variable.id)))
                     .filter(|variable| variable.name.to_lowercase().contains(&query))
                     .peekable();
                 if variables.peek().is_none() {

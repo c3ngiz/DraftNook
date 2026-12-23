@@ -8,11 +8,11 @@ mod auto_layout;
 mod effects;
 mod export;
 pub mod instance;
-mod paints;
+pub mod paints;
 mod position;
 mod stroke;
 mod typography;
-mod variables;
+pub mod variables;
 
 use std::ops::RangeInclusive;
 
@@ -45,6 +45,7 @@ pub fn show(ui: &mut Ui, theme: &Theme, editor: &Editor) -> Requests {
         editor,
         colors: &colors,
         stop: None,
+        edited: None,
     };
     let layers = editor.layers();
     let Some(first) = layers.first() else {

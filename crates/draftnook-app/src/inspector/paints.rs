@@ -3,7 +3,7 @@
 use draftnook_doc::kurbo::Size;
 use draftnook_doc::{
     Color, Document, Fill, Gradient, GradientKind, GradientStop, ImageMode, MAX_LENGTH, Op, Page,
-    PageProp, Paint, Prop, Stroke, VariableKind,
+    PageProp, Paint, Prop, Stroke, VariableId, VariableKind,
 };
 use draftnook_editor::{Edit, Editor, Layers, NEW_FILL, NEW_STROKE, StopPlace};
 use draftnook_ui::tokens::{height, space};
@@ -28,6 +28,8 @@ pub struct Look<'a> {
     pub colors: &'a [Rgba],
     /// The stop of a gradient that was chosen in this frame.
     pub stop: Option<StopPlace>,
+    /// The variable that gets the color. It cannot use what depends on it.
+    pub edited: Option<VariableId>,
 }
 
 impl Look<'_> {
@@ -174,7 +176,7 @@ pub fn list<T: Clone>(
     }
 }
 
-fn grip(ui: &mut Ui, theme: &Theme) -> Response {
+pub fn grip(ui: &mut Ui, theme: &Theme) -> Response {
     let size = vec2(GRIP_WIDTH, height::CONTROL);
     let (rect, response) = ui.allocate_exact_size(size, Sense::click_and_drag());
     let name = "Drag, or use the arrow keys to reorder";
@@ -197,7 +199,7 @@ fn grip(ui: &mut Ui, theme: &Theme) -> Response {
 }
 
 /// The rows come from front to back, so their indexes go down.
-fn reorder<T>(
+pub fn reorder<T>(
     ui: &Ui,
     theme: &Theme,
     grips: &[(usize, Response, f32)],
@@ -317,10 +319,13 @@ fn color_or_variable(ui: &mut Ui, look: &Look, button: Id, old: Color) -> Option
         ui.data_mut(|data| data.insert_temp(id, show));
         if show {
             let kind = VariableKind::Color;
-            let chosen = variables::choose(ui, theme, look.editor, kind, old.variable)?;
+            let chosen =
+                variables::choose(ui, theme, look.editor, kind, old.variable, look.edited)?;
             return Some((look.editor.variable_color(chosen)?, true));
         }
     }
+    // The table of variables hides the canvas.
+    let button = look.edited.is_none().then_some(button);
     let edit = color_choice(ui, theme, button, rgba(old), look.colors)?;
     Some((to_color(edit.color), edit.done))
 }
