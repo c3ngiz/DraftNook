@@ -432,10 +432,7 @@ mod tests {
             set(Prop::Transform(Transform::at(Point::new(5.0, 6.0)))),
             set(Prop::Size(Size::new(1.0, 2.0))),
             set(Prop::Fills(vec![])),
-            set(Prop::Strokes(vec![Stroke {
-                fill: Fill::solid(Color::hex(0)),
-                width: 2.0,
-            }])),
+            set(Prop::Strokes(vec![Stroke::solid(Color::hex(0), 2.0)])),
             set(Prop::CornerRadii([1.0, 2.0, 3.0, 4.0])),
             set(Prop::Kind(NodeKind::FULL_ELLIPSE)),
             set(Prop::Opacity(0.5)),

@@ -3,7 +3,7 @@
 mod image;
 
 use draftnook_doc::kurbo::{Affine, BezPath, PathEl, Point, Rect, Shape, Size};
-use draftnook_doc::{Color, Fill, ImageMode, Paint};
+use draftnook_doc::{Color, Fill, ImageMode, LineCap, LineJoin, Paint};
 use draftnook_scene::{Scene, SceneItem, Siblings};
 use tiny_skia::{
     FillRule, FilterQuality, Mask, Path, PathBuilder, Pattern, PixmapPaint, SpreadMode, Transform,
@@ -107,6 +107,16 @@ fn draw_paint(pixmap: &mut Pixmap, scene: &Scene, item: &SceneItem, path: &Path,
         let width = stroke.width * view.determinant().abs().sqrt();
         let line = tiny_skia::Stroke {
             width: width.min(MAX_STROKE) as f32,
+            line_cap: match stroke.cap {
+                LineCap::Butt => tiny_skia::LineCap::Butt,
+                LineCap::Round => tiny_skia::LineCap::Round,
+                LineCap::Square => tiny_skia::LineCap::Square,
+            },
+            line_join: match stroke.join {
+                LineJoin::Miter => tiny_skia::LineJoin::Miter,
+                LineJoin::Round => tiny_skia::LineJoin::Round,
+                LineJoin::Bevel => tiny_skia::LineJoin::Bevel,
+            },
             ..Default::default()
         };
         with_paint(scene, item, &stroke.fill, view, |paint, _| {
@@ -263,7 +273,7 @@ fn solid(color: Color, opacity: f64) -> Option<tiny_skia::Paint<'static>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use draftnook_doc::{Color, Document, Fill, Node, Parent, Stroke};
+    use draftnook_doc::{Color, Document, Node, Parent, Stroke};
     use draftnook_text::Fonts;
 
     fn draw(rect: Rect, view: Affine) -> Pixmap {
@@ -319,10 +329,7 @@ mod tests {
             let mut node = Node::rectangle(parent, "Rectangle", rect, Color::hex(0));
             node.transform.rotation = 30.0;
             node.corner_radii = [1e7; 4];
-            node.strokes = vec![Stroke {
-                fill: Fill::solid(Color::hex(0)),
-                width: 1e7,
-            }];
+            node.strokes = vec![Stroke::solid(Color::hex(0), 1e7)];
             parent = Parent::Node(document.add_node(node).unwrap());
         }
         let scene = draftnook_scene::build(&document, page, &Fonts::new());

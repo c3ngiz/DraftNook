@@ -61,8 +61,13 @@ pub fn strokes(
                 image(ui, theme, document, size, fill)
             });
             let edit = edit.map(|(fill, done)| {
-                let width = stroke.width;
-                (Stroke { fill, width }, done)
+                (
+                    Stroke {
+                        fill,
+                        ..stroke.clone()
+                    },
+                    done,
+                )
             });
             width = width.take().or(stroke_width(ui, theme, layers, index));
             edit

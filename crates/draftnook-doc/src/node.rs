@@ -226,9 +226,43 @@ impl Fill {
 pub struct Stroke {
     pub fill: Fill,
     pub width: f64,
+    #[serde(default)]
+    pub cap: LineCap,
+    #[serde(default)]
+    pub join: LineJoin,
+}
+
+/// How an open line ends.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum LineCap {
+    /// Exactly at its last point.
+    #[default]
+    Butt,
+    Round,
+    /// Half of the width beyond its last point.
+    Square,
+}
+
+/// The corners of a line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum LineJoin {
+    /// Pointed. Very sharp corners are cut off, because their tips would be endless.
+    #[default]
+    Miter,
+    Round,
+    Bevel,
 }
 
 impl Stroke {
+    pub const fn solid(color: Color, width: f64) -> Self {
+        Self {
+            fill: Fill::solid(color),
+            width,
+            cap: LineCap::Butt,
+            join: LineJoin::Miter,
+        }
+    }
+
     pub(crate) fn is_valid(&self) -> bool {
         self.fill.is_valid() && is_length(self.width)
     }

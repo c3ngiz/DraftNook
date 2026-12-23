@@ -231,10 +231,7 @@ mod tests {
         let mut add = |parent, fills: &[Color], stroke: Option<Color>| {
             let mut node = rectangle(parent);
             node.fills = fills.iter().map(|color| Fill::solid(*color)).collect();
-            node.strokes = Vec::from_iter(stroke.map(|color| Stroke {
-                fill: Fill::solid(color),
-                width: 1.0,
-            }));
+            node.strokes = Vec::from_iter(stroke.map(|color| Stroke::solid(color, 1.0)));
             document.add_node(node).unwrap()
         };
         let outer = add(Parent::Page(first), &[black], Some(red));

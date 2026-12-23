@@ -604,10 +604,7 @@ mod tests {
             end: LineEnd::Plain,
         };
         let mut line = Node::new(page, "Line", rect, kind);
-        line.strokes = vec![Stroke {
-            fill: Fill::solid(Color::hex(0)),
-            width: 2.0,
-        }];
+        line.strokes = vec![Stroke::solid(Color::hex(0), 2.0)];
         document.add_node(line).unwrap();
         let scene = build(&document, document.pages()[0].id, &Fonts::new());
         let hit = |y, reach| !scene.hit_path((50.0, y).into(), reach, &[]).is_empty();
