@@ -56,6 +56,11 @@ const PICTURES: &[(&str, u8, &str)] = &[
         r##"<linearGradient id="a" gradientTransform="rotate(30)"><stop stop-color="#7C3AED"/><stop offset=".6" stop-color="#F2A33A"/><stop offset="1" stop-color="teal" stop-opacity=".3"/></linearGradient><rect x="2" y="4" width="20" height="12" fill="url(#a)" stroke="none"/>"##,
     ),
     (
+        "blur and shadow",
+        16,
+        r##"<filter id="b" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="1"/></filter><filter id="s" x="-50%" y="-50%" width="200%" height="200%"><feDropShadow dx="1" dy="1" stdDeviation="1" flood-color="#7C3AED"/></filter><rect x="4" y="4" width="6" height="6" fill="teal" stroke="none" filter="url(#b)"/><rect x="12" y="12" width="6" height="6" fill="#F2A33A" stroke="none" filter="url(#s)"/>"##,
+    ),
+    (
         "radial gradient",
         16,
         r##"<radialGradient id="a" gradientUnits="userSpaceOnUse" cx="10" cy="8" r="9"><stop stop-color="white"/><stop offset="1" stop-color="#7C3AED"/></radialGradient><g transform="scale(1 1.2)"><rect x="2" y="4" width="20" height="12" fill="url(#a)" stroke="none"/></g>"##,

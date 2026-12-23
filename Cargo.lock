@@ -930,6 +930,7 @@ dependencies = [
  "draftnook-render",
  "draftnook-scene",
  "draftnook-text",
+ "filtra_types",
  "image",
  "resvg",
  "usvg",
