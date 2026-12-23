@@ -132,7 +132,9 @@ mod tests {
             scale: ExportScale::Width(200.0),
             suffix: String::new(),
         };
-        let bytes = crate::file(&scene, &setting).unwrap();
+        let bytes = crate::file(&[scene], &setting, &Fonts::new())
+            .unwrap()
+            .bytes;
         let picture = image::load_from_memory(&bytes).unwrap().into_rgb8();
         assert_eq!(picture.width(), 200);
         assert!(picture.get_pixel(0, 0).0.iter().all(|part| *part > 250));

@@ -56,6 +56,13 @@ impl Corners {
         }
     }
 
+    /// `None` if the corners differ, or if they are smooth.
+    pub fn even_radius(self) -> Option<f64> {
+        self.radii
+            .as_single_radius()
+            .filter(|_| self.smoothing == 0.0)
+    }
+
     pub(crate) fn path(self, rect: Rect) -> BezPath {
         let radii = self.radii;
         if self.smoothing == 0.0 {
