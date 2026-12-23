@@ -19,6 +19,8 @@ impl LibraryScreen {
         if all.response.clicked() {
             action = Some(Action::Show(Place::All));
         }
+        let area = all.response.rect;
+        action = action.or(self.drop_target(ui, theme, area, root));
         ui.separator();
         ui.horizontal(|ui| {
             ui.weak("Projects");
@@ -39,6 +41,11 @@ impl LibraryScreen {
                     action = action.take().or(self.rename_field(ui, theme, row.text));
                 } else if row.response.clicked() {
                     action = Some(Action::Show(place));
+                } else {
+                    let area = row.response.rect;
+                    let other = self.menu(ui, theme, &row.response, path, false);
+                    let other = other.or_else(|| self.drop_target(ui, theme, area, path));
+                    action = action.take().or(other);
                 }
             }
         });

@@ -233,6 +233,21 @@ impl LibraryScreen {
         if response.clicked() || response.gained_focus() {
             self.selected = Some(item.path.to_owned());
         }
+        if response.drag_started() {
+            self.dragged = Some(item.path.to_owned());
+        }
+        if response.secondary_clicked() {
+            self.selected = Some(item.path.to_owned());
+        }
+        let chosen = self.menu(ui, theme, &response, item.path, item.entry.is_some());
+        if chosen.is_some() {
+            return chosen;
+        }
+        if item.entry.is_none()
+            && let Some(action) = self.drop_target(ui, theme, response.rect, item.path)
+        {
+            return Some(action);
+        }
         let is_opened = is_opened(&response);
         is_opened.then(|| match item.entry {
             Some(_) => Action::Ask(Request::Open(item.path.to_owned())),
