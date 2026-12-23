@@ -1,21 +1,29 @@
 //! The saved document: nodes, pages, styles, variables, operations and undo.
 
+mod asset;
 mod color;
 mod document;
+mod gradient;
 mod group;
 mod history;
 mod node;
 mod op;
+mod outline;
 pub mod sample;
 mod text;
 mod validate;
 
+pub use asset::{Asset, AssetId, ImageFormat, ImageMode, MAX_IMAGE_PIXELS};
 pub use color::{Color, InvalidColor};
 pub use document::{Document, NodeId, Page, PageId};
+pub use gradient::{Gradient, GradientKind, GradientStop};
 pub use history::History;
-pub use node::{Fill, LineEnd, MAX_LENGTH, Node, NodeKind, Paint, Parent, Stroke, Transform};
+pub use node::{
+    Fill, LineCap, LineEnd, LineJoin, MAX_LENGTH, Node, NodeKind, Paint, Parent, Stroke, Transform,
+};
 pub use op::{Op, OpError, PageProp, Prop, Subtree};
 
+pub use outline::{FillRule, Outline};
 pub use text::{TextAlign, TextCase, TextContent, TextList, TextSizing, VerticalAlign};
 
 /// Positions, sizes and transforms, so that other crates use the same version.

@@ -1,17 +1,24 @@
 //! Turns a document into a scene: resolving, auto layout, constraints and hit testing.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use draftnook_doc::kurbo::{
     Affine, BezPath, Ellipse, ParamCurveNearest, PathEl, Point, Rect, RoundedRectRadii, Shape,
     Size, Vec2,
 };
-use draftnook_doc::{Document, Fill, LineEnd, Node, NodeId, NodeKind, PageId, Stroke, kurbo};
+use draftnook_doc::{
+    Asset, AssetId, Document, Fill, FillRule, LineEnd, Node, NodeId, NodeKind, PageId, Stroke,
+    kurbo,
+};
 use draftnook_text::{Fonts, TextLayout};
 
 /// How far curves may differ from the exact shape. At the largest zoom of 6400% this is
 /// a sixteenth of a pixel.
 const TOLERANCE: f64 = 0.001;
+
+/// How many patterns can contain each other. Each level multiplies the work.
+const MAX_PATTERN_DEPTH: usize = 4;
 
 /// A page as a flat list with final positions, from back to front. A layer comes right
 /// before everything inside it. Drawing, export and hit testing all read this list, so
@@ -19,6 +26,10 @@ const TOLERANCE: f64 = 0.001;
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Scene {
     pub items: Vec<SceneItem>,
+    /// The images that the items use.
+    pub assets: BTreeMap<AssetId, Asset>,
+    /// The layers that patterns repeat, each in its own scene.
+    pub patterns: BTreeMap<NodeId, Scene>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -30,6 +41,7 @@ pub struct SceneItem {
     pub size: Size,
     /// The shape of the layer. For text, this is its box.
     pub path: BezPath,
+    pub fill_rule: FillRule,
     pub text: Option<Arc<TextLayout>>,
     pub fills: Vec<Fill>,
     pub strokes: Vec<Stroke>,
@@ -83,12 +95,24 @@ impl SceneItem {
         self.bounds().overlaps(area) && self.size.to_rect().overlaps(in_layer)
     }
 
+    /// `point` is in the coordinates of the layer.
+    fn is_inside(&self, point: Point) -> bool {
+        if !self.path.bounding_box().contains(point) {
+            return false;
+        }
+        let winding = closed(&self.path).winding(point);
+        match self.fill_rule {
+            FillRule::NonZero => winding != 0,
+            FillRule::EvenOdd => winding % 2 != 0,
+        }
+    }
+
     /// Moving the point into the layer is easier than rotating the shape.
     /// `reach` is how far beside a line the pointer still finds it.
     fn contains(&self, page: Point, reach: f64) -> bool {
         let point = self.transform.inverse() * page;
         let is_line = self.size.height == 0.0;
-        if !is_line && self.path.contains(point) {
+        if !is_line && self.is_inside(point) {
             return true;
         }
         let width = widest(&self.strokes);
@@ -214,71 +238,119 @@ impl<'a> Iterator for Siblings<'a> {
 
 /// A page that does not exist gives an empty scene.
 pub fn build(document: &Document, page: PageId, fonts: &Fonts) -> Scene {
-    let mut scene = Scene::default();
-    if let Some(page) = document.page(page) {
-        add(
-            &mut scene,
-            document,
-            fonts,
-            &page.children,
-            Affine::IDENTITY,
-        );
-    }
-    scene
+    let nodes = document.page(page).map(|page| &page.children[..]);
+    let builder = Builder { document, fonts };
+    builder.scene(nodes.unwrap_or_default(), &mut vec![])
 }
 
-fn add(scene: &mut Scene, document: &Document, fonts: &Fonts, nodes: &[NodeId], parent: Affine) {
-    for id in nodes {
-        let Some(node) = document.node(*id).filter(|node| node.visible) else {
-            continue;
-        };
-        let inside = parent * node.transform.to_affine(node.size);
-        let is_group = node.kind == NodeKind::Group;
-        let Some(node) = document.measured(*id) else {
-            continue;
-        };
-        let transform = parent * node.transform.to_affine(node.size);
-        let index = scene.items.len();
-        let path = path(&node);
-        let width = widest(&node.strokes);
-        // Sharp corners of a stroke reach up to twice its width beyond the outline.
-        let text = match &node.kind {
-            NodeKind::Text(content) => Some(fonts.layout(content, node.size)),
-            _ => None,
-        };
-        let mut painted = path.bounding_box();
-        if let Some(text) = &text {
-            painted = painted.union(text.bounds);
-        }
-        let painted = painted.inflate(2.0 * width, 2.0 * width);
-        let extent = transform.transform_rect_bbox(painted);
-        let clip = matches!(node.kind, NodeKind::Frame { clip: true });
-        scene.items.push(SceneItem {
-            node: *id,
-            transform,
-            size: node.size,
-            path,
-            text,
-            fills: node.fills.clone(),
-            strokes: node.strokes.clone(),
-            opacity: node.opacity,
-            clip,
-            locked: node.locked,
-            end: 0,
-            extent,
-        });
-        add(scene, document, fonts, &node.children, inside);
+struct Builder<'a> {
+    document: &'a Document,
+    fonts: &'a Fonts,
+}
 
-        // Only now it is known how many items lie inside, and how far they reach.
-        scene.items[index].end = scene.items.len();
-        if !clip {
-            let content = scene.children(index).map(|(_, child)| child.extent);
-            // A group itself paints nothing.
-            let own = (!is_group).then_some(extent).into_iter();
-            let all = own.chain(content).reduce(|all, child| all.union(child));
-            scene.items[index].extent = all.unwrap_or(extent);
+impl Builder<'_> {
+    /// `sources` are the layers of the patterns that lead here.
+    fn scene(&self, nodes: &[NodeId], sources: &mut Vec<NodeId>) -> Scene {
+        let mut scene = Scene::default();
+        self.add(&mut scene, nodes, Affine::IDENTITY);
+        let fills = scene.items.iter().flat_map(|item| {
+            let strokes = item.strokes.iter().map(|stroke| &stroke.fill);
+            item.fills.iter().chain(strokes)
+        });
+        let patterns: BTreeSet<_> = fills.filter_map(Fill::pattern).collect();
+        for source in patterns {
+            // Moving layers or a damaged file can still create a pattern in itself.
+            if sources.contains(&source) || sources.len() == MAX_PATTERN_DEPTH {
+                continue;
+            }
+            sources.push(source);
+            let pattern = self.scene(&[source], sources);
+            sources.pop();
+            scene.patterns.insert(source, pattern);
+        }
+        scene
+    }
+
+    fn add(&self, scene: &mut Scene, nodes: &[NodeId], parent: Affine) {
+        let Self { document, fonts } = self;
+        for id in nodes {
+            let Some(node) = document.node(*id).filter(|node| node.visible) else {
+                continue;
+            };
+            let inside = parent * node.transform.to_affine(node.size);
+            let is_group = node.kind == NodeKind::Group;
+            let Some(node) = document.measured(*id) else {
+                continue;
+            };
+            let transform = parent * node.transform.to_affine(node.size);
+            let index = scene.items.len();
+            let path = path(&node);
+            let width = widest(&node.strokes);
+            // Sharp corners of a stroke reach up to twice its width beyond the outline.
+            let text = match &node.kind {
+                NodeKind::Text(content) => Some(fonts.layout(content, node.size)),
+                _ => None,
+            };
+            let mut painted = path.bounding_box();
+            if let Some(text) = &text {
+                painted = painted.union(text.bounds);
+            }
+            let painted = painted.inflate(2.0 * width, 2.0 * width);
+            let extent = transform.transform_rect_bbox(painted);
+            let clip = matches!(node.kind, NodeKind::Frame { clip: true });
+            for id in node.assets() {
+                if let Some(asset) = document.asset(id) {
+                    scene.assets.insert(id, asset.clone());
+                }
+            }
+            scene.items.push(SceneItem {
+                node: *id,
+                transform,
+                size: node.size,
+                path,
+                fill_rule: match &node.kind {
+                    NodeKind::Path(outline) => outline.fill_rule,
+                    _ => FillRule::NonZero,
+                },
+                text,
+                fills: node.fills.clone(),
+                strokes: node.strokes.clone(),
+                opacity: node.opacity,
+                clip,
+                locked: node.locked,
+                end: 0,
+                extent,
+            });
+            self.add(scene, &node.children, inside);
+
+            // Only now it is known how many items lie inside, and how far they reach.
+            scene.items[index].end = scene.items.len();
+            if !clip {
+                let content = scene.children(index).map(|(_, child)| child.extent);
+                // A group itself paints nothing.
+                let own = (!is_group).then_some(extent).into_iter();
+                let all = own.chain(content).reduce(|all, child| all.union(child));
+                scene.items[index].extent = all.unwrap_or(extent);
+            }
         }
     }
+}
+
+/// Connects the end of every part with its start, as filling does it.
+fn closed(path: &BezPath) -> BezPath {
+    let mut closed = BezPath::new();
+    let mut is_open = false;
+    for element in path {
+        if is_open && matches!(element, PathEl::MoveTo(_)) {
+            closed.close_path();
+        }
+        is_open = element != PathEl::ClosePath;
+        closed.push(element);
+    }
+    if is_open {
+        closed.close_path();
+    }
+    closed
 }
 
 fn path(node: &Node) -> BezPath {
@@ -302,6 +374,7 @@ fn path(node: &Node) -> BezPath {
         NodeKind::Line { start, end } => line(node, *start, *end),
         // Clicks between the layers of a group do not hit it.
         NodeKind::Group => BezPath::new(),
+        NodeKind::Path(outline) => outline.stretched(node.size),
         NodeKind::Text(_) => rect.to_path(TOLERANCE),
         NodeKind::Frame { .. } | NodeKind::Rectangle if node.corner_radii == [0.0; 4] => {
             rect.to_path(TOLERANCE)
@@ -394,12 +467,34 @@ fn ellipse(size: Size, start: f64, sweep: f64, inner_radius: f64) -> BezPath {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use draftnook_doc::{Color, Node, Op, Parent, Prop};
+    use draftnook_doc::{Color, Node, Op, Outline, Parent, Prop};
 
     fn rectangle(parent: Parent, rect: (f64, f64, f64, f64)) -> Node {
         let (x, y, width, height) = rect;
         let rect = Rect::from_origin_size((x, y), (width, height));
         Node::rectangle(parent, "Rectangle", rect, Color::hex(0))
+    }
+
+    #[test]
+    fn the_fill_rule_decides_about_holes() {
+        for (fill_rule, is_hit) in [(FillRule::NonZero, true), (FillRule::EvenOdd, false)] {
+            let mut document = Document::new();
+            let page = document.add_page("Page 1");
+            // The outer square is not closed, but clicks see it as it is filled.
+            let path = BezPath::from_svg("M0 0H30V30H0M10 10H20V20H10Z").unwrap();
+            let size = Size::new(30.0, 30.0);
+            let mut node = rectangle(Parent::Page(page), (0.0, 0.0, 60.0, 60.0));
+            node.kind = NodeKind::Path(Outline {
+                path,
+                size,
+                fill_rule,
+            });
+            let node = document.add_node(node).unwrap();
+            let scene = build(&document, page, &Fonts::new());
+            let hit = |x, y| scene.hit_test(Point::new(x, y)) == Some(node);
+            assert!(hit(2.0, 30.0) && hit(50.0, 30.0));
+            assert_eq!(hit(30.0, 30.0), is_hit);
+        }
     }
 
     #[test]
@@ -536,10 +631,7 @@ mod tests {
             end: LineEnd::Plain,
         };
         let mut line = Node::new(page, "Line", rect, kind);
-        line.strokes = vec![Stroke {
-            fill: Fill::solid(Color::hex(0)),
-            width: 2.0,
-        }];
+        line.strokes = vec![Stroke::solid(Color::hex(0), 2.0)];
         document.add_node(line).unwrap();
         let scene = build(&document, document.pages()[0].id, &Fonts::new());
         let hit = |y, reach| !scene.hit_path((50.0, y).into(), reach, &[]).is_empty();
@@ -573,5 +665,53 @@ mod tests {
         let node = rectangle(Parent::Page(second), (0.0, 0.0, 10.0, 10.0));
         document.add_node(node).unwrap();
         assert_eq!(build(&document, first, &Fonts::new()), Scene::default());
+    }
+}
+
+#[cfg(test)]
+mod pattern_tests {
+    use super::*;
+    use draftnook_doc::{Color, Op, Parent, Prop};
+
+    fn pattern(source: NodeId) -> Vec<Fill> {
+        vec![Fill {
+            paint: draftnook_doc::Paint::Pattern {
+                source,
+                spacing: 0.0,
+                scale: 1.0,
+            },
+            ..Fill::solid(Color::hex(0))
+        }]
+    }
+
+    #[test]
+    fn a_pattern_in_itself_ends() {
+        let mut document = Document::new();
+        let page = document.add_page("Page 1");
+        let rect = Rect::new(0.0, 0.0, 10.0, 10.0);
+        let mut add = |parent| {
+            let node = Node::rectangle(parent, "Rectangle", rect, Color::hex(0));
+            document.add_node(node).unwrap()
+        };
+        let source = add(Parent::Page(page));
+        let layer = add(Parent::Page(page));
+        let prop = Prop::Fills(pattern(source));
+        document.apply(Op::Set { node: layer, prop }).unwrap();
+        assert!(document.draws(layer, source));
+        assert!(!document.draws(source, layer));
+        let scene = build(&document, page, &Fonts::new());
+        assert_eq!(scene.patterns[&source].items.len(), 1);
+
+        // Now the source repeats the layer that repeats the source.
+        let prop = Prop::Fills(pattern(layer));
+        document.apply(Op::Set { node: source, prop }).unwrap();
+        assert!(document.draws(source, layer));
+        let scene = build(&document, page, &Fonts::new());
+        assert!(scene.patterns[&source].patterns[&layer].patterns.is_empty());
+
+        // Without its source, a pattern is empty.
+        document.apply(Op::Remove { node: source }).unwrap();
+        let scene = build(&document, page, &Fonts::new());
+        assert!(scene.patterns[&source].items.is_empty());
     }
 }

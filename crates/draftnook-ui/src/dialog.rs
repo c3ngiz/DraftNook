@@ -95,11 +95,16 @@ pub fn message(ctx: &Context, theme: &Theme, text: &str, action: Option<&str>) -
             {
                 result = MessageResult::Action;
             }
-            ui.with_layout(Layout::left_to_right(Align::Min), |ui| {
+            let line = |ui: &mut Ui| {
                 ui.label(
                     fonts::icon(Icon::TriangleAlert, fonts::size::ICON).color(theme.status_danger),
                 );
                 ui.add(egui::Label::new(text).wrap());
+            };
+            ui.with_layout(Layout::left_to_right(Align::Min), |ui| {
+                // The first line is level with the buttons.
+                let margin = Margin::symmetric(0, space::XS as i8);
+                Frame::new().inner_margin(margin).show(ui, line);
             });
         });
     };

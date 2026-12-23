@@ -11,6 +11,7 @@ pub enum Command {
     OpenFile,
     Save,
     SaveAs,
+    PlaceImage,
     Undo,
     Redo,
     Cut,
@@ -25,6 +26,7 @@ pub enum Command {
     Group,
     WrapInFrame,
     Ungroup,
+    FillWithPattern,
     BringToFront,
     BringForward,
     SendBackward,
@@ -76,6 +78,11 @@ pub const COMMANDS: &[CommandInfo] = &[
     info(Command::OpenFile, "Open…", &["Ctrl+O"]),
     info(Command::Save, "Save", &["Ctrl+S"]),
     info(Command::SaveAs, "Save as…", &["Ctrl+Shift+S"]),
+    info(
+        Command::PlaceImage,
+        "Place image or SVG…",
+        &["Ctrl+Shift+K"],
+    ),
     info(Command::Undo, "Undo", &["Ctrl+Z"]),
     info(Command::Redo, "Redo", &["Ctrl+Shift+Z", "Ctrl+Y"]),
     info(Command::Cut, "Cut", &["Ctrl+X"]),
@@ -98,6 +105,11 @@ pub const COMMANDS: &[CommandInfo] = &[
     info(Command::Group, "Group", &["Ctrl+G"]),
     info(Command::WrapInFrame, "Wrap in frame", &["Ctrl+Alt+G"]),
     info(Command::Ungroup, "Ungroup", &["Ctrl+Shift+G"]),
+    info(
+        Command::FillWithPattern,
+        "Fill back layer with front layer",
+        &[],
+    ),
     // On many keyboards, the brackets need AltGr. So the arrows come first.
     info(
         Command::BringToFront,
@@ -204,6 +216,7 @@ impl Editor {
             | Command::OpenFile
             | Command::Save
             | Command::SaveAs
+            | Command::PlaceImage
             | Command::Paste
             | Command::PasteInPlace
             | Command::AddPage
@@ -223,8 +236,11 @@ impl Editor {
             | Command::StarTool => true,
             Command::SelectChildren => {
                 let is_text = |node: &Node| matches!(node.kind, NodeKind::Text(_));
-                self.selected_nodes().any(is_text) || !self.selected_children().is_empty()
+                self.selected_nodes().any(is_text)
+                    || !self.selected_children().is_empty()
+                    || matches!(self.selection[..], [id] if self.can_crop(id))
             }
+            Command::FillWithPattern => self.pattern_pair().is_some(),
             Command::PasteProperties => self.copied_look.is_some() && !self.selection.is_empty(),
             Command::AlignLeft
             | Command::AlignCenters
@@ -291,6 +307,7 @@ impl Editor {
             Command::Group => self.wrap_selection(NodeKind::Group),
             Command::WrapInFrame => self.wrap_selection(NodeKind::Frame { clip: false }),
             Command::Ungroup => self.ungroup(),
+            Command::FillWithPattern => self.fill_with_pattern(),
             Command::BringToFront => self.reorder(Order::Front),
             Command::BringForward => self.reorder(Order::Forward),
             Command::SendBackward => self.reorder(Order::Backward),
@@ -307,13 +324,14 @@ impl Editor {
             Command::AddPage => self.add_page(),
             Command::DuplicatePage => self.duplicate_page(self.page),
             Command::DeletePage => self.delete_page(self.page),
-            // The app handles files and the clipboard, shows the palette and picks colors. For a new name, it opens a text
-            // field and then calls `Editor::rename`.
+            // The app handles files and the clipboard, shows the palette and picks colors.
+            // For a new name, it opens a text field and then calls `Editor::rename`.
             Command::Palette
             | Command::NewFile
             | Command::OpenFile
             | Command::Save
             | Command::SaveAs
+            | Command::PlaceImage
             | Command::Copy
             | Command::Paste
             | Command::PasteInPlace
@@ -330,6 +348,10 @@ impl Editor {
                 self.set_locked(&self.selection.clone(), !all_locked);
             }
             Command::SelectChildren => match self.selection[..] {
+                _ if self.cropping.is_some() => self.stop_crop(),
+                [id] if self.selected_children().is_empty() && self.can_crop(id) => {
+                    self.start_crop(id);
+                }
                 [id] if self.text(id).is_some() => {
                     self.type_into(id, false);
                     self.select_all_text();

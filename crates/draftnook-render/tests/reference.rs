@@ -8,10 +8,11 @@
 
 use std::path::Path;
 
-use draftnook_doc::kurbo::{Affine, Rect};
+use draftnook_doc::kurbo::{Affine, BezPath, Point, Rect, Size};
 use draftnook_doc::{
-    Color, Document, Fill, LineEnd, Node, NodeKind, Parent, Stroke, TextAlign, TextCase,
-    TextContent, TextList, TextSizing, VerticalAlign,
+    Asset, AssetId, Color, Document, Fill, FillRule, Gradient, GradientKind, GradientStop,
+    ImageFormat, ImageMode, LineCap, LineEnd, LineJoin, Node, NodeKind, Outline, Paint, Parent,
+    Stroke, TextAlign, TextCase, TextContent, TextList, TextSizing, VerticalAlign,
 };
 use draftnook_render::{Pixmap, render};
 use draftnook_text::Fonts;
@@ -78,6 +79,138 @@ fn frames_clip_their_content() {
 }
 
 #[test]
+fn paths() {
+    let mut document = Document::new();
+    let page = Parent::Page(document.add_page("Page 1"));
+    // Both squares run in the same direction.
+    let squares = "M0 0H30V30H0ZM8 8H22V22H8Z";
+    let heart = "M15 30C-15 10 5 -10 15 6C25 -10 45 10 15 30Z";
+    // Stretched to twice its width, and open at the right.
+    let open = "M30 0C0 0 0 30 30 30";
+    let shapes = [
+        (squares, FillRule::NonZero, Rect::new(5.0, 5.0, 35.0, 35.0)),
+        (squares, FillRule::EvenOdd, Rect::new(45.0, 5.0, 75.0, 35.0)),
+        (heart, FillRule::NonZero, Rect::new(80.0, 5.0, 110.0, 35.0)),
+        (open, FillRule::NonZero, Rect::new(10.0, 45.0, 70.0, 75.0)),
+    ];
+    for (path, fill_rule, rect) in shapes {
+        let kind = NodeKind::Path(Outline {
+            path: BezPath::from_svg(path).unwrap(),
+            size: Size::new(30.0, 30.0),
+            fill_rule,
+        });
+        let mut node = Node::shape(page, "Path", rect, Color::hex(0xF2A33A), kind);
+        node.strokes = vec![Stroke::solid(Color::hex(0x1B1A18), 2.0)];
+        document.add_node(node).unwrap();
+    }
+    compare("paths", &document, Affine::IDENTITY);
+}
+
+/// Adds a picture whose pixels are calculated.
+fn add_picture(
+    document: &mut Document,
+    [width, height]: [u32; 2],
+    color: impl Fn(f64, f64) -> [u8; 3],
+) -> AssetId {
+    let mut pixmap = Pixmap::new(width, height).unwrap();
+    let pixels = pixmap.data_mut().as_chunks_mut::<4>().0;
+    for (index, pixel) in pixels.iter_mut().enumerate() {
+        let index = index as u32;
+        let [red, green, blue] = color((index % width).into(), (index / width).into());
+        *pixel = [red, green, blue, 255];
+    }
+    document.add_asset(Asset {
+        format: ImageFormat::Png,
+        width,
+        height,
+        bytes: pixmap.encode_png().unwrap().into(),
+    })
+}
+
+fn image_layer(parent: Parent, rect: Rect, asset: AssetId, mode: ImageMode) -> Node {
+    let mut node = Node::rectangle(parent, "Image", rect, Color::hex(0));
+    node.fills[0].paint = Paint::Image { asset, mode };
+    node
+}
+
+#[test]
+fn caps_and_joins() {
+    let mut document = Document::new();
+    let page = Parent::Page(document.add_page("Page 1"));
+    let corners = [
+        (LineCap::Butt, LineJoin::Miter),
+        (LineCap::Round, LineJoin::Round),
+        (LineCap::Square, LineJoin::Bevel),
+    ];
+    for (index, (cap, join)) in corners.into_iter().enumerate() {
+        let y = 12.0 + 27.0 * index as f64;
+        let rect = Rect::new(15.0, y, 105.0, y + 15.0);
+        let kind = NodeKind::Path(Outline {
+            path: BezPath::from_svg("M0 0H60L30 15H90").unwrap(),
+            size: rect.size(),
+            fill_rule: FillRule::NonZero,
+        });
+        let mut node = Node::new(page, "Path", rect, kind);
+        node.strokes = vec![Stroke {
+            cap,
+            join,
+            ..Stroke::solid(Color::hex(0x0F766E), 8.0)
+        }];
+        document.add_node(node).unwrap();
+    }
+    compare("caps_and_joins", &document, Affine::IDENTITY);
+}
+
+#[test]
+fn images() {
+    let mut document = Document::new();
+    // A yellow sun on the left of a sky that gets brighter.
+    let asset = add_picture(&mut document, [40, 20], |x, y| {
+        match (x - 10.0).hypot(y - 10.0) < 7.0 {
+            true => [250, 200, 40],
+            false => [60, 90, (100.0 + 3.5 * x) as u8],
+        }
+    });
+    let page = Parent::Page(document.add_page("Page 1"));
+    let left = ImageMode::Crop(Rect::new(0.0, 0.0, 0.5, 1.0));
+    let modes = [
+        ImageMode::Fill,
+        ImageMode::Fit,
+        left,
+        ImageMode::Tile { scale: 0.25 },
+    ];
+    for (index, mode) in modes.into_iter().enumerate() {
+        let x = 5.0 + 28.0 * index as f64;
+        let top = Rect::new(x, 5.0, x + 25.0, 40.0);
+        let mut node = image_layer(page, top, asset, mode);
+        node.strokes = vec![Stroke::solid(Color::hex(0x1B1A18), 1.0)];
+        document.add_node(node.clone()).unwrap();
+        // Below: turned, round and half transparent.
+        node.transform.position.y = 48.0;
+        node.transform.rotation = 20.0;
+        node.kind = NodeKind::FULL_ELLIPSE;
+        node.fills[0].opacity = 0.5;
+        document.add_node(node).unwrap();
+    }
+    compare("images", &document, Affine::IDENTITY);
+}
+
+#[test]
+fn a_photo_at_a_tenth_of_its_size() {
+    let mut document = Document::new();
+    let page = Parent::Page(document.add_page("Page 1"));
+    // Thin lines that lie closer and closer. Skipping pixels would turn them into noise.
+    let asset = add_picture(&mut document, [1200, 900], |x, y| {
+        let wave = (x * x / 900.0 + y).sin();
+        [(127.0 + 127.0 * wave) as u8; 3]
+    });
+    let rect = Rect::new(0.0, 0.0, 1200.0, 900.0);
+    let node = image_layer(page, rect, asset, ImageMode::Fill);
+    document.add_node(node).unwrap();
+    compare("photo", &document, Affine::scale(0.1));
+}
+
+#[test]
 fn a_transparent_layer_is_drawn_as_one() {
     let mut document = Document::new();
     let page = Parent::Page(document.add_page("Page 1"));
@@ -111,10 +244,7 @@ fn later_fills_and_strokes_are_in_front() {
     hidden.visible = false;
     node.fills.extend([half, hidden]);
     node.strokes = [(0x1B1A18, 16.0), (0xF2A33A, 4.0)]
-        .map(|(color, width)| Stroke {
-            fill: Fill::solid(Color::hex(color)),
-            width,
-        })
+        .map(|(color, width)| Stroke::solid(Color::hex(color), width))
         .to_vec();
     document.add_node(node).unwrap();
     compare("several_paints", &document, Affine::IDENTITY);
@@ -164,10 +294,7 @@ fn lines_and_arrows() {
         let kind = NodeKind::Line { start, end };
         let mut line = Node::new(Parent::Page(page), "Line", rect, kind);
         line.transform.rotation = rotation;
-        line.strokes = vec![Stroke {
-            fill: Fill::solid(Color::hex(0x7C3AED)),
-            width,
-        }];
+        line.strokes = vec![Stroke::solid(Color::hex(0x7C3AED), width)];
         document.add_node(line).unwrap();
     }
     compare("lines", &document, Affine::IDENTITY);
@@ -299,4 +426,94 @@ fn text() {
         &document,
         Affine::scale(3.0) * Affine::translate((-8.0, -8.0)),
     );
+}
+
+fn gradient(kind: GradientKind, colors: &[Color], transform: Affine) -> Fill {
+    let last = (colors.len() - 1) as f64;
+    let stop = |(index, color): (usize, &Color)| GradientStop {
+        offset: index as f64 / last,
+        color: *color,
+    };
+    let stops = colors.iter().enumerate().map(stop).collect();
+    Fill {
+        paint: Paint::Gradient(Gradient {
+            kind,
+            stops,
+            transform,
+        }),
+        ..Fill::solid(Color::hex(0))
+    }
+}
+
+#[test]
+fn gradients() {
+    let mut document = Document::new();
+    let page = Parent::Page(document.add_page("Page 1"));
+    let [purple, amber, teal] = [0x7C3AED, 0xF2A33A, 0x0F766E].map(Color::hex);
+    let center = Affine::translate((0.5, 0.5)) * Affine::scale(0.5);
+    let paints = [
+        gradient(GradientKind::Linear, &[purple, amber], Affine::IDENTITY),
+        // From the top to the bottom.
+        gradient(
+            GradientKind::Linear,
+            &[teal, amber, purple, teal],
+            Affine::rotate(std::f64::consts::FRAC_PI_2),
+        ),
+        gradient(GradientKind::Radial, &[amber, purple], center),
+        gradient(GradientKind::Radial, &[teal, teal.with_alpha(0.0)], center),
+        // Without a length, only the last color is left.
+        gradient(GradientKind::Linear, &[purple, amber], Affine::scale(0.0)),
+    ];
+    for (index, fill) in paints.into_iter().enumerate() {
+        let (x, y) = ((index % 2) as f64, (index / 2) as f64);
+        let origin = Point::new(8.0 + 55.0 * x, 6.0 + 29.0 * y);
+        let rect = Rect::from_origin_size(origin, (45.0, 24.0));
+        let mut node = Node::rectangle(page, "Rectangle", rect, Color::hex(0));
+        node.fills = vec![fill];
+        document.add_node(node).unwrap();
+    }
+    // Turned with its layer, and on a line without a height.
+    let rect = Rect::new(66.0, 72.0, 100.0, 72.0);
+    let kind = NodeKind::Line {
+        start: LineEnd::Plain,
+        end: LineEnd::Arrow,
+    };
+    let mut line = Node::new(page, "Line", rect, kind);
+    line.transform.rotation = 20.0;
+    line.strokes = vec![Stroke {
+        fill: gradient(GradientKind::Linear, &[teal, amber], Affine::IDENTITY),
+        ..Stroke::solid(Color::hex(0), 4.0)
+    }];
+    document.add_node(line).unwrap();
+    compare("gradients", &document, Affine::IDENTITY);
+}
+
+#[test]
+fn patterns() {
+    let mut document = Document::new();
+    let page = Parent::Page(document.add_page("Page 1"));
+    let rect = Rect::new(4.0, 4.0, 14.0, 14.0);
+    let ellipse = NodeKind::FULL_ELLIPSE;
+    let dot = Node::shape(page, "Dot", rect, Color::hex(0x7C3AED), ellipse);
+    let source = document.add_node(dot).unwrap();
+    let rects = [
+        (Rect::new(20.0, 4.0, 65.0, 50.0), 0.0, 1.0),
+        (Rect::new(70.0, 4.0, 115.0, 50.0), 5.0, 1.5),
+        (Rect::new(20.0, 58.0, 100.0, 82.0), 2.0, 0.5),
+    ];
+    for (rect, spacing, scale) in rects {
+        let mut node = Node::rectangle(page, "Rectangle", rect, Color::hex(0xF2A33A));
+        node.fills.push(Fill {
+            paint: Paint::Pattern {
+                source,
+                spacing,
+                scale,
+            },
+            ..Fill::solid(Color::hex(0))
+        });
+        node.corner_radii = [8.0; 4];
+        node.transform.rotation = if spacing == 2.0 { 10.0 } else { 0.0 };
+        document.add_node(node).unwrap();
+    }
+    compare("patterns", &document, Affine::IDENTITY);
 }

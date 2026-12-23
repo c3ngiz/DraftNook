@@ -1,10 +1,10 @@
 use std::cmp::Reverse;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
 use crate::validate::check_tree;
-use crate::{Color, Node, Op, OpError, Parent, Subtree};
+use crate::{Asset, AssetId, Color, Fill, Node, Op, OpError, Paint, Parent, Subtree};
 
 /// Identifies a layer. Unique within a document and never used again after deleting.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -42,6 +42,8 @@ pub struct Document {
     // Unlike a HashMap, this always has the same order. Files and tests are repeatable.
     pub(crate) nodes: BTreeMap<NodeId, Node>,
     next_id: u64,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) assets: BTreeMap<AssetId, Asset>,
 }
 
 impl Document {
@@ -104,6 +106,23 @@ impl Document {
         found
     }
 
+    /// Whether drawing `source` also draws `node`, inside of it or in a pattern. Then
+    /// `node` cannot have `source` as its pattern, because it would contain itself.
+    pub fn draws(&self, source: NodeId, node: NodeId) -> bool {
+        let mut found = BTreeSet::from([source]);
+        let mut open = vec![source];
+        while let Some(id) = open.pop() {
+            // The source of a pattern can be missing.
+            let Some(node) = self.nodes.get(&id) else {
+                continue;
+            };
+            let patterns = node.paints().filter_map(Fill::pattern);
+            let next = node.children.iter().copied().chain(patterns);
+            open.extend(next.filter(|id| found.insert(*id)));
+        }
+        found.contains(&node)
+    }
+
     /// The colors of all fills and strokes on a page, the most frequent one first.
     pub fn colors(&self, page: PageId) -> Vec<Color> {
         let mut counts: BTreeMap<_, (usize, Color)> = BTreeMap::new();
@@ -112,8 +131,9 @@ impl Document {
         for node in nodes.filter_map(|id| self.node(id)) {
             let strokes = node.strokes.iter().map(|stroke| &stroke.fill);
             for fill in node.fills.iter().chain(strokes) {
-                let color = fill.color();
-                counts.entry(color.to_bytes()).or_insert((0, color)).0 += 1;
+                if let Some(color) = fill.color() {
+                    counts.entry(color.to_bytes()).or_insert((0, color)).0 += 1;
+                }
             }
         }
         let mut counts: Vec<_> = counts.into_values().collect();
@@ -153,6 +173,7 @@ impl Document {
     /// whether they fit together.
     pub fn renumber(&mut self, subtree: &Subtree) -> Result<Subtree, OpError> {
         check_tree(&subtree.nodes, vec![subtree.root], 0)?;
+        self.check_assets(subtree.nodes.values().flat_map(Node::assets))?;
         let ids = subtree.ids();
         let new_ids: BTreeMap<_, _> = ids.map(|id| (id, self.reserve_id())).collect();
         // The check makes sure that every ID in the layers is one of theirs.
@@ -165,6 +186,14 @@ impl Document {
             }
             for child in &mut node.children {
                 *child = new_ids[child];
+            }
+            // A pattern whose source was not copied keeps the old one.
+            for fill in node.paints_mut() {
+                if let Paint::Pattern { source, .. } = &mut fill.paint
+                    && let Some(new) = new_ids.get(source)
+                {
+                    *source = *new;
+                }
             }
             (new_ids[id], node)
         });
@@ -227,10 +256,7 @@ mod tests {
         let mut add = |parent, fills: &[Color], stroke: Option<Color>| {
             let mut node = rectangle(parent);
             node.fills = fills.iter().map(|color| Fill::solid(*color)).collect();
-            node.strokes = Vec::from_iter(stroke.map(|color| Stroke {
-                fill: Fill::solid(color),
-                width: 1.0,
-            }));
+            node.strokes = Vec::from_iter(stroke.map(|color| Stroke::solid(color, 1.0)));
             document.add_node(node).unwrap()
         };
         let outer = add(Parent::Page(first), &[black], Some(red));

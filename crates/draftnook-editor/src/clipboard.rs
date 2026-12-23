@@ -1,7 +1,14 @@
 //! Copying layers as text, so that they can be pasted into another window, too.
 
+use std::collections::BTreeSet;
+use std::hash::{DefaultHasher, Hash, Hasher};
+
+use base64::Engine;
+use base64::prelude::BASE64_STANDARD as BASE64;
 use draftnook_doc::kurbo::{Affine, Point, Rect, Size, Vec2};
-use draftnook_doc::{Document, NodeId, NodeKind, Op, Parent, Subtree, TextContent, TextSizing};
+use draftnook_doc::{
+    Asset, Document, Fill, Node, NodeId, NodeKind, Op, Parent, Subtree, TextContent, TextSizing,
+};
 use serde::{Deserialize, Serialize};
 
 use crate::arrange::in_page_order;
@@ -17,16 +24,27 @@ const DUPLICATE_DISTANCE: Vec2 = Vec2::new(10.0, 10.0);
 #[derive(Serialize, Deserialize)]
 struct Clipboard {
     marker: String,
+    /// The images that the layers use. Another window does not have them.
+    #[serde(default)]
+    images: Vec<CopiedImage>,
     /// From back to front.
     layers: Vec<Copied>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct CopiedImage {
+    #[serde(flatten)]
+    asset: Asset,
+    /// The file in Base64, because the clipboard only takes text.
+    data: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct Copied {
     /// The transform of its root leads to the page, not to the parent it had.
-    subtree: Subtree,
+    pub subtree: Subtree,
     /// Where the coordinates of the old parent started on the page.
-    origin: Point,
+    pub origin: Point,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -58,7 +76,21 @@ impl Editor {
         }
         self.copied = nodes;
         let marker = MARKER.to_owned();
-        serde_json::to_string(&Clipboard { marker, layers }).ok()
+        let nodes = layers.iter().flat_map(|layer| layer.subtree.nodes.values());
+        let images: BTreeSet<_> = nodes.flat_map(Node::assets).collect();
+        let images = images.into_iter().filter_map(|id| {
+            let asset = self.document.asset(id)?.clone();
+            let data = BASE64.encode(&asset.bytes);
+            Some(CopiedImage { asset, data })
+        });
+        let clipboard = Clipboard {
+            marker,
+            images: images.collect(),
+            layers,
+        };
+        let text = serde_json::to_string(&clipboard).ok()?;
+        self.copied_text_hash = hash(&text);
+        Some(text)
     }
 
     /// A copy with new IDs, whose root lies directly on the page.
@@ -80,13 +112,20 @@ impl Editor {
             return;
         }
         self.finish_typing();
-        let clipboard = serde_json::from_str(text);
+        let clipboard = serde_json::from_str::<Clipboard>(text);
         let mut layers = match clipboard {
-            Ok(Clipboard { marker, layers }) if marker == MARKER => layers,
+            Ok(clipboard) if clipboard.marker == MARKER => {
+                self.add_images(clipboard.images);
+                clipboard.layers
+            }
             _ => vec![self.copied_text(text)],
         };
         // The text could have been changed, or come from anywhere.
+        let is_ours = hash(text) == self.copied_text_hash;
         for layer in &mut layers {
+            if !is_ours {
+                remove_foreign_patterns(&mut layer.subtree);
+            }
             let Ok(subtree) = self.document.renumber(&layer.subtree) else {
                 return;
             };
@@ -96,19 +135,39 @@ impl Editor {
             return;
         };
         let distance = self.paste_distance(&layers, parent, place);
+        let to_parent = to_page(&self.document, parent).translation();
+        self.insert_new(layers, parent, index, |layer| match (place, parent) {
+            (PastePlace::Same, Parent::Node(_)) => to_parent - layer.origin.to_vec2(),
+            _ => distance,
+        });
+    }
+
+    fn add_images(&mut self, images: Vec<CopiedImage>) {
+        for CopiedImage { mut asset, data } in images {
+            // Without its content, the layer is refused later.
+            if let Ok(bytes) = BASE64.decode(data) {
+                asset.bytes = bytes.into();
+                self.document.add_asset(asset);
+            }
+        }
+    }
+
+    /// Inserts layers and selects them. `distance` says how far to move each one.
+    pub(crate) fn insert_new(
+        &mut self,
+        layers: Vec<Copied>,
+        parent: Parent,
+        index: usize,
+        distance: impl Fn(&Copied) -> Vec2,
+    ) {
         let mut ops = vec![];
         let mut pasted = vec![];
         for (offset, mut layer) in layers.into_iter().enumerate() {
             let root = layer.subtree.root;
             pasted.push(root);
+            let distance = distance(&layer);
             if let Some(node) = layer.subtree.nodes.get_mut(&root) {
-                node.transform.position += match (place, parent) {
-                    (PastePlace::Same, Parent::Node(_)) => {
-                        let origin = to_page(&self.document, parent).translation();
-                        origin - layer.origin.to_vec2()
-                    }
-                    _ => distance,
-                };
+                node.transform.position += distance;
             }
             ops.push(self.insert_at(layer.subtree, parent, index + offset));
         }
@@ -130,7 +189,7 @@ impl Editor {
     }
 
     /// The parent for new layers, and the index of the first one there.
-    fn paste_target(&self, place: PastePlace) -> Option<(Parent, usize)> {
+    pub(crate) fn paste_target(&self, place: PastePlace) -> Option<(Parent, usize)> {
         let selected = in_page_order(&self.document, self.page, &self.selection);
         if let [id] = selected[..]
             && let Some(node) = self.document.node(id)
@@ -157,7 +216,12 @@ impl Editor {
         }
     }
 
-    fn paste_distance(&self, layers: &[Copied], parent: Parent, place: PastePlace) -> Vec2 {
+    pub(crate) fn paste_distance(
+        &self,
+        layers: &[Copied],
+        parent: Parent,
+        place: PastePlace,
+    ) -> Vec2 {
         let bounds = layers.iter().filter_map(|layer| {
             let root = layer.subtree.measured()?;
             let place = root.transform.to_affine(root.size);
@@ -281,6 +345,23 @@ pub(crate) fn copied_ids(copies: &[(NodeId, Copied)]) -> Vec<NodeId> {
     copies.iter().map(|(_, copy)| copy.subtree.root).collect()
 }
 
+/// In another document, the ID of the source could belong to any layer.
+fn remove_foreign_patterns(subtree: &mut Subtree) {
+    let ids: BTreeSet<_> = subtree.nodes.keys().copied().collect();
+    let is_known = |fill: &Fill| fill.pattern().is_none_or(|source| ids.contains(&source));
+    for node in subtree.nodes.values_mut() {
+        node.fills.retain(&is_known);
+        node.strokes.retain(|stroke| is_known(&stroke.fill));
+    }
+}
+
+/// The text itself can be large, because it contains images.
+fn hash(text: &str) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    text.hash(&mut hasher);
+    hasher.finish()
+}
+
 /// Converts coordinates inside the parent into coordinates of the page. Unlike the
 /// scene, this also knows hidden layers.
 pub(crate) fn to_page(document: &Document, mut parent: Parent) -> Affine {
@@ -298,7 +379,7 @@ pub(crate) fn to_page(document: &Document, mut parent: Parent) -> Affine {
 mod tests {
     use super::*;
     use crate::Command;
-    use draftnook_doc::{Color, Node};
+    use draftnook_doc::Color;
 
     /// A frame at (100, 0) with a rectangle at (10, 20) inside it.
     fn editor() -> (Editor, NodeId, NodeId) {
