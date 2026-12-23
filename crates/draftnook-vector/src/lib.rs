@@ -4,8 +4,10 @@ mod boolean;
 mod contour;
 mod edit;
 mod freehand;
+mod simplify;
 
 pub use boolean::combine;
 pub use contour::{Anchor, AnchorKind, Contour, contours, path};
 pub use edit::{Side, join};
 pub use freehand::smooth;
+pub use simplify::simplified;

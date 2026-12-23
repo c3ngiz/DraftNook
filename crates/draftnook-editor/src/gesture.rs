@@ -24,7 +24,7 @@ use draftnook_vector::Side;
 pub use cropping::Crop;
 pub(crate) use cropping::add_hidden_part;
 pub use gradients::{GradientHandles, StopPlace};
-pub(crate) use path_editing::PathEdit;
+pub(crate) use path_editing::{PathEdit, with_contours};
 pub use path_editing::{PointIndex, SelectedPoints, ShownPath};
 pub use pen::Drawing;
 pub(crate) use pen::{Pen, fitted};

@@ -36,6 +36,7 @@ pub enum Command {
     Intersect,
     Exclude,
     Flatten,
+    Simplify,
     AddAutoLayout,
     RemoveAutoLayout,
     CreateComponent,
@@ -150,6 +151,7 @@ pub const COMMANDS: &[CommandInfo] = &[
     info(Command::Intersect, "Intersect", &["Alt+Shift+I"]),
     info(Command::Exclude, "Exclude", &["Alt+Shift+E"]),
     info(Command::Flatten, "Flatten", &["Ctrl+E"]),
+    info(Command::Simplify, "Simplify path", &[]),
     info(Command::AddAutoLayout, "Add auto layout", &["Shift+A"]),
     info(
         Command::RemoveAutoLayout,
@@ -437,6 +439,7 @@ impl Editor {
             }
             Command::JoinPoints => self.can_join_points(),
             Command::Flatten => self.can_flatten(),
+            Command::Simplify => self.can_simplify(),
             Command::Union | Command::Subtract | Command::Intersect | Command::Exclude => {
                 self.can_combine()
             }
@@ -584,6 +587,7 @@ impl Editor {
             | Command::PasteOver
             | Command::Rename
             | Command::RenamePage
+            | Command::Simplify
             | Command::ToggleInterface
             | Command::PickColor => {}
             Command::ToggleVisible => {

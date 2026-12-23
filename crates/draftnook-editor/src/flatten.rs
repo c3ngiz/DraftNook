@@ -5,11 +5,11 @@ use draftnook_doc::{
     BooleanOperation, FillRule, Node, NodeId, NodeKind, Op, Parent, Sizing, Subtree,
 };
 use draftnook_scene::{SceneItem, ShapeKind};
-use draftnook_vector::combine;
+use draftnook_vector::{Contour, combine, contours, simplified};
 
 use crate::Editor;
 use crate::arrange::in_page_order;
-use crate::gesture::fitted;
+use crate::gesture::{fitted, with_contours};
 
 impl Editor {
     /// The visible shapes in the selection, from back to front. `None` if there is something
@@ -108,6 +108,52 @@ impl Editor {
     }
 }
 
+/// What `Editor::simplify` would do.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Simplified {
+    pub ops: Vec<Op>,
+    /// How many points there are now, and how many there would be.
+    pub points: [usize; 2],
+}
+
+impl Editor {
+    pub(crate) fn can_simplify(&self) -> bool {
+        !self.selection.is_empty() && self.selection.iter().all(|id| self.can_edit_path(*id))
+    }
+
+    /// Fewer points for the selected paths. The new shape may be off by `tolerance`.
+    pub fn simplify(&self, tolerance: f64) -> Simplified {
+        let mut result = Simplified {
+            ops: vec![],
+            points: [0; 2],
+        };
+        let count = |all: &[Contour]| {
+            all.iter()
+                .map(|contour| contour.anchors.len())
+                .sum::<usize>()
+        };
+        for id in &self.selection {
+            let Some(node) = self.document.node(*id) else {
+                continue;
+            };
+            let NodeKind::Path(outline) = &node.kind else {
+                continue;
+            };
+            let old = contours(&outline.stretched(node.size));
+            let new = simplified(&old, tolerance);
+            result.points[0] += count(&old);
+            result.points[1] += count(&new);
+            if new != old {
+                let props = with_contours(node, &new).into_iter().flatten();
+                result
+                    .ops
+                    .extend(props.map(|prop| Op::Set { node: *id, prop }));
+            }
+        }
+        result
+    }
+}
+
 /// The same look for another kind of layer. What it cannot have is left out.
 pub(crate) fn plain(look: &Node, parent: Parent, kind: NodeKind) -> Node {
     let mut node = look.clone();
@@ -188,6 +234,20 @@ mod tests {
             assert!(looks_same(&before, after), "{kinds:?}");
             assert!(!editor.is_enabled(Command::Flatten));
         }
+    }
+
+    #[test]
+    fn simplifying_keeps_the_shape() {
+        let mut editor = editor(&[NodeKind::Rectangle, NodeKind::FULL_ELLIPSE]);
+        editor.run(Command::Flatten);
+        assert!(editor.is_enabled(Command::Simplify));
+        let before = editor.scene().clone();
+        let simplified = editor.simplify(0.2);
+        let [old, new] = simplified.points;
+        assert!(new < old, "{old} to {new}");
+        editor.commit(simplified.ops);
+        assert!(looks_same(&before, editor.scene()));
+        assert_eq!(editor.simplify(0.2).points[0], new);
     }
 
     #[test]

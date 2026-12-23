@@ -39,6 +39,7 @@ use crate::renaming_dialog::RenamingDialog;
 use crate::saver::{Saver, Timer};
 use crate::settings::Settings;
 use crate::settings_dialog::SettingsDialog;
+use crate::simplify_dialog::SimplifyDialog;
 use crate::variables_screen::VariablesScreen;
 use crate::{assets, grid_handles, inspector, menus, overlay, rulers, shortcuts, tools, typing};
 use files::{CurrentFile, Message, Question};
@@ -100,6 +101,7 @@ pub struct EditorApp {
     missing_fonts: Option<MissingFonts>,
     deleting: Option<Deleting>,
     renaming_dialog: Option<RenamingDialog>,
+    simplify_dialog: Option<SimplifyDialog>,
     importer: Importer,
     exporter: Exporter,
     saver: Saver,
@@ -174,6 +176,7 @@ impl EditorApp {
             missing_fonts: None,
             deleting: None,
             renaming_dialog: None,
+            simplify_dialog: None,
             importer: Importer::new(),
             exporter: Exporter::default(),
             saver: Saver::new(ctx, Arc::clone(&fonts)),
@@ -246,6 +249,7 @@ impl EditorApp {
             Command::Rename if self.editor.selection().len() > 1 => {
                 self.renaming_dialog = Some(RenamingDialog::new());
             }
+            Command::Simplify => self.simplify_dialog = Some(SimplifyDialog::new(&self.editor)),
             Command::Rename => {
                 self.show_file_panel();
                 self.layer_tree.rename_selected(&self.editor);
