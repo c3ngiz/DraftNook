@@ -1,6 +1,6 @@
 # Milestone 20: shape operations
 
-**Status:** built  
+**Status:** done, merged on 2026-12-23  
 **Branch:** `m20-shape-operations`  
 **Based on:** [MVP.md](../../MVP.md), section 9, M20  
 **Features:** VEC-4, VEC-5, VEC-6, APP-11, TXT-7  
@@ -152,8 +152,8 @@ Code and names in this plan are a design, not finished code. Compare them with t
 - [x] An icon made of circles and rectangles stays editable and exports as one shape
 - [x] The comparison of the crates is written into this file
 - [x] MVP.md section 11 is fulfilled: old files open, gallery and command list are up to date, MVP.md matches the result
-- [ ] You have read the commits, tried the app and agreed to merge
-- [ ] `m20-shape-operations` is merged into `main` with `git merge --no-ff`
+- [ ] You have read the commits and tried the app (merged before that, as you asked)
+- [x] `m20-shape-operations` is merged into `main` with `git merge --no-ff`
 
 ## Questions to check your understanding
 
