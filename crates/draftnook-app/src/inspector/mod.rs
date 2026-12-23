@@ -7,7 +7,7 @@ mod appearance;
 mod auto_layout;
 mod effects;
 mod export;
-mod instance;
+pub mod instance;
 mod paints;
 mod position;
 mod stroke;
@@ -15,7 +15,7 @@ mod typography;
 
 use std::ops::RangeInclusive;
 
-use draftnook_doc::{Color, Node, NodeId, NodeKind, Prop};
+use draftnook_doc::{Color, Node, NodeKind, Prop};
 use draftnook_editor::{Command, Edit, Editor, Layers, StopPlace};
 use draftnook_ui::tokens::space;
 use draftnook_ui::{Icon, Theme, fonts, icon_button, number_field};
@@ -33,8 +33,7 @@ pub struct Requests {
     /// Selects the layers with this color.
     pub color: Option<Color>,
     pub export: Option<Vec<File>>,
-    /// Shows this component in the selected instances.
-    pub component: Option<NodeId>,
+    pub instance: Option<instance::Request>,
 }
 
 pub fn show(ui: &mut Ui, theme: &Theme, editor: &Editor) -> Requests {
@@ -57,13 +56,13 @@ pub fn show(ui: &mut Ui, theme: &Theme, editor: &Editor) -> Requests {
         colors: &colors,
         stop: None,
     };
-    let (mut color, mut export, mut component) = (None, None, None);
+    let (mut color, mut export, mut instance) = (None, None, None);
     let edit = ScrollArea::vertical()
         // Fields of other layers are other fields. Otherwise, a number that is still
         // being typed could end up in the layer that was clicked meanwhile.
         .id_salt(editor.selection())
         .show(ui, |ui| {
-            component = instance::show(ui, theme, editor);
+            instance = instance::show(ui, theme, editor);
             let position = position::show(ui, theme, editor, &layers);
             // The layout belongs to the component.
             let ids = editor.selection().iter();
@@ -104,7 +103,7 @@ pub fn show(ui: &mut Ui, theme: &Theme, editor: &Editor) -> Requests {
         stop,
         color,
         export,
-        component,
+        instance,
     }
 }
 

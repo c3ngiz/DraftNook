@@ -3,8 +3,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use draftnook_doc::{
-    Component, Document, Node, NodeId, NodeKind, Op, Origin, Page, PageId, Parent, Prop, Sizing,
-    TextContent,
+    Component, Document, Node, NodeId, NodeKind, Op, Origin, Override, Page, PageId, Parent, Prop,
+    Sizing, TextContent,
 };
 
 use crate::Editor;
@@ -80,6 +80,116 @@ impl Editor {
                 }
             }
         });
+    }
+
+    /// What this layer, as a part of an instance, shows differently than the component.
+    /// For an instance, this includes the layers inside of it.
+    pub fn changes(&self, id: NodeId) -> Vec<&Override> {
+        let Some(origin) = self.document.origin(id) else {
+            return vec![];
+        };
+        let instance = self.source.node(origin.instance).and_then(Node::instance);
+        let changes = instance.into_iter().flat_map(|shown| &shown.overrides);
+        changes
+            .filter(|change| change.path.starts_with(&origin.path))
+            .collect()
+    }
+
+    /// The layer that a change of the selected instance belongs to. `None` if the
+    /// component does not have it any more.
+    pub fn changed_layer(&self, id: NodeId, change: &Override) -> Option<&Node> {
+        let instance = self.document.origin(id)?.instance;
+        let layer = self.document.id_inside(instance, &change.path);
+        self.document.node(layer)
+    }
+
+    /// Takes back one change of the selected layers.
+    pub fn reset_change(&mut self, change: &Override) {
+        self.change_instances(|_, node, _| node.reset(&change.path, &change.prop));
+    }
+
+    pub(crate) fn reset_instances(&mut self) {
+        self.change_instances(|_, node, origin| {
+            if let NodeKind::Instance(instance) = &mut node.kind {
+                let is_inside = |change: &Override| change.path.starts_with(&origin.path);
+                instance.overrides.retain(|change| !is_inside(change));
+            }
+        });
+    }
+
+    /// Shows and selects the component, also on another page.
+    pub(crate) fn go_to_component(&mut self) {
+        let Some(component) = self.selected_component() else {
+            return;
+        };
+        let place = self.source.components().find(|(_, id)| *id == component);
+        if let Some((page, _)) = place {
+            self.show_page(page);
+            self.select(component);
+            self.zoom_to_selection();
+        }
+    }
+
+    /// The instances become ordinary layers that look the same.
+    pub(crate) fn detach_instances(&mut self) {
+        let mut ops = vec![];
+        for id in self.selection.clone() {
+            let is_instance = self.document.instance(id).is_some();
+            let Some(subtree) = self.document.detached(id).filter(|_| is_instance) else {
+                continue;
+            };
+            let Some((parent, index)) = self.document.place(id) else {
+                continue;
+            };
+            let Ok(mut subtree) = self.source.renumber(&subtree) else {
+                continue;
+            };
+            // The layer itself stays the same one, for everything that refers to it.
+            if let Some(node) = subtree.nodes.remove(&subtree.root) {
+                for child in &node.children {
+                    if let Some(child) = subtree.nodes.get_mut(child) {
+                        child.parent = Parent::Node(id);
+                    }
+                }
+                subtree.root = id;
+                subtree.nodes.insert(id, node);
+            }
+            ops.push(Op::Remove { node: id });
+            ops.push(Op::Insert {
+                subtree,
+                parent,
+                index,
+            });
+        }
+        self.commit(ops);
+    }
+
+    /// The deleted layer that is or contains this component.
+    pub(crate) fn removed_layer(&self, component: NodeId) -> Option<NodeId> {
+        let mut layer = component;
+        loop {
+            match self.source.node(layer)?.parent {
+                Parent::Page(page) => return (page == PageId::REMOVED).then_some(layer),
+                Parent::Node(parent) => layer = parent,
+            }
+        }
+    }
+
+    /// Brings a deleted component back, on the page that is shown.
+    pub(crate) fn restore_component(&mut self) {
+        let component = self.selected_component();
+        let Some(node) = component.and_then(|id| self.removed_layer(id)) else {
+            return;
+        };
+        let parent = Parent::Page(self.page);
+        let index = self.document.children(parent).map_or(0, <[_]>::len);
+        self.commit(vec![Op::Move {
+            node,
+            parent,
+            index,
+        }]);
+        self.select_new(vec![node]);
+        self.zoom_to_selection();
     }
 
     /// Changes the instances in the document that show the selected layers.
@@ -291,6 +401,18 @@ mod tests {
         (editor, button, label, copies)
     }
 
+    impl Editor {
+        fn move_to_page(&mut self, node: NodeId, page: PageId) {
+            let parent = Parent::Page(page);
+            let index = 0;
+            self.commit(vec![Op::Move {
+                node,
+                parent,
+                index,
+            }]);
+        }
+    }
+
     fn set(editor: &mut Editor, node: NodeId, prop: Prop) {
         editor.commit(vec![Op::Set { node, prop }]);
     }
@@ -389,6 +511,84 @@ mod tests {
         assert_eq!(editor.swap_options(), [plus, check]);
         editor.swap_component(card);
         assert_eq!(editor.source, before);
+    }
+
+    #[test]
+    fn detached_layers_look_the_same() {
+        let (mut editor, button, label, [first, second]) = example();
+        let inner = editor.document.id_inside(first, &[label]);
+        let prop = label_with(&editor, inner, "Own label", 18.0);
+        set(&mut editor, inner, prop);
+        // The card contains an instance and is shown by another one.
+        editor.selection = vec![first, second];
+        editor.run(Command::CreateComponent);
+        editor.run(Command::Duplicate);
+        let card = editor.selection[0];
+        let looks = |editor: &Editor| {
+            let items = editor.scene().items.iter();
+            let looks =
+                items.map(|item| format!("{:?} {:?} {:?}", item.transform, item.size, item.fills));
+            looks.collect::<Vec<_>>()
+        };
+        let before = looks(&editor);
+        editor.run(Command::DetachInstance);
+        assert_eq!(looks(&editor), before);
+        assert_eq!(editor.selection, [card]);
+        let node = editor.source.node(card).unwrap();
+        assert_eq!(node.children.len(), 2);
+        // The buttons in the card are still instances, with their own changes.
+        for child in node.children.clone() {
+            let instance = editor.source.node(child).unwrap().instance().unwrap();
+            assert_eq!(instance.component, button);
+        }
+        assert!(!editor.is_enabled(Command::DetachInstance));
+    }
+
+    #[test]
+    fn changes_can_be_reset_one_by_one_or_all_at_once() {
+        let (mut editor, _, label, [first, _]) = example();
+        let inner = editor.document.id_inside(first, &[label]);
+        let before = editor.source.clone();
+        editor.select(first);
+        assert!(!editor.is_enabled(Command::ResetInstance));
+        let prop = label_with(&editor, inner, "Own", 20.0);
+        set(&mut editor, inner, prop);
+        set(&mut editor, first, Prop::Opacity(0.5));
+        let change = editor.changes(first)[0].clone();
+        assert_eq!(editor.changes(first).len(), 3);
+        assert_eq!(editor.changes(inner).len(), 2);
+        assert_eq!(editor.changed_layer(first, &change).unwrap().name, "Label");
+        editor.reset_change(&change);
+        assert_eq!(editor.text(inner).unwrap().text, "Label");
+        assert_eq!(editor.text(inner).unwrap().size, 20.0);
+        editor.run(Command::ResetInstance);
+        assert_eq!(editor.source, before);
+    }
+
+    #[test]
+    fn a_deleted_component_can_be_restored() {
+        let (mut editor, button, _, [first, _]) = example();
+        let page = editor.page();
+        editor.add_page();
+        let other_page = editor.page();
+        editor.show_page(page);
+        editor.select(button);
+        editor.run(Command::Delete);
+        editor.select(first);
+        assert!(!editor.is_enabled(Command::GoToComponent));
+        editor.run(Command::RestoreComponent);
+        assert_eq!(editor.selection, [button]);
+        assert!(!editor.is_removed(button));
+
+        editor.run(Command::Cut);
+        editor.run(Command::Undo);
+        editor.move_to_page(button, other_page);
+        editor.select(first);
+        editor.run(Command::GoToComponent);
+        assert_eq!(
+            (editor.page(), editor.selection()),
+            (other_page, &[button][..])
+        );
     }
 
     #[test]

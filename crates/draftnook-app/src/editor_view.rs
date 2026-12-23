@@ -32,6 +32,7 @@ use crate::page_list::PageList;
 use crate::saver::{Saver, Timer};
 use crate::{inspector, menus, overlay, shortcuts, typing};
 use files::{CurrentFile, Message, Question};
+use inspector::instance;
 
 /// Copied pictures stay sharp on screens with a high resolution.
 const COPIED_SCALE: f64 = 2.0;
@@ -438,8 +439,11 @@ impl EditorApp {
         if let Some(files) = requests.export {
             self.exporter.start(files);
         }
-        if let Some(component) = requests.component {
-            self.editor.swap_component(component);
+        match requests.instance {
+            Some(instance::Request::Swap(component)) => self.editor.swap_component(component),
+            Some(instance::Request::Reset(change)) => self.editor.reset_change(&change),
+            Some(instance::Request::Run(command)) => self.run(ui.ctx(), command),
+            None => {}
         }
         if let Some(color) = requests.color {
             self.editor.select_color(color);
