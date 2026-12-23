@@ -7,13 +7,13 @@ use std::thread::{self, JoinHandle};
 
 use draftnook_doc::kurbo::{Point, Size, Vec2};
 use draftnook_doc::{Document, NodeId};
-use draftnook_editor::{Command, Editor, Modifiers, PastePlace, Tool};
+use draftnook_editor::{COMMANDS, Command, Editor, Modifiers, PastePlace, Tool};
 use draftnook_file::Recovery;
 use draftnook_text::Fonts;
 use draftnook_ui::tokens::{height, radius, space};
 use draftnook_ui::{
-    ARROW_WIDTH, ButtonKind, Icon, MenuItem, Theme, arrow_menu, button, fonts, icon_button,
-    menu_button, rename_field, tool_button,
+    ARROW_WIDTH, ButtonKind, Icon, MenuItem, PaletteResult, Theme, arrow_menu, button, fonts,
+    icon_button, menu_button, palette, rename_field, tool_button,
 };
 use eframe::egui::{
     Align, CentralPanel, Context, CursorIcon, Event, Frame, Key, Layout, Margin, Panel,
@@ -77,6 +77,11 @@ pub struct EditorApp {
     quitting: bool,
     /// Where the text goes that was requested from the clipboard.
     paste_place: PastePlace,
+    show_palette: bool,
+    /// What was chosen in the palette, the last one first.
+    recent: Vec<Command>,
+    /// Runs in the next frame. Until then, the palette still blocks the clipboard.
+    chosen: Option<Command>,
     show_left_panel: bool,
     page_list: PageList,
     layer_tree: LayerTree,
@@ -112,6 +117,9 @@ impl EditorApp {
             title: String::new(),
             quitting: false,
             paste_place: PastePlace::default(),
+            show_palette: false,
+            recent: vec![],
+            chosen: None,
             show_left_panel: true,
             page_list: PageList::default(),
             layer_tree: LayerTree::default(),
@@ -152,6 +160,8 @@ impl EditorApp {
             Command::NewFile | Command::OpenFile | Command::Save | Command::SaveAs => {
                 self.file_command = Some(command);
             }
+            Command::Palette => self.show_palette = true,
+            Command::PickColor => draftnook_ui::eyedropper::start(ctx),
             Command::Copy | Command::Cut => {
                 if let Some(text) = self.editor.copy() {
                     ctx.copy_text(text);
@@ -168,6 +178,37 @@ impl EditorApp {
                 ctx.send_viewport_cmd(ViewportCommand::RequestPaste);
             }
             _ => self.editor.run(command),
+        }
+    }
+
+    fn palette(&mut self, ctx: &Context) {
+        if let Some(command) = self.chosen.take() {
+            self.run(ctx, command);
+        }
+        if !self.show_palette {
+            return;
+        }
+        let items: Vec<_> = COMMANDS
+            .iter()
+            .map(|info| menu_item(info.command))
+            .collect();
+        let find = |query: &str| {
+            let found = self.editor.find_commands(query, &self.recent).into_iter();
+            let index = |command| items.iter().position(|item| item.action == command);
+            found.filter_map(index).collect()
+        };
+        let (hint, empty) = ("Search actions", "No matching action");
+        let result = palette(ctx, &self.theme, hint, empty, &items, find);
+        self.show_palette = result == PaletteResult::Open;
+        if !self.show_palette {
+            // Otherwise, the field would still get the keys of the next frame.
+            ctx.memory_mut(|memory| memory.stop_text_input());
+        }
+        if let PaletteResult::Chosen(command) = result {
+            self.recent.retain(|other| *other != command);
+            self.recent.insert(0, command);
+            self.chosen = Some(command);
+            ctx.request_repaint();
         }
     }
 
@@ -233,11 +274,7 @@ impl EditorApp {
             }
         }
         for command in shortcuts::pressed(ui) {
-            if command == Command::PickColor {
-                draftnook_ui::eyedropper::start(ui.ctx());
-            } else {
-                self.run(ui.ctx(), command);
-            }
+            self.run(ui.ctx(), command);
         }
         let distance = shortcuts::nudge(ui);
         if distance != Vec2::ZERO {
@@ -567,6 +604,7 @@ impl eframe::App for EditorApp {
         CentralPanel::no_frame()
             .frame(Frame::new().fill(background))
             .show(ui, |ui| self.canvas(ui, escape_is_taken));
+        self.palette(ui.ctx());
         self.handle_files(ui.ctx(), frame);
     }
 

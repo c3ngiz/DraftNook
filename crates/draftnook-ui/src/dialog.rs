@@ -33,13 +33,7 @@ pub fn dialog_with<T: Copy>(
     content: impl FnOnce(&mut Ui),
 ) -> Option<T> {
     let id = Id::unique("dialog");
-    let frame_number = ctx.cumulative_frame_nr();
-    let last: Option<u64> = ctx.data_mut(|data| {
-        let last = data.get_temp(id);
-        data.insert_temp(id, frame_number);
-        last
-    });
-    let is_new = last.is_none_or(|last| last + 1 < frame_number);
+    let is_new = is_new(ctx, id);
     let frame = frame(theme).inner_margin(Margin::same(space::L as i8));
     let modal = Modal::new(id).frame(frame);
     let choice = |index: Option<usize>| choices.get(index?).map(|(choice, ..)| *choice);
@@ -116,7 +110,18 @@ pub fn message(ctx: &Context, theme: &Theme, text: &str, action: Option<&str>) -
     result
 }
 
-fn frame(theme: &Theme) -> Frame {
+/// Whether this was not shown in the last frame. Call it once in every frame.
+pub(crate) fn is_new(ctx: &Context, id: Id) -> bool {
+    let frame_number = ctx.cumulative_frame_nr();
+    let last: Option<u64> = ctx.data_mut(|data| {
+        let last = data.get_temp(id);
+        data.insert_temp(id, frame_number);
+        last
+    });
+    last.is_none_or(|last| last + 1 < frame_number)
+}
+
+pub(crate) fn frame(theme: &Theme) -> Frame {
     Frame::new()
         .fill(theme.surface_panel)
         .stroke(egui::Stroke::new(1.0, theme.border_subtle))
