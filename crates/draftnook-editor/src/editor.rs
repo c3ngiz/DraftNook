@@ -159,7 +159,7 @@ impl Editor {
     pub(crate) fn preview(&mut self, ops: Vec<Op>) {
         match self.settle(ops) {
             Ok((document, _)) => {
-                self.scene = Arc::new(draftnook_scene::build(&document, self.page, &self.fonts));
+                self.scene = self.build_scene(&document);
                 self.preview = Some(document);
             }
             // The canvas keeps showing the last possible state.
@@ -171,11 +171,7 @@ impl Editor {
     pub(crate) fn refresh(&mut self) {
         self.leave_missing_page();
         self.preview = None;
-        self.scene = Arc::new(draftnook_scene::build(
-            &self.document,
-            self.page,
-            &self.fonts,
-        ));
+        self.scene = self.build_scene(&self.document);
         // Undo, for example, can remove a selected layer.
         self.selection
             .retain(|id| self.document.node(*id).is_some());

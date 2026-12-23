@@ -37,6 +37,9 @@ pub struct TextContent {
     pub strikethrough: bool,
     #[serde(default)]
     pub list: TextList,
+    /// Shows only this many lines and ends with "…". `None` shows everything.
+    #[serde(default)]
+    pub max_lines: Option<u32>,
     pub sizing: TextSizing,
 }
 
@@ -113,6 +116,7 @@ impl TextContent {
             underline: false,
             strikethrough: false,
             list: TextList::None,
+            max_lines: None,
             sizing: TextSizing::AutoWidth,
         }
     }
@@ -127,6 +131,7 @@ impl TextContent {
             && Self::WEIGHTS.contains(&self.weight)
             && Self::LETTER_SPACINGS.contains(&self.letter_spacing)
             && is_length(self.paragraph_spacing)
+            && self.max_lines != Some(0)
             && self
                 .line_height
                 .is_none_or(|height| is_length(height) && height >= 1.0)
