@@ -49,7 +49,7 @@ pub const MAIN: &[(&str, Sections)] = &[
                 Command::ZoomFit,
                 Command::ZoomSelection,
             ],
-            &[Command::ToggleGuides],
+            &[Command::ToggleRulers, Command::ToggleGuides],
             &[Command::Variables, Command::Palette],
         ],
     ),

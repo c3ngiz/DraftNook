@@ -27,6 +27,7 @@ use crate::clipboard::{Copied, copied_ids};
 use crate::group::{place, stretch};
 use crate::pick::{PickMode, pick};
 use crate::resize::{Handle, is_turned, line_between, resize, scaled};
+use crate::rulers::DraggedLine;
 use crate::scale::scale_by_handle;
 
 /// A shorter movement still counts as a click, in screen pixels.
@@ -110,6 +111,7 @@ enum Action {
         handle: Handle,
     },
     Rotate,
+    RulerLine(DraggedLine),
     /// Moves the picture behind its frame, or scales it at a corner.
     Crop {
         corner: Option<Handle>,
@@ -160,6 +162,9 @@ impl Editor {
             }
             self.stop_crop();
         }
+        if let Some(line) = self.ruler_line_at(now).filter(|_| self.is_on_ruler(now)) {
+            return self.start(Action::RulerLine(line), now, modifiers);
+        }
         if let Some(action) = self.press_gradient(now) {
             return self.start(action, now, modifiers);
         }
@@ -168,6 +173,7 @@ impl Editor {
             Tool::Move if let Some(handle) = handle => Action::Resize { handle },
             Tool::Scale if let Some(handle) = handle => Action::Scale { handle },
             Tool::Move if self.can_rotate_at(now) => Action::Rotate,
+            Tool::Move if let Some(line) = self.ruler_line_at(now) => Action::RulerLine(line),
             Tool::Move | Tool::Scale => {
                 let mode = if modifiers.ctrl {
                     PickMode::Deepest
@@ -382,6 +388,7 @@ impl Editor {
             | Action::Resize { .. }
             | Action::Scale { .. }
             | Action::Rotate
+            | Action::RulerLine(_)
             | Action::Crop { .. }
             | Action::Gradient(_)
             | Action::Marquee { .. } => {}
@@ -479,6 +486,7 @@ impl Editor {
             }
             Action::Resize { handle } => self.resize(gesture, *handle).unwrap_or_default(),
             Action::Scale { handle } => self.drag_scale(gesture, *handle).unwrap_or_default(),
+            Action::RulerLine(line) => self.drag_ruler_line(*line, gesture.now),
             Action::Rotate => self.rotate(gesture).unwrap_or_default(),
             Action::Crop { corner } => self.drag_crop(gesture, *corner).unwrap_or_default(),
         }
@@ -534,6 +542,14 @@ impl Editor {
 
     /// The direction on the screen in which the pointer could resize the selection here.
     pub fn resize_direction(&self, screen: Point) -> Option<Vec2> {
+        let line = match &self.gesture {
+            Some(gesture) if let Action::RulerLine(line) = gesture.action => Some(line),
+            None if self.handle_at(screen).is_none() => self.ruler_line_at(screen),
+            _ => None,
+        };
+        if let Some(line) = line {
+            return Some(line.direction());
+        }
         let handle = match &self.gesture {
             None if self.tool.selects() => self.handle_at(screen)?,
             Some(gesture)

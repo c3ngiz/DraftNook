@@ -10,8 +10,8 @@ use crate::validate::{MAX_DEPTH, check_tree};
 use crate::{
     AssetId, AutoLayout, BindTarget, Collection, CollectionId, Color, Component, Constraint,
     Document, Effect, ExportSetting, Fill, GridPlacement, LayoutGuide, Limits, ModeId, Modes, Node,
-    NodeId, NodeKind, Page, PageId, Parent, PropertyId, PropertyKind, PropertyValue, Sizing,
-    Stroke, Style, StyleId, StyleKind, Transform, VariableId,
+    NodeId, NodeKind, Page, PageId, Parent, PropertyId, PropertyKind, PropertyValue, RulerLines,
+    Sizing, Stroke, Style, StyleId, StyleKind, Transform, VariableId,
 };
 
 /// A change of the document. There is no other way to change one, so undo, saving and
@@ -66,6 +66,7 @@ pub enum PageProp {
     Background(Color),
     /// `None` uses the first mode of the collection.
     Mode(CollectionId, Option<ModeId>),
+    RulerLines(RulerLines),
 }
 
 /// A property with its new value.
@@ -83,6 +84,7 @@ pub enum Prop {
     Sizing([Sizing; 2]),
     Limits([Limits; 2]),
     Guides(Vec<LayoutGuide>),
+    RulerLines(RulerLines),
     Constraints([Constraint; 2]),
     Grid(Option<GridPlacement>),
     Absolute(bool),
@@ -243,6 +245,7 @@ impl Document {
                     return Err(OpError::PageNotEmpty);
                 }
                 PageProp::Background(page.background).check()?;
+                PageProp::RulerLines(page.ruler_lines.clone()).check()?;
                 let id = page.id;
                 self.pages.insert(index, page);
                 Ok(Op::RemovePage { page: id })
@@ -402,6 +405,7 @@ impl PageProp {
         match self {
             Self::Name(new) => Self::Name(mem::replace(&mut page.name, new)),
             Self::Background(new) => Self::Background(mem::replace(&mut page.background, new)),
+            Self::RulerLines(new) => Self::RulerLines(mem::replace(&mut page.ruler_lines, new)),
             Self::Mode(collection, new) => {
                 Self::Mode(collection, swap_mode(&mut page.modes, collection, new))
             }
@@ -411,9 +415,14 @@ impl PageProp {
     fn check(&self) -> Result<(), OpError> {
         match self {
             Self::Background(color) if !color.is_finite() => Err(OpError::InvalidNumber),
+            Self::RulerLines(lines) if !are_lines(lines) => Err(OpError::InvalidNumber),
             _ => Ok(()),
         }
     }
+}
+
+fn are_lines(lines: &RulerLines) -> bool {
+    lines.iter().flatten().all(|at| is_length(at.abs()))
 }
 
 impl Prop {
@@ -426,6 +435,7 @@ impl Prop {
             Self::Fills(new) => Self::Fills(mem::replace(&mut node.fills, new)),
             Self::Strokes(new) => Self::Strokes(mem::replace(&mut node.strokes, new)),
             Self::Effects(new) => Self::Effects(mem::replace(&mut node.effects, new)),
+            Self::RulerLines(new) => Self::RulerLines(mem::replace(&mut node.ruler_lines, new)),
             Self::Guides(new) => Self::Guides(mem::replace(&mut node.guides, new)),
             Self::Limits(new) => Self::Limits(mem::replace(&mut node.limits, new)),
             Self::Grid(new) => Self::Grid(mem::replace(&mut node.grid, new)),
@@ -518,6 +528,7 @@ impl Prop {
             Self::Fills(fills) => fills.iter().all(Fill::is_valid),
             Self::Strokes(strokes) => strokes.iter().all(Stroke::is_valid),
             Self::Effects(effects) => effects.iter().all(Effect::is_valid),
+            Self::RulerLines(lines) => are_lines(lines),
             Self::Guides(guides) => guides.iter().all(LayoutGuide::is_valid),
             Self::Grid(place) => place.is_none_or(|place| place.is_valid()),
             Self::Limits(limits) => limits.iter().all(|limits| limits.is_valid()),
@@ -550,6 +561,7 @@ impl Node {
         Prop::Limits(self.limits).check()?;
         Prop::Grid(self.grid).check()?;
         Prop::Guides(self.guides.clone()).check()?;
+        Prop::RulerLines(self.ruler_lines.clone()).check()?;
         Prop::CornerRadii(self.corner_radii).check()
     }
 }
@@ -628,6 +640,7 @@ mod tests {
                 row_span: 3,
             }))),
             set(Prop::Guides(vec![LayoutGuide::NEW])),
+            set(Prop::RulerLines([vec![5.0], vec![]])),
             set(Prop::Visible(false)),
             set(Prop::Locked(true)),
             set(Prop::Component(Some(Component::default()))),
@@ -643,6 +656,7 @@ mod tests {
             },
             set_page(PageProp::Name("other".to_owned())),
             set_page(PageProp::Background(Color::hex(0))),
+            set_page(PageProp::RulerLines([vec![], vec![-5.0]])),
         ];
         let before = document.clone();
         for op in ops {

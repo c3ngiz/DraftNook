@@ -69,6 +69,7 @@ pub enum Command {
     ZoomFit,
     ZoomSelection,
     ToggleGuides,
+    ToggleRulers,
     PickColor,
     MoveTool,
     ScaleTool,
@@ -207,6 +208,7 @@ pub const COMMANDS: &[CommandInfo] = &[
     info(Command::ZoomFit, "Fit all", &["Shift+1"]),
     info(Command::ZoomSelection, "Zoom to selection", &["Shift+2"]),
     info(Command::ToggleGuides, "Toggle layout guides", &["Shift+G"]),
+    info(Command::ToggleRulers, "Toggle rulers", &["Shift+R"]),
     info(Command::PickColor, "Pick color", &["I"]),
     info(Command::MoveTool, "Move", &["V"]),
     info(Command::ScaleTool, "Scale", &["K"]),
@@ -310,6 +312,7 @@ impl Editor {
             | Command::ZoomActual
             | Command::ZoomFit
             | Command::ToggleGuides
+            | Command::ToggleRulers
             | Command::PickColor
             | Command::MoveTool
             | Command::ScaleTool
@@ -496,6 +499,7 @@ impl Editor {
             Command::ZoomFit => self.zoom_to_fit(),
             Command::ZoomSelection => self.zoom_to_selection(),
             Command::ToggleGuides => self.hides_guides = !self.hides_guides,
+            Command::ToggleRulers => self.shows_rulers = !self.shows_rulers,
             Command::MoveTool => self.tool = Tool::Move,
             Command::ScaleTool => self.tool = Tool::Scale,
             Command::FrameTool => self.tool = Tool::Frame,
