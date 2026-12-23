@@ -12,6 +12,7 @@ pub enum Command {
     Save,
     SaveAs,
     PlaceImage,
+    Export,
     Undo,
     Redo,
     Cut,
@@ -83,6 +84,7 @@ pub const COMMANDS: &[CommandInfo] = &[
         "Place image or SVG…",
         &["Ctrl+Shift+K"],
     ),
+    info(Command::Export, "Export…", &["Ctrl+Shift+E"]),
     info(Command::Undo, "Undo", &["Ctrl+Z"]),
     info(Command::Redo, "Redo", &["Ctrl+Shift+Z", "Ctrl+Y"]),
     info(Command::Cut, "Cut", &["Ctrl+X"]),
@@ -217,6 +219,7 @@ impl Editor {
             | Command::Save
             | Command::SaveAs
             | Command::PlaceImage
+            | Command::Export
             | Command::Paste
             | Command::PasteInPlace
             | Command::AddPage
@@ -333,6 +336,7 @@ impl Editor {
             | Command::Save
             | Command::SaveAs
             | Command::PlaceImage
+            | Command::Export
             | Command::Copy
             | Command::Paste
             | Command::PasteInPlace

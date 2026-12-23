@@ -17,7 +17,7 @@ pub const MAIN: &[(&str, Sections)] = &[
                 Command::Save,
                 Command::SaveAs,
             ],
-            &[Command::PlaceImage],
+            &[Command::PlaceImage, Command::Export],
         ],
     ),
     (

@@ -10,18 +10,28 @@ use std::thread;
 use draftnook_doc::{Document, ExportSetting, NodeId};
 use draftnook_export::FileNames;
 use draftnook_text::Fonts;
-use draftnook_ui::{ButtonKind, Theme, dialog};
-use eframe::egui::Context;
+use draftnook_ui::tokens::space;
+use draftnook_ui::{ButtonKind, Theme, checkbox, dialog, dialog_with};
+use eframe::egui::{Context, ScrollArea};
 use rfd::FileDialog;
 
 /// Faster exports do not show a window, because it would only flicker. In seconds.
 const DELAY: f64 = 0.3;
+const LIST_HEIGHT: f32 = 320.0;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct File {
     pub node: NodeId,
     pub setting: ExportSetting,
     pub name: String,
+}
+
+/// The files of all layers on all pages.
+pub fn all_files(document: &Document) -> Vec<File> {
+    let pages = document.pages().iter();
+    let top = pages.flat_map(|page| &page.children);
+    let nodes: Vec<_> = top.flat_map(|id| document.with_descendants(*id)).collect();
+    files(document, &nodes)
 }
 
 /// One file for every export setting of these layers.
@@ -54,6 +64,8 @@ pub struct Exporter {
 enum State {
     #[default]
     Idle,
+    /// Each file, and whether it will be written.
+    Choose(Vec<(File, bool)>),
     /// The folder is still unknown.
     Ready(Vec<File>),
     /// Some of the files exist, and nobody has allowed to replace them.
@@ -77,7 +89,15 @@ impl Exporter {
         }
     }
 
-    /// Asks and shows what is necessary. Returns a message at the end.
+    /// Shows a list to choose from.
+    pub fn choose(&mut self, files: Vec<File>) {
+        if matches!(self.state, State::Idle) {
+            self.state = State::Choose(files.into_iter().map(|file| (file, true)).collect());
+        }
+    }
+
+    /// Asks and shows what is necessary. Returns a message at the end,
+    /// which is an error if a file is missing.
     pub fn show(
         &mut self,
         ctx: &Context,
@@ -85,9 +105,26 @@ impl Exporter {
         frame: &eframe::Frame,
         document: &Document,
         fonts: &Arc<Fonts>,
-    ) -> Option<String> {
+    ) -> Option<Result<String, String>> {
         match std::mem::take(&mut self.state) {
             State::Idle => {}
+            State::Choose(files) if files.is_empty() => {
+                let text = "No layer has an export setting yet. Select a layer and add one \
+                            in the panel on the right.";
+                return Some(Err(text.to_owned()));
+            }
+            State::Choose(mut files) => {
+                let answer = choose(ctx, theme, &mut files);
+                let is_any = files.iter().any(|(_, chosen)| *chosen);
+                self.state = match answer {
+                    Some(true) if is_any => {
+                        let chosen = files.into_iter().filter(|(_, chosen)| *chosen);
+                        State::Ready(chosen.map(|(file, _)| file).collect())
+                    }
+                    Some(false) => State::Idle,
+                    _ => State::Choose(files),
+                };
+            }
             State::Ready(files) => {
                 let mut dialog = FileDialog::new().set_parent(frame);
                 if let Some(folder) = &self.folder {
@@ -143,6 +180,39 @@ impl Exporter {
     }
 }
 
+fn choose(ctx: &Context, theme: &Theme, files: &mut [(File, bool)]) -> Option<bool> {
+    let count = files.iter().filter(|(_, chosen)| *chosen).count();
+    let label = format!("Export {count}…");
+    let choices = [
+        (true, label.as_str(), ButtonKind::Primary),
+        (false, "Cancel", ButtonKind::Secondary),
+    ];
+    let text = "All layers with export settings, on every page.";
+    dialog_with(ctx, theme, "Export", text, &choices, |ui| {
+        let mut all = match count {
+            0 => Some(false),
+            _ if count == files.len() => Some(true),
+            _ => None,
+        };
+        if checkbox(ui, theme, "All files", &mut all) {
+            let all = all.unwrap_or(true);
+            files.iter_mut().for_each(|(_, chosen)| *chosen = all);
+        }
+        ui.separator();
+        ScrollArea::vertical()
+            .max_height(LIST_HEIGHT)
+            .show(ui, |ui| {
+                for (file, chosen) in files {
+                    let mut state = Some(*chosen);
+                    if checkbox(ui, theme, &file.name, &mut state) {
+                        *chosen = state.unwrap_or(true);
+                    }
+                }
+            });
+        ui.add_space(space::M);
+    })
+}
+
 fn existing(files: &[File], folder: &Path) -> usize {
     let exists = |file: &&File| folder.join(&file.name).exists();
     files.iter().filter(exists).count()
@@ -196,17 +266,20 @@ fn write(
     Ok(fs::write(folder.join(&file.name), bytes)?)
 }
 
-fn summary(running: &Running) -> String {
+fn summary(running: &Running) -> Result<String, String> {
     let written = running.done - running.errors.len();
     let files = if written == 1 { "file" } else { "files" };
     let mut text = match written == running.total {
         true => format!("{written} {files} exported."),
         false => format!("{written} of {} files exported.", running.total),
     };
+    if running.errors.is_empty() {
+        return Ok(text);
+    }
     for error in &running.errors {
         text = format!("{text}\n{error}");
     }
-    text
+    Err(text)
 }
 
 #[cfg(test)]
@@ -227,6 +300,12 @@ mod tests {
         };
         node.exports = vec![ExportSetting::new(1.0), huge, ExportSetting::new(2.0)];
         let id = document.add_node(node).unwrap();
+        let mut saved = std::io::Cursor::new(vec![]);
+        draftnook_file::write(&document, &mut saved).unwrap();
+        saved.set_position(0);
+        let opened = draftnook_file::read(saved).unwrap();
+        assert_eq!(opened.node(id), document.node(id));
+
         let files = files(&document, &[id]);
         let names: Vec<_> = files.iter().map(|file| &file.name).collect();
         assert_eq!(names, ["Card.png", "Card@2x.png", "Card@2x 2.png"]);
@@ -246,7 +325,7 @@ mod tests {
             running.errors.extend(error);
         }
         assert_eq!(existing(&files, &folder), 2);
-        let text = summary(&running);
+        let text = summary(&running).unwrap_err();
         assert!(
             text.starts_with("2 of 3 files exported.\nCard@2x.png: 100000 x"),
             "{text}"

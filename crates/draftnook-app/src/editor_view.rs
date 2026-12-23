@@ -22,7 +22,7 @@ use eframe::egui::{
 };
 
 use crate::canvas::Canvas;
-use crate::exporter::Exporter;
+use crate::exporter::{self, Exporter};
 use crate::eyedropper;
 use crate::frame_names::{self, FrameName};
 use crate::importer::Importer;
@@ -173,6 +173,10 @@ impl EditorApp {
             | Command::SaveAs
             | Command::PlaceImage => {
                 self.file_command = Some(command);
+            }
+            Command::Export => {
+                let files = exporter::all_files(self.editor.document());
+                self.exporter.choose(files);
             }
             Command::Palette => self.show_palette = true,
             Command::PickColor => draftnook_ui::eyedropper::start(ctx),

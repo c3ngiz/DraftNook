@@ -79,9 +79,25 @@ pub enum MessageResult {
     Closed,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MessageKind {
+    Success,
+    Problem,
+}
+
 /// A message at the top of the window that does not interrupt the work. It stays until
 /// it is closed, so nobody misses that something went wrong.
-pub fn message(ctx: &Context, theme: &Theme, text: &str, action: Option<&str>) -> MessageResult {
+pub fn message(
+    ctx: &Context,
+    theme: &Theme,
+    kind: MessageKind,
+    text: &str,
+    action: Option<&str>,
+) -> MessageResult {
+    let (icon, color) = match kind {
+        MessageKind::Success => (Icon::CircleCheck, theme.status_success),
+        MessageKind::Problem => (Icon::TriangleAlert, theme.status_danger),
+    };
     let mut result = MessageResult::Open;
     let area = Area::new(Id::unique("message")).anchor(Align2::CENTER_TOP, vec2(0.0, space::L));
     let content = |ui: &mut Ui| {
@@ -96,9 +112,7 @@ pub fn message(ctx: &Context, theme: &Theme, text: &str, action: Option<&str>) -
                 result = MessageResult::Action;
             }
             let line = |ui: &mut Ui| {
-                ui.label(
-                    fonts::icon(Icon::TriangleAlert, fonts::size::ICON).color(theme.status_danger),
-                );
+                ui.label(fonts::icon(icon, fonts::size::ICON).color(color));
                 ui.add(egui::Label::new(text).wrap());
             };
             ui.with_layout(Layout::left_to_right(Align::Min), |ui| {
