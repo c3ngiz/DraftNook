@@ -1,10 +1,26 @@
 # Milestone 7: text
 
-**Status:** planned  
+**Status:** done, merged on 2026-12-23  
 **Branch:** `m07-text`  
 **Based on:** [MVP.md](../../MVP.md), section 9, M7  
 **Features:** TXT-1, TXT-2, TXT-3, TXT-4, TXT-5, TXT-6, S-15  
 **Needs:** M6 merged
+
+## Result
+
+Everything in the plan works, and these parts came out differently:
+
+- **Commits 4 and 5 became one.** Without selecting, there was no natural place to stop. Commit 7 became two: finding the fonts, and the controls for them.
+- **Emoji are outlines, not images.** The emoji font of Windows stores colored shapes. They stay sharp at every zoom and in every export. Fonts with emoji as pictures show nothing for them.
+- **Loading fonts takes about 10 ms, not 280 ms**, in the second test. It still happens in the background, because other computers have more fonts.
+- **The bundled Inter always wins** over an installed one, so that a text has the same size on every computer.
+- **`max_lines` counts the lines of the whole layer**, and hidden paragraphs also lead to "…".
+
+Known limits:
+
+- Input for Chinese and Japanese and the emoji panel are only covered by a test, not tried with a real keyboard.
+- Lists have one level. Vertical alignment only shows in texts with a fixed size.
+- `Ctrl+S` does nothing while you type in a field of the inspector. On the canvas it works.
 
 ## Goal
 
@@ -158,12 +174,12 @@ Code and names in this plan are a design, not finished code. Compare them with t
 
 ## Done when
 
-- [ ] All 10 commits exist, and the app runs at each one
-- [ ] A paragraph with umlauts can be written, selected, corrected and undone
-- [ ] A file with a missing font is not changed without asking
-- [ ] MVP.md section 11 is fulfilled: old files open, gallery and command list are up to date, MVP.md matches the result
-- [ ] You have read the commits, tried the app and agreed to merge
-- [ ] `m07-text` is merged into `main` with `git merge --no-ff`
+- [x] All 10 commits exist, and the app runs at each one
+- [x] A paragraph with umlauts can be written, selected, corrected and undone
+- [x] A file with a missing font is not changed without asking
+- [x] MVP.md section 11 is fulfilled: old files open, gallery and command list are up to date, MVP.md matches the result
+- [ ] You have read the commits and tried the app (merged before that, as you asked)
+- [x] `m07-text` is merged into `main` with `git merge --no-ff`
 
 ## Questions to check your understanding
 

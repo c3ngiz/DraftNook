@@ -2,10 +2,14 @@
 
 mod files;
 
+use std::sync::Arc;
+use std::thread::{self, JoinHandle};
+
 use draftnook_doc::kurbo::{Point, Size, Vec2};
 use draftnook_doc::{Document, NodeId};
 use draftnook_editor::{Command, Editor, Modifiers, Tool};
 use draftnook_file::Recovery;
+use draftnook_text::Fonts;
 use draftnook_ui::tokens::{height, radius, space};
 use draftnook_ui::{
     ARROW_WIDTH, ButtonKind, Icon, MenuItem, Theme, arrow_menu, button, fonts, icon_button,
@@ -20,9 +24,10 @@ use crate::canvas::Canvas;
 use crate::eyedropper;
 use crate::frame_names::{self, FrameName};
 use crate::layer_tree::LayerTree;
+use crate::missing_fonts::MissingFonts;
 use crate::page_list::PageList;
 use crate::saver::{Saver, Timer};
-use crate::{inspector, overlay, shortcuts};
+use crate::{inspector, overlay, shortcuts, typing};
 use files::{CurrentFile, Message, Question};
 
 const RAIL_WIDTH: f32 = 56.0;
@@ -56,6 +61,12 @@ pub struct EditorApp {
     /// Set while the app waits for an answer.
     question: Option<Question>,
     message: Option<Message>,
+    fonts: Arc<Fonts>,
+    /// Runs while the installed fonts are read.
+    font_loader: Option<JoinHandle<()>>,
+    /// Whether the fonts of the document were compared with the installed ones.
+    fonts_checked: bool,
+    missing_fonts: Option<MissingFonts>,
     saver: Saver,
     save_timer: Timer,
     /// Where copies of unsaved work go. Tests and tools run without one.
@@ -79,14 +90,19 @@ struct Renaming {
 
 impl EditorApp {
     pub fn new(ctx: &Context, theme: Theme, document: Document) -> Self {
+        let fonts = Arc::new(Fonts::new());
         Self {
             theme,
             canvas: Canvas::new(ctx),
-            editor: Editor::new(document),
+            editor: Editor::with_fonts(document, Arc::clone(&fonts)),
             file: CurrentFile::default(),
             file_command: None,
             question: None,
             message: None,
+            fonts,
+            font_loader: None,
+            fonts_checked: false,
+            missing_fonts: None,
             saver: Saver::new(ctx),
             save_timer: Timer::default(),
             recovery: None,
@@ -97,6 +113,29 @@ impl EditorApp {
             layer_tree: LayerTree::default(),
             renaming: None,
             last_shape: 0,
+        }
+    }
+
+    /// Reads the installed fonts in the background. Until then, everything is Inter.
+    pub fn load_fonts(&mut self, ctx: &Context) {
+        let (fonts, ctx) = (Arc::clone(&self.fonts), ctx.clone());
+        self.font_loader = Some(thread::spawn(move || {
+            fonts.load_installed();
+            ctx.request_repaint();
+        }));
+    }
+
+    fn finish_loading_fonts(&mut self) {
+        if self
+            .font_loader
+            .take_if(|loader| loader.is_finished())
+            .is_some()
+        {
+            self.editor.fonts_changed();
+        }
+        if self.font_loader.is_none() && !self.fonts_checked {
+            self.fonts_checked = true;
+            self.missing_fonts = MissingFonts::find(&self.editor);
         }
     }
 
@@ -139,6 +178,8 @@ impl EditorApp {
         let area = ui.max_rect();
         let size = Size::new(area.width().into(), area.height().into());
         self.editor.set_canvas_size(size);
+        self.finish_loading_fonts();
+        typing::read(ui, &mut self.editor);
         self.read_keys(ui);
         let names = frame_names::layout(ui, &self.theme, &self.editor);
         self.read_pointer(ui, &names, escape_is_taken);
@@ -146,6 +187,7 @@ impl EditorApp {
             .show(ui, self.editor.scene(), self.editor.view.to_affine());
         frame_names::show(ui, &self.theme, &names);
         overlay::show(ui, &self.theme, &self.editor);
+        typing::show(ui, &self.theme, &self.editor);
         self.rename_on_canvas(ui, &names);
 
         if self.editor.scene().items.is_empty() {
@@ -193,12 +235,14 @@ impl EditorApp {
             .iter()
             .position(|(_, tool, _)| *tool == self.editor.tool);
         self.last_shape = shape.unwrap_or(self.last_shape);
-        let tools = [
+        let left = [
             (Command::MoveTool, Tool::Move, Icon::MousePointer2),
             (Command::FrameTool, Tool::Frame, Icon::Frame),
             SHAPES[self.last_shape],
         ];
-        let buttons = tools.len() as f32;
+        // Between both parts is the arrow that opens the menu with the shapes.
+        let right = [(Command::TextTool, Tool::Text, Icon::Type)];
+        let buttons = (left.len() + right.len()) as f32;
         let width = buttons * (height::TOOLBAR_CONTROL + space::XS) + space::XS + ARROW_WIDTH;
         let size = vec2(width, height::TOOLBAR_CONTROL + 2.0 * space::XS);
         let center = ui.max_rect().center_bottom() - vec2(0.0, space::L + size.y / 2.0);
@@ -211,13 +255,8 @@ impl EditorApp {
             // The free space between two buttons must not start a gesture on the canvas.
             ui.interact(rect, ui.scope_id().with("toolbar"), Sense::DRAG);
             ui.spacing_mut().item_spacing.x = space::XS;
-            for (command, tool, icon) in tools {
-                let info = command.info();
-                let shortcut = Some(info.shortcut()).filter(|text| !text.is_empty());
-                let selected = self.editor.tool == tool;
-                if tool_button(ui, &self.theme, icon, info.name, shortcut, selected).clicked() {
-                    self.run(command);
-                }
+            for tool in left {
+                self.tool(ui, tool);
             }
             ui.spacing_mut().item_spacing.x = 0.0;
             let shapes = SHAPES.map(|(command, ..)| menu_item(command));
@@ -225,7 +264,20 @@ impl EditorApp {
             if let Some(command) = arrow_menu(ui, &self.theme, "Shapes", control, &shapes) {
                 self.run(command);
             }
+            ui.spacing_mut().item_spacing.x = space::XS;
+            for tool in right {
+                self.tool(ui, tool);
+            }
         });
+    }
+
+    fn tool(&mut self, ui: &mut Ui, (command, tool, icon): (Command, Tool, Icon)) {
+        let info = command.info();
+        let shortcut = Some(info.shortcut()).filter(|text| !text.is_empty());
+        let selected = self.editor.tool == tool;
+        if tool_button(ui, &self.theme, icon, info.name, shortcut, selected).clicked() {
+            self.run(command);
+        }
     }
 
     fn inspector(&mut self, ui: &mut Ui) {
@@ -275,8 +327,14 @@ impl EditorApp {
             let escape = input.key_pressed(Key::Escape);
             (input.key_down(Key::Space), escape, modifiers)
         });
-        if escape && !escape_is_taken && !shortcuts::are_blocked(ui) {
+        let is_blocked = shortcuts::are_blocked(ui) && !typing::has_focus(ui);
+        if escape && !escape_is_taken && !is_blocked {
             self.editor.cancel();
+        }
+        if let Some(pointer) = response.hover_pos()
+            && self.editor.is_in_text(canvas_point(ui, pointer))
+        {
+            ui.ctx().set_cursor_icon(CursorIcon::Text);
         }
         if let Some(pointer) = response.hover_pos()
             && let Some(direction) = self.editor.resize_direction(canvas_point(ui, pointer))
@@ -311,6 +369,9 @@ impl EditorApp {
                 Some(name) => self.editor.pick_up(name.node, pointer, modifiers),
                 None => self.editor.pointer_down(pointer, modifiers),
             }
+            if self.editor.is_typing() {
+                typing::take_focus(ui);
+            }
         }
         self.editor.pointer_move(pointer, modifiers);
         if response.drag_stopped_by(PointerButton::Primary) {
@@ -318,6 +379,9 @@ impl EditorApp {
         }
         if double_click && name.is_none() && !space_down {
             self.editor.double_click(pointer);
+        }
+        if ui.input(|input| input.pointer.button_triple_clicked(PointerButton::Primary)) {
+            self.editor.triple_click();
         }
     }
 

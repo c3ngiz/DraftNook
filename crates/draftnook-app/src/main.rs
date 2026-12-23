@@ -6,15 +6,18 @@
 mod canvas;
 mod editor_view;
 mod eyedropper;
+mod font_preview;
 mod frame_names;
 mod gallery;
 mod inspector;
 mod layer_tree;
+mod missing_fonts;
 mod overlay;
 mod page_list;
 mod renderer;
 mod saver;
 mod shortcuts;
+mod typing;
 
 use std::path::PathBuf;
 
@@ -50,7 +53,7 @@ fn main() -> eframe::Result {
         options,
         Box::new(move |creation_context| {
             let ctx = &creation_context.egui_ctx;
-            draftnook_ui::apply(ctx, &tokens::DARK);
+            draftnook_ui::apply(ctx, &tokens::DARK, draftnook_text::INTER);
             // egui would use Ctrl+0 for the size of its texts. Here it zooms the canvas.
             ctx.options_mut(|options| options.zoom_with_keyboard = false);
             Ok(if show_gallery {
@@ -62,6 +65,7 @@ fn main() -> eframe::Result {
                     Document::new()
                 };
                 let mut app = EditorApp::new(ctx, tokens::DARK, document);
+                app.load_fonts(ctx);
                 if let Some(folder) = recovery_folder() {
                     app.start_recovery(&folder);
                 }

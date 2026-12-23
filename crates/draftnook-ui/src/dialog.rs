@@ -1,7 +1,7 @@
 //! A question that must be answered, and a message that can wait.
 
 use egui::{
-    Align, Align2, Area, Context, Frame, Id, Key, Layout, Margin, Modal, RichText, Ui, vec2,
+    Align, Align2, Area, Context, Frame, Id, Key, Layout, Margin, Modal, Popup, RichText, Ui, vec2,
 };
 
 use crate::fonts::{self, Icon};
@@ -20,14 +20,37 @@ pub fn dialog<T: Copy>(
     text: &str,
     choices: &[(T, &str, ButtonKind)],
 ) -> Option<T> {
+    dialog_with(ctx, theme, title, text, choices, |_| {})
+}
+
+/// Like `dialog`, with more to choose between the text and the buttons.
+pub fn dialog_with<T: Copy>(
+    ctx: &Context,
+    theme: &Theme,
+    title: &str,
+    text: &str,
+    choices: &[(T, &str, ButtonKind)],
+    content: impl FnOnce(&mut Ui),
+) -> Option<T> {
+    let id = Id::unique("dialog");
+    let frame_number = ctx.cumulative_frame_nr();
+    let last: Option<u64> = ctx.data_mut(|data| {
+        let last = data.get_temp(id);
+        data.insert_temp(id, frame_number);
+        last
+    });
+    let is_new = last.is_none_or(|last| last + 1 < frame_number);
     let frame = frame(theme).inner_margin(Margin::same(space::L as i8));
-    let modal = Modal::new(Id::unique("dialog")).frame(frame);
+    let modal = Modal::new(id).frame(frame);
+    let choice = |index: Option<usize>| choices.get(index?).map(|(choice, ..)| *choice);
+    let was_popup_open = Popup::is_any_open(ctx);
     let shown = modal.show(ctx, |ui| {
         ui.set_width(DIALOG_WIDTH);
         ui.label(RichText::new(title).font(fonts::semibold(fonts::size::DIALOG_TITLE)));
         ui.add_space(space::S);
         ui.label(text);
         ui.add_space(space::L);
+        content(ui);
         let mut chosen = None;
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = space::S;
@@ -36,7 +59,8 @@ pub fn dialog<T: Copy>(
                 .map(|(_, label, kind)| button(ui, theme, label, *kind))
                 .collect();
             chosen = buttons.iter().position(|button| button.clicked());
-            if !buttons.iter().any(|button| button.has_focus())
+            let is_focus_free = ui.memory(|memory| memory.focused().is_none());
+            if (is_new || is_focus_free)
                 && let Some(first) = buttons.first()
             {
                 first.request_focus();
@@ -44,10 +68,13 @@ pub fn dialog<T: Copy>(
         });
         chosen
     });
+    // Esc first closes a list that is open inside.
+    if was_popup_open {
+        return choice(shown.inner);
+    }
     let escape = ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, Key::Escape));
     let last = escape.then(|| choices.len().saturating_sub(1));
-    let index = shown.inner.or(last)?;
-    choices.get(index).map(|(choice, ..)| *choice)
+    choice(shown.inner.or(last))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

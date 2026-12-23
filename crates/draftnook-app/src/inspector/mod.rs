@@ -6,6 +6,7 @@
 mod appearance;
 mod paints;
 mod position;
+mod typography;
 
 use std::ops::RangeInclusive;
 
@@ -44,9 +45,10 @@ pub fn show(ui: &mut Ui, theme: &Theme, editor: &Editor) -> Requests {
         .show(ui, |ui| {
             let position = position::show(ui, theme, &layers);
             let appearance = appearance::show(ui, theme, &layers);
+            let typography = typography::show(ui, theme, editor, &layers);
             let fills = paints::fills(ui, theme, &layers, &colors);
             let strokes = paints::strokes(ui, theme, &layers, &colors);
-            position.or(appearance).or(fills).or(strokes)
+            position.or(appearance).or(typography).or(fills).or(strokes)
         })
         .inner;
     Requests { edit, command }
@@ -72,7 +74,7 @@ fn header(ui: &mut Ui, theme: &Theme, layers: &Layers, first: &Node) -> Option<C
     let mut clicked = None;
     ui.horizontal(|ui| {
         ui.label(
-            fonts::icon(layer_tree::icon(first.kind), fonts::size::ICON).color(theme.text_muted),
+            fonts::icon(layer_tree::icon(&first.kind), fonts::size::ICON).color(theme.text_muted),
         );
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             ui.spacing_mut().item_spacing.x = space::XS;

@@ -4,7 +4,7 @@ use kurbo::{Affine, Point, Rect, Size, Vec2};
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Color, NodeId, PageId};
+use crate::{Color, NodeId, PageId, TextContent};
 
 /// One layer. Its ID is not stored here, because the document already files it there.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -88,7 +88,7 @@ pub enum Parent {
     Node(NodeId),
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum NodeKind {
     /// Holds other layers. With `clip`, everything outside its shape is hidden.
     Frame {
@@ -118,6 +118,7 @@ pub enum NodeKind {
         /// The size of the hole, from 0 (none) to 1.
         inner_radius: f64,
     },
+    Text(TextContent),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -145,22 +146,21 @@ impl NodeKind {
         inner_radius: 0.0,
     };
 
-    pub(crate) fn is_valid(self) -> bool {
+    pub(crate) fn is_valid(&self) -> bool {
         match self {
+            Self::Text(content) => content.is_valid(),
             Self::Frame { .. } | Self::Rectangle | Self::Line { .. } => true,
-            Self::Polygon { points } => Self::POINTS.contains(&points),
+            Self::Polygon { points } => Self::POINTS.contains(points),
             Self::Star {
                 points,
                 inner_ratio,
-            } => Self::POINTS.contains(&points) && (0.0..=1.0).contains(&inner_ratio),
+            } => Self::POINTS.contains(points) && (0.0..=1.0).contains(inner_ratio),
             Self::Ellipse {
                 start,
                 sweep,
                 inner_radius,
             } => {
-                is_length(start.abs())
-                    && sweep.abs() <= 360.0
-                    && (0.0..=1.0).contains(&inner_radius)
+                is_length(start.abs()) && sweep.abs() <= 360.0 && (0.0..=1.0).contains(inner_radius)
             }
         }
     }

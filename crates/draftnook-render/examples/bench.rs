@@ -17,7 +17,8 @@ const HEIGHT: u32 = 1440;
 fn main() {
     let document = sample::cards(1000);
     let page = document.pages()[0].id;
-    let scene = draftnook_scene::build(&document, page);
+    let fonts = draftnook_text::Fonts::new();
+    let scene = draftnook_scene::build(&document, page, &fonts);
     let Some(bounds) = scene.bounds() else {
         return;
     };
@@ -26,7 +27,7 @@ fn main() {
     let view = Affine::scale(zoom);
 
     measure("Build the scene", || {
-        draftnook_scene::build(&document, page)
+        draftnook_scene::build(&document, page, &fonts)
     });
     measure("Draw the picture", || {
         draftnook_render::render(&scene, view, WIDTH, HEIGHT)

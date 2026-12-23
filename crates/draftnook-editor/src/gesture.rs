@@ -4,7 +4,8 @@ use std::sync::Arc;
 
 use draftnook_doc::kurbo::{Affine, Point, Rect, Size, Vec2};
 use draftnook_doc::{
-    Color, Fill, LineEnd, Node, NodeId, NodeKind, Op, Parent, Prop, Stroke, Subtree, Transform,
+    Color, Fill, LineEnd, Node, NodeId, NodeKind, Op, Parent, Prop, Stroke, Subtree, TextContent,
+    TextSizing, Transform,
 };
 use draftnook_scene::{Scene, SceneItem};
 
@@ -22,8 +23,10 @@ const HIT_REACH: f64 = 4.0;
 const CLICK_SIZE: Size = Size::new(100.0, 100.0);
 
 pub const NEW_FILL: Color = Color::hex(0xBDB8AE);
+/// For new text and lines.
+const INK: Color = Color::hex(0x1B1A18);
 pub const NEW_STROKE: Stroke = Stroke {
-    fill: Fill::solid(Color::hex(0x1B1A18)),
+    fill: Fill::solid(INK),
     width: 1.0,
 };
 
@@ -38,6 +41,7 @@ pub enum Tool {
     Arrow,
     Polygon,
     Star,
+    Text,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -80,6 +84,12 @@ enum Action {
 impl Editor {
     /// All points count from the top left corner of the canvas.
     pub fn pointer_down(&mut self, now: Point, modifiers: Modifiers) {
+        if self.is_typing() {
+            if self.click_text(now, modifiers.shift) {
+                return;
+            }
+            self.finish_typing();
+        }
         let handle = self.handle_at(now);
         let action = match self.tool {
             Tool::Move if let Some((id, handle)) = handle => Action::Resize { id, handle },
@@ -106,9 +116,28 @@ impl Editor {
 
     /// Selects one level deeper. The two clicks before have already selected something.
     pub fn double_click(&mut self, screen: Point) {
-        if self.tool == Tool::Move && !self.is_dragging() {
-            self.selection = Vec::from_iter(self.pick(screen, PickMode::DoubleClick));
+        if self.is_typing() {
+            self.select_around(false);
+            return;
         }
+        if self.tool != Tool::Move || self.is_dragging() {
+            return;
+        }
+        // On a text that is already selected, there is nothing deeper to select.
+        let hit = self.pick(screen, PickMode::DoubleClick);
+        self.selection = Vec::from_iter(hit);
+        if let Some(id) = hit
+            && self.text(id).is_some()
+        {
+            self.type_into(id, false);
+            self.click_text(screen, false);
+            self.stop_text_drag();
+        }
+    }
+
+    /// While typing, this selects the entire paragraph.
+    pub fn triple_click(&mut self) {
+        self.select_around(true);
     }
 
     fn pick(&self, screen: Point, mode: PickMode) -> Option<NodeId> {
@@ -137,6 +166,7 @@ impl Editor {
 
     /// Also call this when only the modifiers change, because they take effect at once.
     pub fn pointer_move(&mut self, now: Point, modifiers: Modifiers) {
+        self.drag_text(now);
         let Some(gesture) = &mut self.gesture else {
             return;
         };
@@ -154,15 +184,19 @@ impl Editor {
 
     /// Turns the gesture into one undo step.
     pub fn pointer_up(&mut self) {
+        self.stop_text_drag();
         let ops = self.gesture_ops();
         let Some(gesture) = self.gesture.take() else {
             return;
         };
         self.commit(ops);
         match gesture.action {
-            Action::Draw { id, .. } => {
+            Action::Draw { id, tool } => {
                 self.selection = vec![id];
                 self.tool = Tool::Move;
+                if tool == Tool::Text {
+                    self.type_into(id, true);
+                }
             }
             Action::Move | Action::Resize { .. } => {}
         }
@@ -173,6 +207,8 @@ impl Editor {
     pub fn cancel(&mut self) {
         if self.is_dragging() {
             self.cancel_gesture();
+        } else if self.is_typing() {
+            self.finish_typing();
         } else if self.tool != Tool::Move {
             self.tool = Tool::Move;
         } else {
@@ -219,6 +255,9 @@ impl Editor {
         let [id] = self.selection[..] else {
             return None;
         };
+        if self.is_typing() {
+            return None;
+        }
         let item = self.scene().item(id).filter(|item| !item.locked)?;
         let point = item.transform.inverse() * self.view.to_page(screen);
         let reach = HANDLE_REACH / self.view.zoom();
@@ -370,6 +409,9 @@ impl Editor {
         let rect = if gesture.moved {
             let distance = self.page_point(gesture.now) - start;
             drawn_rect(start, distance, gesture.modifiers)
+        } else if tool == Tool::Text {
+            // The first line is centered on the pointer.
+            Rect::from_origin_size(start - Vec2::new(0.0, 10.0), Size::ZERO)
         } else {
             Rect::from_origin_size(start, CLICK_SIZE)
         };
@@ -441,6 +483,16 @@ fn new_layer(tool: Tool, parent: Parent, rect: Rect) -> Node {
                 inner_ratio: 0.4,
             };
             Node::shape(parent, "Star", rect, NEW_FILL, kind)
+        }
+        Tool::Text => {
+            let content = TextContent {
+                sizing: match rect.width() {
+                    0.0 => TextSizing::AutoWidth,
+                    _ => TextSizing::AutoHeight,
+                },
+                ..TextContent::new("")
+            };
+            Node::shape(parent, "Text", rect, INK, NodeKind::Text(content))
         }
         Tool::Line => new_line(parent, "Line", LineEnd::Plain),
         Tool::Arrow => new_line(parent, "Arrow", LineEnd::Arrow),
