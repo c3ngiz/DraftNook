@@ -24,10 +24,15 @@ const ROW: f64 = 200.0;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct File {
-    /// Several only for a PDF, where each one gets its own page.
-    pub nodes: Vec<NodeId>,
-    pub setting: ExportSetting,
+    pub content: Content,
     pub name: String,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Content {
+    /// Several only for a PDF, where each one gets its own page.
+    Layers(Vec<NodeId>, ExportSetting),
+    Text(String),
 }
 
 /// The files of all layers on all pages.
@@ -48,8 +53,7 @@ pub fn files(document: &Document, nodes: &[NodeId]) -> Vec<File> {
         };
         for setting in &node.exports {
             files.push(File {
-                nodes: vec![*id],
-                setting: setting.clone(),
+                content: Content::Layers(vec![*id], setting.clone()),
                 name: names.add(&node.name, &setting.suffix, setting.format.ending()),
             });
         }
@@ -94,10 +98,20 @@ fn pdf(nodes: Vec<NodeId>, name: &str) -> Option<File> {
         ..ExportSetting::new(1.0)
     };
     (!nodes.is_empty()).then(|| File {
-        nodes,
         name: FileNames::default().add(name, "", setting.format.ending()),
-        setting,
+        content: Content::Layers(nodes, setting),
     })
+}
+
+/// The variables as design tokens, one file for each mode.
+pub fn tokens(document: &Document) -> Vec<File> {
+    let mut names = FileNames::default();
+    let files = draftnook_file::export_tokens(document).into_iter();
+    let files = files.map(|file| File {
+        name: names.add(&file.name, "", "tokens.json"),
+        content: Content::Text(file.text),
+    });
+    files.collect()
 }
 
 #[derive(Default)]
@@ -321,9 +335,15 @@ fn write(
     file: &File,
     folder: &Path,
 ) -> Result<Option<String>, Box<dyn std::error::Error>> {
-    let nodes = file.nodes.iter();
+    let (nodes, setting) = match &file.content {
+        Content::Layers(nodes, setting) => (nodes.iter(), setting),
+        Content::Text(text) => {
+            fs::write(folder.join(&file.name), text)?;
+            return Ok(None);
+        }
+    };
     let scenes = nodes.map(|id| draftnook_scene::build_layers(document, &[*id], fonts));
-    let exported = draftnook_export::file(&Vec::from_iter(scenes), &file.setting, fonts)?;
+    let exported = draftnook_export::file(&Vec::from_iter(scenes), setting, fonts)?;
     fs::write(folder.join(&file.name), exported.bytes)?;
     let notes = Vec::from_iter(exported.notes).join(", ");
     Ok((!notes.is_empty()).then_some(notes))
@@ -366,8 +386,12 @@ mod tests {
             add("Right", 500.0, 0.0),
             add("Left", 0.0, 20.0),
         ];
+        let nodes = |file: &File| match &file.content {
+            Content::Layers(nodes, _) => nodes.clone(),
+            content => panic!("{content:?}"),
+        };
         let file = frames(&document, page).unwrap();
-        assert_eq!(file.nodes, [first, second, third]);
+        assert_eq!(nodes(&file), [first, second, third]);
         assert_eq!(file.name, "Page 1.pdf");
         assert_eq!(frames(&document, empty), None);
     }
@@ -390,14 +414,18 @@ mod tests {
             index: 2,
         };
         deck.apply(op).unwrap();
+        let nodes = |file: &File| match &file.content {
+            Content::Layers(nodes, _) => nodes.clone(),
+            content => panic!("{content:?}"),
+        };
         let file = slides(&deck, "Talk").unwrap();
         assert_eq!(
-            (file.nodes, file.name.as_str()),
+            (nodes(&file), file.name.as_str()),
             (vec![third, first], "Talk.pdf")
         );
         let file = slide(&deck, second).unwrap();
         assert_eq!(
-            (file.nodes, file.name.as_str()),
+            (nodes(&file), file.name.as_str()),
             (vec![second], "Slide 1.pdf")
         );
     }

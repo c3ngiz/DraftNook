@@ -29,7 +29,8 @@ rmcp = { version = "3.17", default-features = false, features = ["macros", "sche
 rfd = { version = "0.18", default-features = false }
 sha2 = "0.11"
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+# Design tokens keep the order of the variables.
+serde_json = { version = "1", features = ["preserve_order"] }
 taffy = { version = "0.17", default-features = false, features = ["std", "taffy_tree", "flexbox", "grid", "detailed_layout_info"] }
 swash = { version = "0.2", default-features = false, features = ["std", "scale"] }
 unicode-segmentation = "1"

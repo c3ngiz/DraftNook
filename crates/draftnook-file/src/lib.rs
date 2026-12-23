@@ -4,6 +4,7 @@ mod disk;
 mod error;
 mod lock;
 mod recovery;
+mod tokens;
 
 use std::io::{Read, Seek, Write};
 use std::path::{Path, PathBuf};
@@ -22,6 +23,7 @@ pub use disk::{
 pub use error::FileError;
 pub use lock::{InUse, Lock, is_in_use};
 pub use recovery::{Leftover, Recovery};
+pub use tokens::{TokenFile, export_tokens};
 
 /// Increase this when old versions of DraftNook could misunderstand new files, and add a
 /// step to `UPGRADES`.

@@ -10,6 +10,7 @@ pub enum Command {
     Variables,
     PublishLibrary,
     Libraries,
+    ExportVariables,
     /// Plays the prototype.
     Present,
     DevMode,
@@ -167,6 +168,7 @@ pub const COMMANDS: &[CommandInfo] = &[
     info(Command::Variables, "Variables", &[]),
     info(Command::PublishLibrary, "Publish as library…", &[]),
     info(Command::Libraries, "Libraries…", &[]),
+    info(Command::ExportVariables, "Export variables…", &[]),
     info(Command::Present, "Present", &["Ctrl+Alt+Enter", "F5"]),
     info(Command::DevMode, "Dev mode", &["Shift+D"]),
     info(Command::Undo, "Undo", &["Ctrl+Z"]),
@@ -429,6 +431,10 @@ impl Editor {
             _ if command.changes_structure() && self.is_structure_fixed() => false,
             Command::Undo | Command::Redo if self.is_typing() => {
                 self.can_undo_typing(command == Command::Redo)
+            }
+            Command::ExportVariables => {
+                let mut collections = self.document.collections().iter();
+                collections.any(|collection| !collection.variables.is_empty())
             }
             Command::Undo => self.history.can_undo() || self.pen.is_some(),
             Command::Redo => self.history.can_redo(),
@@ -704,6 +710,7 @@ impl Editor {
             | Command::Variables
             | Command::PublishLibrary
             | Command::Libraries
+            | Command::ExportVariables
             | Command::NewFile
             | Command::NewBoard
             | Command::NewDeck
