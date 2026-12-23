@@ -4,6 +4,7 @@
 //! should change. Only the editor changes the document.
 
 mod appearance;
+mod auto_layout;
 mod effects;
 mod export;
 mod paints;
@@ -45,7 +46,7 @@ pub fn show(ui: &mut Ui, theme: &Theme, editor: &Editor) -> Requests {
             ..Requests::default()
         };
     };
-    let command = header(ui, theme, &layers, first).or(align(ui, theme, editor));
+    let mut command = header(ui, theme, &layers, first).or(align(ui, theme, editor));
     let mut look = paints::Look {
         theme,
         editor,
@@ -58,10 +59,12 @@ pub fn show(ui: &mut Ui, theme: &Theme, editor: &Editor) -> Requests {
         // being typed could end up in the layer that was clicked meanwhile.
         .id_salt(editor.selection())
         .show(ui, |ui| {
-            let position = position::show(ui, theme, &layers);
+            let position = position::show(ui, theme, editor, &layers);
+            let (layout, clicked) = auto_layout::show(ui, theme, &layers);
+            command = command.or(clicked);
             let appearance = appearance::show(ui, theme, &layers);
             let typography = typography::show(ui, theme, editor, &layers);
-            let mut edit = position.or(appearance).or(typography);
+            let mut edit = position.or(layout).or(appearance).or(typography);
             if layers.all(|node| node.kind != NodeKind::Group) {
                 let fills = paints::fills(ui, &mut look, &layers);
                 let strokes = paints::strokes(ui, &mut look, &layers);

@@ -2,17 +2,17 @@ use std::ops::RangeInclusive;
 
 use draftnook_doc::kurbo::{Point, Size};
 use draftnook_doc::{MAX_LENGTH, Node, NodeKind, Prop, Transform};
-use draftnook_editor::{Edit, Layers};
+use draftnook_editor::{Edit, Editor, Layers};
 use draftnook_ui::{Theme, pair, section};
 use eframe::egui::Ui;
 
-use super::Number;
+use super::{Number, auto_layout};
 
 /// A layer without any size could not be seen or clicked.
 const SIZE: RangeInclusive<f64> = 0.01..=MAX_LENGTH;
 
 /// The position counts from the top left corner of the parent.
-pub fn show(ui: &mut Ui, theme: &Theme, layers: &Layers) -> Option<Edit> {
+pub fn show(ui: &mut Ui, theme: &Theme, editor: &Editor, layers: &Layers) -> Option<Edit> {
     let length = |label, range| Number {
         label,
         range,
@@ -20,21 +20,26 @@ pub fn show(ui: &mut Ui, theme: &Theme, layers: &Layers) -> Option<Edit> {
     };
     let anywhere = -MAX_LENGTH..=MAX_LENGTH;
     let (_, edit) = section(ui, theme, "Position", None, |ui| {
-        let (x, y) = pair(
-            ui,
-            |ui| {
-                let get = |node: &Node| node.transform.position.x;
-                length("X", anywhere.clone()).show(ui, theme, layers, get, |node, x| {
-                    moved(node, Point::new(x, node.transform.position.y))
-                })
-            },
-            |ui| {
-                let get = |node: &Node| node.transform.position.y;
-                length("Y", anywhere.clone()).show(ui, theme, layers, get, |node, y| {
-                    moved(node, Point::new(node.transform.position.x, y))
-                })
-            },
-        );
+        // An auto layout decides about the places of its layers.
+        let is_free = layers.all(|node| editor.document().layout_around(node).is_none());
+        let place = |ui: &mut Ui| {
+            pair(
+                ui,
+                |ui| {
+                    let get = |node: &Node| node.transform.position.x;
+                    length("X", anywhere.clone()).show(ui, theme, layers, get, |node, x| {
+                        moved(node, Point::new(x, node.transform.position.y))
+                    })
+                },
+                |ui| {
+                    let get = |node: &Node| node.transform.position.y;
+                    length("Y", anywhere.clone()).show(ui, theme, layers, get, |node, y| {
+                        moved(node, Point::new(node.transform.position.x, y))
+                    })
+                },
+            )
+        };
+        let (x, y) = ui.add_enabled_ui(is_free, place).inner;
         let (width, height) = pair(
             ui,
             |ui| {
@@ -66,7 +71,8 @@ pub fn show(ui: &mut Ui, theme: &Theme, layers: &Layers) -> Option<Edit> {
                 )
             },
         );
-        x.or(y).or(width).or(height)
+        let sizing = auto_layout::sizings(ui, theme, editor, layers);
+        x.or(y).or(width).or(height).or(sizing)
     });
     edit
 }
