@@ -6,7 +6,7 @@ use draftnook_ui::tokens::space;
 use draftnook_ui::{
     ButtonKind, Card, ColorStop, Icon, MenuItem, MessageKind, MessageResult, PaletteResult, Rgba,
     Theme, ValueRow, button, card, checkbox, chip, color_button, dialog, dropdown, fonts,
-    gradient_bar, icon_button, menu_button, message, nine_places, number_field, palette,
+    gradient_bar, icon_button, menu_button, message, nine_places, number_field, palette, pins,
     search_dropdown, segmented_control, table_row, tabs, text_field, toggle, value_row,
 };
 use eframe::egui::{self, RichText, ScrollArea, Ui};
@@ -41,6 +41,7 @@ pub struct GalleryApp {
     /// An index in `COUNTRIES`.
     country: usize,
     place: Option<[usize; 2]>,
+    sides: [bool; 4],
     align: Option<Align>,
     tab: Align,
     checked: Option<bool>,
@@ -66,6 +67,7 @@ impl GalleryApp {
             blend: Some(Blend::Normal),
             country: 0,
             place: Some([1, 1]),
+            sides: [true, false, false, true],
             align: Some(Align::Left),
             tab: Align::Left,
             checked: Some(true),
@@ -376,6 +378,10 @@ impl eframe::App for GalleryApp {
                 section(ui, "Number field", |ui| self.number_fields(ui));
                 section(ui, "Dropdown and segmented control", |ui| self.choices(ui));
                 section(ui, "Nine places", |ui| self.nine_places(ui));
+                section(ui, "Pins", |ui| {
+                    ui.set_max_width(FIELD_WIDTH / 2.0);
+                    pins(ui, &self.theme, 64.0, &mut self.sides);
+                });
                 section(ui, "Menu", |ui| self.menu(ui));
                 section(ui, "Checkbox and toggle", |ui| self.checks(ui));
                 section(ui, "Color picker", |ui| self.colors(ui));

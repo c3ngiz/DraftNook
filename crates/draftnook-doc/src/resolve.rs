@@ -233,6 +233,7 @@ impl Document {
             visible: node.visible,
             locked: node.locked,
             absolute: node.absolute,
+            constraints: node.constraints,
             exports: node.exports.clone(),
             ..root.clone()
         };
@@ -260,6 +261,7 @@ impl Node {
             visible: self.visible,
             locked: self.locked,
             absolute: self.absolute,
+            constraints: self.constraints,
             exports: self.exports,
             links: self.links,
             bindings,

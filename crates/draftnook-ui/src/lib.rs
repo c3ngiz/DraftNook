@@ -20,6 +20,7 @@ mod nine_places;
 mod number_field;
 mod paint;
 mod palette;
+mod pins;
 mod search_dropdown;
 mod section;
 mod style;
@@ -46,6 +47,7 @@ pub use menu::{ARROW_WIDTH, MenuItem, arrow_menu, context_menu, main_menu, menu_
 pub use nine_places::nine_places;
 pub use number_field::{NumberChange, NumberEdit, number_field};
 pub use palette::{PaletteResult, palette};
+pub use pins::pins;
 pub use search_dropdown::search_dropdown;
 pub use section::{pair, section, section_with};
 pub use style::apply;
