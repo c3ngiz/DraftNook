@@ -12,11 +12,12 @@ use draftnook_ui::tokens::{Theme, height, space};
 use draftnook_ui::{ButtonKind, button, dropdown, segmented_control};
 use eframe::egui::emath::GuiRounding;
 use eframe::egui::{
-    CentralPanel, Color32, ColorImage, Context, CornerRadius, Event, Frame, Id, Key, Margin,
-    OpenUrl, Panel, PointerButton, Pos2, Rect, Sense, Stroke, StrokeKind, TextureHandle,
-    TextureOptions, Ui, Vec2, ViewportBuilder, ViewportId, pos2, vec2,
+    CentralPanel, Color32, Context, CornerRadius, Event, Frame, Id, Key, Margin, OpenUrl, Panel,
+    PointerButton, Pos2, Rect, Sense, Stroke, StrokeKind, TextureHandle, TextureOptions, Ui, Vec2,
+    ViewportBuilder, ViewportId, vec2,
 };
 
+use crate::previews::{WHOLE, image};
 use crate::shortcuts;
 
 /// How wide the edge of the device is, in points.
@@ -256,8 +257,7 @@ impl Stage {
             };
             // egui multiplies the picture with a color, and white changes nothing.
             let tint = Color32::WHITE.gamma_multiply(shown.opacity as f32);
-            let whole = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
-            painter.image(texture, rect, whole, tint);
+            painter.image(texture, rect, WHOLE, tint);
         }
         let Some(missed) = self.missed.filter(|missed| now - missed < HINT_TIME) else {
             return;
@@ -334,13 +334,11 @@ fn picture(
         Some(index) => pictures.remove(index),
         None => {
             let pixmap = draftnook_render::render_page(&shown.scene, view, size[0], size[1])?;
-            let sides = size.map(|side| side as usize);
-            let image = ColorImage::from_rgba_premultiplied(sides, pixmap.data());
             Picture {
                 scene: Arc::clone(&shown.scene),
                 view,
                 size,
-                texture: ctx.load_texture("screen", image, TextureOptions::LINEAR),
+                texture: ctx.load_texture("screen", image(&pixmap), TextureOptions::LINEAR),
             }
         }
     };
@@ -373,10 +371,10 @@ mod tests {
 
         let name = "Flow 1".to_owned();
         let prop = PageProp::Flows(vec![Flow { name, start }]);
-        editor.edit(Some(draftnook_editor::Edit {
-            ops: vec![Op::SetPage { page, prop }],
-            done: true,
-        }));
+        editor.edit(Some(draftnook_editor::Edit::finished(vec![Op::SetPage {
+            page,
+            prop,
+        }])));
         assert!(lock(&present.0).player.is_none());
         lock(&present.0).restart(&editor);
         assert!(lock(&present.0).player.is_some());

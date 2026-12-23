@@ -7,7 +7,7 @@ use draftnook_doc::{
 use draftnook_editor::{Editor, LoadedLibrary, Update};
 use draftnook_ui::tokens::{height, radius, space};
 use draftnook_ui::{ButtonKind, Theme, checkbox, dialog, dialog_with};
-use eframe::egui::{Context, Rect, RichText, ScrollArea, Sense, TextureHandle, Ui, vec2};
+use eframe::egui::{Context, Rect, ScrollArea, Sense, TextureHandle, Ui, vec2};
 
 use crate::inspector::rgba;
 use crate::previews::{self, WHOLE};
@@ -137,7 +137,7 @@ impl Entry {
         let Some(new_name) = new_name else {
             ui.label(format!("{name} ({kind})"));
             let text = "Removed from the library. This file keeps its copy.";
-            ui.label(RichText::new(text).color(theme.text_muted));
+            ui.weak(text);
             return;
         };
         let label = match new_name == name {
@@ -149,7 +149,7 @@ impl Entry {
             Comparison::Pictures(pictures) => {
                 ui.columns_const(|columns: &mut [Ui; 2]| {
                     for ((ui, title), picture) in columns.iter_mut().zip(TITLES).zip(pictures) {
-                        ui.label(RichText::new(title).color(theme.text_muted));
+                        ui.weak(title);
                         let (rect, _) =
                             ui.allocate_exact_size(vec2(PICTURE, PICTURE), Sense::hover());
                         let painter = ui.painter();
@@ -161,26 +161,26 @@ impl Entry {
                     }
                 });
             }
-            Comparison::Values(rows) => show_rows(ui, theme, rows),
+            Comparison::Values(rows) => show_rows(ui, rows),
         }
     }
 }
 
-pub fn show_rows(ui: &mut Ui, theme: &Theme, rows: &[Row]) {
+pub fn show_rows(ui: &mut Ui, rows: &[Row]) {
     for row in rows {
-        ui.label(RichText::new(&row.name).color(theme.text_muted));
+        ui.weak(&row.name);
         ui.columns_const(|columns: &mut [Ui; 2]| {
             for ((ui, title), shown) in columns.iter_mut().zip(TITLES).zip(&row.values) {
-                shown.show(ui, theme, title);
+                shown.show(ui, title);
             }
         });
     }
 }
 
 impl Shown {
-    fn show(&self, ui: &mut Ui, theme: &Theme, title: &str) {
+    fn show(&self, ui: &mut Ui, title: &str) {
         ui.horizontal(|ui| {
-            ui.label(RichText::new(title).color(theme.text_muted));
+            ui.weak(title);
             if let Some(color) = self.color {
                 let side = height::CONTROL / 2.0;
                 let (rect, _): (Rect, _) = ui.allocate_exact_size(vec2(side, side), Sense::hover());

@@ -18,7 +18,7 @@ impl EditorApp {
     fn shared_folder(&mut self) -> Option<PathBuf> {
         let folder = self.settings.library.clone();
         if folder.is_none() {
-            self.message = Some(Message::new(NO_FOLDER.to_owned()));
+            self.tell(NO_FOLDER);
         }
         folder
     }
@@ -47,7 +47,7 @@ impl EditorApp {
                 Some(Ok(library)) => found.extend(library),
                 // Missing ones show up in the dialog, and the file works without them.
                 None => {}
-                Some(Err(error)) => self.message = Some(Message::new(error.to_string())),
+                Some(Err(error)) => self.tell(error.to_string()),
             }
         }
         self.editor.set_libraries(found);
@@ -72,7 +72,7 @@ impl EditorApp {
         let (id, name) = (self.editor.file_id(), self.file.name());
         match PublishDialog::new(&folder, self.editor.source(), id, &name) {
             Ok(dialog) => self.publish_dialog = Some(dialog),
-            Err(error) => self.message = Some(Message::new(error.to_string())),
+            Err(error) => self.tell(error.to_string()),
         }
     }
 
@@ -98,7 +98,7 @@ impl EditorApp {
         {
             self.updates_dialog = None;
             if let Err(error) = result {
-                self.message = Some(Message::new(error));
+                self.tell(error);
             }
         }
         self.publishing(ctx, frame);

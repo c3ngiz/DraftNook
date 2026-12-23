@@ -10,6 +10,8 @@ use draftnook_library::Entry;
 use draftnook_render::Pixmap;
 use eframe::egui::{ColorImage, Context, TextureHandle};
 
+use crate::previews::image;
+
 pub struct Thumbnails {
     wanted: Sender<PathBuf>,
     loaded: Receiver<(PathBuf, Option<ColorImage>)>,
@@ -60,7 +62,5 @@ impl Thumbnails {
 }
 
 fn decode(png: &[u8]) -> Option<ColorImage> {
-    let picture = Pixmap::decode_png(png).ok()?;
-    let size = [picture.width() as usize, picture.height() as usize];
-    Some(ColorImage::from_rgba_premultiplied(size, picture.data()))
+    Some(image(&Pixmap::decode_png(png).ok()?))
 }

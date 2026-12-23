@@ -1,5 +1,6 @@
 //! The settings (S-11).
 
+use draftnook_doc::Color;
 use draftnook_ui::tokens::space;
 use draftnook_ui::{
     ButtonKind, Theme, button, checkbox, color_button, dialog_with, dropdown, number_field,
@@ -7,7 +8,7 @@ use draftnook_ui::{
 use eframe::egui::{Context, Ui};
 
 use crate::agents::Agents;
-use crate::inspector::paints::{rgba, to_color};
+use crate::inspector::paints::rgba;
 use crate::settings::{SCALES, STEPS, Settings};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -87,7 +88,7 @@ impl SettingsDialog {
         ui.weak("Canvas of new designs");
         let color = rgba(settings.canvas);
         if let Some(edit) = color_button(ui, theme, "Canvas of new designs", Some(color), &[]) {
-            settings.canvas = to_color(edit.color);
+            settings.canvas = Color::new(edit.color);
         }
         ui.add_space(space::M);
         ui.weak("Size of the interface");

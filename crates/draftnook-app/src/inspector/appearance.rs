@@ -1,13 +1,14 @@
 use draftnook_doc::{BindTarget, BlendMode, MAX_LENGTH, MaskMode, Node, NodeKind, Prop};
 use draftnook_editor::{Edit, Layers};
-use draftnook_ui::tokens::{height, space};
+use draftnook_ui::tokens::height;
 use draftnook_ui::{
     Icon, Theme, checkbox, dropdown, icon_button, number_field, pair, section, segmented_control,
 };
-use eframe::egui::{Align, Id, Layout, Ui, vec2};
+use eframe::egui::{Id, Ui, vec2};
 
 use super::Number;
 use super::variables::{bindable, modes, only_variable};
+use crate::inspector::from_right;
 
 pub fn show(ui: &mut Ui, theme: &Theme, layers: &Layers) -> Option<Edit> {
     let (_, edit) = section(ui, theme, "Appearance", None, |ui| {
@@ -80,10 +81,7 @@ fn blend(ui: &mut Ui, theme: &Theme, layers: &Layers) -> Option<Edit> {
     let mut blend = layers.common(|node| node.blend);
     let changed = dropdown(ui, theme, "Blend mode", &mut blend, &options);
     let blend = blend?;
-    changed.then(|| Edit {
-        ops: layers.change(|_| vec![Prop::Blend(blend)]),
-        done: true,
-    })
+    changed.then(|| Edit::finished(layers.change(|_| vec![Prop::Blend(blend)])))
 }
 
 /// Only for layers that are masks already. A command turns them into one.
@@ -99,10 +97,7 @@ fn mask(ui: &mut Ui, theme: &Theme, layers: &Layers) -> Option<Edit> {
     let mut mask = layers.common(|node| node.mask);
     let changed = segmented_control(ui, theme, &mut mask, &options);
     let mask = mask?;
-    changed.then(|| Edit {
-        ops: layers.change(|_| vec![Prop::Mask(mask)]),
-        done: true,
-    })
+    changed.then(|| Edit::finished(layers.change(|_| vec![Prop::Mask(mask)])))
 }
 
 /// Only for frames.
@@ -112,10 +107,9 @@ fn mode(ui: &mut Ui, theme: &Theme, layers: &Layers) -> Option<Edit> {
     }
     let current = |id| layers.common(|node| node.modes.get(&id).copied());
     let (collection, mode) = modes(ui, theme, layers.editor(), current)?;
-    Some(Edit {
-        ops: layers.change(|_| vec![Prop::Mode(collection, mode)]),
-        done: true,
-    })
+    Some(Edit::finished(
+        layers.change(|_| vec![Prop::Mode(collection, mode)]),
+    ))
 }
 
 pub const fn degrees(label: &str) -> Number<'_> {
@@ -136,8 +130,7 @@ pub const fn percent(label: &str) -> Number<'_> {
 
 /// One number for all corners, and a button to show them separately.
 fn corner_radius(ui: &mut Ui, theme: &Theme, layers: &Layers, separate: &mut bool) -> Option<Edit> {
-    let content = |ui: &mut Ui| {
-        ui.spacing_mut().item_spacing.x = space::XS;
+    from_right(ui, |ui| {
         if icon_button(ui, theme, Icon::Scan, "Separate corners", None, *separate).clicked() {
             *separate = !*separate;
         }
@@ -160,10 +153,7 @@ fn corner_radius(ui: &mut Ui, theme: &Theme, layers: &Layers, separate: &mut boo
         };
         let field = |ui: &mut Ui| bindable(ui, theme, layers, &BindTarget::RADII, "Radius", field);
         ui.allocate_ui(size, field).inner
-    };
-    let size = vec2(ui.available_width(), height::CONTROL);
-    ui.allocate_ui_with_layout(size, Layout::right_to_left(Align::Min), content)
-        .inner
+    })
 }
 
 /// Only when there are round corners, because it changes nothing else.
@@ -214,10 +204,7 @@ fn clip(ui: &mut Ui, theme: &Theme, layers: &Layers) -> Option<Edit> {
     let mut clip = layers.common(|node| node.kind == NodeKind::Frame { clip: true });
     let changed = checkbox(ui, theme, "Clip content", &mut clip);
     let kind = NodeKind::Frame { clip: clip? };
-    changed.then(|| Edit {
-        ops: layers.change(|_| vec![Prop::Kind(kind.clone())]),
-        done: true,
-    })
+    changed.then(|| Edit::finished(layers.change(|_| vec![Prop::Kind(kind.clone())])))
 }
 
 /// A setting that only some kinds of layers have.

@@ -6,9 +6,9 @@ use egui::{
 };
 
 use crate::fonts::{self, Icon};
+use crate::list;
 use crate::text_field::search_field;
 use crate::tokens::{Theme, height, space};
-use crate::{list, paint};
 
 const WIDTH: f32 = 240.0;
 const VISIBLE_ROWS: usize = 9;
@@ -33,15 +33,9 @@ pub fn search_dropdown(
     current: Option<usize>,
     mut draw: impl FnMut(&mut Ui, Rect, usize),
 ) -> Option<usize> {
-    let size = vec2(ui.available_width(), height::CONTROL);
-    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
-    let enabled = ui.is_enabled();
-    response
-        .widget_info(|| WidgetInfo::labeled(Role::ComboBox, enabled, format!("{name}: {label}")));
-    paint::control(ui, theme, &response, theme.surface_field);
-    let area = rect.shrink2(vec2(space::S, 0.0));
-    list::draw_text(ui, area, label, theme.text_primary);
-    list::draw_icon(ui, area, Icon::ChevronDown, theme.text_muted);
+    let width = ui.available_width();
+    let label = (label, theme.text_primary);
+    let response = list::closed(ui, theme, Role::ComboBox, width, name, label);
 
     let was_open = Popup::is_id_open(ui.ctx(), Popup::default_response_id(&response));
     let id = response.id.with("search");

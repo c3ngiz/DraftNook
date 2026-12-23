@@ -121,11 +121,5 @@ fn inner_button(ui: &Ui, theme: &Theme, response: &Response, icon: Icon, name: &
         true => theme.text_primary,
         false => theme.text_muted,
     };
-    ui.painter().text(
-        response.rect.center(),
-        Align2::CENTER_CENTER,
-        char::from(icon),
-        fonts::icon_font(fonts::size::BODY),
-        color,
-    );
+    paint::icon(ui, response.rect.center(), icon, fonts::size::BODY, color);
 }

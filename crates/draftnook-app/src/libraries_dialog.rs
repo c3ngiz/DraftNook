@@ -4,7 +4,7 @@ use draftnook_doc::Library;
 use draftnook_editor::Editor;
 use draftnook_ui::tokens::space;
 use draftnook_ui::{ButtonKind, Theme, checkbox, dialog_with};
-use eframe::egui::{Context, RichText, ScrollArea};
+use eframe::egui::{Context, ScrollArea};
 
 const LIST_HEIGHT: f32 = 280.0;
 
@@ -70,7 +70,7 @@ impl LibrariesDialog {
                         }
                         let text = "Not found in your library folder. What this file uses from \
                                     it keeps working.";
-                        ui.label(RichText::new(text).color(theme.text_muted));
+                        ui.weak(text);
                     });
                 }
             });

@@ -7,7 +7,7 @@ use draftnook_ui::{
     ButtonKind, Icon, Theme, ValueRow, button, chip, dropdown, field_button, search_field,
     value_row,
 };
-use eframe::egui::{Popup, PopupCloseBehavior, RectAlign, Response, RichText, ScrollArea, Ui};
+use eframe::egui::{Popup, PopupCloseBehavior, RectAlign, Response, ScrollArea, Ui};
 
 use super::{named_row, paints::rgba};
 
@@ -96,10 +96,7 @@ pub fn modes(
 }
 
 fn connect(layers: &Layers, targets: &[BindTarget], variable: Option<VariableId>) -> Edit {
-    Edit {
-        ops: layers.editor().bind(targets, variable),
-        done: true,
-    }
+    Edit::finished(layers.editor().bind(targets, variable))
 }
 
 /// The variable that all of these properties follow, in all layers.
@@ -206,7 +203,7 @@ pub fn choose(
             }
         });
     if is_empty {
-        ui.label(RichText::new("No matching variables").color(theme.text_muted));
+        ui.weak("No matching variables");
     }
     chosen
 }

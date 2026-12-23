@@ -49,7 +49,7 @@ impl SimplifyDialog {
         });
         if answer == Some(true) {
             let ops = std::mem::take(&mut self.result.ops);
-            editor.edit(Some(Edit { ops, done: true }));
+            editor.edit(Some(Edit::finished(ops)));
         }
         answer.is_some()
     }

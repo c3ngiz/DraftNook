@@ -577,7 +577,7 @@ impl Drawing {
             Prop::Component(None),
             Prop::ComponentSet(Some(Component::default())),
         ] {
-            self.document.apply(Op::Set { node: set, prop }).unwrap();
+            self.set(set, prop);
         }
         let knob = self.colors["text/on accent"];
         let variants = [
@@ -636,7 +636,7 @@ impl Drawing {
             link: String::new(),
         };
         for prop in [Prop::Component(None), Prop::ComponentSet(Some(component))] {
-            self.document.apply(Op::Set { node: set, prop }).unwrap();
+            self.set(set, prop);
         }
         let sizes = [
             ("Large", 16.0, 24.0, "Body strong"),
@@ -905,7 +905,7 @@ impl Drawing {
             Prop::Kind(NodeKind::Frame { clip: true }),
             Prop::Scroll(Scroll::Vertical),
         ] {
-            self.document.apply(Op::Set { node: body, prop }).unwrap();
+            self.set(body, prop);
         }
         self.tab_bar(screen, "Home");
     }
@@ -980,7 +980,7 @@ impl Drawing {
         let screen = self.screen("Settings", 3);
         for (collection, mode) in self.dark.clone() {
             let prop = Prop::Mode(collection, Some(mode));
-            self.document.apply(Op::Set { node: screen, prop }).unwrap();
+            self.set(screen, prop);
         }
         let body = self.body(screen, 16.0);
         self.add(body, self.text("Settings", "Title", "text/primary"));
@@ -1025,13 +1025,17 @@ impl Drawing {
         layers.into_iter().find(is_it).unwrap()
     }
 
+    fn set(&mut self, node: NodeId, prop: Prop) {
+        self.document.apply(Op::Set { node, prop }).unwrap();
+    }
+
     fn on_click(&mut self, layer: NodeId, action: Action) {
         let interaction = Interaction {
             trigger: Trigger::Click,
             actions: vec![action],
         };
         let prop = Prop::Interactions(vec![interaction]);
-        self.document.apply(Op::Set { node: layer, prop }).unwrap();
+        self.set(layer, prop);
     }
 
     /// The values that only change while playing. On Settings, "Linked accounts" counts up to
@@ -1078,7 +1082,7 @@ impl Drawing {
         let value = self.part("Row", "Value");
         node.change(&[value], Prop::Binding(BindTarget::Content, Some(text)));
         let prop = Prop::Kind(node.kind);
-        self.document.apply(Op::Set { node: row, prop }).unwrap();
+        self.set(row, prop);
         let document = &self.document;
         let count = vec![
             set(accounts, "accounts + 1", document),
@@ -1170,7 +1174,7 @@ impl Drawing {
                 node.change(&[tab], Prop::Interactions(vec![interaction]));
             }
             let prop = Prop::Kind(node.kind);
-            self.document.apply(Op::Set { node: bar, prop }).unwrap();
+            self.set(bar, prop);
         }
         let page = self.document.pages()[0].id;
         let flow = Flow {

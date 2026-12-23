@@ -379,7 +379,7 @@ impl eframe::App for GalleryApp {
                 ui.set_width(ui.available_width());
                 ui.heading("Widget gallery");
                 let hint = "Use the mouse, or Tab, Space, Enter and the arrow keys.";
-                ui.label(RichText::new(hint).color(self.theme.text_muted));
+                ui.weak(hint);
 
                 section(ui, "Button", |ui| self.buttons(ui));
                 section(ui, "Icon button", |ui| self.icon_buttons(ui));

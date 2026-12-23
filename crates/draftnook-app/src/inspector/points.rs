@@ -27,7 +27,7 @@ pub fn show(ui: &mut Ui, theme: &Theme, editor: &Editor) -> Option<Edit> {
                 segmented_control(ui, theme, &mut is_smooth, &options)
             });
             if changed && let Some(ops) = editor.smooth_points(is_smooth == Some(true)) {
-                edit = Some(Edit { ops, done: true });
+                edit = Some(Edit::finished(ops));
             }
         }
         edit

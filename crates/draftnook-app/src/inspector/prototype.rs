@@ -14,7 +14,7 @@ use eframe::egui::{RichText, ScrollArea, Sense, Stroke, Ui, vec2};
 
 mod actions;
 
-use super::paints::list;
+use super::paints::{change_lists, list};
 use super::{Number, named_row};
 use crate::shortcuts;
 
@@ -108,10 +108,7 @@ pub fn show(ui: &mut Ui, theme: &Theme, editor: &Editor) -> Option<Edit> {
 
 fn set_page(page: &Page, prop: PageProp) -> Edit {
     let page = page.id;
-    Edit {
-        ops: vec![Op::SetPage { page, prop }],
-        done: true,
-    }
+    Edit::finished(vec![Op::SetPage { page, prop }])
 }
 
 fn page_settings(ui: &mut Ui, theme: &Theme, editor: &Editor, page: &Page) -> Option<Edit> {
@@ -212,7 +209,7 @@ fn interactions(ui: &mut Ui, theme: &Theme, editor: &Editor, layers: &Layers) ->
     if selection.any(is_interactive) {
         ui.weak("Also does what its component does.");
     }
-    let Some((change, done)) = result else {
+    let Some(result) = result else {
         return numbers;
     };
     let new = Interaction {
@@ -222,11 +219,15 @@ fn interactions(ui: &mut Ui, theme: &Theme, editor: &Editor, layers: &Layers) ->
             transition: Transition::default(),
         }],
     };
-    let ops = layers.change(|node| {
-        let old = shown.as_ref().map(|_| node.interactions.clone());
-        vec![Prop::Interactions(change.clone().apply(old, new.clone()))]
-    });
-    Some(Edit { ops, done })
+    let is_same = shown.is_some();
+    Some(change_lists(
+        layers,
+        result,
+        is_same,
+        |node| &node.interactions,
+        new,
+        Prop::Interactions,
+    ))
 }
 
 fn scrolling(ui: &mut Ui, theme: &Theme, editor: &Editor, layers: &Layers) -> Option<Edit> {
@@ -254,10 +255,7 @@ fn scrolling(ui: &mut Ui, theme: &Theme, editor: &Editor, layers: &Layers) -> Op
         }
     });
     let prop = prop?;
-    Some(Edit {
-        ops: layers.change(|_| vec![prop.clone()]),
-        done: true,
-    })
+    Some(Edit::finished(layers.change(|_| vec![prop.clone()])))
 }
 
 /// A dropdown for the variants of an enum. Choosing the current one again keeps its values.

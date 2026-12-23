@@ -8,6 +8,8 @@ use draftnook_doc::kurbo::Affine;
 use draftnook_scene::Scene;
 use eframe::egui::{ColorImage, Context};
 
+use crate::previews::image;
+
 #[derive(Clone)]
 pub struct Request {
     /// Both threads read the same scene. That is safe because nobody can change it.
@@ -74,9 +76,8 @@ fn draw(request: &Request) -> Option<Picture> {
     let target = request.target;
     let [width, height] = target.size;
     let pixmap = draftnook_render::render_page(&request.scene, target.view, width, height)?;
-    let size = target.size.map(|side| side as usize);
     Some(Picture {
-        image: ColorImage::from_rgba_premultiplied(size, pixmap.data()),
+        image: image(&pixmap),
         target,
     })
 }

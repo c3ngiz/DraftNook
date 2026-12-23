@@ -3,7 +3,6 @@
 //! The results are never saved, because they follow from the rest of the document. The
 //! editor works with a second document that contains them, see `laid_out`.
 
-use crate::text::fitted_node;
 use draftnook_doc::kurbo::{Point, Size};
 use draftnook_doc::{
     Align, Alignment, AutoLayout, Direction, Document, Gap, Limits, Node, NodeId, NodeKind, Op,
@@ -15,6 +14,8 @@ use taffy::prelude::{
     JustifyContent, LengthPercentage, TaffyTree, auto, fr, length, line, minmax, span,
 };
 use taffy::{Baselines, GridTemplateComponent, Rect, Style, TaffyResult, compute_leaf_layout};
+
+use crate::text::fitted_node;
 
 /// The same document with the content of all instances, and every layer has its real place.
 pub fn laid_out(source: &Document, fonts: &Fonts) -> Document {
@@ -393,10 +394,7 @@ fn size(document: &Document, node: &Node) -> Style {
 
 /// How a frame arranges its children.
 fn arrange(style: &mut Style, layout: &AutoLayout) {
-    let gap = to_length(match layout.gap {
-        Gap::Fixed(gap) => gap,
-        Gap::Auto => 0.0,
-    });
+    let gap = to_length(layout.gap.length());
     let [top, right, bottom, left] = layout.padding.map(to_length);
     let Alignment {
         horizontal,

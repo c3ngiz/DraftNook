@@ -202,7 +202,7 @@ mod tests {
                 node,
                 prop: Prop::Visible(false),
             }];
-            deck.edit(Some(Edit { ops, done: true }));
+            deck.edit(Some(Edit::finished(ops)));
             deck.show_slide(slides[2]);
             Slideshow::new(&deck, Arc::default(), String::new())
         };

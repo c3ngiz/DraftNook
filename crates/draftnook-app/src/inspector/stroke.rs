@@ -78,10 +78,7 @@ impl Target<'_> {
     }
 
     fn set(&self, change: impl Fn(&mut Stroke)) -> Edit {
-        Edit {
-            ops: self.layers.change(|node| self.change(node, &change)),
-            done: true,
-        }
+        Edit::finished(self.layers.change(|node| self.change(node, &change)))
     }
 
     fn number(

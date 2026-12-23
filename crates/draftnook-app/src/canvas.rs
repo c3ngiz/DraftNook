@@ -7,6 +7,7 @@ use draftnook_scene::Scene;
 use eframe::egui::emath::GuiRounding;
 use eframe::egui::{Color32, Context, Rect, TextureHandle, TextureOptions, Ui, Vec2, pos2};
 
+use crate::previews::WHOLE;
 use crate::renderer::{Renderer, Request, Target};
 
 /// Pictures are this much larger on each side than the canvas, in pixels. Panning then
@@ -62,12 +63,11 @@ impl Canvas {
         if let Some((texture, target)) = &self.shown {
             let pixels = position(target, view);
             let rect = Rect::from_min_max(pixels.min / scale, pixels.max / scale);
-            let whole = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
             // egui multiplies the picture with a color, and white changes nothing.
             ui.painter().with_clip_rect(area).image(
                 texture.id(),
                 rect.translate(area.min.to_vec2()),
-                whole,
+                WHOLE,
                 Color32::WHITE,
             );
         }

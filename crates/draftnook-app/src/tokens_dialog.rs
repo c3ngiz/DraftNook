@@ -87,7 +87,7 @@ impl TokensDialog {
                 ui.set_width(ui.available_width());
                 for (name, rows) in &self.changes {
                     ui.label(RichText::new(name).strong());
-                    show_rows(ui, theme, rows);
+                    show_rows(ui, rows);
                     ui.add_space(space::M);
                 }
             });

@@ -15,6 +15,12 @@ pub struct Edit {
     pub done: bool,
 }
 
+impl Edit {
+    pub fn finished(ops: Vec<Op>) -> Self {
+        Self { ops, done: true }
+    }
+}
+
 /// The selected layers, for controls that show and change all of them at once.
 pub struct Layers<'a> {
     /// Before the current drag. Changes start from here.

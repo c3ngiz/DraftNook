@@ -14,9 +14,7 @@ use draftnook_ui::{
     gradient_bar, icon_button, number_field, paint_button, parse_hex, section, section_with, tabs,
     text_field, to_hex,
 };
-use eframe::egui::{
-    self, Align, CursorIcon, Id, Layout, Response, RichText, Sense, Ui, WidgetInfo, vec2,
-};
+use eframe::egui::{self, Align, CursorIcon, Id, Layout, Response, Sense, Ui, WidgetInfo, vec2};
 
 use super::{stroke, styles, variables};
 
@@ -82,16 +80,19 @@ pub fn fills(ui: &mut Ui, look: &mut Look, layers: &Layers) -> Option<Edit> {
             )
         },
     );
-    let Some((change, done)) = result else {
+    let Some(result) = result else {
         return chosen;
     };
-    let ops = layers.change(|node| {
-        let old = shown.as_ref().map(|_| node.fills.clone());
-        vec![Prop::Fills(
-            change.clone().apply(old, Fill::solid(NEW_FILL)),
-        )]
-    });
-    Some(Edit { ops, done })
+    let new = Fill::solid(NEW_FILL);
+    let is_same = shown.is_some();
+    Some(change_lists(
+        layers,
+        result,
+        is_same,
+        |node| &node.fills,
+        new,
+        Prop::Fills,
+    ))
 }
 
 pub fn strokes(ui: &mut Ui, look: &mut Look, layers: &Layers) -> Option<Edit> {
@@ -123,14 +124,18 @@ pub fn strokes(ui: &mut Ui, look: &mut Look, layers: &Layers) -> Option<Edit> {
             edit
         },
     );
-    let Some((change, done)) = result else {
+    let Some(result) = result else {
         return settings;
     };
-    let ops = layers.change(|node| {
-        let old = shown.as_ref().map(|_| node.strokes.clone());
-        vec![Prop::Strokes(change.clone().apply(old, NEW_STROKE))]
-    });
-    Some(Edit { ops, done })
+    let is_same = shown.is_some();
+    Some(change_lists(
+        layers,
+        result,
+        is_same,
+        |node| &node.strokes,
+        NEW_STROKE,
+        Prop::Strokes,
+    ))
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -160,6 +165,22 @@ impl<T: Clone> Change<T> {
     }
 }
 
+/// Changes such a list of all layers. `is_same` says whether they have the same one.
+pub fn change_lists<T: Clone>(
+    layers: &Layers,
+    (change, done): (Change<T>, bool),
+    is_same: bool,
+    list: impl Fn(&Node) -> &Vec<T>,
+    new: T,
+    prop: impl Fn(Vec<T>) -> Prop,
+) -> Edit {
+    let ops = layers.change(|node| {
+        let old = is_same.then(|| list(node).clone());
+        vec![prop(change.clone().apply(old, new.clone()))]
+    });
+    Edit { ops, done }
+}
+
 /// Shows a list and returns what should change, and whether that is final. `show` draws
 /// one entry and returns its new value, and `more` adds buttons to the title.
 pub fn list<T: Clone>(
@@ -179,7 +200,7 @@ pub fn list<T: Clone>(
     };
     let (add, change) = section_with(ui, title, buttons, |ui| {
         let Some(entries) = entries else {
-            ui.label(RichText::new("Mixed. Add one to replace them.").color(theme.text_muted));
+            ui.weak("Mixed. Add one to replace them.");
             return None;
         };
         let mut change = None;
@@ -327,7 +348,7 @@ pub fn color(ui: &mut Ui, look: &Look, old: Color, width: f32) -> Option<(Color,
     let (edit, picked) = paint_button(ui, look.theme, "Color", &stops, |ui, button| {
         color_or_variable(ui, look, button, old)
     });
-    let picked = picked.map(|color| (to_color(color), true));
+    let picked = picked.map(|color| (Color::new(color), true));
     let size = vec2(start + width - ui.cursor().left(), height::CONTROL);
     let typed = ui.allocate_ui(size, |ui| color_value(ui, look, old)).inner;
     let typed = typed.map(|color| (color, true));
@@ -347,7 +368,7 @@ fn color_value(ui: &mut Ui, look: &Look, old: Color) -> Option<Color> {
     let mut hex = to_hex(rgba(old));
     let result = text_field(ui, theme, "HEX", &mut hex, None);
     let typed = (result == FieldResult::Committed).then(|| parse_hex(&hex, rgba(old)));
-    typed.flatten().map(to_color)
+    typed.flatten().map(Color::new)
 }
 
 /// The content of the picker. The second tab only appears if there are variables.
@@ -374,7 +395,7 @@ fn color_or_variable(ui: &mut Ui, look: &Look, button: Id, old: Color) -> Option
     // The table of variables hides the canvas.
     let button = look.edited.is_none().then_some(button);
     let edit = color_choice(ui, theme, button, rgba(old), look.colors)?;
-    Some((to_color(edit.color), edit.done))
+    Some((Color::new(edit.color), edit.done))
 }
 
 pub fn eye(ui: &mut Ui, theme: &Theme, visible: bool) -> bool {
@@ -415,7 +436,7 @@ pub fn selection_colors(ui: &mut Ui, look: &Look) -> (Option<Edit>, Option<Color
         }
         if let Some(more) = used.len().checked_sub(MAX_COLORS).filter(|more| *more > 0) {
             let text = format!("And {more} more");
-            ui.label(RichText::new(text).color(theme.text_muted));
+            ui.weak(text);
         }
     });
     (result, target)
@@ -497,7 +518,7 @@ fn paint(
         paint_choice(ui, look, button, fill, stop)
     });
     if let Some(color) = picked {
-        let fill = with_stop_color(fill, *stop, to_color(color));
+        let fill = with_stop_color(fill, *stop, Color::new(color));
         return (Some((fill, true)), is_open);
     }
     let size = vec2(ui.available_width(), height::CONTROL);
@@ -619,7 +640,7 @@ fn with_stops(fill: &Fill, stops: &[ColorStop]) -> Fill {
         // The bar does not know variables. What looks the same is still connected.
         let color = |shown: Rgba| {
             let old = old.iter().find(|stop| rgba(stop.color) == shown);
-            old.map_or(to_color(shown), |stop| stop.color)
+            old.map_or(Color::new(shown), |stop| stop.color)
         };
         let stop = |stop: &ColorStop| GradientStop {
             offset: stop.offset.into(),
@@ -647,7 +668,7 @@ fn with_stop_color(fill: &Fill, stop: usize, color: Color) -> Fill {
 fn with_kind(fill: &Fill, kind: Option<GradientKind>) -> Fill {
     let mut stops = stops(fill);
     let Some(kind) = kind else {
-        let color = stops.first().map(|stop| to_color(stop.color));
+        let color = stops.first().map(|stop| Color::new(stop.color));
         return with_color(fill, color.unwrap_or(Color::hex(0)));
     };
     if let [only] = stops[..] {
@@ -817,10 +838,6 @@ fn with_color(fill: &Fill, color: Color) -> Fill {
     }
 }
 
-pub fn to_color(color: Rgba) -> Color {
-    Color::new(color)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -857,7 +874,7 @@ mod tests {
         let mut fill = Fill::solid(Color::hex(0xF2A33A).with_alpha(0.5));
         fill.opacity = 0.5;
         let color = rgba(fill.color().unwrap());
-        let same = with_color(&fill, to_color(color));
+        let same = with_color(&fill, Color::new(color));
         assert_eq!(rgba(same.color().unwrap()), color);
     }
 }

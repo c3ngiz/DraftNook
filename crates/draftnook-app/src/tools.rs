@@ -8,7 +8,7 @@ use draftnook_ui::{
     ButtonKind, Theme, ValueRow, button, checkbox, live_field, search_field, section,
     segmented_control, value_row,
 };
-use eframe::egui::{Key, RichText, ScrollArea, Ui};
+use eframe::egui::{Key, ScrollArea, Ui};
 
 const MATCHES_HEIGHT: f32 = 280.0;
 
@@ -70,7 +70,7 @@ impl Tools {
         }
         let matches = editor.find_all(&self.search);
         if matches.is_empty() {
-            ui.label(RichText::new("Nothing found").color(theme.text_muted));
+            ui.weak("Nothing found");
             return;
         }
         self.current = self.current.min(matches.len() - 1);
@@ -117,14 +117,14 @@ impl Tools {
             .filter(|(checked, _)| *checked == page);
         let Some((_, texts)) = result else {
             let text = "Finds texts that are hard to read in front of what is behind them.";
-            ui.label(RichText::new(text).color(theme.text_muted));
+            ui.weak(text);
             return;
         };
         let text = match texts.is_empty() {
             true => "Every text has enough contrast.",
             false => "These need at least 4.5, or 3 if they are large.",
         };
-        ui.label(RichText::new(text).color(theme.text_muted));
+        ui.weak(text);
         ui.scope(|ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
             let area = ScrollArea::vertical().max_height(MATCHES_HEIGHT);
@@ -214,7 +214,7 @@ fn weak_texts(editor: &Editor) -> Vec<WeakText> {
 fn unused_styles(ui: &mut Ui, theme: &Theme, editor: &mut Editor) {
     let unused = editor.unused_styles();
     if unused.is_empty() {
-        ui.label(RichText::new("Every style is in use").color(theme.text_muted));
+        ui.weak("Every style is in use");
         return;
     }
     for style in unused.iter().filter_map(|id| editor.document().style(*id)) {

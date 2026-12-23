@@ -24,15 +24,14 @@ mod typography;
 pub mod variables;
 mod variants;
 
+use crate::menus::command_button;
 pub use paints::rgba;
 use std::ops::RangeInclusive;
 
 use draftnook_doc::{Color, DocumentKind, Node, NodeKind, Prop};
 use draftnook_editor::{Command, Edit, Editor, Ink, Layers, Stamp, StopPlace, Tool};
 use draftnook_ui::tokens::{height, space};
-use draftnook_ui::{
-    Icon, Theme, fonts, icon_button, number_field, pair, section, segmented_control,
-};
+use draftnook_ui::{Icon, Theme, fonts, number_field, pair, section, segmented_control};
 use eframe::egui::{Align, Label, Layout, RichText, ScrollArea, Ui, vec2};
 
 use crate::exporter::File;
@@ -239,11 +238,9 @@ fn header(
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             ui.spacing_mut().item_spacing.x = space::XS;
             for (command, icon) in buttons {
-                let info = command.info();
-                let shortcut = Some(info.shortcut());
                 let is_enabled = editor.is_enabled(command);
-                let button = |ui: &mut Ui| icon_button(ui, theme, icon, info.name, shortcut, false);
-                if ui.add_enabled_ui(is_enabled, button).inner.clicked() {
+                let button = |ui: &mut Ui| command_button(ui, theme, command, icon);
+                if ui.add_enabled_ui(is_enabled, button).inner {
                     clicked = Some(command);
                 }
             }
@@ -273,14 +270,23 @@ fn align(ui: &mut Ui, theme: &Theme, editor: &Editor) -> Option<Command> {
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = space::XS;
         for (command, icon) in buttons {
-            let info = command.info();
-            let shortcut = Some(info.shortcut());
-            if icon_button(ui, theme, icon, info.name, shortcut, false).clicked() {
+            if command_button(ui, theme, command, icon) {
                 clicked = Some(command);
             }
         }
     });
     clicked
+}
+
+/// One row whose controls come from the right, so that a field gets the rest of it.
+fn from_right<T>(ui: &mut Ui, content: impl FnOnce(&mut Ui) -> T) -> T {
+    let size = vec2(ui.available_width(), height::CONTROL);
+    let layout = Layout::right_to_left(Align::Min);
+    let row = ui.allocate_ui_with_layout(size, layout, |ui| {
+        ui.spacing_mut().item_spacing.x = space::XS;
+        content(ui)
+    });
+    row.inner
 }
 
 /// A number that belongs to one property of the layers.

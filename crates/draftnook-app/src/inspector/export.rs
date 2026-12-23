@@ -7,11 +7,12 @@ use draftnook_doc::{ExportFormat, ExportSetting, Node, NodeId, Prop};
 use draftnook_editor::{Edit, Editor, Layers};
 use draftnook_scene::Scene;
 use draftnook_ui::{ButtonKind, FieldResult, Theme, button, checkbox, dropdown, pair, text_field};
-use eframe::egui::{self, ColorImage, Id, RichText, TextureHandle, Ui};
+use eframe::egui::{self, Id, RichText, TextureHandle, Ui};
 
 use super::Number;
-use super::paints::list;
+use super::paints::{change_lists, list};
 use crate::exporter::{self, Content, File};
+use crate::previews::image;
 
 const PREVIEW_HEIGHT: f64 = 120.0;
 const QUALITY: u8 = 90;
@@ -46,12 +47,16 @@ pub fn show(
         },
     );
     let new = ExportSetting::new(count as f64 + 1.0);
-    let edit = result.map(|(change, done)| Edit {
-        ops: layers.change(|node: &Node| {
-            let old = shown.as_ref().map(|_| node.exports.clone());
-            vec![Prop::Exports(change.clone().apply(old, new.clone()))]
-        }),
-        done,
+    let is_same = shown.is_some();
+    let edit = result.map(|result| {
+        change_lists(
+            layers,
+            result,
+            is_same,
+            |node| &node.exports,
+            new,
+            Prop::Exports,
+        )
     });
     let mut export = None;
     if !files.is_empty() {
@@ -189,13 +194,13 @@ fn preview(ui: &Ui, editor: &Editor) -> Option<Preview> {
     let (width, height) = (size.width.max(1.0) as u32, size.height.max(1.0) as u32);
     let view = Affine::scale(scale) * Affine::translate(-area.origin().to_vec2());
     let pixmap = draftnook_render::render(&layer, view, width, height)?;
-    let image =
-        ColorImage::from_rgba_premultiplied([width as usize, height as usize], pixmap.data());
     let preview = Preview {
         node,
         page: Arc::clone(editor.scene()),
         layer: Arc::new(layer),
-        texture: ui.ctx().load_texture("export", image, Default::default()),
+        texture: ui
+            .ctx()
+            .load_texture("export", image(&pixmap), Default::default()),
     };
     ui.data_mut(|data| data.insert_temp(id, preview.clone()));
     Some(preview)
