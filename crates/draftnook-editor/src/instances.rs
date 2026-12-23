@@ -3,8 +3,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use draftnook_doc::{
-    Color, Component, Document, Node, NodeId, NodeKind, Op, Origin, Override, Page, PageId, Parent,
-    Prop, Sizing, TextContent,
+    BindTarget, Color, Component, Document, Node, NodeId, NodeKind, Op, Origin, Override, Page,
+    PageId, Parent, Prop, Sizing, TextContent,
 };
 
 use crate::Editor;
@@ -363,6 +363,12 @@ fn split(shown: &Node, prop: Prop, is_root: bool) -> Vec<Prop> {
         }
         Prop::Size(_) => vec![],
         Prop::Sizing(_) | Prop::Limits(_) if is_root => vec![prop],
+        Prop::Binding(target, _) => {
+            let is_size = matches!(target, BindTarget::Width | BindTarget::Height);
+            let is_layout = target == BindTarget::Gap || BindTarget::PADDING.contains(&target);
+            let is_allowed = !is_layout && (is_root || !is_size);
+            Vec::from_iter(is_allowed.then_some(prop))
+        }
         // The place and the name of a layer belong to the component.
         Prop::Transform(_)
         | Prop::Name(_)

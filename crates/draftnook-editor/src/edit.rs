@@ -1,6 +1,6 @@
 use std::borrow::Cow;
 
-use draftnook_doc::{Document, Node, NodeId, NodeKind, Op, Prop, TextContent};
+use draftnook_doc::{BindTarget, Document, Node, NodeId, NodeKind, Op, Prop, TextContent};
 
 use crate::Editor;
 use crate::group::place;
@@ -19,10 +19,14 @@ pub struct Layers<'a> {
     saved: Vec<(NodeId, Cow<'a, Node>)>,
     /// As they are visible now.
     shown: Vec<Cow<'a, Node>>,
-    document: &'a Document,
+    editor: &'a Editor,
 }
 
 impl Layers<'_> {
+    pub fn editor(&self) -> &Editor {
+        self.editor
+    }
+
     pub fn count(&self) -> usize {
         self.shown.len()
     }
@@ -57,7 +61,7 @@ impl Layers<'_> {
                 }
             }
             if (transform, size) != (node.transform, node.size) {
-                ops.extend(place(self.document, *id, transform, size));
+                ops.extend(place(&self.editor.document, *id, transform, size));
             }
         }
         ops
@@ -92,7 +96,7 @@ impl Editor {
                 .iter()
                 .filter_map(|id| shown.measured(*id))
                 .collect(),
-            document: &self.document,
+            editor: self,
         }
     }
 
@@ -143,6 +147,18 @@ fn look(source: &Node, target: &Node) -> Vec<Prop> {
             ..from.clone()
         };
         props.push(Prop::Kind(NodeKind::Text(content)));
+    }
+    let bindings = [
+        BindTarget::Opacity,
+        BindTarget::StrokeWidth,
+        BindTarget::FontSize,
+    ];
+    for part in bindings.into_iter().chain(BindTarget::RADII) {
+        if let Some(id) = source.bindings.get(&part)
+            && part.value(target).is_some()
+        {
+            props.push(Prop::Binding(part, Some(*id)));
+        }
     }
     props
 }

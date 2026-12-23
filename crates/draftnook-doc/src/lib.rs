@@ -2,6 +2,7 @@
 
 mod asset;
 mod auto_layout;
+mod bind;
 mod color;
 mod component;
 mod document;
@@ -22,6 +23,7 @@ mod variable;
 
 pub use asset::{Asset, AssetId, ImageFormat, ImageMode, MAX_IMAGE_PIXELS};
 pub use auto_layout::{Align, Alignment, AutoLayout, Direction, Gap, Limits, Sizing};
+pub use bind::BindTarget;
 pub use color::{Color, InvalidColor};
 pub use component::{Component, Instance, Override};
 pub use document::{Document, NodeId, Page, PageId};

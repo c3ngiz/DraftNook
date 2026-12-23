@@ -1,6 +1,6 @@
 use draftnook_doc::{
-    MAX_LENGTH, Node, NodeKind, Prop, TextAlign, TextCase, TextContent, TextList, TextSizing,
-    VerticalAlign,
+    BindTarget, MAX_LENGTH, Node, NodeKind, Prop, TextAlign, TextCase, TextContent, TextList,
+    TextSizing, VerticalAlign,
 };
 use draftnook_editor::{Edit, Editor, Layers};
 use draftnook_text::FontFamily;
@@ -9,6 +9,7 @@ use draftnook_ui::{Icon, Theme, dropdown, icon_button, pair, search_dropdown, se
 use eframe::egui::{Align, Layout, Ui, vec2};
 
 use super::Number;
+use super::variables::{bindable, only_variable};
 use crate::font_preview;
 
 /// Only for text layers.
@@ -24,13 +25,15 @@ pub fn show(ui: &mut Ui, theme: &Theme, editor: &Editor, layers: &Layers) -> Opt
             |ui| weight(ui, theme, layers, &families),
             |ui| {
                 let get = |text: &TextContent| text.size;
-                number("Size", TextContent::SIZES, "").show(
-                    ui,
-                    theme,
-                    layers,
-                    |node| content(node).map_or(0.0, get),
-                    |node, size| change(node, |text| text.size = size),
-                )
+                bindable(ui, theme, layers, &[BindTarget::FontSize], "Size", |ui| {
+                    number("Size", TextContent::SIZES, "").show(
+                        ui,
+                        theme,
+                        layers,
+                        |node| content(node).map_or(0.0, get),
+                        |node, size| change(node, |text| text.size = size),
+                    )
+                })
             },
         );
         let (line_height, letters) = pair(
@@ -66,6 +69,7 @@ pub fn show(ui: &mut Ui, theme: &Theme, editor: &Editor, layers: &Layers) -> Opt
             |ui| choice(ui, theme, layers, "Size", &SIZINGS, |text| &mut text.sizing),
             |ui| truncate(ui, theme, layers),
         );
+        let words = only_variable(ui, theme, layers, BindTarget::Content, "Text");
         let edits = [
             family,
             weight,
@@ -78,6 +82,7 @@ pub fn show(ui: &mut Ui, theme: &Theme, editor: &Editor, layers: &Layers) -> Opt
             style,
             sizing,
             truncate,
+            words,
         ];
         edits.into_iter().flatten().next()
     });
