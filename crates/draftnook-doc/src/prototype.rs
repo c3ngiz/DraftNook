@@ -181,6 +181,8 @@ pub enum TransitionKind {
     Push,
     /// The old screen moves a little, too, and fades.
     Slide,
+    /// Layers with the same name move from their old to their new place.
+    Smart,
 }
 
 impl TransitionKind {

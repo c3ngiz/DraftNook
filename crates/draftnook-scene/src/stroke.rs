@@ -22,8 +22,8 @@ pub enum ShapeKind {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Corners {
     /// As far as there is room for them.
-    radii: RoundedRectRadii,
-    smoothing: f64,
+    pub(crate) radii: RoundedRectRadii,
+    pub(crate) smoothing: f64,
 }
 
 /// How to draw a stroke.
