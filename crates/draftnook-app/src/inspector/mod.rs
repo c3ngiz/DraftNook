@@ -5,8 +5,10 @@
 
 mod appearance;
 mod auto_layout;
+mod constraints;
 mod effects;
 mod export;
+mod guides;
 pub mod instance;
 pub mod paints;
 mod picker;
@@ -109,7 +111,8 @@ pub fn show(ui: &mut Ui, theme: &Theme, editor: &Editor, previews: &mut Previews
                 edit = edit.or(fills).or(strokes);
             }
             let effects = effects::show(ui, &mut look, &layers);
-            edit = edit.or(effects);
+            let guides = guides::show(ui, &mut look, &layers);
+            edit = edit.or(effects).or(guides);
             // For a single layer, the lists above already show all of them.
             if layers.count() > 1 || !layers.all(|node| node.children.is_empty()) {
                 let (colors, chosen) = paints::selection_colors(ui, &look);

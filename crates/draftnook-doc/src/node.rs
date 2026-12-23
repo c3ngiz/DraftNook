@@ -6,9 +6,9 @@ use kurbo::{Affine, Point, Rect, Size, Vec2};
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    AssetId, AutoLayout, BindTarget, Color, Component, Effect, ExportSetting, Gradient, ImageMode,
-    Instance, Limits, Modes, NodeId, Outline, PageId, Prop, PropertyId, PropertyKind, Sizing,
-    StyleId, StyleKind, TextContent, VariableId,
+    AssetId, AutoLayout, BindTarget, Color, Component, Constraint, Effect, ExportSetting, Gradient,
+    GridPlacement, ImageMode, Instance, LayoutGuide, Limits, Modes, NodeId, Outline, PageId, Prop,
+    PropertyId, PropertyKind, Sizing, StyleId, StyleKind, TextContent, VariableId,
 };
 
 /// One layer. Its ID is not stored here, because the document already files it there.
@@ -36,9 +36,18 @@ pub struct Node {
     pub sizing: [Sizing; 2],
     #[serde(default)]
     pub limits: [Limits; 2],
+    /// Only for frames.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub guides: Vec<LayoutGuide>,
     /// Inside of an auto layout, this layer keeps its own place and takes no space.
     #[serde(default)]
     pub absolute: bool,
+    /// Only for layers directly inside of a grid.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grid: Option<GridPlacement>,
+    /// How the layer follows the size of the frame around it, horizontally and vertically.
+    #[serde(default)]
+    pub constraints: [Constraint; 2],
     /// The files that an export writes.
     #[serde(default)]
     pub exports: Vec<ExportSetting>,
@@ -158,7 +167,10 @@ impl Node {
             layout: None,
             sizing: [Sizing::Fixed; 2],
             limits: Default::default(),
+            guides: vec![],
             absolute: false,
+            grid: None,
+            constraints: Default::default(),
             exports: vec![],
             corner_radii: [0.0; 4],
             kind,
@@ -201,8 +213,11 @@ impl Node {
 
     /// How this layer arranges its children, if it does.
     pub fn auto_layout(&self) -> Option<&AutoLayout> {
-        let is_frame = matches!(self.kind, NodeKind::Frame { .. });
-        self.layout.as_ref().filter(|_| is_frame)
+        self.layout.as_ref().filter(|_| self.is_frame())
+    }
+
+    pub fn is_frame(&self) -> bool {
+        matches!(self.kind, NodeKind::Frame { .. })
     }
 
     /// Whether the corners can be round.

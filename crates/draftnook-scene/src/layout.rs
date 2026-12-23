@@ -7,19 +7,18 @@ use crate::text::fitted_node;
 use draftnook_doc::kurbo::{Point, Size};
 use draftnook_doc::{
     Align, Alignment, AutoLayout, Direction, Document, Gap, Limits, Node, NodeId, NodeKind, Op,
-    Prop, Sizing, TextContent, TextSizing,
+    Prop, Sizing, TextContent, TextSizing, Track,
 };
 use draftnook_text::Fonts;
 use taffy::prelude::{
     AlignContent, AlignItems, AlignSelf, AvailableSpace, Display, FlexDirection, FlexWrap,
-    JustifyContent, LengthPercentage, TaffyTree, auto, length,
+    JustifyContent, LengthPercentage, TaffyTree, auto, fr, length, line, minmax, span,
 };
-use taffy::{Baselines, Rect, Style, TaffyResult, compute_leaf_layout};
+use taffy::{Baselines, GridTemplateComponent, Rect, Style, TaffyResult, compute_leaf_layout};
 
-/// The same document with the content of all instances, and every layer inside of an auto
-/// layout has its real position.
-pub fn laid_out(document: &Document, fonts: &Fonts) -> Document {
-    let mut document = document.resolved();
+/// The same document with the content of all instances, and every layer has its real place.
+pub fn laid_out(source: &Document, fonts: &Fonts) -> Document {
+    let mut document = source.resolved();
     fit_instance_texts(&mut document, fonts);
     let tops = document.pages().iter().flat_map(|page| &page.children);
     let all: Vec<_> = tops
@@ -28,34 +27,90 @@ pub fn laid_out(document: &Document, fonts: &Fonts) -> Document {
         .collect();
     // The inner ones first: a group is as large as the layouts inside of it.
     for root in all.into_iter().rev() {
-        let mut tree = Tree {
-            fonts,
-            taffy: TaffyTree::new(),
-            nodes: vec![],
+        arrange_inside(&mut document, root, fonts);
+    }
+    follow_frames(source, &mut document, fonts);
+    document
+}
+
+/// Calculates one auto layout, and those directly inside of it.
+fn arrange_inside(document: &mut Document, root: NodeId, fonts: &Fonts) {
+    let mut tree = Tree::new(fonts);
+    // Can only fail for nodes that are not in the tree.
+    for op in tree.calculate(document, root).unwrap_or_default() {
+        // Fails for positions beyond the limit. Such a layer stays where it is.
+        _ = document.apply(op);
+    }
+}
+
+/// An instance, a variable or an auto layout can give a frame another size than the one it
+/// was designed with. The layers inside follow, as their constraints say.
+fn follow_frames(source: &Document, document: &mut Document, fonts: &Fonts) {
+    let tops = document.pages().iter().flat_map(|page| &page.children);
+    let mut open: Vec<_> = tops.copied().collect();
+    // From the outside in, because a frame that follows changes its own content.
+    while let Some(id) = open.pop() {
+        let Some(node) = document.node(id) else {
+            continue;
         };
-        // Can only fail for nodes that are not in the tree.
-        let ops = tree.calculate(&document, root).unwrap_or_default();
-        for op in ops {
-            // Fails for positions beyond the limit. Such a layer stays where it is.
-            _ = document.apply(op);
+        let new = node.size;
+        open.extend(&node.children);
+        let designed = designed_size(source, document, id);
+        let Some(old) = designed.filter(|old| node.is_frame() && *old != new) else {
+            continue;
+        };
+        for (id, transform, size) in document.followed(id, old, new) {
+            let Some(node) = document.node(id) else {
+                continue;
+            };
+            let is_resized = node.size != size;
+            let is_layout = node.auto_layout().is_some();
+            let mut props = vec![Prop::Transform(transform), Prop::Size(size)];
+            if node.size.width != size.width
+                && let NodeKind::Text(content) = &node.kind
+                && content.sizing == TextSizing::AutoWidth
+            {
+                props.push(Prop::Kind(NodeKind::Text(with_lines(content))));
+            }
+            for prop in props {
+                _ = document.apply(Op::Set { node: id, prop });
+            }
+            if is_resized && is_layout {
+                arrange_inside(document, id, fonts);
+            } else if is_resized {
+                fit_text(document, id, fonts);
+            }
         }
     }
-    document
+}
+
+/// The size of a frame where its layers have exactly the places in the document.
+fn designed_size(source: &Document, document: &Document, id: NodeId) -> Option<Size> {
+    let original = match document.origin(id) {
+        Some(origin) => match &origin.shows {
+            Some(instance) => instance.component,
+            None => *origin.path.last()?,
+        },
+        None => id,
+    };
+    source.node(original).map(|node| node.size)
 }
 
 /// A text in an instance can be another one than in the component. The editor takes care of
 /// all other texts.
 fn fit_instance_texts(document: &mut Document, fonts: &Fonts) {
-    let mut ops = vec![];
-    for id in document.ids_inside_instances() {
-        let node = document.node(id);
-        if let Some((transform, size)) = node.and_then(|node| fitted_node(fonts, node)) {
-            let props = [Prop::Transform(transform), Prop::Size(size)];
-            ops.extend(props.map(|prop| Op::Set { node: id, prop }));
-        }
+    let ids: Vec<_> = document.ids_inside_instances().collect();
+    for id in ids {
+        fit_text(document, id, fonts);
     }
-    for op in ops {
-        _ = document.apply(op);
+}
+
+fn fit_text(document: &mut Document, id: NodeId, fonts: &Fonts) {
+    let fitted = document.node(id).and_then(|node| fitted_node(fonts, node));
+    if let Some((transform, size)) = fitted {
+        for prop in [Prop::Transform(transform), Prop::Size(size)] {
+            _ = document.apply(Op::Set { node: id, prop });
+        }
     }
 }
 
@@ -75,6 +130,7 @@ fn sizing(document: &Document, node: &Node) -> [Sizing; 2] {
     let axis = |axis: usize| match node.sizing[axis] {
         Sizing::Fixed | Sizing::Hug if axis == 1 && has_lines => Sizing::Hug,
         Sizing::Hug if node.auto_layout().is_none() => Sizing::Fixed,
+        Sizing::Hug if has_fixed_track(node, axis) => Sizing::Hug,
         // With nothing but children that want to fill it, a frame would have no size.
         Sizing::Hug => {
             let mut children = arranged(document, node).peekable();
@@ -92,6 +148,13 @@ fn sizing(document: &Document, node: &Node) -> [Sizing; 2] {
     [axis(0), axis(1)]
 }
 
+fn has_fixed_track(node: &Node, axis: usize) -> bool {
+    let grid = node.auto_layout().and_then(|layout| layout.grid.as_ref());
+    let tracks = grid.map(|grid| [&grid.columns, &grid.rows][axis]);
+    let mut tracks = tracks.into_iter().flatten();
+    tracks.any(|track| matches!(track, Track::Fixed(_)))
+}
+
 /// Layouts directly inside of each other are calculated together, because their sizes
 /// depend on each other.
 fn is_root(document: &Document, id: NodeId) -> bool {
@@ -100,18 +163,27 @@ fn is_root(document: &Document, id: NodeId) -> bool {
 }
 
 /// What taffy calculates, and which layer each of its nodes stands for.
-struct Tree<'a> {
+pub(crate) struct Tree<'a> {
     fonts: &'a Fonts,
-    taffy: TaffyTree<TextContent>,
-    nodes: Vec<(NodeId, taffy::NodeId)>,
+    pub taffy: TaffyTree<TextContent>,
+    pub nodes: Vec<(NodeId, taffy::NodeId)>,
 }
 
-impl Tree<'_> {
-    fn calculate(&mut self, document: &Document, root: NodeId) -> TaffyResult<Vec<Op>> {
+impl<'a> Tree<'a> {
+    pub fn new(fonts: &'a Fonts) -> Self {
+        Self {
+            fonts,
+            taffy: TaffyTree::new(),
+            nodes: vec![],
+        }
+    }
+
+    /// Nothing happens for a hidden layer.
+    pub fn compute(&mut self, document: &Document, root: NodeId) -> TaffyResult<()> {
         // Fractions are fine, and a rounded text would break too early.
         self.taffy.disable_rounding();
         let Some(top) = self.add(document, root)? else {
-            return Ok(vec![]);
+            return Ok(());
         };
         let space = taffy::Size {
             width: AvailableSpace::MaxContent,
@@ -133,7 +205,11 @@ impl Tree<'_> {
                     output.baselines = Baselines::from_first(first);
                 }
                 output
-            })?;
+            })
+    }
+
+    fn calculate(&mut self, document: &Document, root: NodeId) -> TaffyResult<Vec<Op>> {
+        self.compute(document, root)?;
         let mut ops = vec![];
         for (id, item) in &self.nodes {
             let place = self.taffy.layout(*item)?;
@@ -238,12 +314,22 @@ fn size(document: &Document, node: &Node) -> Style {
         flex_shrink: 0.0,
         ..Style::default()
     };
-    let main_axis = document
-        .layout_around(node)
-        .map(|layout| match layout.direction {
-            Direction::Row => 0,
-            Direction::Column => 1,
-        });
+    let around = document.layout_around(node);
+    let is_in_grid = around.is_some_and(|layout| layout.grid.is_some());
+    if let Some(grid) = around.and_then(|layout| layout.grid.as_ref())
+        && let Some(place) = node.grid.map(|place| place.within(grid.columns.len()))
+    {
+        let cells = |start: u16, count| taffy::Line {
+            start: line(start as i16 + 1),
+            end: span(count),
+        };
+        style.grid_column = cells(place.column, place.column_span);
+        style.grid_row = cells(place.row, place.row_span);
+    }
+    let main_axis = around.map(|layout| match layout.direction {
+        Direction::Row => 0,
+        Direction::Column => 1,
+    });
     for (axis, sizing) in sizing(document, node).into_iter().enumerate() {
         if sizing == Sizing::Fixed {
             continue;
@@ -260,7 +346,9 @@ fn size(document: &Document, node: &Node) -> Style {
             style.min_size.height = min;
             style.max_size.height = max;
         }
-        if sizing == Sizing::Fill && main_axis == Some(axis) {
+        if sizing == Sizing::Fill && is_in_grid && axis == 0 {
+            style.justify_self = Some(AlignSelf::STRETCH);
+        } else if sizing == Sizing::Fill && !is_in_grid && main_axis == Some(axis) {
             // Starts with nothing, so that all of them get the same.
             style.flex_grow = 1.0;
             style.flex_basis = length(0.0);
@@ -283,6 +371,32 @@ fn arrange(style: &mut Style, layout: &AutoLayout) {
         vertical,
         baseline,
     } = layout.align;
+    style.padding = Rect {
+        left,
+        right,
+        top,
+        bottom,
+    };
+    if let Some(grid) = &layout.grid {
+        let align = |align| match align {
+            Align::Start => AlignItems::START,
+            Align::Center => AlignItems::CENTER,
+            Align::End => AlignItems::END,
+        };
+        style.display = Display::Grid;
+        style.justify_items = align(horizontal);
+        style.align_items = align(vertical);
+        // Hugging rows would become larger otherwise.
+        style.align_content = AlignContent::START;
+        style.justify_content = JustifyContent::START;
+        style.grid_template_columns = grid.columns.iter().map(|track| to_track(*track)).collect();
+        style.grid_template_rows = grid.rows.iter().map(|track| to_track(*track)).collect();
+        style.gap = taffy::Size {
+            width: gap,
+            height: to_length(grid.row_gap),
+        };
+        return;
+    }
     let (direction, main, cross) = match layout.direction {
         Direction::Row => (FlexDirection::Row, horizontal, vertical),
         Direction::Column => (FlexDirection::Column, vertical, horizontal),
@@ -315,12 +429,15 @@ fn arrange(style: &mut Style, layout: &AutoLayout) {
             Align::End => AlignContent::END,
         };
     }
-    style.padding = Rect {
-        left,
-        right,
-        top,
-        bottom,
-    };
+}
+
+fn to_track(track: Track) -> GridTemplateComponent<String> {
+    match track {
+        Track::Fixed(size) => length(size as f32),
+        // Without the 0, a large child would make its column larger than the others.
+        Track::Flexible(share) => minmax(length(0.0), fr(share as f32)),
+        Track::Hug => auto(),
+    }
 }
 
 /// A turned layer needs the space of the box around it.
@@ -364,7 +481,7 @@ fn exact(value: f32) -> f64 {
 mod tests {
     use super::*;
     use draftnook_doc::kurbo::Rect;
-    use draftnook_doc::{Color, Parent};
+    use draftnook_doc::{Color, Grid, Parent};
 
     fn frame(document: &mut Document, parent: Parent, direction: Direction) -> NodeId {
         let rect = Rect::new(5.0, 6.0, 205.0, 106.0);
@@ -389,6 +506,10 @@ mod tests {
         let rect = Fonts::new().layout(&content, Size::ZERO).size.to_rect();
         let node = Node::new(Parent::Node(parent), "Text", rect, NodeKind::Text(content));
         document.add_node(node).unwrap()
+    }
+
+    fn set(document: &mut Document, node: NodeId, prop: Prop) {
+        document.apply(Op::Set { node, prop }).unwrap();
     }
 
     fn origin(document: &Document, id: NodeId) -> (f64, f64) {
@@ -552,6 +673,52 @@ mod tests {
             panic!("no text");
         };
         assert_eq!(content.sizing, TextSizing::AutoHeight);
+    }
+
+    #[test]
+    fn a_grid_shares_the_space_between_its_columns() {
+        let mut document = Document::new();
+        let page = Parent::Page(document.add_page("Page 1"));
+        let grid = frame(&mut document, page, Direction::Row);
+        let mut layout = document.node(grid).unwrap().layout.clone().unwrap();
+        // 200 - 2 - 4 of padding - 2 * 8 of gaps - 58 = 120 are left for the shares.
+        layout.grid = Some(Grid {
+            columns: vec![
+                Track::Fixed(58.0),
+                Track::Flexible(1.0),
+                Track::Flexible(2.0),
+            ],
+            rows: vec![Track::Hug],
+            row_gap: 5.0,
+        });
+        set(&mut document, grid, Prop::Layout(Some(layout.clone())));
+        let a = item(&mut document, grid, 10.0, 20.0);
+        let wide = item(&mut document, grid, 90.0, 30.0);
+        let filling = item(&mut document, grid, 10.0, 10.0);
+        let below = item(&mut document, grid, 10.0, 10.0);
+        set(&mut document, filling, Prop::Sizing([Sizing::Fill; 2]));
+        let result = laid_out(&document, &Fonts::new());
+        assert_eq!(origin(&result, a), (4.0, 1.0));
+        // Its column is only 40 wide.
+        assert_eq!(origin(&result, wide), (70.0, 1.0));
+        assert_eq!(origin(&result, filling), (118.0, 1.0));
+        assert_eq!(result.node(filling).unwrap().size, Size::new(80.0, 30.0));
+        // The grid has created another row.
+        assert_eq!(origin(&result, below), (4.0, 36.0));
+
+        layout.align.horizontal = Align::End;
+        layout.grid = Some(Grid {
+            columns: vec![Track::Hug, Track::Fixed(100.0)],
+            rows: vec![Track::Fixed(50.0), Track::Fixed(40.0)],
+            row_gap: 5.0,
+        });
+        set(&mut document, grid, Prop::Layout(Some(layout)));
+        set(&mut document, grid, Prop::Sizing([Sizing::Hug; 2]));
+        let result = laid_out(&document, &Fonts::new());
+        // 4 + 10 + 8 + 100 + 2 and 1 + 50 + 5 + 40 + 3
+        assert_eq!(result.node(grid).unwrap().size, Size::new(124.0, 99.0));
+        assert_eq!(origin(&result, wide), (32.0, 1.0));
+        assert_eq!(origin(&result, below), (112.0, 56.0));
     }
 
     #[test]

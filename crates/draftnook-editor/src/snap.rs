@@ -38,9 +38,11 @@ fn lines(from: f64, to: f64) -> [f64; 3] {
 }
 
 /// `reach` is the largest distance that still snaps.
-pub(crate) fn snap(moving: &Moving, others: &[Rect], reach: f64) -> Snap {
+/// `edges` are horizontal and vertical places without a layer.
+pub(crate) fn snap(moving: &Moving, others: &[Rect], edges: &[Vec<f64>; 2], reach: f64) -> Snap {
     let x = others.iter().flat_map(|other| lines(other.x0, other.x1));
     let y = others.iter().flat_map(|other| lines(other.y0, other.y1));
+    let (x, y) = (x.chain(edges[0].clone()), y.chain(edges[1].clone()));
     // Only an entire layer has gaps beside it. The code for them only knows rows, and a
     // column is a row on its side.
     let (in_row, in_column) = (moving.x.len() == 3, moving.y.len() == 3);
@@ -197,6 +199,8 @@ fn guides(moving: &Moving, offset: Vec2, others: &[Rect]) -> Vec<Line> {
 mod tests {
     use super::*;
 
+    const NO_EDGES: [Vec<f64>; 2] = [vec![], vec![]];
+
     #[test]
     fn the_nearest_line_wins_separately_for_x_and_y() {
         let others = [
@@ -206,7 +210,7 @@ mod tests {
         // The left edge is 4 away from the right edge of the first one, and the right
         // edge is 2 away from the second one. The top is 5 below the bottom.
         let moving = Moving::all(Rect::new(104.0, 45.0, 298.0, 81.0));
-        let result = snap(&moving, &others, 6.0);
+        let result = snap(&moving, &others, &NO_EDGES, 6.0);
         assert_eq!(result.offset, Vec2::new(2.0, -5.0));
         assert_eq!(
             result.guides,
@@ -215,7 +219,7 @@ mod tests {
                 Line::new((0.0, 40.0), (300.0, 40.0)),
             ]
         );
-        let too_far = snap(&moving, &others, 1.0);
+        let too_far = snap(&moving, &others, &NO_EDGES, 1.0);
         assert_eq!(too_far, Snap::default());
     }
 
@@ -230,7 +234,7 @@ mod tests {
                 x: vec![x; 3],
                 y: vec![],
             };
-            let result = snap(&moving, &others, 4.0);
+            let result = snap(&moving, &others, &NO_EDGES, 4.0);
             let gaps: Vec<_> = result.gaps.iter().map(|gap| (gap.p0.x, gap.p1.x)).collect();
             (x + result.offset.x, gaps)
         };
@@ -248,9 +252,9 @@ mod tests {
         let card = |y: f64| Rect::new(0.0, y, 80.0, y + 50.0);
         let moving = Moving::all(Rect::new(200.0, 142.0, 230.0, 192.0));
         let others = [card(0.0), card(70.0)];
-        assert_eq!(snap(&moving, &others, 4.0).gaps, []);
+        assert_eq!(snap(&moving, &others, &NO_EDGES, 4.0).gaps, []);
         let moving = Moving::all(Rect::new(12.0, 142.0, 41.0, 199.0));
-        let result = snap(&moving, &others, 4.0);
+        let result = snap(&moving, &others, &NO_EDGES, 4.0);
         assert_eq!(result.offset.y, -2.0);
         assert_eq!(result.gaps.len(), 2);
         assert_eq!(
@@ -266,10 +270,13 @@ mod tests {
     fn centers_meet_and_a_single_edge_leaves_the_others_alone() {
         let others = [Rect::new(0.0, 0.0, 100.0, 100.0)];
         let mut moving = Moving::all(Rect::new(31.0, 200.0, 71.0, 220.0));
-        assert_eq!(snap(&moving, &others, 6.0).offset, Vec2::new(-1.0, 0.0));
+        assert_eq!(
+            snap(&moving, &others, &NO_EDGES, 6.0).offset,
+            Vec2::new(-1.0, 0.0)
+        );
         moving.x = vec![97.0];
         moving.y = vec![];
-        let result = snap(&moving, &others, 6.0);
+        let result = snap(&moving, &others, &NO_EDGES, 6.0);
         assert_eq!(result.offset, Vec2::new(3.0, 0.0));
         assert_eq!(result.guides.len(), 1);
     }

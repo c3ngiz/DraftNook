@@ -1,12 +1,12 @@
 //! Lines and labels on top of the canvas. They keep their size at every zoom level.
 
-use draftnook_doc::Color;
 use draftnook_doc::kurbo::{Affine, Line, Point, Rect as PageRect, Size};
+use draftnook_doc::{Color, GuideKind};
 use draftnook_editor::{Editor, GradientHandles, SelectionBox};
 use draftnook_ui::fonts;
 use draftnook_ui::tokens::{Theme, radius, space};
 use eframe::egui::{
-    Align2, Color32, CornerRadius, Pos2, Rect, Stroke, StrokeKind, Ui, Vec2, pos2, vec2,
+    Align2, Color32, CornerRadius, Pos2, Rect, Shape, Stroke, StrokeKind, Ui, Vec2, pos2, vec2,
 };
 
 const HANDLE_SIZE: f32 = 8.0;
@@ -19,6 +19,7 @@ pub fn show(ui: &Ui, theme: &Theme, editor: &Editor, pointer: Option<Point>) {
         theme.canvas_selection = theme.canvas_component;
     }
     let theme = &theme;
+    layout_guides(ui, theme, editor);
     if let Some(area) = editor.marquee() {
         let corners = [(area.x0, area.y0), (area.x1, area.y1)];
         let [min, max] = corners.map(|corner| position(ui, editor, corner.into()));
@@ -46,6 +47,10 @@ pub fn show(ui: &Ui, theme: &Theme, editor: &Editor, pointer: Option<Point>) {
     }
     if let Some(frame) = editor.drop_target() {
         outline(ui, theme, editor, frame.transform, frame.size, 3.0);
+    }
+    for (transform, area) in editor.drop_cells() {
+        let transform = transform * Affine::translate(area.origin().to_vec2());
+        outline(ui, theme, editor, transform, area.size(), 3.0);
     }
     if let Some(line) = editor.insertion_line() {
         let ends = [line.p0, line.p1].map(|end| position(ui, editor, end));
@@ -77,6 +82,45 @@ pub fn show(ui: &Ui, theme: &Theme, editor: &Editor, pointer: Option<Point>) {
             let (fill, line) = (theme.canvas_background, theme.canvas_selection);
             let stroke = Stroke::new(1.0, line);
             ui.painter().circle(center, HANDLE_SIZE / 2.0, fill, stroke);
+        }
+    }
+}
+
+/// Columns and rows are areas, and a grid has lines.
+fn layout_guides(ui: &Ui, theme: &Theme, editor: &Editor) {
+    let color = theme.canvas_guide.gamma_multiply(0.1);
+    for (item, guide) in editor.guided_frames() {
+        let Size { width, height } = item.size;
+        let place = |x, y| position(ui, editor, item.transform * Point::new(x, y));
+        let area = |x: (f64, f64), y: (f64, f64)| {
+            let corners = [(x.0, y.0), (x.1, y.0), (x.1, y.1), (x.0, y.1)];
+            let corners = corners.map(|(x, y)| place(x, y)).to_vec();
+            ui.painter()
+                .add(Shape::convex_polygon(corners, color, Stroke::NONE));
+        };
+        match guide.kind {
+            GuideKind::Columns(tracks) => {
+                let spans = tracks.spans(width).into_iter();
+                spans.for_each(|span| area(span, (0.0, height)));
+            }
+            GuideKind::Rows(tracks) => {
+                let spans = tracks.spans(height).into_iter();
+                spans.for_each(|span| area((0.0, width), span));
+            }
+            // Closer lines would only be an area.
+            GuideKind::Grid(step) if step * editor.view.zoom() < 4.0 => {}
+            GuideKind::Grid(_) => {
+                let stroke = Stroke::new(1.0, theme.canvas_guide.gamma_multiply(0.25));
+                let [x, y] = guide.lines(item.size);
+                for x in x {
+                    let line = [place(x, 0.0), place(x, height)];
+                    ui.painter().line_segment(line, stroke);
+                }
+                for y in y {
+                    let line = [place(0.0, y), place(width, y)];
+                    ui.painter().line_segment(line, stroke);
+                }
+            }
         }
     }
 }

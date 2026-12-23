@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
 
+use crate::Grid;
 use crate::node::is_length;
 
 /// A frame with this arranges its content by itself, like the flexbox of CSS. The positions
@@ -16,6 +17,9 @@ pub struct AutoLayout {
     /// rows.
     #[serde(default)]
     pub wrap: Option<f64>,
+    /// Columns and rows. Then `direction`, `wrap` and the baseline have no effect.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grid: Option<Grid>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -92,6 +96,7 @@ impl AutoLayout {
                 baseline: false,
             },
             wrap: None,
+            grid: None,
         }
     }
 
@@ -100,6 +105,9 @@ impl AutoLayout {
             Gap::Fixed(gap) => gap,
             Gap::Auto => 0.0,
         };
-        is_length(gap) && self.wrap.is_none_or(is_length) && self.padding.into_iter().all(is_length)
+        self.grid.as_ref().is_none_or(Grid::is_valid)
+            && is_length(gap)
+            && self.wrap.is_none_or(is_length)
+            && self.padding.into_iter().all(is_length)
     }
 }
