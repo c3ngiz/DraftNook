@@ -1,6 +1,8 @@
 //! Checks and helpers for the whole document (S-2, Tools).
 
+use draftnook_doc::{NodeId, NodeKind, PageId};
 use draftnook_editor::{Deletion, Editor, Match, Place, Search};
+use draftnook_render::{needed_contrast, text_contrasts};
 use draftnook_ui::tokens::{height, space};
 use draftnook_ui::{
     ButtonKind, Theme, ValueRow, button, checkbox, live_field, search_field, section,
@@ -18,6 +20,14 @@ pub struct Tools {
     current: usize,
     /// Whether the search should get the keyboard.
     focus: bool,
+    /// The texts of the last check that are hard to read, on this page.
+    weak_texts: Option<(PageId, Vec<WeakText>)>,
+}
+
+struct WeakText {
+    node: NodeId,
+    name: String,
+    ratio: f32,
 }
 
 impl Tools {
@@ -28,6 +38,9 @@ impl Tools {
     pub fn show(&mut self, ui: &mut Ui, theme: &Theme, editor: &mut Editor) {
         section(ui, theme, "Find and replace", None, |ui| {
             self.find(ui, theme, editor);
+        });
+        section(ui, theme, "Contrast", None, |ui| {
+            self.contrast(ui, theme, editor);
         });
         section(ui, theme, "Unused styles", None, |ui| {
             unused_styles(ui, theme, editor);
@@ -93,6 +106,47 @@ impl Tools {
         });
     }
 
+    fn contrast(&mut self, ui: &mut Ui, theme: &Theme, editor: &mut Editor) {
+        if button(ui, theme, "Check this page", ButtonKind::Secondary).clicked() {
+            self.weak_texts = Some((editor.page(), weak_texts(editor)));
+        }
+        let page = editor.page();
+        let result = self
+            .weak_texts
+            .as_ref()
+            .filter(|(checked, _)| *checked == page);
+        let Some((_, texts)) = result else {
+            let text = "Finds texts that are hard to read in front of what is behind them.";
+            ui.label(RichText::new(text).color(theme.text_muted));
+            return;
+        };
+        let text = match texts.is_empty() {
+            true => "Every text has enough contrast.",
+            false => "These need at least 4.5, or 3 if they are large.",
+        };
+        ui.label(RichText::new(text).color(theme.text_muted));
+        ui.scope(|ui| {
+            ui.spacing_mut().item_spacing.y = 0.0;
+            let area = ScrollArea::vertical().max_height(MATCHES_HEIGHT);
+            area.id_salt("contrast")
+                .show_rows(ui, height::CONTROL, texts.len(), |ui, visible| {
+                    for text in &texts[visible] {
+                        let row = ValueRow {
+                            name: &text.name,
+                            color: None,
+                            // Rounded down, so that 4.49 does not look like enough.
+                            value: &format!("{:.1}", (text.ratio * 10.0).floor() / 10.0),
+                            selected: editor.selection() == [text.node],
+                        };
+                        let row = ui.push_id(text.node, |ui| value_row(ui, theme, &row));
+                        if row.inner.clicked() {
+                            editor.show_layer(page, text.node);
+                        }
+                    }
+                });
+        });
+    }
+
     fn list(&mut self, ui: &mut Ui, theme: &Theme, editor: &mut Editor, matches: &[Match]) {
         ui.scope(|ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
@@ -135,6 +189,26 @@ fn is_shown(editor: &Editor, place: &Place) -> bool {
         }
         Place::Variable(_) => true,
     }
+}
+
+/// The weakest ones first.
+fn weak_texts(editor: &Editor) -> Vec<WeakText> {
+    let found = text_contrasts(editor.scene()).into_iter();
+    let weak = found.filter_map(|found| {
+        let node = editor.document().node(found.node)?;
+        let NodeKind::Text(content) = &node.kind else {
+            return None;
+        };
+        let is_weak = found.ratio < needed_contrast(content.size, content.weight);
+        is_weak.then(|| WeakText {
+            node: found.node,
+            name: content.text.replace('\n', " "),
+            ratio: found.ratio,
+        })
+    });
+    let mut weak: Vec<_> = weak.collect();
+    weak.sort_by(|a, b| a.ratio.total_cmp(&b.ratio));
+    weak
 }
 
 fn unused_styles(ui: &mut Ui, theme: &Theme, editor: &mut Editor) {
