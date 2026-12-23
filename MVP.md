@@ -128,7 +128,7 @@ Node
 ├─ bindings: property → variable, styles, and modes for everything inside
 ├─ component: makes a frame a component
 ├─ interactions, export settings, dev annotations
-└─ kind: Frame | Group | Boolean | Section | Rectangle | Ellipse | Line | Polygon | Star
+└─ kind: Frame | Group | Section | Rectangle | Ellipse | Line | Polygon | Star
          | Path | Boolean | Text | ComponentSet | Instance
          | Sticky | Connector | Stamp | Table | CodeBlock
 ```

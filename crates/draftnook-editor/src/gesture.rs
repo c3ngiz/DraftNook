@@ -27,7 +27,7 @@ pub use gradients::{GradientHandles, StopPlace};
 pub(crate) use path_editing::PathEdit;
 pub use path_editing::{PointIndex, SelectedPoints, ShownPath};
 pub use pen::Drawing;
-pub(crate) use pen::Pen;
+pub(crate) use pen::{Pen, fitted};
 
 use crate::Editor;
 use crate::arrange::{Order, in_page_order};
