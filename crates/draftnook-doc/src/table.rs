@@ -71,6 +71,7 @@ impl Table {
         let (columns, rows) = (self.columns, self.rows());
         let (row, column) = (cell / columns, cell % columns);
         let other = |index: usize| index * columns + column;
+        let in_row = |column: usize| row * columns + column;
         match edit {
             TableEdit::AddRow => {
                 let start = (row + 1) * columns;
@@ -89,8 +90,10 @@ impl Table {
             }
             TableEdit::MoveRowUp => self.swap_rows(row, row.checked_sub(1)?).map(other),
             TableEdit::MoveRowDown => self.swap_rows(row, row + 1).map(other),
-            TableEdit::MoveColumnLeft => self.swap_columns(column, column.checked_sub(1)?),
-            TableEdit::MoveColumnRight => self.swap_columns(column, column + 1),
+            TableEdit::MoveColumnLeft => self
+                .swap_columns(column, column.checked_sub(1)?)
+                .map(in_row),
+            TableEdit::MoveColumnRight => self.swap_columns(column, column + 1).map(in_row),
             TableEdit::RemoveRow if rows > 1 => {
                 self.cells.drain(row * columns..(row + 1) * columns);
                 Some(other(row.min(rows - 2)))
@@ -106,11 +109,6 @@ impl Table {
             }
             TableEdit::RemoveRow | TableEdit::RemoveColumn => None,
         }
-        .map(|new| match edit {
-            // Both work on whole columns, so the row of the cell is added here.
-            TableEdit::MoveColumnLeft | TableEdit::MoveColumnRight => row * columns + new,
-            _ => new,
-        })
         .filter(|_| self.is_valid())
     }
 

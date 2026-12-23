@@ -3,14 +3,15 @@
 //! A frame becomes a component when its field `component` is set. An instance shows the
 //! same content, but stores only which component it belongs to and what is different.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::mem;
 
 use serde::{Deserialize, Serialize};
 
+use crate::validate::has_loop;
 use crate::{
-    Anchor, BindTarget, Document, Fill, Node, NodeId, NodeKind, Op, OpError, PageId, Paint, Parent,
-    Prop, Property, PropertyId, PropertyKind, PropertyValue,
+    Anchor, BindTarget, Document, Fill, Node, NodeId, NodeKind, Op, OpError, PageId, Paint, Prop,
+    Property, PropertyId, PropertyKind, PropertyValue,
 };
 
 /// What makes a frame a component. A set of components stores the same.
@@ -307,9 +308,7 @@ impl Document {
             return Some(new);
         }
         let node = self.node(layer)?;
-        let Parent::Node(parent) = node.parent else {
-            return None;
-        };
+        let parent = node.parent.node()?;
         let new_parent = self.counterpart(old, parent, new)?;
         let is_similar = |id: &&NodeId| {
             self.node(**id).is_some_and(|other| {
@@ -373,32 +372,14 @@ impl Document {
         Ok(undo)
     }
 
-    /// Whether any component contains itself. Removes layers that nothing else shows,
-    /// again and again. The layers of a loop always show each other, so they remain.
+    /// Whether any component contains itself.
     pub(crate) fn has_loop(&self) -> bool {
-        let mut shown: BTreeMap<_, usize> = self.nodes.keys().map(|id| (*id, 0)).collect();
-        let all = self.nodes.keys().flat_map(|id| self.contents(*id));
-        for id in all {
-            // The component of an instance can be missing.
-            if let Some(count) = shown.get_mut(&id) {
-                *count += 1;
-            }
-        }
-        let free = shown.iter().filter(|(_, count)| **count == 0);
-        let mut free: Vec<_> = free.map(|(id, _)| *id).collect();
-        let mut removed = 0;
-        while let Some(id) = free.pop() {
-            removed += 1;
-            for inner in self.contents(id) {
-                if let Some(count) = shown.get_mut(&inner) {
-                    *count -= 1;
-                    if *count == 0 {
-                        free.push(inner);
-                    }
-                }
-            }
-        }
-        removed < self.nodes.len()
+        let layers = self.nodes.keys();
+        has_loop(
+            &layers
+                .map(|id| (*id, self.contents(*id).collect()))
+                .collect(),
+        )
     }
 }
 
@@ -406,6 +387,7 @@ impl Document {
 mod tests {
     use super::*;
     use crate::Page;
+    use crate::Parent;
     use kurbo::Rect;
 
     fn frame(document: &mut Document, parent: Parent) -> NodeId {

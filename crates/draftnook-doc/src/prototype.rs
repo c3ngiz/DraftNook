@@ -326,15 +326,15 @@ impl Interaction {
         if !is_shallow {
             return false;
         }
-        let actions = self.all_actions().into_iter();
-        let actions = actions.filter_map(Action::transition);
-        let mut transitions =
-            actions.map(|transition| is_time(transition.duration) && transition.easing.is_valid());
-        has_time && transitions.all(|is_valid| is_valid)
+        let mut transitions = self
+            .all_actions()
+            .into_iter()
+            .filter_map(Action::transition);
+        has_time
+            && transitions
+                .all(|transition| is_time(transition.duration) && transition.easing.is_valid())
     }
-}
 
-impl Interaction {
     /// Also the actions inside of conditions, each after the one it lies in.
     pub fn all_actions(&self) -> Vec<&Action> {
         let mut open: Vec<_> = self.actions.iter().rev().collect();
@@ -511,8 +511,7 @@ impl Document {
                 Some(node) if node.kind == NodeKind::Section => {
                     open.extend(node.children.iter().rev());
                 }
-                Some(node) if matches!(node.kind, NodeKind::Frame { .. }) => found.push(id),
-                Some(node) if matches!(node.kind, NodeKind::Instance(_)) => found.push(id),
+                Some(node) if node.is_frame() || node.instance().is_some() => found.push(id),
                 _ => {}
             }
         }

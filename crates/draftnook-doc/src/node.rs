@@ -287,6 +287,16 @@ pub enum Parent {
     Node(NodeId),
 }
 
+impl Parent {
+    /// The layer around it. `None` directly on a page.
+    pub fn node(self) -> Option<NodeId> {
+        match self {
+            Self::Node(id) => Some(id),
+            Self::Page(_) => None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum NodeKind {
     /// Holds other layers. With `clip`, everything outside its shape is hidden.
@@ -336,13 +346,6 @@ pub enum NodeKind {
     Board(BoardLayer),
 }
 
-impl NodeKind {
-    /// Whether the size follows from the layers inside, see `Document::measured`.
-    pub fn is_group(&self) -> bool {
-        matches!(self, Self::Group | Self::Boolean { .. })
-    }
-}
-
 /// How the shapes of several layers become one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum BooleanOperation {
@@ -372,6 +375,11 @@ pub(crate) fn is_length(value: f64) -> bool {
 }
 
 impl NodeKind {
+    /// Whether the size follows from the layers inside, see `Document::measured`.
+    pub fn is_group(&self) -> bool {
+        matches!(self, Self::Group | Self::Boolean { .. })
+    }
+
     /// How many points polygons and stars can have.
     pub const POINTS: RangeInclusive<u32> = 3..=60;
 

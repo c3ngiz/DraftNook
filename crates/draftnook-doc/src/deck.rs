@@ -3,7 +3,7 @@
 
 use kurbo::{Point, Size};
 
-use crate::{Document, DocumentKind, Node, NodeId, NodeKind, Op, OpError, Parent, Prop, Subtree};
+use crate::{Document, DocumentKind, Node, NodeId, Op, OpError, Parent, Prop, Subtree};
 
 pub const SLIDE_SIZE: Size = Size::new(1920.0, 1080.0);
 /// Between two slides.
@@ -16,10 +16,7 @@ impl Document {
         let page = self.pages().first();
         let page = page.filter(|_| self.kind() == DocumentKind::Deck);
         let layers = page.map_or(&[][..], |page| &page.children).iter();
-        let is_slide = |id: &&NodeId| {
-            let node = self.node(**id);
-            node.is_some_and(|node| matches!(node.kind, NodeKind::Frame { .. }))
-        };
+        let is_slide = |id: &&NodeId| self.node(**id).is_some_and(Node::is_frame);
         layers.filter(is_slide).copied().collect()
     }
 
@@ -77,6 +74,7 @@ fn place(index: usize) -> Point {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::NodeKind;
     use kurbo::Rect;
 
     #[test]

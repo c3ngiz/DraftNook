@@ -162,9 +162,8 @@ impl Document {
     pub fn use_values(&self, instance: &mut Instance) {
         for change in mem::take(&mut instance.overrides) {
             let (path, prop) = self.as_value(&change.path, change.prop);
-            let is_same = |old: &Override| old.path == path && old.prop.is_same_kind(&prop);
             // The last change counts.
-            instance.overrides.retain(|old| !is_same(old));
+            instance.reset(&path, &prop);
             instance.overrides.push(Override { path, prop });
         }
     }

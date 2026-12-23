@@ -4,7 +4,7 @@ use kurbo::Point;
 use serde::{Deserialize, Serialize};
 
 use crate::id::is_shared;
-use crate::{Collection, Document, FileId, NodeId, PageId, Parent, Style, Subtree};
+use crate::{Collection, Document, FileId, NodeId, PageId, Parent, Style, StyleId, Subtree};
 
 /// The number of the layer, style or collection in the published document. These share one
 /// counter in a file, so the number alone is clear.
@@ -100,10 +100,7 @@ impl Document {
             if node.component.is_some() || node.component_set.is_some() {
                 found = id;
             }
-            next = match node.parent {
-                Parent::Node(parent) => Some(parent),
-                Parent::Page(_) => None,
-            };
+            next = node.parent.node();
         }
         found
     }
@@ -116,7 +113,7 @@ impl Document {
             root.transform.position = Point::ZERO;
             return Some(ItemContent::Component(subtree));
         }
-        if let Some(style) = self.styles.iter().find(|style| style.id.0 == id.0) {
+        if let Some(style) = self.style(StyleId(id.0)) {
             return Some(ItemContent::Style(style.clone()));
         }
         let mut collections = self.collections.iter();

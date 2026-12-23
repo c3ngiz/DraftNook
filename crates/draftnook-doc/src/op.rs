@@ -10,9 +10,9 @@ use crate::validate::{MAX_DEPTH, check_tree};
 use crate::{
     Annotation, AssetId, AutoLayout, BindTarget, BlendMode, Collection, CollectionId, Color,
     Component, Constraint, Device, Document, Effect, ExportSetting, Fill, Flow, GridPlacement,
-    Interaction, LayoutGuide, Libraries, Limits, MaskMode, ModeId, Modes, Node, NodeId, NodeKind,
-    Page, PageId, Parent, PropertyId, PropertyKind, PropertyValue, Ready, RulerLines, Scroll,
-    Sizing, Stroke, Style, StyleId, StyleKind, Transform, VariableId, WhenScrolled,
+    Interaction, LayoutGuide, Libraries, Limits, MaskMode, ModeId, Node, NodeId, NodeKind, Page,
+    PageId, Parent, PropertyId, PropertyKind, PropertyValue, Ready, RulerLines, Scroll, Sizing,
+    Stroke, Style, StyleId, StyleKind, Transform, VariableId, WhenScrolled,
 };
 
 /// A change of the document. There is no other way to change one, so undo, saving and
@@ -236,52 +236,8 @@ impl Document {
                 parent,
                 index,
             } => self.move_node(node, parent, index),
-            Op::Set { node, prop } => {
-                prop.check()?;
-                self.check_prop_belongs(&prop)?;
-                self.check_assets(prop.assets().into_iter())?;
-                if let Prop::Kind(kind) = &prop {
-                    self.check_new_kind(node, kind)?;
-                }
-                let target = self.nodes.get_mut(&node).ok_or(OpError::MissingNode)?;
-                let is_instance = matches!(
-                    prop,
-                    Prop::Swap(_)
-                        | Prop::Kind(NodeKind::Instance(_))
-                        | Prop::Component(_)
-                        | Prop::ComponentSet(_)
-                        | Prop::Link(..)
-                );
-                let old = prop.swap(target);
-                let undo = Op::Set { node, prop: old };
-                if is_instance {
-                    let inner: Vec<_> = self.contents(node).collect();
-                    return self.refuse_loop(node, inner, undo);
-                }
-                Ok(undo)
-            }
-            Op::InsertPage { page, index } => {
-                let is_last = page.id == PageId::REMOVED;
-                let last = if is_last {
-                    self.pages.len()
-                } else {
-                    self.pages().len()
-                };
-                if index > last || (is_last && index < last) {
-                    return Err(OpError::IndexTooLarge);
-                }
-                if !self.is_reserved_page_id(page.id) || self.page(page.id).is_some() {
-                    return Err(OpError::InvalidId);
-                }
-                if !page.children.is_empty() {
-                    return Err(OpError::PageNotEmpty);
-                }
-                PageProp::Background(page.background).check()?;
-                PageProp::RulerLines(page.ruler_lines.clone()).check()?;
-                let id = page.id;
-                self.pages.insert(index, page);
-                Ok(Op::RemovePage { page: id })
-            }
+            Op::Set { node, prop } => self.set(node, prop),
+            Op::InsertPage { page, index } => self.insert_page(page, index),
             Op::RemovePage { page } => {
                 let index = self.page_index(page)?;
                 if !self.pages[index].children.is_empty() {
@@ -324,6 +280,54 @@ impl Document {
                 Ok(Op::SetLibraries(old))
             }
         }
+    }
+
+    fn set(&mut self, node: NodeId, prop: Prop) -> Result<Op, OpError> {
+        prop.check()?;
+        self.check_prop_belongs(&prop)?;
+        self.check_assets(prop.assets().into_iter())?;
+        if let Prop::Kind(kind) = &prop {
+            self.check_new_kind(node, kind)?;
+        }
+        let target = self.nodes.get_mut(&node).ok_or(OpError::MissingNode)?;
+        let is_instance = matches!(
+            prop,
+            Prop::Swap(_)
+                | Prop::Kind(NodeKind::Instance(_))
+                | Prop::Component(_)
+                | Prop::ComponentSet(_)
+                | Prop::Link(..)
+        );
+        let old = prop.swap(target);
+        let undo = Op::Set { node, prop: old };
+        if is_instance {
+            let inner: Vec<_> = self.contents(node).collect();
+            return self.refuse_loop(node, inner, undo);
+        }
+        Ok(undo)
+    }
+
+    fn insert_page(&mut self, page: Page, index: usize) -> Result<Op, OpError> {
+        let is_last = page.id == PageId::REMOVED;
+        let last = if is_last {
+            self.pages.len()
+        } else {
+            self.pages().len()
+        };
+        if index > last || (is_last && index < last) {
+            return Err(OpError::IndexTooLarge);
+        }
+        if !self.is_reserved_page_id(page.id) || self.page(page.id).is_some() {
+            return Err(OpError::InvalidId);
+        }
+        if !page.children.is_empty() {
+            return Err(OpError::PageNotEmpty);
+        }
+        PageProp::Background(page.background).check()?;
+        PageProp::RulerLines(page.ruler_lines.clone()).check()?;
+        let id = page.id;
+        self.pages.insert(index, page);
+        Ok(Op::RemovePage { page: id })
     }
 
     fn check_new_kind(&self, id: NodeId, kind: &NodeKind) -> Result<(), OpError> {
@@ -424,13 +428,14 @@ impl Document {
     /// `index` counts without the moved layer.
     fn move_node(&mut self, node: NodeId, parent: Parent, index: usize) -> Result<Op, OpError> {
         let (old_parent, old_index) = self.place(node).ok_or(OpError::MissingNode)?;
-        if let Parent::Node(parent) = parent
-            && self.with_descendants(node).contains(&parent)
-        {
+        let inside = self.with_descendants(node);
+        if parent.node().is_some_and(|parent| inside.contains(&parent)) {
             return Err(OpError::MoveIntoItself);
         }
-        let inside = self.with_descendants(node).into_iter();
-        let deepest = inside.map(|id| self.depth(Parent::Node(id))).max();
+        let deepest = inside
+            .into_iter()
+            .map(|id| self.depth(Parent::Node(id)))
+            .max();
         let levels = deepest.unwrap_or(0) - self.depth(old_parent);
         if self.depth(parent) + levels > MAX_DEPTH {
             return Err(OpError::TooDeep);
@@ -462,10 +467,10 @@ impl Document {
 }
 
 /// Returns the old one.
-fn swap_mode(modes: &mut Modes, collection: CollectionId, new: Option<ModeId>) -> Option<ModeId> {
+fn swap_entry<K: Ord, V>(map: &mut BTreeMap<K, V>, key: K, new: Option<V>) -> Option<V> {
     match new {
-        Some(new) => modes.insert(collection, new),
-        None => modes.remove(&collection),
+        Some(new) => map.insert(key, new),
+        None => map.remove(&key),
     }
 }
 
@@ -478,7 +483,7 @@ impl PageProp {
             Self::Flows(new) => Self::Flows(mem::replace(&mut page.flows, new)),
             Self::Device(new) => Self::Device(mem::replace(&mut page.device, new)),
             Self::Mode(collection, new) => {
-                Self::Mode(collection, swap_mode(&mut page.modes, collection, new))
+                Self::Mode(collection, swap_entry(&mut page.modes, collection, new))
             }
         }
     }
@@ -544,13 +549,7 @@ impl Prop {
             Self::ComponentSet(new) => {
                 Self::ComponentSet(mem::replace(&mut node.component_set, new))
             }
-            Self::Link(kind, new) => {
-                let old = match new {
-                    Some(new) => node.links.insert(kind, new),
-                    None => node.links.remove(&kind),
-                };
-                Self::Link(kind, old)
-            }
+            Self::Link(kind, new) => Self::Link(kind, swap_entry(&mut node.links, kind, new)),
             Self::Value(..) => self,
             Self::Opacity(new) => Self::Opacity(mem::replace(&mut node.opacity, new)),
             Self::Blend(new) => Self::Blend(mem::replace(&mut node.blend, new)),
@@ -558,21 +557,11 @@ impl Prop {
             Self::Visible(new) => Self::Visible(mem::replace(&mut node.visible, new)),
             Self::Locked(new) => Self::Locked(mem::replace(&mut node.locked, new)),
             Self::Binding(target, new) => {
-                let old = match new {
-                    Some(new) => node.bindings.insert(target, new),
-                    None => node.bindings.remove(&target),
-                };
-                Self::Binding(target, old)
+                Self::Binding(target, swap_entry(&mut node.bindings, target, new))
             }
-            Self::Style(kind, new) => {
-                let old = match new {
-                    Some(new) => node.styles.insert(kind, new),
-                    None => node.styles.remove(&kind),
-                };
-                Self::Style(kind, old)
-            }
+            Self::Style(kind, new) => Self::Style(kind, swap_entry(&mut node.styles, kind, new)),
             Self::Mode(collection, new) => {
-                Self::Mode(collection, swap_mode(&mut node.modes, collection, new))
+                Self::Mode(collection, swap_entry(&mut node.modes, collection, new))
             }
         }
     }
@@ -611,7 +600,12 @@ impl Prop {
             | Self::Locked(_)
             | Self::Binding(..)
             | Self::Style(..)
-            | Self::Mode(..) => true,
+            | Self::Mode(..)
+            | Self::Annotations(_)
+            | Self::Notes(_)
+            | Self::Ready(_)
+            | Self::Scroll(_)
+            | Self::WhenScrolled(_) => true,
             Self::Transform(transform) => transform.is_valid(),
             Self::Size(size) => is_length(size.width) && is_length(size.height),
             Self::Fills(fills) => fills.iter().all(Fill::is_valid),
@@ -622,11 +616,6 @@ impl Prop {
             Self::Grid(place) => place.is_none_or(|place| place.is_valid()),
             Self::Limits(limits) => limits.iter().all(|limits| limits.is_valid()),
             Self::Layout(layout) => layout.as_ref().is_none_or(AutoLayout::is_valid),
-            Self::Annotations(_)
-            | Self::Notes(_)
-            | Self::Ready(_)
-            | Self::Scroll(_)
-            | Self::WhenScrolled(_) => true,
             Self::Interactions(list) => list.iter().all(Interaction::is_valid),
             Self::Exports(exports) => exports.iter().all(ExportSetting::is_valid),
             Self::Kind(kind) => kind.is_valid(),
