@@ -238,24 +238,25 @@ impl Stage {
                 Reaction::Open(link) => self.link = Some(link),
             }
         }
-        if let Some(delay) = player.next_delay() {
+        if let Some(delay) = player.next_change() {
             let delay = Duration::from_secs_f64(delay / 1000.0);
             ui.ctx().request_repaint_after(delay);
         }
         let painter = ui.painter().with_clip_rect(area);
         let view = player.view();
         for shown in &view {
-            if shown.dims {
-                painter.rect_filled(area, 0.0, theme.surface_app.gamma_multiply(0.5));
-            }
+            let dark = theme.surface_app.gamma_multiply(0.5 * shown.dim as f32);
+            painter.rect_filled(area, 0.0, dark);
             let at = area.min + vec2(shown.at.x as f32, shown.at.y as f32) * zoom;
             let size = vec2(shown.area.width() as f32, shown.area.height() as f32) * zoom;
             let rect = Rect::from_min_size(at.round_to_pixels(scale), size);
             let Some(texture) = picture(&mut self.pictures, ui.ctx(), shown, zoom * scale) else {
                 continue;
             };
+            // egui multiplies the picture with a color, and white changes nothing.
+            let tint = Color32::WHITE.gamma_multiply(shown.opacity as f32);
             let whole = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
-            painter.image(texture, rect, whole, Color32::WHITE);
+            painter.image(texture, rect, whole, tint);
         }
         let Some(missed) = self.missed.filter(|missed| now - missed < HINT_TIME) else {
             return;

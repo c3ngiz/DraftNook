@@ -4,15 +4,20 @@
 //! out. It knows nothing about windows, so tests can play a prototype, too. It works on a copy
 //! of the document and cannot change the design.
 
+mod transition;
+
 use std::mem;
 use std::sync::Arc;
 
 use draftnook_doc::kurbo::{Point, Rect, Size};
 use draftnook_doc::{
-    Action, Document, Interaction, NodeId, Overlay, OverlayPlace, PageId, Trigger, web_link,
+    Action, Document, Interaction, NodeId, Overlay, OverlayPlace, PageId, Transition,
+    TransitionKind, Trigger, web_link,
 };
 use draftnook_scene::{Scene, SceneItem, build_layers};
 use draftnook_text::Fonts;
+
+use transition::Moving;
 
 pub struct Player {
     document: Document,
@@ -21,6 +26,7 @@ pub struct Player {
     /// `None` makes the stage as large as the screen.
     device: Option<Size>,
     state: State,
+    moving: Option<Moving>,
     /// The layers under the pointer.
     under: Vec<NodeId>,
     /// What ends when the pointer leaves or lets go.
@@ -35,8 +41,8 @@ struct State {
     screen: Sheet,
     /// From back to front.
     overlays: Vec<Opened>,
-    /// The screens before, the last one at the end.
-    history: Vec<Sheet>,
+    /// The screens before, the last one at the end, and how each of them was left.
+    history: Vec<(Sheet, Transition)>,
 }
 
 /// A screen that is being shown.
@@ -57,6 +63,8 @@ struct Opened {
     overlay: Overlay,
     /// Where its top left corner is on the stage.
     at: Point,
+    /// How it appeared.
+    transition: Transition,
 }
 
 /// An action that lasts only as long as the pointer stays, or as the button is down.
@@ -70,13 +78,17 @@ struct Held {
 /// Something to draw on the stage.
 #[derive(Debug, Clone)]
 pub struct Shown {
+    /// The screen or overlay.
+    pub node: NodeId,
     pub scene: Arc<Scene>,
     /// The part of the scene to draw.
     pub area: Rect,
     /// Where the top left corner of that part is on the stage.
     pub at: Point,
-    /// Everything behind it is darker.
-    pub dims: bool,
+    /// Like the next one, from 0 to 1.
+    pub opacity: f64,
+    /// How much darker everything behind it is.
+    pub dim: f64,
 }
 
 /// A shorter movement is still a click, on the stage.
@@ -131,6 +143,7 @@ impl Player {
                 overlays: vec![],
                 history: vec![],
             },
+            moving: None,
             under: vec![],
             held: vec![],
             pressed: None,
@@ -148,11 +161,22 @@ impl Player {
 
     /// From back to front.
     pub fn view(&self) -> Vec<Shown> {
+        let now = self.resting();
+        match &self.moving {
+            Some(moving) => moving.view(&now, self.stage()),
+            None => now,
+        }
+    }
+
+    /// Like `view`, once every transition is over.
+    fn resting(&self) -> Vec<Shown> {
         let shown = |(sheet, at, dims): (&Sheet, Point, bool)| Shown {
+            node: sheet.node,
             scene: Arc::clone(&sheet.scene),
             area: sheet.area,
             at,
-            dims,
+            opacity: 1.0,
+            dim: if dims { 1.0 } else { 0.0 },
         };
         self.sheets().into_iter().map(shown).collect()
     }
@@ -198,6 +222,10 @@ impl Player {
 
     /// Lets time pass, in milliseconds.
     pub fn tick(&mut self, time: f64) -> Reaction {
+        if let Some(moving) = &mut self.moving {
+            moving.clock += time;
+        }
+        self.moving.take_if(|moving| moving.is_over());
         let mut due = vec![];
         let overlays = self.state.overlays.iter_mut().map(|open| &mut open.sheet);
         for sheet in [&mut self.state.screen].into_iter().chain(overlays) {
@@ -228,8 +256,11 @@ impl Player {
         reaction
     }
 
-    /// How long until something happens without an event, in milliseconds.
-    pub fn next_delay(&self) -> Option<f64> {
+    /// How long until something changes without an event, in milliseconds.
+    pub fn next_change(&self) -> Option<f64> {
+        if self.moving.is_some() {
+            return Some(0.0);
+        }
         let mut next: Option<f64> = None;
         for (sheet, ..) in self.sheets() {
             let items = sheet.scene.items.iter();
@@ -291,7 +322,7 @@ impl Player {
             && top.overlay.closes_outside
             && ![from, at].iter().any(|at| top.area().contains(*at))
         {
-            self.state.overlays.pop();
+            self.close_overlay();
             return Reaction::None;
         }
         let mut path = self.path(at);
@@ -306,6 +337,7 @@ impl Player {
             let mut ended = self.held.drain(first..);
             if let Some(held) = ended.next() {
                 self.state = held.before;
+                self.moving = None;
             }
         }
     }
@@ -396,38 +428,66 @@ impl Player {
         let target = action.target().flatten();
         // Links, scrolling and what closes something have no new screen.
         let new = target.and_then(|id| sheet(&self.document, id, self.device, &self.fonts));
+        let transition = action.transition().copied().unwrap_or_default();
         match (action, new) {
-            (Action::Navigate { .. }, Some(new)) => {
-                self.state.overlays.clear();
-                if new.node != self.state.screen.node {
-                    let old = mem::replace(&mut self.state.screen, new);
-                    self.state.history.push(old);
+            (Action::Navigate { .. }, Some(new)) => self.change(transition, false, |state| {
+                state.overlays.clear();
+                if new.node != state.screen.node {
+                    let old = mem::replace(&mut state.screen, new);
+                    state.history.push((old, transition));
                 }
-            }
+            }),
+            (Action::Back, _) if !self.state.overlays.is_empty() => self.close_overlay(),
             (Action::Back, _) => {
-                if self.state.overlays.pop().is_none()
-                    && let Some(last) = self.state.history.pop()
-                {
-                    self.state.screen = Sheet { clock: 0.0, ..last };
+                if let Some((last, transition)) = self.state.history.pop() {
+                    self.change(transition, true, |state| {
+                        state.screen = Sheet { clock: 0.0, ..last };
+                    });
                 }
             }
             (Action::OpenOverlay { overlay, .. }, Some(sheet)) => {
-                let at = place(overlay.place, sheet.area.size(), self.stage(), from);
-                let overlay = *overlay;
-                self.state.overlays.push(Opened { sheet, overlay, at });
+                let opened = Opened {
+                    at: place(overlay.place, sheet.area.size(), self.stage(), from),
+                    sheet,
+                    overlay: *overlay,
+                    transition,
+                };
+                self.change(transition, false, |state| state.overlays.push(opened));
             }
             (Action::SwapOverlay { .. }, Some(sheet)) => {
                 let stage = self.stage();
-                if let Some(top) = self.state.overlays.last_mut() {
-                    // Where the layer was that opened the first one.
-                    let from = Rect::from_points(top.at, top.at);
-                    top.at = place(top.overlay.place, sheet.area.size(), stage, from);
-                    top.sheet = sheet;
-                }
+                self.change(transition, false, |state| {
+                    if let Some(top) = state.overlays.last_mut() {
+                        // Where the layer was that opened the first one.
+                        let from = Rect::from_points(top.at, top.at);
+                        top.at = place(top.overlay.place, sheet.area.size(), stage, from);
+                        top.sheet = sheet;
+                        top.transition = transition;
+                    }
+                });
             }
-            (Action::CloseOverlay, _) => _ = self.state.overlays.pop(),
+            (Action::CloseOverlay, _) => self.close_overlay(),
             _ => {}
         }
+    }
+
+    fn close_overlay(&mut self) {
+        if let Some(top) = self.state.overlays.last() {
+            self.change(top.transition, true, |state| _ = state.overlays.pop());
+        }
+    }
+
+    /// Everything reacts to the new state at once, and only the view needs more time.
+    fn change(&mut self, transition: Transition, backwards: bool, change: impl FnOnce(&mut State)) {
+        let before = self.resting();
+        change(&mut self.state);
+        let is_instant = transition.kind == TransitionKind::Instant || transition.duration <= 0.0;
+        self.moving = (!is_instant).then_some(Moving {
+            transition,
+            before,
+            backwards,
+            clock: 0.0,
+        });
     }
 }
 
@@ -484,7 +544,7 @@ fn sheet(document: &Document, node: NodeId, device: Option<Size>, fonts: &Fonts)
 mod tests {
     use super::*;
     use draftnook_doc::kurbo::Vec2;
-    use draftnook_doc::{Node, Op, PageProp, Parent, Prop, Transition};
+    use draftnook_doc::{Node, Op, PageProp, Parent, Prop};
 
     fn on(trigger: Trigger, action: Action) -> Interaction {
         Interaction {
@@ -579,7 +639,7 @@ mod tests {
         };
         let mut player = open(Overlay::default());
         assert_eq!(player.view()[1].at, Point::new(30.0, 70.0));
-        assert!(player.view()[1].dims && player.hotspots().is_empty());
+        assert!(player.view()[1].dim == 1.0 && player.hotspots().is_empty());
         click(&mut player, (50.0, 100.0));
         assert_eq!(player.view().len(), 2);
         click(&mut player, (5.0, 5.0));
@@ -663,11 +723,11 @@ mod tests {
 
         let mut player = play(&document, page, first);
         player.tick(99.0);
-        assert_eq!(player.next_delay(), Some(1.0));
+        assert_eq!(player.next_change(), Some(1.0));
         assert_eq!(player.screen(), first);
         player.tick(2.0);
         assert_eq!(player.screen(), second);
-        assert_eq!(player.next_delay(), None);
+        assert_eq!(player.next_change(), None);
 
         // Somebody was faster, and is back before the time would be over.
         let mut player = play(&document, page, first);
@@ -677,6 +737,32 @@ mod tests {
         click(&mut player, (20.0, 20.0));
         player.tick(50.0);
         assert_eq!(player.screen(), first);
+    }
+
+    #[test]
+    fn a_click_counts_while_a_screen_still_moves() {
+        let (mut document, page, [first, second, button]) = example();
+        let action = Action::Navigate {
+            target: Some(second),
+            transition: Transition {
+                kind: TransitionKind::Push,
+                easing: draftnook_doc::Easing::Linear,
+                duration: 200.0,
+                ..Transition::default()
+            },
+        };
+        let prop = Prop::Interactions(vec![on(Trigger::Click, action)]);
+        document.apply(Op::Set { node: button, prop }).unwrap();
+        let mut player = play(&document, page, first);
+        click(&mut player, (20.0, 20.0));
+        player.tick(50.0);
+        let places: Vec<_> = player.view().iter().map(|shown| shown.at.x).collect();
+        assert_eq!(places, [-25.0, 75.0]);
+
+        click(&mut player, (20.0, 20.0));
+        assert_eq!(player.screen(), first);
+        player.tick(200.0);
+        assert_eq!((player.view().len(), player.next_change()), (1, None));
     }
 
     #[test]
