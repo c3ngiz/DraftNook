@@ -10,11 +10,11 @@ use std::path::Path;
 
 use draftnook_doc::kurbo::{Affine, BezPath, Rect, Shape, Size, Vec2};
 use draftnook_doc::{
-    Align, AutoLayout, Collection, Color, Component, Direction, Document, Effect, EffectKind, Fill,
-    FillRule, Gap, Gradient, GradientKind, GradientStop, Instance, LineCap, LineJoin, Mode, ModeId,
-    Modes, Node, NodeId, NodeKind, Op, Outline, Paint, Parent, Prop, Property, PropertyKind,
-    PropertyValue, Shadow, Sizing, Stroke, Style, StyleKind, TextContent, TextSizing, Variable,
-    VariableKind, VariableValue, Variant,
+    Align, AutoLayout, Collection, Color, Component, Constraint, Direction, Document, Effect,
+    EffectKind, Fill, FillRule, Gap, Gradient, GradientKind, GradientStop, Instance, LineCap,
+    LineJoin, Mode, ModeId, Modes, Node, NodeId, NodeKind, Op, Outline, Paint, Parent, Prop,
+    Property, PropertyKind, PropertyValue, Shadow, Sizing, Stroke, Style, StyleKind, TextContent,
+    TextSizing, Variable, VariableKind, VariableValue, Variant,
 };
 use draftnook_text::Fonts;
 
@@ -194,6 +194,15 @@ fn rounded(mut node: Node, radius: f64) -> Node {
 fn filled(mut node: Node, color: Color) -> Node {
     node.fills = vec![Fill::solid(color)];
     node
+}
+
+/// Where the layer stays when its frame gets wider.
+fn pinned(node: Node, x: Constraint) -> Node {
+    let constraints = [x, Constraint::Start];
+    Node {
+        constraints,
+        ..node
+    }
 }
 
 fn at(mut node: Node, x: f64, y: f64) -> Node {
@@ -722,12 +731,13 @@ impl Drawing {
             ..self.styled(hero, "Accent")
         };
         let hero = self.add(screen, sized(hero, [Sizing::Fill, Sizing::Fixed]));
-        for (x, y, size) in [(-110.0, -60.0, 320.0), (250.0, 60.0, 190.0)] {
+        for (x, y, size, side) in [
+            (-110.0, -60.0, 320.0, Constraint::Start),
+            (250.0, 60.0, 190.0, Constraint::End),
+        ] {
             let kind = NodeKind::FULL_ELLIPSE;
-            self.add(
-                hero,
-                at(shape("Circle", kind, size, size, clear(0.1)), x, y),
-            );
+            let circle = shape("Circle", kind, size, size, clear(0.1));
+            self.add(hero, pinned(at(circle, x, y), side));
         }
         let mut behind = shape(
             "Second card",
@@ -737,13 +747,17 @@ impl Drawing {
             clear(0.18),
         );
         behind.transform.rotation = 14.0;
-        self.add(hero, at(rounded(behind, 20.0), 84.0, 140.0));
+        let behind = at(rounded(behind, 20.0), 84.0, 140.0);
+        self.add(hero, pinned(behind, Constraint::Center));
 
         let ink = Color::hex(0x15172A);
         let mut card = Node::frame(any(), "Bank card", Rect::new(48.0, 160.0, 328.0, 334.0));
         card.fills = vec![gradient(Color::hex(0x34376A), ink)];
         card.transform.rotation = -8.0;
-        let card = self.add(hero, rounded(self.styled(card, "Card"), 20.0));
+        let card = self.add(
+            hero,
+            pinned(rounded(self.styled(card, "Card"), 20.0), Constraint::Center),
+        );
         let gold = Color::hex(0xF2B457);
         let chip = shape("Chip", NodeKind::Rectangle, 40.0, 30.0, gold);
         self.add(card, at(rounded(chip, 7.0), 24.0, 28.0));
@@ -757,7 +771,8 @@ impl Drawing {
 
         let note = row("Note", 10.0, [10.0, 20.0, 10.0, 10.0]);
         let note = rounded(filled(note, self.colors["surface/card"]), 28.0);
-        let note = self.add(hero, at(self.styled(note, "Card"), 24.0, 364.0));
+        let note = at(self.styled(note, "Card"), 24.0, 364.0);
+        let note = self.add(hero, pinned(note, Constraint::Center));
         self.add(note, self.icon("request"));
         let labels = self.add(note, column("Labels", 2.0, [0.0; 4]));
         self.add(
