@@ -76,6 +76,7 @@ fn setting_row(ui: &mut Ui, theme: &Theme, old: &ExportSetting) -> Option<(Expor
     let formats = [
         (ExportFormat::Png, "PNG"),
         (ExportFormat::Jpg { quality: QUALITY }, "JPG"),
+        (ExportFormat::Svg, "SVG"),
     ];
     let mut format = Some(match old.format {
         ExportFormat::Jpg { .. } => ExportFormat::Jpg { quality: QUALITY },
@@ -131,13 +132,20 @@ fn quality(
 
 /// The name of the file and its size, or why it will fail.
 fn info(ui: &mut Ui, theme: &Theme, preview: &Preview, file: &File) {
-    let pixels = draftnook_export::factor(&preview.layer, file.setting.scale)
-        .and_then(|factor| draftnook_export::pixels(&preview.layer, factor));
-    let (text, color) = match pixels {
-        Ok([width, height]) => (
-            format!("{}\n{width} × {height} pixels", file.name),
-            theme.text_muted,
-        ),
+    let size = |factor: f64| match file.setting.format {
+        // Has no pixels, so it also has no limit.
+        ExportFormat::Svg => {
+            let size = preview.layer.bounds().unwrap_or_default().size() * factor;
+            Ok(format!("{} × {}", size.width.round(), size.height.round()))
+        }
+        _ => {
+            let [width, height] = draftnook_export::pixels(&preview.layer, factor)?;
+            Ok(format!("{width} × {height} pixels"))
+        }
+    };
+    let size = draftnook_export::factor(&preview.layer, file.setting.scale).and_then(size);
+    let (text, color) = match size {
+        Ok(size) => (format!("{}\n{size}", file.name), theme.text_muted),
         Err(error) => (error.to_string(), theme.status_danger),
     };
     ui.label(RichText::new(text).color(color));

@@ -1,9 +1,12 @@
 //! Exports a scene as PNG, JPG, SVG, PDF or code.
 
+mod drawing;
 mod names;
 mod picture;
+mod svg;
 mod thumbnail;
 
+use std::collections::BTreeSet;
 use std::fmt;
 
 use draftnook_doc::{ExportFormat, ExportScale, ExportSetting};
@@ -11,6 +14,7 @@ use draftnook_scene::Scene;
 
 pub use names::FileNames;
 pub use picture::{jpg, picture, pixels, png};
+pub use svg::svg;
 pub use thumbnail::thumbnail;
 
 /// The largest width and height in pixels. More would take several GB of memory, and many
@@ -42,13 +46,24 @@ impl fmt::Display for ExportError {
 
 impl std::error::Error for ExportError {}
 
+/// A finished file.
+#[derive(Debug)]
+pub struct Exported {
+    pub bytes: Vec<u8>,
+    /// What looks different in this format, because it does not know it.
+    pub notes: BTreeSet<&'static str>,
+}
+
 /// The file for one setting of a layer. The scene comes from `draftnook_scene::build_layers`.
-pub fn file(scene: &Scene, setting: &ExportSetting) -> Result<Vec<u8>, ExportError> {
+pub fn file(scene: &Scene, setting: &ExportSetting) -> Result<Exported, ExportError> {
     let scale = factor(scene, setting.scale)?;
-    match setting.format {
-        ExportFormat::Png => png(scene, scale),
-        ExportFormat::Jpg { quality } => jpg(scene, scale, quality),
-    }
+    let bytes = match setting.format {
+        ExportFormat::Png => png(scene, scale)?,
+        ExportFormat::Jpg { quality } => jpg(scene, scale, quality)?,
+        ExportFormat::Svg => return svg(scene, scale),
+    };
+    let notes = BTreeSet::new();
+    Ok(Exported { bytes, notes })
 }
 
 /// Pixels for each unit of the page.
