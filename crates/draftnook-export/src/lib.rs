@@ -2,6 +2,7 @@
 
 mod names;
 mod picture;
+mod thumbnail;
 
 use std::fmt;
 
@@ -10,6 +11,7 @@ use draftnook_scene::Scene;
 
 pub use names::FileNames;
 pub use picture::{jpg, picture, pixels, png};
+pub use thumbnail::thumbnail;
 
 /// The largest width and height in pixels. More would take several GB of memory, and many
 /// programs could not open the file.

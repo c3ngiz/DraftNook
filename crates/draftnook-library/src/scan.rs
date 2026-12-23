@@ -1,5 +1,6 @@
-use std::fs::{self, DirEntry};
+use std::fs::{self, DirEntry, Metadata};
 use std::io;
+use std::os::windows::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
@@ -18,6 +19,8 @@ pub struct Entry {
     pub modified: SystemTime,
     /// In bytes.
     pub size: u64,
+    /// False while the content is only in the cloud.
+    pub is_local: bool,
 }
 
 impl Entry {
@@ -58,6 +61,12 @@ pub fn scan(root: &Path) -> io::Result<Listing> {
     Ok(listing)
 }
 
+/// OneDrive marks files that it would download when a program reads them.
+fn is_local(metadata: &Metadata) -> bool {
+    // FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS
+    metadata.file_attributes() & 0x0040_0000 == 0
+}
+
 impl Listing {
     fn problem(&mut self, path: &Path, error: &io::Error) {
         self.problems.push(format!("{}: {error}", path.display()));
@@ -83,6 +92,7 @@ impl Listing {
                 path,
                 modified: metadata.modified()?,
                 size: metadata.len(),
+                is_local: is_local(&metadata),
             });
         }
         Ok(None)

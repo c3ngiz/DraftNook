@@ -15,7 +15,7 @@ use crate::shortcuts;
 
 impl EditorApp {
     /// Shows the library first, until a file is opened.
-    pub fn start_library(&mut self, settings_path: PathBuf) {
+    pub fn start_library(&mut self, ctx: &Context, settings_path: PathBuf) {
         match Settings::load(&settings_path) {
             Ok(settings) => {
                 self.settings = settings;
@@ -29,7 +29,7 @@ impl EditorApp {
                 self.message = Some(Message::new(text));
             }
         }
-        self.library = Some(LibraryScreen::new(self.settings.library.clone()));
+        self.library = Some(LibraryScreen::new(ctx, self.settings.library.clone()));
         self.in_library = true;
     }
 
@@ -59,23 +59,23 @@ impl EditorApp {
             Some(Request::Open(path)) => self.open(path),
             Some(Request::New) => self.go_on(Next::New, ctx, frame),
             Some(Request::OpenOther) => self.go_on(Next::Open, ctx, frame),
-            Some(Request::UseFolder(folder)) => self.use_library(folder),
+            Some(Request::UseFolder(folder)) => self.use_library(ctx, folder),
             Some(Request::ChooseFolder) => {
                 if let Some(folder) = FileDialog::new().set_parent(frame).pick_folder() {
-                    self.use_library(folder);
+                    self.use_library(ctx, folder);
                 }
             }
             None => {}
         }
     }
 
-    fn use_library(&mut self, folder: PathBuf) {
+    fn use_library(&mut self, ctx: &Context, folder: PathBuf) {
         if let Err(error) = std::fs::create_dir_all(&folder) {
             let text = format!("{} cannot be used. {error}", folder.display());
             self.message = Some(Message::new(text));
             return;
         }
-        self.library = Some(LibraryScreen::new(Some(folder.clone())));
+        self.library = Some(LibraryScreen::new(ctx, Some(folder.clone())));
         self.settings.library = Some(folder);
         self.save_settings();
     }
@@ -100,7 +100,7 @@ impl EditorApp {
         let path = draftnook_library::free_path(folder, "Untitled.dnk");
         let mut document = Document::new();
         document.add_page("Page 1");
-        match draftnook_file::save(&document, &path) {
+        match draftnook_file::save(&document, None, &path) {
             Ok(()) => self.open(path),
             Err(error) => {
                 let text = format!("{} could not be created. {error}", path.display());

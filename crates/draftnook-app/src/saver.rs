@@ -1,11 +1,13 @@
 //! Saves on a separate thread, so a slow disk never stops the window.
 
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread;
 
 use draftnook_doc::Document;
 use draftnook_file::{FileError, Stamp, stamp};
+use draftnook_text::Fonts;
 use eframe::egui::Context;
 
 /// Unsaved changes wait this long, in seconds, so many quick changes lead to one save.
@@ -43,7 +45,7 @@ pub struct Saver {
 }
 
 impl Saver {
-    pub fn new(ctx: &Context) -> Self {
+    pub fn new(ctx: &Context, fonts: Arc<Fonts>) -> Self {
         let (jobs, next_job) = channel::<Job>();
         let (send_result, results) = channel();
         let ctx = ctx.clone();
@@ -57,7 +59,9 @@ impl Saver {
             {
                 let result = match &target {
                     Target::File(path) => {
-                        draftnook_file::save(&document, path).map(|()| stamp(path))
+                        let picture = draftnook_export::thumbnail(&document, &fonts);
+                        draftnook_file::save(&document, picture.as_deref(), path)
+                            .map(|()| stamp(path))
                     }
                     Target::Recovery { path, original } => {
                         draftnook_file::save_copy(&document, original.as_deref(), path)
@@ -176,7 +180,7 @@ mod tests {
     #[test]
     fn the_newest_state_stays() {
         let path = std::env::temp_dir().join(format!("draftnook-{}.dnk", std::process::id()));
-        let mut saver = Saver::new(&Context::default());
+        let mut saver = Saver::new(&Context::default(), Arc::new(Fonts::new()));
         for cards in [5, 10, 15] {
             let target = Target::File(path.clone());
             saver.save(sample::cards(cards), target, cards as u64);
