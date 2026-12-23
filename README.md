@@ -2,7 +2,7 @@
 
 A local, open-source interface design tool for Windows, written in Rust. It is a personal project for designing app and web screens, and for learning Rust and design systems along the way.
 
-**Status:** early development, not usable yet. You can draw frames and shapes, arrange them in layers and pages, and save them. Colors and sizes cannot be edited by number yet. `cargo run -- --gallery` shows all widgets.
+**Status:** early development, not usable yet. You can draw frames and shapes, arrange them in layers and pages, and save them. The panel on the right edits their position, size, colors and strokes. There is no text yet. `cargo run -- --gallery` shows all widgets.
 
 ## Run it
 
