@@ -9,8 +9,8 @@ use draftnook_doc::kurbo::{
     Size, Vec2,
 };
 use draftnook_doc::{
-    Asset, AssetId, BooleanOperation, Document, Effect, EffectKind, Fill, FillRule, LineEnd,
-    MAX_LENGTH, MaskMode, Node, NodeId, NodeKind, PageId, Stroke, kurbo,
+    Asset, AssetId, BlendMode, BooleanOperation, Color, Document, Effect, EffectKind, Fill,
+    FillRule, LineEnd, MAX_LENGTH, MaskMode, Node, NodeId, NodeKind, PageId, Stroke, kurbo,
 };
 use draftnook_text::{Fonts, TextLayout};
 use draftnook_vector::{closed, combine};
@@ -37,6 +37,8 @@ const MAX_PATTERN_DEPTH: usize = 4;
 /// they cannot disagree.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Scene {
+    /// The color of the page. Only `render_page` draws it.
+    pub background: Option<Color>,
     pub items: Vec<SceneItem>,
     /// The images that the items use.
     pub assets: BTreeMap<AssetId, Asset>,
@@ -63,6 +65,8 @@ pub struct SceneItem {
     pub effects: Vec<Effect>,
     /// Belongs to the layer together with everything inside it.
     pub opacity: f64,
+    /// `None` draws everything inside directly on what is behind it.
+    pub blend: Option<BlendMode>,
     /// The layer is not drawn, but hides parts of the items after it in the same parent.
     pub mask: Option<MaskMode>,
     /// Hides everything inside this layer that is outside of its path.
@@ -289,8 +293,11 @@ pub fn build(document: &Document, page: PageId, fonts: &Fonts) -> Scene {
         cut: &[],
         shows_hidden: false,
     };
-    let page = (Affine::IDENTITY, nodes.unwrap_or_default());
-    builder.scene(&[page], &mut vec![])
+    let place = (Affine::IDENTITY, nodes.unwrap_or_default());
+    Scene {
+        background: document.page(page).map(|page| page.background),
+        ..builder.scene(&[place], &mut vec![])
+    }
 }
 
 /// The shapes of all layers, even of hidden ones, as lines on nothing.
@@ -319,6 +326,7 @@ pub fn outlines(document: &Document, page: PageId, fonts: &Fonts, line: &Stroke)
         item.opacity = 1.0;
         item.clip = false;
         item.mask = None;
+        item.blend = None;
         // What was cut off can lie anywhere.
         item.extent = Rect::new(-MAX_LENGTH, -MAX_LENGTH, MAX_LENGTH, MAX_LENGTH);
     }
@@ -444,6 +452,7 @@ impl Builder<'_> {
                 strokes: node.strokes.clone(),
                 effects,
                 opacity: node.opacity,
+                blend: node.blend,
                 // Without anything after it, a mask is a normal layer. Otherwise it could not
                 // be seen or exported alone.
                 mask: node.mask.filter(|_| {
@@ -802,7 +811,7 @@ mod tests {
         let locked = set(Prop::Locked(true));
         assert_eq!(locked.items.len(), 2);
         assert_eq!(locked.hit_test((10.0, 10.0).into()), None);
-        assert_eq!(set(Prop::Visible(false)), Scene::default());
+        assert_eq!(set(Prop::Visible(false)).items, []);
     }
 
     #[test]
@@ -848,7 +857,7 @@ mod tests {
         let second = document.add_page("Page 2");
         let node = rectangle(Parent::Page(second), (0.0, 0.0, 10.0, 10.0));
         document.add_node(node).unwrap();
-        assert_eq!(build(&document, first, &Fonts::new()), Scene::default());
+        assert_eq!(build(&document, first, &Fonts::new()).items, []);
     }
 }
 

@@ -6,9 +6,10 @@ use kurbo::{Affine, Point, Rect, Size, Vec2};
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    AssetId, AutoLayout, BindTarget, Color, Component, Constraint, Effect, ExportSetting, Gradient,
-    GridPlacement, ImageMode, Instance, LayoutGuide, Limits, Modes, NodeId, Outline, PageId, Prop,
-    PropertyId, PropertyKind, RulerLines, Sizing, StyleId, StyleKind, TextContent, VariableId,
+    AssetId, AutoLayout, BindTarget, BlendMode, Color, Component, Constraint, Effect,
+    ExportSetting, Gradient, GridPlacement, ImageMode, Instance, LayoutGuide, Limits, Modes,
+    NodeId, Outline, PageId, Prop, PropertyId, PropertyKind, RulerLines, Sizing, StyleId,
+    StyleKind, TextContent, VariableId,
 };
 
 /// One layer. Its ID is not stored here, because the document already files it there.
@@ -82,6 +83,10 @@ pub struct Node {
     /// From 0 to 1. The layer and everything inside it become transparent together.
     #[serde(default = "opaque")]
     pub opacity: f64,
+    /// How the layer and everything inside it look together with what is behind them. `None`
+    /// leaves that to each layer inside, so they can still see the colors behind this one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub blend: Option<BlendMode>,
     /// Makes the layer a mask: it is not drawn itself, but decides what is visible of the
     /// following layers in the same parent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -189,6 +194,7 @@ impl Node {
             styles: BTreeMap::new(),
             modes: Modes::new(),
             opacity: 1.0,
+            blend: None,
             mask: None,
             visible: true,
             locked: false,
@@ -379,6 +385,8 @@ pub struct Fill {
     /// From 0 to 1, in addition to the transparency of the paint itself.
     pub opacity: f64,
     pub visible: bool,
+    #[serde(default, skip_serializing_if = "BlendMode::is_normal")]
+    pub blend: BlendMode,
 }
 
 /// What of a mask decides how visible the layers after it are.
@@ -428,6 +436,7 @@ impl Fill {
             paint: Paint::Solid(color),
             opacity: 1.0,
             visible: true,
+            blend: BlendMode::Normal,
         }
     }
 

@@ -4,6 +4,7 @@ mod blur;
 mod cache;
 mod gradient;
 mod image;
+mod merge;
 mod pattern;
 mod shadow;
 
@@ -12,9 +13,9 @@ use draftnook_doc::{
     Color, EffectKind, Fill, GradientKind, ImageMode, LineCap, LineJoin, MaskMode, Paint, Stroke,
 };
 use draftnook_scene::{Scene, SceneItem, Siblings, StrokePart, StrokeShape};
+use merge::{Merge, draw_apart, draw_cut};
 use tiny_skia::{
-    FillRule, FilterQuality, Mask, MaskType, Path, PathBuilder, Pattern, PixmapPaint, SpreadMode,
-    Transform,
+    FillRule, FilterQuality, Mask, MaskType, Path, PathBuilder, Pattern, SpreadMode, Transform,
 };
 
 /// The picture type. Its colors are already multiplied by their alpha.
@@ -37,6 +38,16 @@ const MIN_DASHES: f64 = 0.5;
 /// Larger strokes would take seconds, and this already covers every picture.
 const MAX_STROKE: f64 = 1e5;
 
+/// Like `render`, but in front of the color of the page. Blend modes need it.
+pub fn render_page(scene: &Scene, view: Affine, width: u32, height: u32) -> Option<Pixmap> {
+    let mut pixmap = Pixmap::new(width, height)?;
+    if let Some(background) = scene.background {
+        pixmap.fill(color(background, 1.0)?);
+    }
+    draw(&mut pixmap, scene, scene.top_items(), view);
+    Some(pixmap)
+}
+
 /// Draws the part of the page that `view` moves into a picture of this size, on a
 /// transparent background. Returns `None` if the picture would have no pixels or is too
 /// large for the memory.
@@ -56,11 +67,9 @@ fn draw(pixmap: &mut Pixmap, scene: &Scene, mut items: Siblings, view: Affine) {
         // All others are drawn into a picture of their own. If there is another mask among
         // them, they are cut by both.
         let extent = view.transform_rect_bbox(item.extent);
-        draw_apart(pixmap, extent, 1.0, view, |layer, view| {
+        draw_cut(pixmap, extent, view, |layer, view| {
             draw(layer, scene, items, view);
-            if let Some(mask) = mask(layer, scene, index, item, mode, view) {
-                layer.apply_mask(&mask);
-            }
+            mask(layer, scene, index, item, mode, view)
         });
         return;
     }
@@ -106,12 +115,16 @@ fn draw_layer(pixmap: &mut Pixmap, scene: &Scene, index: usize, item: &SceneItem
     if !extent.overlaps(visible(pixmap)) || item.opacity <= 0.0 {
         return;
     }
-    if item.opacity >= 1.0 {
+    if item.opacity >= 1.0 && item.blend.is_none() {
         return draw_item(pixmap, scene, index, item, view);
     }
     // Everything becomes transparent together. Otherwise, the back of the layer would
     // shine through its front.
-    draw_apart(pixmap, extent, item.opacity, view, |layer, view| {
+    let merge = Merge {
+        opacity: item.opacity,
+        blend: item.blend.unwrap_or_default(),
+    };
+    draw_apart(pixmap, extent, merge, view, |layer, view| {
         draw_item(layer, scene, index, item, view);
     });
 }
@@ -151,15 +164,14 @@ fn draw_content(pixmap: &mut Pixmap, scene: &Scene, index: usize, item: &SceneIt
         draw(pixmap, scene, children, view);
     } else if let Some(path) = path {
         let extent = view.transform_rect_bbox(item.extent);
-        draw_apart(pixmap, extent, 1.0, view, |layer, layer_view| {
+        draw_cut(pixmap, extent, view, |layer, layer_view| {
             draw(layer, scene, children, layer_view);
             // Cuts away what is outside of the frame.
             let to_layer = (layer_view * view.inverse()).translation();
             let to_layer = Transform::from_translate(to_layer.x as f32, to_layer.y as f32);
-            if let Some(mut mask) = Mask::new(layer.width(), layer.height()) {
-                mask.fill_path(&path, FillRule::Winding, true, to_layer);
-                layer.apply_mask(&mask);
-            }
+            let mut mask = Mask::new(layer.width(), layer.height())?;
+            mask.fill_path(&path, FillRule::Winding, true, to_layer);
+            Some(mask)
         });
     }
 }
@@ -168,20 +180,19 @@ fn draw_paint(pixmap: &mut Pixmap, scene: &Scene, item: &SceneItem, path: &Path,
     // The points are already in pixels, so nothing is left to transform.
     let transform = Transform::identity();
     let extent = view.transform_rect_bbox(item.extent);
-    let place = Place::new(pixmap, item, view);
     let rule = fill_rule(item);
+    let merge = |fill: &Fill| Merge {
+        blend: fill.blend,
+        ..Merge::ON_TOP
+    };
     for fill in item.fills.iter().filter(|fill| fill.visible) {
-        with_paint(scene, item, fill, &place, |paint, area| {
-            let Some(area) = area.filter(|area| !covers(*area, item)) else {
-                pixmap.fill_path(path, paint, rule, transform, None);
-                return;
-            };
-            // The picture is smaller than the layer. Only where both are is something drawn.
-            let area = outline(&area.to_path(0.1), view * item.transform);
-            let mask = Mask::new(pixmap.width(), pixmap.height());
-            if let (Some(area), Some(mut mask)) = (area, mask) {
-                mask.fill_path(path, rule, true, transform);
-                pixmap.fill_path(&area, paint, FillRule::Winding, transform, Some(&mask));
+        if fill.blend.is_normal() {
+            draw_fill(pixmap, scene, item, fill, path, view);
+            continue;
+        }
+        draw_apart(pixmap, extent, merge(fill), view, |layer, view| {
+            if let Some(path) = outline(item.painted(), view * item.transform) {
+                draw_fill(layer, scene, item, fill, &path, view);
             }
         });
     }
@@ -192,12 +203,16 @@ fn draw_paint(pixmap: &mut Pixmap, scene: &Scene, item: &SceneItem, path: &Path,
     }
     for stroke in item.strokes.iter().filter(|stroke| stroke.fill.visible) {
         let shape = item.stroke_shape(stroke);
-        if matches!(shape.part, StrokePart::All | StrokePart::Area) {
+        let is_whole = matches!(shape.part, StrokePart::All | StrokePart::Area);
+        if is_whole && stroke.fill.blend.is_normal() {
             draw_stroke(pixmap, scene, item, stroke, &shape, view);
             continue;
         }
-        draw_apart(pixmap, extent, 1.0, view, |layer, view| {
+        draw_apart(pixmap, extent, merge(&stroke.fill), view, |layer, view| {
             draw_stroke(layer, scene, item, stroke, &shape, view);
+            if is_whole {
+                return;
+            }
             let path = outline(item.painted(), view * item.transform);
             let mask = Mask::new(layer.width(), layer.height());
             if let (Some(path), Some(mut mask)) = (path, mask) {
@@ -209,6 +224,33 @@ fn draw_paint(pixmap: &mut Pixmap, scene: &Scene, item: &SceneItem, path: &Path,
             }
         });
     }
+}
+
+/// `path` is the outline of the layer in pixels.
+fn draw_fill(
+    pixmap: &mut Pixmap,
+    scene: &Scene,
+    item: &SceneItem,
+    fill: &Fill,
+    path: &Path,
+    view: Affine,
+) {
+    let transform = Transform::identity();
+    let rule = fill_rule(item);
+    let place = Place::new(pixmap, item, view);
+    with_paint(scene, item, fill, &place, |paint, area| {
+        let Some(area) = area.filter(|area| !covers(*area, item)) else {
+            pixmap.fill_path(path, paint, rule, transform, None);
+            return;
+        };
+        // The picture is smaller than the layer. Only where both are is something drawn.
+        let area = outline(&area.to_path(0.1), view * item.transform);
+        let mask = Mask::new(pixmap.width(), pixmap.height());
+        if let (Some(area), Some(mut mask)) = (area, mask) {
+            mask.fill_path(path, rule, true, transform);
+            pixmap.fill_path(&area, paint, FillRule::Winding, transform, Some(&mask));
+        }
+    });
 }
 
 fn draw_stroke(
@@ -284,30 +326,6 @@ fn needs_clip(item: &SceneItem, children: Siblings, view: Affine, visible: Rect)
     };
     let on_page = view.inverse().transform_rect_bbox(visible);
     !item.surrounds(content.intersect(on_page))
-}
-
-/// Draws into a new picture that covers `area`, as far as it is visible, and puts the
-/// result on top of `pixmap`. The new picture has its own view.
-fn draw_apart(
-    pixmap: &mut Pixmap,
-    area: Rect,
-    opacity: f64,
-    view: Affine,
-    draw: impl FnOnce(&mut Pixmap, Affine),
-) {
-    let area = area.intersect(visible(pixmap)).expand();
-    let offset = area.origin().to_vec2();
-    let Some(mut layer) = Pixmap::new(area.width() as u32, area.height() as u32) else {
-        return;
-    };
-    draw(&mut layer, Affine::translate(-offset) * view);
-    let paint = PixmapPaint {
-        opacity: opacity as f32,
-        ..Default::default()
-    };
-    let transform = Transform::identity();
-    let (x, y) = (offset.x as i32, offset.y as i32);
-    pixmap.draw_pixmap(x, y, layer.as_ref(), &paint, transform, None);
 }
 
 /// kurbo calculates with f64 and tiny-skia with f32. Transforming first keeps layers

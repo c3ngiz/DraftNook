@@ -8,10 +8,11 @@ use serde::{Deserialize, Serialize};
 use crate::node::is_length;
 use crate::validate::{MAX_DEPTH, check_tree};
 use crate::{
-    AssetId, AutoLayout, BindTarget, Collection, CollectionId, Color, Component, Constraint,
-    Document, Effect, ExportSetting, Fill, GridPlacement, LayoutGuide, Limits, MaskMode, ModeId,
-    Modes, Node, NodeId, NodeKind, Page, PageId, Parent, PropertyId, PropertyKind, PropertyValue,
-    RulerLines, Sizing, Stroke, Style, StyleId, StyleKind, Transform, VariableId,
+    AssetId, AutoLayout, BindTarget, BlendMode, Collection, CollectionId, Color, Component,
+    Constraint, Document, Effect, ExportSetting, Fill, GridPlacement, LayoutGuide, Limits,
+    MaskMode, ModeId, Modes, Node, NodeId, NodeKind, Page, PageId, Parent, PropertyId,
+    PropertyKind, PropertyValue, RulerLines, Sizing, Stroke, Style, StyleId, StyleKind, Transform,
+    VariableId,
 };
 
 /// A change of the document. There is no other way to change one, so undo, saving and
@@ -101,6 +102,7 @@ pub enum Prop {
     /// The value of a property in an instance. Only an override can contain it.
     Value(PropertyId, PropertyValue),
     Opacity(f64),
+    Blend(Option<BlendMode>),
     Mask(Option<MaskMode>),
     Visible(bool),
     Locked(bool),
@@ -509,6 +511,7 @@ impl Prop {
             }
             Self::Value(..) => self,
             Self::Opacity(new) => Self::Opacity(mem::replace(&mut node.opacity, new)),
+            Self::Blend(new) => Self::Blend(mem::replace(&mut node.blend, new)),
             Self::Mask(new) => Self::Mask(mem::replace(&mut node.mask, new)),
             Self::Visible(new) => Self::Visible(mem::replace(&mut node.visible, new)),
             Self::Locked(new) => Self::Locked(mem::replace(&mut node.locked, new)),
@@ -559,6 +562,7 @@ impl Prop {
             | Self::Value(..)
             | Self::Sizing(_)
             | Self::Name(_)
+            | Self::Blend(_)
             | Self::Mask(_)
             | Self::Visible(_)
             | Self::Locked(_)
@@ -699,6 +703,7 @@ mod tests {
             set(Prop::CornerRadii([1.0, 2.0, 3.0, 4.0])),
             set(Prop::Kind(NodeKind::FULL_ELLIPSE)),
             set(Prop::Opacity(0.5)),
+            set(Prop::Blend(Some(BlendMode::Multiply))),
             set(Prop::Mask(Some(MaskMode::Outline))),
             set(Prop::Exports(vec![ExportSetting::new(2.0)])),
             set(Prop::Layout(Some(AutoLayout::new(Direction::Row)))),

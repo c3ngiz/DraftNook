@@ -4,8 +4,8 @@ use std::cell::RefCell;
 
 use draftnook_doc::kurbo::Size;
 use draftnook_doc::{
-    Color, Document, Fill, Gradient, GradientKind, GradientStop, ImageMode, MAX_LENGTH, Node, Op,
-    Page, PageProp, Paint, Prop, Stroke, StyleKind, VariableId, VariableKind,
+    BlendMode, Color, Document, Fill, Gradient, GradientKind, GradientStop, ImageMode, MAX_LENGTH,
+    Node, Op, Page, PageProp, Paint, Prop, Stroke, StyleKind, VariableId, VariableKind,
 };
 use draftnook_editor::{Edit, Editor, Layers, NEW_FILL, NEW_STROKE, StopPlace};
 use draftnook_ui::tokens::{height, space};
@@ -558,7 +558,20 @@ fn paint_choice(
     };
     let edit = color_or_variable(ui, look, button, color);
     let edit = edit.map(|(color, done)| (with_stop_color(fill, *selected, color), done));
-    result.or(edit)
+    let blend = blend_choice(ui, theme, fill.blend).map(|blend| {
+        let fill = Fill {
+            blend,
+            ..fill.clone()
+        };
+        (fill, true)
+    });
+    result.or(edit).or(blend)
+}
+
+fn blend_choice(ui: &mut Ui, theme: &Theme, old: BlendMode) -> Option<BlendMode> {
+    let mut blend = Some(old);
+    let changed = dropdown(ui, theme, "Blend mode", &mut blend, &BlendMode::ALL);
+    blend.filter(|_| changed)
 }
 
 const PAINT_KINDS: &[(Option<GradientKind>, Icon, &str)] = &[
@@ -653,7 +666,7 @@ fn with_kind(fill: &Fill, kind: Option<GradientKind>) -> Fill {
     let fill = Fill {
         paint: Paint::Gradient(Gradient::new(kind, vec![])),
         opacity,
-        visible: fill.visible,
+        ..fill.clone()
     };
     with_stops(&fill, &stops)
 }
@@ -694,6 +707,7 @@ fn image(
     let mut mode = mode;
     let mut done = true;
     let mut is_changed = false;
+    let mut blend = None;
     ui.vertical(|ui| {
         if dropdown(ui, theme, "Image", &mut chosen, &options)
             && let Some((new, _)) = modes.iter().find(|(_, name)| Some(*name) == chosen)
@@ -714,17 +728,15 @@ fn image(
             *scale = edit.change.apply(*scale * 100.0, &(1.0..=10_000.0)) / 100.0;
             (is_changed, done) = (true, edit.done);
         }
+        blend = blend_choice(ui, theme, fill.blend);
     });
     let paint = Paint::Image { asset, mode };
-    let (opacity, visible) = (fill.opacity, fill.visible);
-    is_changed.then_some((
-        Fill {
-            paint,
-            opacity,
-            visible,
-        },
-        done,
-    ))
+    let fill = Fill {
+        paint,
+        blend: blend.unwrap_or(fill.blend),
+        ..fill.clone()
+    };
+    (is_changed || blend.is_some()).then_some((fill, done))
 }
 
 /// Text that is level with the buttons beside it.
@@ -751,7 +763,12 @@ fn pattern(
     else {
         return None;
     };
-    let Paint::Pattern { spacing, scale, .. } = &mut fill.paint else {
+    let Paint::Pattern {
+        mut spacing,
+        mut scale,
+        ..
+    } = fill.paint
+    else {
         return None;
     };
     let name = document.node(source).map(|node| node.name.as_str());
@@ -760,15 +777,22 @@ fn pattern(
         line(ui, &text);
         let gap = number_field(ui, theme, "Spacing", Some(shown_spacing), "");
         if let Some(edit) = &gap {
-            *spacing = edit.change.apply(*spacing, &(0.0..=MAX_LENGTH));
+            spacing = edit.change.apply(spacing, &(0.0..=MAX_LENGTH));
         }
         let size = number_field(ui, theme, "Scale", Some(shown_scale * 100.0), "%");
         if let Some(edit) = &size {
             let range = Fill::PATTERN_SCALE;
             let percent = range.start() * 100.0..=range.end() * 100.0;
-            *scale = edit.change.apply(*scale * 100.0, &percent) / 100.0;
+            scale = edit.change.apply(scale * 100.0, &percent) / 100.0;
         }
-        gap.or(size).map(|edit| edit.done)
+        let blend = blend_choice(ui, theme, shown.blend);
+        fill.blend = blend.unwrap_or(fill.blend);
+        fill.paint = Paint::Pattern {
+            source,
+            spacing,
+            scale,
+        };
+        gap.or(size).map(|edit| edit.done).or(blend.map(|_| true))
     })
     .inner
     .map(|done| (fill, done))
@@ -789,7 +813,7 @@ fn with_color(fill: &Fill, color: Color) -> Fill {
     Fill {
         paint: Paint::Solid(color),
         opacity,
-        visible: fill.visible,
+        ..fill.clone()
     }
 }
 

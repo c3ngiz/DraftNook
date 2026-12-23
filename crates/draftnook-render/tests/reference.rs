@@ -10,10 +10,11 @@ use std::path::Path;
 
 use draftnook_doc::kurbo::{Affine, BezPath, Point, Rect, Size};
 use draftnook_doc::{
-    Asset, AssetId, BooleanOperation, Color, Dashes, Document, Effect, EffectKind, Fill, FillRule,
-    Gradient, GradientKind, GradientStop, ImageFormat, ImageMode, LineCap, LineEnd, LineJoin,
-    MaskMode, Node, NodeKind, Op, Outline, Paint, Parent, Prop, Shadow, Stroke, StrokePosition,
-    TextAlign, TextCase, TextContent, TextList, TextSizing, VerticalAlign, home_screens,
+    Asset, AssetId, BlendMode, BooleanOperation, Color, Dashes, Document, Effect, EffectKind, Fill,
+    FillRule, Gradient, GradientKind, GradientStop, ImageFormat, ImageMode, LineCap, LineEnd,
+    LineJoin, MaskMode, Node, NodeKind, Op, Outline, Paint, Parent, Prop, Shadow, Stroke,
+    StrokePosition, TextAlign, TextCase, TextContent, TextList, TextSizing, VerticalAlign,
+    home_screens,
 };
 use draftnook_render::{Pixmap, render};
 use draftnook_text::Fonts;
@@ -73,6 +74,72 @@ fn boolean_groups() {
         }
     }
     compare("boolean_groups", &document, Affine::IDENTITY);
+}
+
+#[test]
+fn blend_modes() {
+    let mut document = Document::new();
+    let page = Parent::Page(document.add_page("Page 1"));
+    let colors = [0x7C3AED, 0xF2A33A, 0xFFFFFF].map(Color::hex);
+    let mut back = Node::rectangle(page, "Back", Rect::new(0.0, 0.0, 120.0, 90.0), colors[0]);
+    let down = Affine::rotate(std::f64::consts::FRAC_PI_2);
+    back.fills = vec![gradient(GradientKind::Linear, &colors, down)];
+    document.add_node(back).unwrap();
+    // The upper half of each square belongs to the layer, and the lower half to its fill.
+    for (index, (mode, name)) in BlendMode::ALL.into_iter().enumerate() {
+        let (column, row) = ((index % 6) as f64, (index / 6) as f64);
+        let at = Point::new(4.0 + column * 19.0, 4.0 + row * 28.0);
+        let rect = Rect::from_origin_size(at, (16.0, 12.0));
+        let colors = [0xCC4010, 0x20A0C0].map(|color| Color::hex(color).with_alpha(0.9));
+        let fill = gradient(GradientKind::Linear, &colors, Affine::IDENTITY);
+        let mut layer = Node::rectangle(page, name, rect, colors[0]);
+        layer.fills = vec![fill.clone()];
+        layer.blend = Some(mode);
+        document.add_node(layer).unwrap();
+        let below = rect + draftnook_doc::kurbo::Vec2::new(0.0, 12.0);
+        let mut layer = Node::rectangle(page, name, below, colors[0]);
+        layer.fills = vec![Fill {
+            blend: mode,
+            ..fill
+        }];
+        document.add_node(layer).unwrap();
+    }
+    compare("blend_modes", &document, Affine::IDENTITY);
+}
+
+/// Multiplying reaches through a frame with round corners that cuts its content, but not out
+/// of one that is transparent or has a mode of its own.
+#[test]
+fn layers_see_the_colors_behind_their_frame() {
+    let color = |opacity, blend, clip| {
+        let mut document = Document::new();
+        let page = Parent::Page(document.add_page("Page 1"));
+        let rect = Rect::new(0.0, 0.0, 60.0, 60.0);
+        let back = Node::rectangle(page, "Back", rect, Color::hex(0xFF0000));
+        document.add_node(back).unwrap();
+        let mut frame = Node::frame(page, "Frame", rect);
+        frame.fills.clear();
+        frame.kind = NodeKind::Frame { clip };
+        frame.corner_radii = [20.0; 4];
+        (frame.opacity, frame.blend) = (opacity, blend);
+        let frame = Parent::Node(document.add_node(frame).unwrap());
+        let mut layer = Node::rectangle(frame, "Layer", rect, Color::hex(0x00FF00));
+        layer.blend = Some(BlendMode::Multiply);
+        document.add_node(layer).unwrap();
+        let id = document.pages()[0].id;
+        let scene = draftnook_scene::build(&document, id, &Fonts::new());
+        let picture = render(&scene, Affine::IDENTITY, 60, 60).unwrap();
+        let [corner, center] = [(1, 1), (30, 30)].map(|(x, y)| {
+            let pixel = picture.pixel(x, y).unwrap();
+            [pixel.red(), pixel.green(), pixel.blue()]
+        });
+        assert_eq!(corner, if clip { [255, 0, 0] } else { center });
+        center
+    };
+    for clip in [false, true] {
+        assert_eq!(color(1.0, None, clip), [0, 0, 0]);
+        assert_eq!(color(1.0, Some(BlendMode::Normal), clip), [0, 255, 0]);
+    }
 }
 
 #[test]

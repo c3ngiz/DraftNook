@@ -5,8 +5,8 @@ use std::collections::BTreeSet;
 
 use draftnook_doc::kurbo::{Affine, BezPath, Point, Rect, Shape, Size};
 use draftnook_doc::{
-    Color, Dashes, Document, Fill, FillRule, Gradient, GradientKind, GradientStop, ImageMode,
-    LineCap, LineJoin, MaskMode, Node, NodeId, NodeKind, Outline, Paint, Parent, Stroke,
+    BlendMode, Color, Dashes, Document, Fill, FillRule, Gradient, GradientKind, GradientStop,
+    ImageMode, LineCap, LineJoin, MaskMode, Node, NodeId, NodeKind, Outline, Paint, Parent, Stroke,
     StrokePosition,
 };
 use usvg::tiny_skia_path::PathSegment;
@@ -173,11 +173,13 @@ impl Converter {
     }
 
     fn group_content(&mut self, group: &usvg::Group, mut place: Place) {
+        let blend = blend(group.blend_mode());
         let has_reason = place.opacity < 1.0 || !group.id().is_empty();
-        if has_reason && group.children().len() > 1 {
+        if blend.is_some() || (has_reason && group.children().len() > 1) {
             let name = name(group.id(), "Group");
             let mut layer = Node::new(place.parent, name, Rect::ZERO, NodeKind::Group);
             layer.opacity = place.opacity;
+            layer.blend = blend;
             let Some(layer) = self.add(layer) else {
                 return;
             };
@@ -207,9 +209,6 @@ impl Converter {
     fn check_group(&mut self, group: &usvg::Group) {
         if !group.filters().is_empty() {
             self.miss("filters");
-        }
-        if group.blend_mode() != usvg::BlendMode::Normal {
-            self.miss("blend modes");
         }
     }
 
@@ -281,8 +280,7 @@ impl Converter {
                 asset: self.document.add_asset(asset),
                 mode: ImageMode::Fill,
             },
-            opacity: 1.0,
-            visible: true,
+            ..Fill::solid(Color::hex(0))
         }];
         self.add(node);
     }
@@ -337,7 +335,7 @@ impl Converter {
         Some(Fill {
             paint,
             opacity: f64::from(opacity.get()),
-            visible: true,
+            ..Fill::solid(Color::hex(0))
         })
     }
 
@@ -379,6 +377,28 @@ impl Converter {
             sides: None,
         })
     }
+}
+
+fn blend(mode: usvg::BlendMode) -> Option<BlendMode> {
+    Some(match mode {
+        usvg::BlendMode::Normal => return None,
+        usvg::BlendMode::Multiply => BlendMode::Multiply,
+        usvg::BlendMode::Screen => BlendMode::Screen,
+        usvg::BlendMode::Overlay => BlendMode::Overlay,
+        usvg::BlendMode::Darken => BlendMode::Darken,
+        usvg::BlendMode::Lighten => BlendMode::Lighten,
+        usvg::BlendMode::ColorDodge => BlendMode::ColorDodge,
+        usvg::BlendMode::ColorBurn => BlendMode::ColorBurn,
+        usvg::BlendMode::HardLight => BlendMode::HardLight,
+        usvg::BlendMode::SoftLight => BlendMode::SoftLight,
+        usvg::BlendMode::Difference => BlendMode::Difference,
+        usvg::BlendMode::Exclusion => BlendMode::Exclusion,
+        usvg::BlendMode::Hue => BlendMode::Hue,
+        usvg::BlendMode::Saturation => BlendMode::Saturation,
+        usvg::BlendMode::Color => BlendMode::Color,
+        usvg::BlendMode::Luminosity => BlendMode::Luminosity,
+        usvg::BlendMode::PlusLighter => BlendMode::LinearDodge,
+    })
 }
 
 fn name<'a>(id: &'a str, default: &'a str) -> &'a str {

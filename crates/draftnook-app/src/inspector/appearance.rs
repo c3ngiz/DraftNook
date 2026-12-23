@@ -1,8 +1,8 @@
-use draftnook_doc::{BindTarget, MAX_LENGTH, MaskMode, Node, NodeKind, Prop};
+use draftnook_doc::{BindTarget, BlendMode, MAX_LENGTH, MaskMode, Node, NodeKind, Prop};
 use draftnook_editor::{Edit, Layers};
 use draftnook_ui::tokens::{height, space};
 use draftnook_ui::{
-    Icon, Theme, checkbox, icon_button, number_field, pair, section, segmented_control,
+    Icon, Theme, checkbox, dropdown, icon_button, number_field, pair, section, segmented_control,
 };
 use eframe::egui::{Align, Id, Layout, Ui, vec2};
 
@@ -33,6 +33,7 @@ pub fn show(ui: &mut Ui, theme: &Theme, layers: &Layers) -> Option<Edit> {
                 }
             },
         );
+        let blend = blend(ui, theme, layers);
         ui.data_mut(|data| data.insert_temp(id, separate));
         let four = (has_corners && separate).then(|| four_radii(ui, theme, layers));
         let clip = clip(ui, theme, layers);
@@ -48,11 +49,37 @@ pub fn show(ui: &mut Ui, theme: &Theme, layers: &Layers) -> Option<Edit> {
             setting,
             visible,
             mode,
+            blend,
             mask,
         ];
         edits.into_iter().flatten().next()
     });
     edit
+}
+
+fn blend(ui: &mut Ui, theme: &Theme, layers: &Layers) -> Option<Edit> {
+    // For all other layers, both look the same.
+    let has_layers = |node: &Node| {
+        node.kind.is_group()
+            || matches!(
+                node.kind,
+                NodeKind::Frame { .. } | NodeKind::Section | NodeKind::Instance(_)
+            )
+    };
+    let modes = BlendMode::ALL.map(|(mode, name)| (Some(mode), name));
+    let mut options = vec![(None, "Pass through")];
+    options.extend(modes);
+    if !layers.all(has_layers) {
+        options.remove(1);
+        options[0] = (None, "Normal");
+    }
+    let mut blend = layers.common(|node| node.blend);
+    let changed = dropdown(ui, theme, "Blend mode", &mut blend, &options);
+    let blend = blend?;
+    changed.then(|| Edit {
+        ops: layers.change(|_| vec![Prop::Blend(blend)]),
+        done: true,
+    })
 }
 
 /// Only for layers that are masks already. A command turns them into one.
