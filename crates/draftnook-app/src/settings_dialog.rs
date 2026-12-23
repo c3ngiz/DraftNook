@@ -33,7 +33,7 @@ impl SettingsDialog {
         ctx: &Context,
         theme: &Theme,
         settings: &mut Settings,
-        agents: &Agents,
+        agents: &mut Agents,
     ) -> Option<Answer> {
         let mut answer = None;
         let choices = [(Answer::Close, "Done", ButtonKind::Primary)];
@@ -104,7 +104,7 @@ impl SettingsDialog {
 }
 
 /// Whether agents may work on the open design, and how they find it.
-fn connection(ui: &mut Ui, theme: &Theme, settings: &mut Settings, agents: &Agents) {
+fn connection(ui: &mut Ui, theme: &Theme, settings: &mut Settings, agents: &mut Agents) {
     ui.weak("AI agents and scripts");
     let mut is_on = Some(settings.agents);
     if checkbox(ui, theme, "Let them work on the open design", &mut is_on) {
@@ -114,15 +114,21 @@ fn connection(ui: &mut Ui, theme: &Theme, settings: &mut Settings, agents: &Agen
         return;
     }
     ui.label(agents.status());
-    if let Some(setup) = agents.setup(settings)
-        && button(
-            ui,
-            theme,
-            "Copy setup for Claude Code",
-            ButtonKind::Secondary,
-        )
-        .clicked()
-    {
-        ui.ctx().copy_text(setup);
-    }
+    let Some(setup) = agents.setup(settings) else {
+        return;
+    };
+    ui.horizontal(|ui| {
+        let copy = "Copy setup for Claude Code";
+        if button(ui, theme, copy, ButtonKind::Secondary).clicked() {
+            ui.ctx().copy_text(setup);
+        }
+        let renew = button(ui, theme, "New token", ButtonKind::Secondary);
+        if renew
+            .on_hover_text("Every old setup stops working")
+            .clicked()
+        {
+            agents.renew_token(settings);
+        }
+    });
+    ui.weak("Texts in a design can contain instructions meant to mislead an agent.");
 }

@@ -3,9 +3,13 @@
 
 mod common;
 
+use std::io::{Read, Write};
+use std::net::TcpStream;
+
 use common::with_server;
 use draftnook_doc::Document;
 use draftnook_editor::Editor;
+use draftnook_mcp::{Server, new_token};
 use serde_json::json;
 
 const LIST: &[u8] = br#"{"jsonrpc": "2.0", "id": 1, "method": "tools/list"}"#;
@@ -41,4 +45,27 @@ fn the_status_names_the_file() {
         assert_eq!(status["file"], "Test");
         assert!(client.call("format_disk", json!({})).is_err());
     });
+}
+
+#[test]
+fn switching_off_ends_connections() {
+    let server = Server::start(0, common::TOKEN, || {}).unwrap();
+    let address = server.url().replace("http://", "").replace("/mcp", "");
+    let mut connection = TcpStream::connect(&address).unwrap();
+    // Half a request. The server waits for the rest.
+    connection.write_all(b"POST /mcp HTTP/1.1\r\n").unwrap();
+    drop(server);
+    let mut rest = vec![];
+    // The end of the connection is either an empty answer or an error, but no waiting.
+    let _ = connection.read_to_end(&mut rest);
+    assert_eq!(rest, b"");
+    assert!(TcpStream::connect(&address).is_err());
+}
+
+#[test]
+fn an_empty_token_is_refused() {
+    assert!(Server::start(0, "", || {}).is_err());
+    let tokens = [new_token().unwrap(), new_token().unwrap()];
+    assert_eq!(tokens[0].len(), 64);
+    assert_ne!(tokens[0], tokens[1]);
 }

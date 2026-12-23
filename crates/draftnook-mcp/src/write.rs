@@ -12,7 +12,7 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use crate::props::{LayoutMode, Props, SizeMode};
-use crate::queue::Design;
+use crate::queue::{Change, Design};
 use crate::read::{find, find_parent, outcome, start};
 
 /// More in one request would block the app for a noticeable time.
@@ -76,7 +76,8 @@ pub(crate) fn create(
             index: end + number,
         });
     }
-    commit(design, ops)?;
+    let text = format!("Created {}", layers_text(count(layers)));
+    commit(design, ops, text, &created)?;
     Ok(outcome(design, &created, true))
 }
 
@@ -194,7 +195,8 @@ pub(crate) fn update(design: &mut Design, updates: &[Update]) -> Result<Value, S
         ops.extend(changes.into_iter().map(|prop| Op::Set { node: id, prop }));
         changed.push(id);
     }
-    commit(design, ops)?;
+    let text = format!("Changed {}", layers_text(changed.len()));
+    commit(design, ops, text, &changed)?;
     Ok(outcome(design, &changed, false))
 }
 
@@ -219,7 +221,8 @@ pub(crate) fn move_layers(
         return Err(refused(OpError::MoveIntoItself));
     }
     let ops = design.editor.move_ops(&layers, parent, index, Vec2::ZERO);
-    commit(design, ops)?;
+    let text = format!("Moved {}", layers_text(layers.len()));
+    commit(design, ops, text, &layers)?;
     Ok(outcome(design, &layers, false))
 }
 
@@ -236,7 +239,8 @@ pub(crate) fn delete(design: &mut Design, ids: &[String]) -> Result<Value, Strin
     let is_top = |id: &&NodeId| !layers.iter().any(|outer| is_inside(id, outer));
     let ops = layers.iter().filter(is_top);
     let ops = ops.map(|id| Op::Remove { node: *id }).collect();
-    commit(design, ops)?;
+    let text = format!("Deleted {}", layers_text(layers.len()));
+    commit(design, ops, text, &layers)?;
     Ok(outcome(design, &layers, false))
 }
 
@@ -288,7 +292,13 @@ pub(crate) fn index_in(
 }
 
 /// The same door as for every change with the mouse.
-pub(crate) fn commit(design: &mut Design, ops: Vec<Op>) -> Result<(), String> {
+/// `text` is for the user, who sees what agents do.
+pub(crate) fn commit(
+    design: &mut Design,
+    ops: Vec<Op>,
+    text: String,
+    layers: &[NodeId],
+) -> Result<(), String> {
     // The user can have left a text without finishing it. That is a step of its own.
     design.editor.finish_typing();
     let before = design.editor.position();
@@ -298,7 +308,15 @@ pub(crate) fn commit(design: &mut Design, ops: Vec<Op>) -> Result<(), String> {
                     or cannot be changed here."
             .to_owned());
     }
+    let layers = layers.to_vec();
+    design.changes.push(Change { text, layers });
     Ok(())
+}
+
+/// "3 layers"
+fn layers_text(count: usize) -> String {
+    let plural = if count == 1 { "" } else { "s" };
+    format!("{count} layer{plural}")
 }
 
 fn refused(error: OpError) -> String {

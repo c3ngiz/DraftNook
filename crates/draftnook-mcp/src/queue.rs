@@ -2,6 +2,7 @@ use std::sync::Arc;
 use std::sync::mpsc;
 use std::time::Duration;
 
+use draftnook_doc::NodeId;
 use draftnook_editor::Editor;
 use tokio::sync::oneshot;
 use tokio::time::timeout;
@@ -11,9 +12,27 @@ const PATIENCE: Duration = Duration::from_secs(10);
 
 /// The open design, for as long as a request is answered.
 pub struct Design<'a> {
-    pub editor: &'a mut Editor,
+    pub(crate) editor: &'a mut Editor,
     /// The name of the file.
-    pub name: &'a str,
+    pub(crate) name: &'a str,
+    pub(crate) changes: Vec<Change>,
+}
+
+impl<'a> Design<'a> {
+    pub fn new(editor: &'a mut Editor, name: &'a str) -> Self {
+        Self {
+            editor,
+            name,
+            changes: vec![],
+        }
+    }
+}
+
+/// What an agent has done in one request, for the user.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Change {
+    pub text: String,
+    pub layers: Vec<NodeId>,
 }
 
 /// Something to do with the design. Without one, it only answers that there is none.

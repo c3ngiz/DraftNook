@@ -37,9 +37,7 @@ pub fn with_server(mut editor: Editor, test: impl FnOnce(&Client) + Send) -> Edi
         let test = scope.spawn(move || test(&client));
         while !test.is_finished() {
             let _ = woken.recv_timeout(Duration::from_millis(5));
-            let editor = &mut editor;
-            let name = "Test";
-            server.answer(Some(Design { editor, name }));
+            server.answer(Some(Design::new(&mut editor, "Test")));
         }
         if let Err(panic) = test.join() {
             std::panic::resume_unwind(panic);

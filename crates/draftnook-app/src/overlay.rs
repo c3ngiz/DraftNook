@@ -1,7 +1,7 @@
 //! Lines and labels on top of the canvas. They keep their size at every zoom level.
 
 use draftnook_doc::kurbo::{self, Affine, BezPath, Line, PathEl, Point, Rect as PageRect, Size};
-use draftnook_doc::{Color, GuideKind};
+use draftnook_doc::{Color, GuideKind, NodeId};
 use draftnook_editor::{Editor, GradientHandles, Modifiers, SelectionBox, ShownPath};
 use draftnook_ui::tokens::{Theme, radius, space};
 use draftnook_ui::{Icon, fonts};
@@ -272,6 +272,13 @@ fn gradient(ui: &Ui, theme: &Theme, handles: &GradientHandles) {
 fn selected(ui: &Ui, theme: &Theme, editor: &Editor) {
     for item in editor.selected_items() {
         outline(ui, theme, editor, item.transform, item.size, 1.0);
+    }
+}
+
+/// Layers that an agent has just changed.
+pub fn highlight(ui: &Ui, theme: &Theme, editor: &Editor, layers: &[NodeId]) {
+    for item in layers.iter().filter_map(|id| editor.scene().item(*id)) {
+        outline(ui, theme, editor, item.transform, item.size, 3.0);
     }
 }
 

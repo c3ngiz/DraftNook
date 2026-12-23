@@ -46,7 +46,8 @@ pub(crate) fn create_component(
         ..Component::default()
     };
     let prop = Prop::Component(Some(component));
-    commit(design, vec![Op::Set { node: id, prop }])?;
+    let ops = vec![Op::Set { node: id, prop }];
+    commit(design, ops, "Created a component".to_owned(), &[id])?;
     Ok(outcome(design, &[id], false))
 }
 
@@ -85,7 +86,7 @@ pub(crate) fn create_instance(design: &mut Design, new: &CreateInstance) -> Resu
         parent,
         index,
     };
-    commit(design, vec![op])?;
+    commit(design, vec![op], "Added an instance".to_owned(), &[root])?;
     Ok(outcome(design, &[root], true))
 }
 
@@ -118,7 +119,7 @@ pub(crate) fn set_variant(design: &mut Design, new: &SetVariant) -> Result<Value
         })?;
     }
     let ops = design.editor.swap_ops(id, component);
-    commit(design, ops)?;
+    commit(design, ops, "Chose a variant".to_owned(), &[id])?;
     Ok(outcome(design, &[id], true))
 }
 
@@ -207,7 +208,8 @@ pub(crate) fn set_variables(design: &mut Design, new: &SetVariables) -> Result<V
         changed.push(json!({ "id": ids::variable(id), "name": variable.name }));
     }
     keep_groups_together(&mut collection.variables);
-    commit(design, vec![Op::SetCollections(all)])?;
+    let text = format!("Changed the variables of {}", start(name));
+    commit(design, vec![Op::SetCollections(all)], text, &[])?;
     Ok(changed.into())
 }
 
@@ -405,6 +407,10 @@ pub(crate) fn bind_variable(design: &mut Design, new: &BindVariable) -> Result<V
         let prop = Prop::Binding(target, variable.map(|variable| variable.id));
         ops.push(Op::Set { node: id, prop });
     }
-    commit(design, ops)?;
+    let text = match variable {
+        Some(_) => "Connected a variable",
+        None => "Separated a variable",
+    };
+    commit(design, ops, text.to_owned(), &[id])?;
     Ok(outcome(design, &[id], false))
 }

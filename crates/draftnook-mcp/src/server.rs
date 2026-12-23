@@ -13,7 +13,7 @@ use rmcp::transport::streamable_http_server::session::never::NeverSessionManager
 use rmcp::transport::{StreamableHttpServerConfig, StreamableHttpService};
 use tokio::sync::oneshot;
 
-use crate::queue::{Design, Job, Queue};
+use crate::queue::{Change, Design, Job, Queue};
 use crate::tools::Tools;
 
 /// Runs until it is dropped. That also ends all connections.
@@ -76,14 +76,11 @@ impl Server {
         format!("http://{}/mcp", self.address)
     }
 
-    /// Does what agents have asked for. Returns whether there was something.
-    pub fn answer(&self, mut design: Option<Design>) -> bool {
-        let mut count = 0;
-        for job in self.jobs.try_iter() {
-            job(design.as_mut());
-            count += 1;
-        }
-        count > 0
+    /// Does what agents have asked for. Returns the changes, or `None` if nobody has asked.
+    pub fn answer(&self, mut design: Option<Design>) -> Option<Vec<Change>> {
+        let count = self.jobs.try_iter().map(|job| job(design.as_mut())).count();
+        let changes = design.map(|design| design.changes);
+        (count > 0).then(|| changes.unwrap_or_default())
     }
 }
 
