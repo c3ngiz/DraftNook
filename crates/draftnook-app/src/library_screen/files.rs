@@ -118,6 +118,11 @@ impl LibraryScreen {
                 {
                     action = Some(Action::NewFolder(folder.clone()));
                 }
+                if icon_button(ui, theme, Icon::Settings, "Settings", Some("Ctrl+,"), false)
+                    .clicked()
+                {
+                    action = Some(Action::Ask(Request::Settings));
+                }
                 let name = "Read the folders again";
                 if icon_button(ui, theme, Icon::RefreshCw, name, Some("F5"), false).clicked() {
                     self.refresh();

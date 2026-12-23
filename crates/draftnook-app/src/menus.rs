@@ -20,6 +20,7 @@ pub const MAIN: &[(&str, Sections)] = &[
                 Command::SaveAs,
             ],
             &[Command::PlaceImage, Command::Export],
+            &[Command::Settings],
         ],
     ),
     (
