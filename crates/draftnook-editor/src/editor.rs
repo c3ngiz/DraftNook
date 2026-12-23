@@ -73,6 +73,15 @@ impl Editor {
         self.selection = vec![node];
     }
 
+    /// Adds a layer to the selection, or removes it.
+    pub fn toggle(&mut self, node: NodeId) {
+        if let Some(index) = self.selection.iter().position(|id| *id == node) {
+            self.selection.remove(index);
+        } else {
+            self.selection.push(node);
+        }
+    }
+
     /// An empty name changes nothing.
     pub fn rename(&mut self, node: NodeId, name: &str) {
         let name = name.trim();
