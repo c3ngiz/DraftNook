@@ -17,6 +17,10 @@ pub struct Editor {
     pub(crate) other_pages: OtherPages,
     /// The current state of the document, or during a gesture its preview.
     scene: Arc<Scene>,
+    /// The document that a preview shows.
+    pub(crate) preview: Option<Document>,
+    /// Whether the inspector shows a preview.
+    pub(crate) is_editing: bool,
     pub view: View,
     pub(crate) selection: Vec<NodeId>,
     pub tool: Tool,
@@ -36,6 +40,8 @@ impl Editor {
             page,
             other_pages: OtherPages::default(),
             scene: Arc::default(),
+            preview: None,
+            is_editing: false,
             view: View::default(),
             selection: vec![],
             tool: Tool::default(),
@@ -127,11 +133,13 @@ impl Editor {
             }
         }
         self.scene = Arc::new(draftnook_scene::build(&copy, self.page));
+        self.preview = Some(copy);
     }
 
     /// Everything that depends on the document is updated here.
     pub(crate) fn refresh(&mut self) {
         self.leave_missing_page();
+        self.preview = None;
         self.scene = Arc::new(draftnook_scene::build(&self.document, self.page));
         // Undo, for example, can remove a selected layer.
         self.selection

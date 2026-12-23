@@ -304,7 +304,7 @@ fn drop_place(document: &Document, rows: &[Row], y: f32) -> Option<DropPlace> {
     })
 }
 
-fn icon(kind: NodeKind) -> Icon {
+pub fn icon(kind: NodeKind) -> Icon {
     match kind {
         NodeKind::Frame { .. } => Icon::Frame,
         NodeKind::Rectangle => Icon::Square,
