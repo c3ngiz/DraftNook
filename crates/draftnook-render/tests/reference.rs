@@ -11,10 +11,10 @@ use std::path::Path;
 use draftnook_doc::kurbo::{Affine, BezPath, Point, Rect, Size};
 use draftnook_doc::{
     Asset, AssetId, BlendMode, Blur, BooleanOperation, Color, Dashes, Document, Effect, EffectKind,
-    Fill, FillRule, Gradient, GradientKind, GradientStop, ImageFormat, ImageMode, LineCap, LineEnd,
-    LineJoin, MaskMode, Node, NodeKind, Noise, Op, Outline, Paint, Parent, Progress, Prop, Shadow,
-    Stroke, StrokePosition, TextAlign, TextCase, TextContent, TextList, TextSizing, Texture,
-    VerticalAlign, home_screens,
+    Fill, FillRule, Glass, Gradient, GradientKind, GradientStop, ImageFormat, ImageMode, LineCap,
+    LineEnd, LineJoin, MaskMode, Node, NodeKind, Noise, Op, Outline, Paint, Parent, Progress, Prop,
+    Shadow, Stroke, StrokePosition, TextAlign, TextCase, TextContent, TextList, TextSizing,
+    Texture, VerticalAlign, home_screens,
 };
 use draftnook_render::{Pixmap, render};
 use draftnook_text::Fonts;
@@ -191,6 +191,51 @@ fn grain() {
         document.add_node(node).unwrap();
     }
     compare("grain", &document, Affine::IDENTITY);
+}
+
+/// Stripes with a pane on them.
+fn pane(effect: EffectKind) -> Document {
+    let mut document = Document::new();
+    let page = Parent::Page(document.add_page("Page 1"));
+    for column in 0..12 {
+        let x = f64::from(column) * 10.0;
+        let color = Color::hex(if column % 2 == 0 { 0x7C3AED } else { 0xF2A33A });
+        let rect = Rect::new(x, 0.0, x + 10.0, 90.0);
+        let stripe = Node::rectangle(page, "Stripe", rect, color);
+        document.add_node(stripe).unwrap();
+    }
+    let rect = Rect::new(15.0, 15.0, 105.0, 75.0);
+    let color = Color::hex(0xFFFFFF).with_alpha(0.1);
+    let mut node = Node::rectangle(page, "Glass", rect, color);
+    node.corner_radii = [20.0; 4];
+    node.effects = vec![Effect::new(effect)];
+    document.add_node(node).unwrap();
+    document
+}
+
+#[test]
+fn glass() {
+    let blur = Blur::new(3.0);
+    let glass = |strength| {
+        EffectKind::Glass(Glass {
+            blur,
+            depth: 14.0,
+            strength,
+            angle: -45.0,
+        })
+    };
+    compare("glass", &pane(glass(0.8)), Affine::IDENTITY);
+    let picture = |effect| {
+        let document = pane(effect);
+        let page = document.pages()[0].id;
+        let scene = draftnook_scene::build(&document, page, &Fonts::new());
+        render(&scene, Affine::IDENTITY, 120, 90).unwrap()
+    };
+    let (none, only_blur) = (
+        picture(glass(0.0)),
+        picture(EffectKind::BackgroundBlur(blur)),
+    );
+    assert_eq!(none.data(), only_blur.data());
 }
 
 #[test]

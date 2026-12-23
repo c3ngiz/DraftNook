@@ -118,7 +118,7 @@ fn mode(ui: &mut Ui, theme: &Theme, layers: &Layers) -> Option<Edit> {
     })
 }
 
-const fn degrees(label: &str) -> Number<'_> {
+pub const fn degrees(label: &str) -> Number<'_> {
     Number {
         label,
         range: -360.0..=360.0,

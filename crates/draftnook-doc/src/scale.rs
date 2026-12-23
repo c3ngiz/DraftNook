@@ -121,6 +121,10 @@ fn scale_effect(effect: &mut Effect, factor: f64) {
             shadow.spread *= factor;
         }
         EffectKind::LayerBlur(blur) | EffectKind::BackgroundBlur(blur) => blur.blur *= factor,
+        EffectKind::Glass(glass) => {
+            glass.blur.blur *= factor;
+            glass.depth *= factor;
+        }
         EffectKind::Noise(noise) => noise.size *= factor,
         EffectKind::Texture(texture) => {
             texture.size *= factor;

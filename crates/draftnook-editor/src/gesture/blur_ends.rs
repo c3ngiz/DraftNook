@@ -1,7 +1,7 @@
 //! Moving the ends of a progressive blur on the canvas.
 
 use draftnook_doc::kurbo::{Line, Point};
-use draftnook_doc::{EffectKind, Node, Op, Progress, Prop};
+use draftnook_doc::{Node, Op, Progress, Prop};
 
 use super::{Action, Gesture, HANDLE_REACH};
 use crate::{Editor, Tool};
@@ -9,11 +9,10 @@ use crate::{Editor, Tool};
 /// The first progressive blur of a layer, and its place in the list of effects.
 fn progress(node: &Node) -> Option<(usize, Progress)> {
     let mut effects = node.effects.iter().enumerate();
-    effects.find_map(|(index, effect)| match effect.kind {
-        EffectKind::LayerBlur(blur) | EffectKind::BackgroundBlur(blur) if effect.visible => {
-            Some((index, blur.progress?))
-        }
-        _ => None,
+    effects.find_map(|(index, effect)| {
+        let mut kind = effect.kind;
+        let blur = kind.blur_mut().filter(|_| effect.visible)?;
+        Some((index, blur.progress?))
     })
 }
 
@@ -71,7 +70,7 @@ mod tests {
     use super::*;
     use crate::{Command, Modifiers};
     use draftnook_doc::kurbo::Rect;
-    use draftnook_doc::{Blur, Color, Document, Effect, Parent};
+    use draftnook_doc::{Blur, Color, Document, Effect, EffectKind, Parent};
 
     #[test]
     fn both_ends_follow_the_pointer() {
