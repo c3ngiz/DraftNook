@@ -16,6 +16,9 @@ pub fn show(ui: &Ui, theme: &Theme, editor: &Editor) {
     }
     for item in editor.selected_items() {
         outline(ui, theme, editor, item, 1.0);
+        if editor.is_typing() {
+            continue;
+        }
         if !editor.is_dragging() && !item.locked {
             handles(ui, theme, editor, item);
         }

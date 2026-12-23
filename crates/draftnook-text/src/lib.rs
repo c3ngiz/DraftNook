@@ -1,1 +1,13 @@
 //! Text: loading fonts, shaping, measuring and glyph outlines.
+//!
+//! Other crates only see `TextLayout`, never a type of cosmic-text or swash. An update of those
+//! libraries then changes this crate alone.
+
+pub mod caret;
+mod case;
+mod fonts;
+mod glyph;
+mod layout;
+
+pub use fonts::{FontFamily, Fonts, INTER};
+pub use layout::{Line, TextLayout};

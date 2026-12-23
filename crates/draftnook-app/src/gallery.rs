@@ -5,12 +5,13 @@
 use draftnook_ui::tokens::space;
 use draftnook_ui::{
     ButtonKind, Icon, MenuItem, MessageResult, Rgba, Theme, button, checkbox, color_button, dialog,
-    dropdown, fonts, icon_button, menu_button, message, number_field, segmented_control, tabs,
-    text_field, toggle,
+    dropdown, fonts, icon_button, menu_button, message, number_field, search_dropdown,
+    segmented_control, tabs, text_field, toggle,
 };
 use eframe::egui::{self, RichText, ScrollArea, Ui};
 
 const FIELD_WIDTH: f32 = 200.0;
+const COUNTRIES: [&str; 4] = ["Austria", "Germany", "Switzerland", "Türkiye"];
 
 #[derive(Clone, Copy, PartialEq)]
 enum Blend {
@@ -36,6 +37,8 @@ pub struct GalleryApp {
     shown_width: f64,
     commits: u32,
     blend: Option<Blend>,
+    /// An index in `COUNTRIES`.
+    country: usize,
     align: Option<Align>,
     tab: Align,
     checked: Option<bool>,
@@ -56,6 +59,7 @@ impl GalleryApp {
             shown_width: 320.0,
             commits: 0,
             blend: Some(Blend::Normal),
+            country: 0,
             align: Some(Align::Left),
             tab: Align::Left,
             checked: Some(true),
@@ -173,6 +177,17 @@ impl GalleryApp {
             dropdown(ui, &self.theme, "Disabled", &mut self.blend, &blends);
             segmented_control(ui, &self.theme, &mut self.align, &aligns);
         });
+        let current = Some(self.country);
+        let label = COUNTRIES[self.country];
+        let draw = |ui: &mut Ui, area: egui::Rect, index: usize| {
+            ui.put(
+                area,
+                egui::Label::new(COUNTRIES[index]).halign(egui::Align::Min),
+            );
+        };
+        let theme = &self.theme;
+        let chosen = search_dropdown(ui, theme, "Country", label, &COUNTRIES, current, draw);
+        self.country = chosen.unwrap_or(self.country);
     }
 
     fn menu(&mut self, ui: &mut Ui) {

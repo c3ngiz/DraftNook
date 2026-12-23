@@ -47,9 +47,17 @@ fn visible(pixmap: &Pixmap) -> Rect {
 }
 
 fn draw_item(pixmap: &mut Pixmap, scene: &Scene, index: usize, item: &SceneItem, view: Affine) {
-    let path = outline(&item.path, view * item.transform);
+    let path = outline(item.painted(), view * item.transform);
     if let Some(path) = &path {
         draw_paint(pixmap, item, path, view);
+    }
+    for (shape, color) in item.text.iter().flat_map(|text| &text.colored) {
+        if let Some(path) = outline(shape, view * item.transform)
+            && let Some(paint) = paint(&Fill::solid(*color))
+        {
+            let transform = Transform::identity();
+            pixmap.fill_path(&path, &paint, FillRule::Winding, transform, None);
+        }
     }
     let children = scene.children(index);
     if !item.clip || !needs_clip(item, children.clone(), view, visible(pixmap)) {
@@ -177,6 +185,7 @@ fn paint(fill: &Fill) -> Option<tiny_skia::Paint<'static>> {
 mod tests {
     use super::*;
     use draftnook_doc::{Color, Document, Fill, Node, Parent, Stroke};
+    use draftnook_text::Fonts;
 
     fn draw(rect: Rect, view: Affine) -> Pixmap {
         let mut document = Document::new();
@@ -184,7 +193,13 @@ mod tests {
         let color = Color::hex(0xFF0000);
         let node = Node::rectangle(Parent::Page(page), "Rectangle", rect, color);
         document.add_node(node).unwrap();
-        render(&draftnook_scene::build(&document, page), view, 100, 100).unwrap()
+        render(
+            &draftnook_scene::build(&document, page, &Fonts::new()),
+            view,
+            100,
+            100,
+        )
+        .unwrap()
     }
 
     fn alpha(pixmap: &Pixmap, x: u32, y: u32) -> u8 {
@@ -231,7 +246,7 @@ mod tests {
             }];
             parent = Parent::Node(document.add_node(node).unwrap());
         }
-        let scene = draftnook_scene::build(&document, page);
+        let scene = draftnook_scene::build(&document, page, &Fonts::new());
         for zoom in [0.02, 1.0, 64.0] {
             assert!(render(&scene, Affine::scale(zoom), 100, 100).is_some());
         }

@@ -5,6 +5,7 @@
 //! protects the work.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use draftnook_doc::Document;
@@ -104,6 +105,10 @@ impl EditorApp {
         }
         if let Some(question) = self.question.take() {
             self.ask(question, ctx, frame);
+        } else if let Some(fonts) = &mut self.missing_fonts
+            && fonts.ask(ctx, &self.theme, &mut self.editor)
+        {
+            self.missing_fonts = None;
         }
         if let Some(Message { text, save_as }) = &self.message {
             match message(ctx, &self.theme, text, save_as.then_some("Save as")) {
@@ -325,8 +330,10 @@ impl EditorApp {
             recovery.clear();
         }
         self.save_timer = Timer::default();
-        self.editor = Editor::new(document);
+        self.editor = Editor::with_fonts(document, Arc::clone(&self.fonts));
         self.file = file;
+        self.fonts_checked = false;
+        self.missing_fonts = None;
         self.message = None;
         self.page_list = PageList::default();
         self.layer_tree = LayerTree::default();

@@ -3,9 +3,11 @@ use std::sync::Arc;
 use draftnook_doc::kurbo::{Rect, Size};
 use draftnook_doc::{Document, History, NodeId, Op, PageId, Prop};
 use draftnook_scene::{Scene, SceneItem};
+use draftnook_text::Fonts;
 
 use crate::gesture::{Gesture, Tool};
 use crate::pages::OtherPages;
+use crate::typing::Typing;
 use crate::view::View;
 
 /// The single owner of everything that is being edited. The app shows it and passes
@@ -14,6 +16,7 @@ pub struct Editor {
     pub(crate) document: Document,
     pub(crate) history: History,
     pub(crate) page: PageId,
+    pub(crate) fonts: Arc<Fonts>,
     pub(crate) other_pages: OtherPages,
     /// The current state of the document, or during a gesture its preview.
     scene: Arc<Scene>,
@@ -25,19 +28,26 @@ pub struct Editor {
     pub(crate) selection: Vec<NodeId>,
     pub tool: Tool,
     pub(crate) gesture: Option<Gesture>,
+    pub(crate) typing: Option<Typing>,
     /// Unknown until the canvas was shown once.
     canvas_size: Option<Size>,
 }
 
 impl Editor {
+    /// With Inter as the only font.
+    pub fn new(document: Document) -> Self {
+        Self::with_fonts(document, Arc::default())
+    }
+
     /// Shows the first page. A document without pages gets one.
-    pub fn new(mut document: Document) -> Self {
+    pub fn with_fonts(mut document: Document, fonts: Arc<Fonts>) -> Self {
         let first = document.pages().first().map(|page| page.id);
         let page = first.unwrap_or_else(|| document.add_page("Page 1"));
         let mut editor = Self {
             document,
             history: History::default(),
             page,
+            fonts,
             other_pages: OtherPages::default(),
             scene: Arc::default(),
             preview: None,
@@ -46,6 +56,7 @@ impl Editor {
             selection: vec![],
             tool: Tool::default(),
             gesture: None,
+            typing: None,
             canvas_size: None,
         };
         editor.refresh();
@@ -70,11 +81,13 @@ impl Editor {
     }
 
     pub fn select(&mut self, node: NodeId) {
+        self.finish_typing();
         self.selection = vec![node];
     }
 
     /// Adds a layer to the selection, or removes it.
     pub fn toggle(&mut self, node: NodeId) {
+        self.finish_typing();
         if let Some(index) = self.selection.iter().position(|id| *id == node) {
             self.selection.remove(index);
         } else {
@@ -124,7 +137,16 @@ impl Editor {
 
     /// Changes the document as one undo step. An impossible change does nothing.
     pub fn commit(&mut self, ops: Vec<Op>) {
-        if let Err(error) = self.history.commit(&mut self.document, ops) {
+        self.change(ops, false);
+    }
+
+    /// With `joins`, the change becomes part of the last undo step.
+    pub(crate) fn change(&mut self, ops: Vec<Op>, joins: bool) {
+        let result = self.settle(ops).and_then(|(_, ops)| match joins {
+            true => self.history.amend(&mut self.document, ops),
+            false => self.history.commit(&mut self.document, ops),
+        });
+        if let Err(error) = result {
             debug_assert!(
                 error.is_limit(),
                 "the editor created an impossible change: {error}"
@@ -135,24 +157,25 @@ impl Editor {
 
     /// Shows what the operations would do, without doing it.
     pub(crate) fn preview(&mut self, ops: Vec<Op>) {
-        let mut copy = self.document.clone();
-        for op in ops {
-            if let Err(error) = copy.apply(op) {
-                debug_assert!(error.is_limit(), "impossible preview: {error}");
+        match self.settle(ops) {
+            Ok((document, _)) => {
+                self.scene = self.build_scene(&document);
+                self.preview = Some(document);
             }
+            // The canvas keeps showing the last possible state.
+            Err(error) => debug_assert!(error.is_limit(), "impossible preview: {error}"),
         }
-        self.scene = Arc::new(draftnook_scene::build(&copy, self.page));
-        self.preview = Some(copy);
     }
 
     /// Everything that depends on the document is updated here.
     pub(crate) fn refresh(&mut self) {
         self.leave_missing_page();
         self.preview = None;
-        self.scene = Arc::new(draftnook_scene::build(&self.document, self.page));
+        self.scene = self.build_scene(&self.document);
         // Undo, for example, can remove a selected layer.
         self.selection
             .retain(|id| self.document.node(*id).is_some());
+        self.leave_missing_text();
     }
 }
 

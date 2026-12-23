@@ -1,10 +1,13 @@
 //! Turns a document into a scene: resolving, auto layout, constraints and hit testing.
 
+use std::sync::Arc;
+
 use draftnook_doc::kurbo::{
-    Affine, Arc, BezPath, Ellipse, ParamCurveNearest, PathEl, Point, Rect, RoundedRectRadii, Shape,
+    Affine, BezPath, Ellipse, ParamCurveNearest, PathEl, Point, Rect, RoundedRectRadii, Shape,
     Size, Vec2,
 };
-use draftnook_doc::{Document, Fill, LineEnd, Node, NodeId, NodeKind, PageId, Stroke};
+use draftnook_doc::{Document, Fill, LineEnd, Node, NodeId, NodeKind, PageId, Stroke, kurbo};
+use draftnook_text::{Fonts, TextLayout};
 
 /// How far curves may differ from the exact shape. At the largest zoom of 6400% this is
 /// a sixteenth of a pixel.
@@ -25,7 +28,9 @@ pub struct SceneItem {
     /// of the page.
     pub transform: Affine,
     pub size: Size,
+    /// The shape of the layer. For text, this is its box.
     pub path: BezPath,
+    pub text: Option<Arc<TextLayout>>,
     pub fills: Vec<Fill>,
     pub strokes: Vec<Stroke>,
     /// Belongs to the layer together with everything inside it.
@@ -44,6 +49,11 @@ impl SceneItem {
     /// The smallest upright rectangle around the item, in page coordinates.
     pub fn bounds(&self) -> Rect {
         self.transform.transform_rect_bbox(self.size.to_rect())
+    }
+
+    /// What fills and strokes are painted on.
+    pub fn painted(&self) -> &BezPath {
+        self.text.as_ref().map_or(&self.path, |text| &text.path)
     }
 
     /// Whether clipping changes nothing, because the content does not reach the edge.
@@ -195,15 +205,21 @@ impl<'a> Iterator for Siblings<'a> {
 }
 
 /// A page that does not exist gives an empty scene.
-pub fn build(document: &Document, page: PageId) -> Scene {
+pub fn build(document: &Document, page: PageId, fonts: &Fonts) -> Scene {
     let mut scene = Scene::default();
     if let Some(page) = document.page(page) {
-        add(&mut scene, document, &page.children, Affine::IDENTITY);
+        add(
+            &mut scene,
+            document,
+            fonts,
+            &page.children,
+            Affine::IDENTITY,
+        );
     }
     scene
 }
 
-fn add(scene: &mut Scene, document: &Document, nodes: &[NodeId], parent: Affine) {
+fn add(scene: &mut Scene, document: &Document, fonts: &Fonts, nodes: &[NodeId], parent: Affine) {
     for id in nodes {
         let Some(node) = document.node(*id).filter(|node| node.visible) else {
             continue;
@@ -213,7 +229,15 @@ fn add(scene: &mut Scene, document: &Document, nodes: &[NodeId], parent: Affine)
         let path = path(node);
         let width = widest(&node.strokes);
         // Sharp corners of a stroke reach up to twice its width beyond the outline.
-        let painted = path.bounding_box().inflate(2.0 * width, 2.0 * width);
+        let text = match &node.kind {
+            NodeKind::Text(content) => Some(fonts.layout(content, node.size)),
+            _ => None,
+        };
+        let mut painted = path.bounding_box();
+        if let Some(text) = &text {
+            painted = painted.union(text.bounds);
+        }
+        let painted = painted.inflate(2.0 * width, 2.0 * width);
         let extent = transform.transform_rect_bbox(painted);
         let clip = matches!(node.kind, NodeKind::Frame { clip: true });
         scene.items.push(SceneItem {
@@ -221,6 +245,7 @@ fn add(scene: &mut Scene, document: &Document, nodes: &[NodeId], parent: Affine)
             transform,
             size: node.size,
             path,
+            text,
             fills: node.fills.clone(),
             strokes: node.strokes.clone(),
             opacity: node.opacity,
@@ -229,7 +254,7 @@ fn add(scene: &mut Scene, document: &Document, nodes: &[NodeId], parent: Affine)
             end: 0,
             extent,
         });
-        add(scene, document, &node.children, transform);
+        add(scene, document, fonts, &node.children, transform);
 
         // Only now it is known how many items lie inside, and how far they reach.
         scene.items[index].end = scene.items.len();
@@ -242,7 +267,7 @@ fn add(scene: &mut Scene, document: &Document, nodes: &[NodeId], parent: Affine)
 
 fn path(node: &Node) -> BezPath {
     let rect = node.size.to_rect();
-    match node.kind {
+    match &node.kind {
         NodeKind::Ellipse {
             start,
             sweep,
@@ -251,14 +276,15 @@ fn path(node: &Node) -> BezPath {
             node.size,
             start.to_radians(),
             sweep.to_radians(),
-            inner_radius,
+            *inner_radius,
         ),
-        NodeKind::Polygon { points } => star(node.size, points, None),
+        NodeKind::Polygon { points } => star(node.size, *points, None),
         NodeKind::Star {
             points,
             inner_ratio,
-        } => star(node.size, points, Some(inner_ratio)),
-        NodeKind::Line { start, end } => line(node, start, end),
+        } => star(node.size, *points, Some(*inner_ratio)),
+        NodeKind::Line { start, end } => line(node, *start, *end),
+        NodeKind::Text(_) => rect.to_path(TOLERANCE),
         NodeKind::Frame { .. } | NodeKind::Rectangle if node.corner_radii == [0.0; 4] => {
             rect.to_path(TOLERANCE)
         }
@@ -324,9 +350,9 @@ fn ellipse(size: Size, start: f64, sweep: f64, inner_radius: f64) -> BezPath {
     if full && inner_radius == 0.0 {
         return Ellipse::new(center, radii, 0.0).to_path(TOLERANCE);
     }
-    let outer = Arc::new(center, radii, start, sweep, 0.0);
+    let outer = kurbo::Arc::new(center, radii, start, sweep, 0.0);
     // The inner edge runs backwards. That is what makes it a hole.
-    let inner = Arc::new(center, radii * inner_radius, start + sweep, -sweep, 0.0);
+    let inner = kurbo::Arc::new(center, radii * inner_radius, start + sweep, -sweep, 0.0);
     let inner = inner.to_path(TOLERANCE);
     let mut path = outer.to_path(TOLERANCE);
     if full {
@@ -369,7 +395,7 @@ mod tests {
             .add_node(rectangle(Parent::Node(back), rect))
             .unwrap();
 
-        let scene = build(&document, document.pages()[0].id);
+        let scene = build(&document, document.pages()[0].id, &Fonts::new());
         let order: Vec<_> = scene.items.iter().map(|item| item.node).collect();
         assert_eq!(order, [back, inside_back, front]);
     }
@@ -383,7 +409,7 @@ mod tests {
         let inner = rectangle(Parent::Node(outer), (10.0, 5.0, 20.0, 30.0));
         document.add_node(inner).unwrap();
 
-        let scene = build(&document, document.pages()[0].id);
+        let scene = build(&document, document.pages()[0].id, &Fonts::new());
         assert_eq!(scene.items[1].bounds(), Rect::new(110.0, 55.0, 130.0, 85.0));
         assert_eq!(scene.bounds(), Some(Rect::new(100.0, 50.0, 180.0, 130.0)));
     }
@@ -396,7 +422,7 @@ mod tests {
         node.transform.rotation = 90.0;
         document.add_node(node).unwrap();
 
-        let bounds = build(&document, document.pages()[0].id).items[0].bounds();
+        let bounds = build(&document, document.pages()[0].id, &Fonts::new()).items[0].bounds();
         let expected = Rect::new(30.0, -30.0, 70.0, 70.0);
         assert!((bounds.x0 - expected.x0).abs() < 1e-9, "{bounds:?}");
         assert!((bounds.y1 - expected.y1).abs() < 1e-9, "{bounds:?}");
@@ -416,7 +442,7 @@ mod tests {
         turned.transform.rotation = 45.0;
         let turned = document.add_node(turned).unwrap();
 
-        let scene = build(&document, document.pages()[0].id);
+        let scene = build(&document, document.pages()[0].id, &Fonts::new());
         for (point, expected) in [
             ((10.0, 10.0), Some(back)),
             ((75.0, 75.0), Some(round)),
@@ -448,7 +474,7 @@ mod tests {
         let sticking = rectangle(Parent::Node(open), (80.0, 80.0, 100.0, 20.0));
         let sticking = document.add_node(sticking).unwrap();
 
-        let scene = build(&document, document.pages()[0].id);
+        let scene = build(&document, document.pages()[0].id, &Fonts::new());
         assert_eq!(scene.hit_test((90.0, 90.0).into()), Some(inside));
         assert_eq!(
             scene.hit_path((90.0, 90.0).into(), 0.0, &[]),
@@ -474,7 +500,7 @@ mod tests {
         document.add_node(inside).unwrap();
         let mut set = |prop| {
             document.apply(Op::Set { node: frame, prop }).unwrap();
-            build(&document, document.pages()[0].id)
+            build(&document, document.pages()[0].id, &Fonts::new())
         };
         let locked = set(Prop::Locked(true));
         assert_eq!(locked.items.len(), 2);
@@ -497,7 +523,7 @@ mod tests {
             width: 2.0,
         }];
         document.add_node(line).unwrap();
-        let scene = build(&document, document.pages()[0].id);
+        let scene = build(&document, document.pages()[0].id, &Fonts::new());
         let hit = |y, reach| !scene.hit_path((50.0, y).into(), reach, &[]).is_empty();
         // 4 pixels on the screen are 8 units at 50% and 1 unit at 400%.
         assert!(hit(57.0, 8.0) && !hit(59.0, 8.0));
@@ -528,6 +554,6 @@ mod tests {
         let second = document.add_page("Page 2");
         let node = rectangle(Parent::Page(second), (0.0, 0.0, 10.0, 10.0));
         document.add_node(node).unwrap();
-        assert_eq!(build(&document, first), Scene::default());
+        assert_eq!(build(&document, first, &Fonts::new()), Scene::default());
     }
 }
