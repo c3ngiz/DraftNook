@@ -5,6 +5,7 @@ use draftnook_doc::{Document, History, Node, NodeId, Op, PageId, Parent, Prop};
 use draftnook_scene::{Scene, SceneItem};
 use draftnook_text::Fonts;
 
+use crate::arrange::in_page_order;
 use crate::clipboard::Duplicated;
 use crate::gesture::{Gesture, Tool};
 use crate::pages::OtherPages;
@@ -146,6 +147,12 @@ impl Editor {
 
     pub fn scene(&self) -> &Arc<Scene> {
         &self.scene
+    }
+
+    /// Nothing but the selected layers.
+    pub fn selected_scene(&self) -> Scene {
+        let nodes = in_page_order(&self.document, self.page, &self.selection);
+        draftnook_scene::build_layers(&self.document, &nodes, &self.fonts)
     }
 
     /// The selected layers as they are shown.

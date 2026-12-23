@@ -33,7 +33,7 @@ pub fn jpg(scene: &Scene, scale: f64, quality: u8) -> Result<Vec<u8>, ExportErro
 }
 
 /// The same function draws the canvas, so both always look the same.
-fn picture(scene: &Scene, scale: f64) -> Result<Pixmap, ExportError> {
+pub fn picture(scene: &Scene, scale: f64) -> Result<Pixmap, ExportError> {
     let area = scene.bounds().ok_or(ExportError::Empty)?;
     // Starts exactly at the layer, even if that lies between two pixels of the page.
     let view = Affine::scale(scale) * Affine::translate(-area.origin().to_vec2());
@@ -67,7 +67,7 @@ mod tests {
         Color, Document, Effect, EffectKind, ExportFormat, ExportScale, ExportSetting, Node,
         NodeId, NodeKind, Op, Parent, Prop, Shadow,
     };
-    use draftnook_scene::{build, build_layer};
+    use draftnook_scene::{build, build_layers};
     use draftnook_text::Fonts;
 
     /// A frame at a fraction of a pixel, with a turned layer that sticks out of it.
@@ -93,7 +93,7 @@ mod tests {
     #[test]
     fn a_frame_is_cut_and_has_exactly_its_size() {
         let (document, frame, _) = document();
-        let scene = build_layer(&document, frame, &Fonts::new());
+        let scene = build_layers(&document, &[frame], &Fonts::new());
         assert_eq!(pixels(&scene, 1.0), Ok([40, 30]));
         assert_eq!(pixels(&scene, 0.33), Ok([14, 10]));
         let picture = picture(&scene, 2.0).unwrap();
@@ -109,7 +109,7 @@ mod tests {
         let (mut document, frame, child) = document();
         // Without the frame, the canvas shows nothing but the layer.
         let fonts = Fonts::new();
-        let layer = build_layer(&document, child, &fonts);
+        let layer = build_layers(&document, &[child], &fonts);
         let area = layer.bounds().unwrap();
         assert!(area.width() > 30.0, "the shadow is missing: {area:?}");
         let exported = picture(&layer, 2.0).unwrap();
@@ -126,7 +126,7 @@ mod tests {
     #[test]
     fn a_jpg_has_a_white_background() {
         let (document, _, child) = document();
-        let scene = build_layer(&document, child, &Fonts::new());
+        let scene = build_layers(&document, &[child], &Fonts::new());
         let setting = ExportSetting {
             format: ExportFormat::Jpg { quality: 90 },
             scale: ExportScale::Width(200.0),
@@ -143,7 +143,7 @@ mod tests {
     #[test]
     fn impossible_sizes_are_errors() {
         let (document, frame, _) = document();
-        let scene = build_layer(&document, frame, &Fonts::new());
+        let scene = build_layers(&document, &[frame], &Fonts::new());
         let error = png(&scene, 1000.0).unwrap_err();
         let (width, height) = (40_000, 30_000);
         assert_eq!(error, ExportError::TooLarge { width, height });
