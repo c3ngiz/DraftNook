@@ -7,7 +7,7 @@ use std::thread::{self, JoinHandle};
 
 use draftnook_doc::kurbo::{Point, Size, Vec2};
 use draftnook_doc::{Document, NodeId};
-use draftnook_editor::{Command, Editor, Modifiers, Tool};
+use draftnook_editor::{Command, Editor, Modifiers, PastePlace, Tool};
 use draftnook_file::Recovery;
 use draftnook_text::Fonts;
 use draftnook_ui::tokens::{height, radius, space};
@@ -16,8 +16,9 @@ use draftnook_ui::{
     menu_button, rename_field, tool_button,
 };
 use eframe::egui::{
-    Align, CentralPanel, Context, CursorIcon, Frame, Key, Layout, Margin, Panel, PointerButton,
-    Popup, Pos2, Rect, Response, Role, Sense, Stroke, StrokeKind, Ui, UiBuilder, WidgetInfo, vec2,
+    Align, CentralPanel, Context, CursorIcon, Event, Frame, Key, Layout, Margin, Panel,
+    PointerButton, Popup, Pos2, Rect, Response, Role, Sense, Stroke, StrokeKind, Ui, UiBuilder,
+    ViewportCommand, WidgetInfo, vec2,
 };
 
 use crate::canvas::Canvas;
@@ -74,6 +75,8 @@ pub struct EditorApp {
     /// The title that the window has now.
     title: String,
     quitting: bool,
+    /// Where the text goes that was requested from the clipboard.
+    paste_place: PastePlace,
     show_left_panel: bool,
     page_list: PageList,
     layer_tree: LayerTree,
@@ -108,6 +111,7 @@ impl EditorApp {
             recovery: None,
             title: String::new(),
             quitting: false,
+            paste_place: PastePlace::default(),
             show_left_panel: true,
             page_list: PageList::default(),
             layer_tree: LayerTree::default(),
@@ -139,7 +143,7 @@ impl EditorApp {
         }
     }
 
-    fn run(&mut self, command: Command) {
+    fn run(&mut self, ctx: &Context, command: Command) {
         match command {
             Command::Rename => {
                 self.show_left_panel = true;
@@ -147,6 +151,21 @@ impl EditorApp {
             }
             Command::NewFile | Command::OpenFile | Command::Save | Command::SaveAs => {
                 self.file_command = Some(command);
+            }
+            Command::Copy | Command::Cut => {
+                if let Some(text) = self.editor.copy() {
+                    ctx.copy_text(text);
+                    self.editor.run(command);
+                }
+            }
+            Command::Paste | Command::PasteInPlace | Command::PasteOver => {
+                self.paste_place = match command {
+                    Command::PasteInPlace => PastePlace::Same,
+                    Command::PasteOver => PastePlace::OverSelection,
+                    _ => PastePlace::Center,
+                };
+                // The text arrives as an event in the next frame.
+                ctx.send_viewport_cmd(ViewportCommand::RequestPaste);
             }
             _ => self.editor.run(command),
         }
@@ -170,7 +189,7 @@ impl EditorApp {
         ];
         let items = items.map(menu_item);
         if let Some(command) = menu_button(ui, &self.theme, "File", &self.file.name(), &items) {
-            self.run(command);
+            self.run(ui.ctx(), command);
         }
     }
 
@@ -199,11 +218,22 @@ impl EditorApp {
     }
 
     fn read_keys(&mut self, ui: &Ui) {
+        for event in shortcuts::clipboard_events(ui) {
+            match event {
+                Event::Copy => self.run(ui.ctx(), Command::Copy),
+                Event::Cut => self.run(ui.ctx(), Command::Cut),
+                Event::Paste(text) => {
+                    let place = std::mem::take(&mut self.paste_place);
+                    self.editor.paste(&text, place);
+                }
+                _ => {}
+            }
+        }
         for command in shortcuts::pressed(ui) {
             if command == Command::PickColor {
                 draftnook_ui::eyedropper::start(ui.ctx());
             } else {
-                self.run(command);
+                self.run(ui.ctx(), command);
             }
         }
         let distance = shortcuts::nudge(ui);
@@ -262,7 +292,7 @@ impl EditorApp {
             let shapes = SHAPES.map(|(command, ..)| menu_item(command));
             let control = height::TOOLBAR_CONTROL;
             if let Some(command) = arrow_menu(ui, &self.theme, "Shapes", control, &shapes) {
-                self.run(command);
+                self.run(ui.ctx(), command);
             }
             ui.spacing_mut().item_spacing.x = space::XS;
             for tool in right {
@@ -276,7 +306,7 @@ impl EditorApp {
         let shortcut = Some(info.shortcut()).filter(|text| !text.is_empty());
         let selected = self.editor.tool == tool;
         if tool_button(ui, &self.theme, icon, info.name, shortcut, selected).clicked() {
-            self.run(command);
+            self.run(ui.ctx(), command);
         }
     }
 
@@ -290,7 +320,7 @@ impl EditorApp {
         let label = format!("{:.0}%", self.editor.view.zoom() * 100.0);
         ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
             if let Some(command) = menu_button(ui, &self.theme, "Zoom", &label, &items) {
-                self.run(command);
+                self.run(ui.ctx(), command);
             }
         });
         if self.editor.tool == Tool::Frame {
@@ -300,7 +330,7 @@ impl EditorApp {
         let requests = inspector::show(ui, &self.theme, &self.editor);
         self.editor.edit(requests.edit);
         if let Some(command) = requests.command {
-            self.run(command);
+            self.run(ui.ctx(), command);
         }
     }
 

@@ -817,6 +817,8 @@ dependencies = [
  "draftnook-doc",
  "draftnook-scene",
  "draftnook-text",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

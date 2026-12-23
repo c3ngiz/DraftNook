@@ -573,7 +573,7 @@ impl Editor {
             };
             (node.transform, node.size) = line_between(start, end, gesture.modifiers);
         }
-        Vec::from_iter(self.insert(&gesture.before, id, node))
+        Vec::from_iter(self.insert(id, node))
     }
 
     /// The deepest frame at this point of the page, or else the page itself.
@@ -587,20 +587,11 @@ impl Editor {
     }
 
     /// Inserts a layer in front of the others in its parent. Its transform is given for
-    /// the page and is changed here, so that it means the same inside the parent.
-    fn insert(&self, scene: &Scene, id: NodeId, mut node: Node) -> Option<Op> {
+    /// the page.
+    fn insert(&self, id: NodeId, node: Node) -> Option<Op> {
         let parent = node.parent;
-        let to_page = match parent {
-            Parent::Page(_) => Affine::IDENTITY,
-            Parent::Node(parent) => scene.item(parent)?.transform,
-        };
-        let transform = to_page.inverse() * node.transform.to_affine(node.size);
-        node.transform = node.transform.with_affine(transform, node.size);
-        Some(Op::Insert {
-            subtree: Subtree::single(id, node),
-            parent,
-            index: self.document.children(parent)?.len(),
-        })
+        let index = self.document.children(parent)?.len();
+        Some(self.insert_at(Subtree::single(id, node), parent, index))
     }
 
     /// Creates a frame of this size in the middle of the canvas.
@@ -610,7 +601,7 @@ impl Editor {
         let rect = rect.with_origin(rect.origin().round());
         let id = self.document.reserve_id();
         let node = Node::frame(Parent::Page(self.page), name, rect);
-        self.commit(Vec::from_iter(self.insert(self.scene(), id, node)));
+        self.commit(Vec::from_iter(self.insert(id, node)));
         self.selection = vec![id];
         self.tool = Tool::Move;
     }
@@ -640,11 +631,15 @@ fn new_layer(tool: Tool, parent: Parent, rect: Rect) -> Node {
                 },
                 ..TextContent::new("")
             };
-            Node::shape(parent, "Text", rect, INK, NodeKind::Text(content))
+            new_text(parent, rect, content)
         }
         Tool::Line => new_line(parent, "Line", LineEnd::Plain),
         Tool::Arrow => new_line(parent, "Arrow", LineEnd::Arrow),
     }
+}
+
+pub(crate) fn new_text(parent: Parent, rect: Rect, content: TextContent) -> Node {
+    Node::shape(parent, "Text", rect, INK, NodeKind::Text(content))
 }
 
 fn new_line(parent: Parent, name: &str, end: LineEnd) -> Node {

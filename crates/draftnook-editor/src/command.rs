@@ -11,6 +11,12 @@ pub enum Command {
     SaveAs,
     Undo,
     Redo,
+    Cut,
+    Copy,
+    Paste,
+    PasteInPlace,
+    PasteOver,
+    Duplicate,
     Delete,
     Rename,
     ToggleVisible,
@@ -47,6 +53,16 @@ pub const COMMANDS: &[CommandInfo] = &[
     info(Command::SaveAs, "Save as…", &["Ctrl+Shift+S"]),
     info(Command::Undo, "Undo", &["Ctrl+Z"]),
     info(Command::Redo, "Redo", &["Ctrl+Shift+Z", "Ctrl+Y"]),
+    info(Command::Cut, "Cut", &["Ctrl+X"]),
+    info(Command::Copy, "Copy", &["Ctrl+C"]),
+    info(Command::Paste, "Paste", &["Ctrl+V"]),
+    info(
+        Command::PasteInPlace,
+        "Paste in the same place",
+        &["Ctrl+Shift+V"],
+    ),
+    info(Command::PasteOver, "Paste over selection", &[]),
+    info(Command::Duplicate, "Duplicate", &["Ctrl+D"]),
     info(Command::Delete, "Delete", &["Delete", "Backspace"]),
     info(Command::Rename, "Rename", &["Ctrl+R"]),
     info(Command::ToggleVisible, "Show or hide", &["Ctrl+Shift+H"]),
@@ -107,6 +123,8 @@ impl Editor {
             | Command::OpenFile
             | Command::Save
             | Command::SaveAs
+            | Command::Paste
+            | Command::PasteInPlace
             | Command::ZoomActual
             | Command::ZoomFit
             | Command::PickColor
@@ -124,7 +142,11 @@ impl Editor {
                 self.selected_nodes().any(is_text) || !self.selected_children().is_empty()
             }
             Command::SelectParent => !self.selected_parents().is_empty(),
-            Command::Delete
+            Command::Cut
+            | Command::Copy
+            | Command::PasteOver
+            | Command::Duplicate
+            | Command::Delete
             | Command::Rename
             | Command::ToggleVisible
             | Command::ToggleLocked
@@ -155,16 +177,21 @@ impl Editor {
                 self.history.redo(&mut self.document);
                 self.refresh();
             }
-            Command::Delete => {
+            Command::Duplicate => self.duplicate(),
+            Command::Cut | Command::Delete => {
                 let ids = self.top_selection().into_iter();
                 self.commit(ids.map(|node| Op::Remove { node }).collect());
             }
-            // The app handles files and picks colors. For a new name, it opens a text
+            // The app handles files, the clipboard and picks colors. For a new name, it opens a text
             // field and then calls `Editor::rename`.
             Command::NewFile
             | Command::OpenFile
             | Command::Save
             | Command::SaveAs
+            | Command::Copy
+            | Command::Paste
+            | Command::PasteInPlace
+            | Command::PasteOver
             | Command::Rename
             | Command::PickColor => {}
             Command::ToggleVisible => {

@@ -1,0 +1,398 @@
+//! Copying layers as text, so that they can be pasted into another window, too.
+
+use draftnook_doc::kurbo::{Affine, Point, Rect, Size, Vec2};
+use draftnook_doc::{Document, NodeId, NodeKind, Op, Parent, Subtree, TextContent, TextSizing};
+use serde::{Deserialize, Serialize};
+
+use crate::arrange::in_page_order;
+use crate::gesture::new_text;
+use crate::{Editor, Tool};
+
+/// Tells our own text on the clipboard apart from any other JSON.
+const MARKER: &str = "draftnook/nodes";
+
+/// How far the first duplicate is away from its original.
+const DUPLICATE_DISTANCE: Vec2 = Vec2::new(10.0, 10.0);
+
+#[derive(Serialize, Deserialize)]
+struct Clipboard {
+    marker: String,
+    /// From back to front.
+    layers: Vec<Copied>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct Copied {
+    /// The transform of its root leads to the page, not to the parent it had.
+    subtree: Subtree,
+    /// Where the coordinates of the old parent started on the page.
+    origin: Point,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum PastePlace {
+    /// In the middle of the selected frame, or else of the canvas.
+    #[default]
+    Center,
+    /// Where it was before, seen from the frame around it.
+    Same,
+    /// In front of the selected layers and on their center.
+    OverSelection,
+}
+
+/// The last copies, to repeat the distance to their originals.
+#[derive(Debug, Clone)]
+pub(crate) struct Duplicated {
+    /// The top left corner around the originals.
+    pub from: Point,
+    pub copies: Vec<NodeId>,
+}
+
+impl Editor {
+    /// The selected layers as text for the clipboard.
+    pub fn copy(&mut self) -> Option<String> {
+        let nodes = in_page_order(&self.document, self.page, &self.top_selection());
+        let layers: Vec<_> = nodes.iter().filter_map(|id| self.copied(*id)).collect();
+        if layers.is_empty() {
+            return None;
+        }
+        self.copied = nodes;
+        let marker = MARKER.to_owned();
+        serde_json::to_string(&Clipboard { marker, layers }).ok()
+    }
+
+    /// A copy with new IDs, whose root lies directly on the page.
+    fn copied(&mut self, id: NodeId) -> Option<Copied> {
+        let mut subtree = self.document.copy(id)?;
+        let parent = to_page(&self.document, self.document.node(id)?.parent);
+        let root = subtree.nodes.get_mut(&subtree.root)?;
+        let place = parent * root.transform.to_affine(root.size);
+        root.transform = root.transform.with_affine(place, root.size);
+        Some(Copied {
+            subtree,
+            origin: parent.translation().to_point(),
+        })
+    }
+
+    /// Pastes copied layers. Any other text becomes a text layer.
+    pub fn paste(&mut self, text: &str, place: PastePlace) {
+        if self.is_dragging() || text.trim().is_empty() {
+            return;
+        }
+        self.finish_typing();
+        let clipboard = serde_json::from_str(text);
+        let mut layers = match clipboard {
+            Ok(Clipboard { marker, layers }) if marker == MARKER => layers,
+            _ => vec![self.copied_text(text)],
+        };
+        // The text could have been changed, or come from anywhere.
+        for layer in &mut layers {
+            let Ok(subtree) = self.document.renumber(&layer.subtree) else {
+                return;
+            };
+            layer.subtree = subtree;
+        }
+        let Some((parent, index)) = self.paste_target(place) else {
+            return;
+        };
+        let distance = self.paste_distance(&layers, parent, place);
+        let mut ops = vec![];
+        let mut pasted = vec![];
+        for (offset, mut layer) in layers.into_iter().enumerate() {
+            let root = layer.subtree.root;
+            pasted.push(root);
+            if let Some(node) = layer.subtree.nodes.get_mut(&root) {
+                node.transform.position += match (place, parent) {
+                    (PastePlace::Same, Parent::Node(_)) => {
+                        let origin = to_page(&self.document, parent).translation();
+                        origin - layer.origin.to_vec2()
+                    }
+                    _ => distance,
+                };
+            }
+            ops.push(self.insert_at(layer.subtree, parent, index + offset));
+        }
+        self.commit(ops);
+        self.select_new(pasted);
+    }
+
+    fn copied_text(&mut self, text: &str) -> Copied {
+        let content = TextContent {
+            sizing: TextSizing::AutoWidth,
+            ..TextContent::new(text)
+        };
+        let size = self.fonts.layout(&content, Size::ZERO).size;
+        let node = new_text(Parent::Page(self.page), size.to_rect(), content);
+        Copied {
+            subtree: Subtree::single(self.document.reserve_id(), node),
+            origin: Point::ZERO,
+        }
+    }
+
+    /// The parent for new layers, and the index of the first one there.
+    fn paste_target(&self, place: PastePlace) -> Option<(Parent, usize)> {
+        let selected = in_page_order(&self.document, self.page, &self.selection);
+        if let [id] = selected[..]
+            && let Some(node) = self.document.node(id)
+            && matches!(node.kind, NodeKind::Frame { .. })
+            && place != PastePlace::OverSelection
+            // Someone who copies a frame wants a second one beside it, not inside.
+            && self.copied != selected
+        {
+            return Some((Parent::Node(id), node.children.len()));
+        }
+        match selected.last() {
+            Some(front) => {
+                let (parent, index) = self.document.place(*front)?;
+                let index = match place {
+                    PastePlace::OverSelection => index + 1,
+                    _ => self.document.children(parent)?.len(),
+                };
+                Some((parent, index))
+            }
+            None => {
+                let page = Parent::Page(self.page);
+                Some((page, self.document.children(page)?.len()))
+            }
+        }
+    }
+
+    fn paste_distance(&self, layers: &[Copied], parent: Parent, place: PastePlace) -> Vec2 {
+        let bounds = layers.iter().filter_map(|layer| {
+            let root = layer.subtree.nodes.get(&layer.subtree.root)?;
+            let place = root.transform.to_affine(root.size);
+            Some(place.transform_rect_bbox(root.size.to_rect()))
+        });
+        let Some(bounds) = bounds.reduce(|all, layer: Rect| all.union(layer)) else {
+            return Vec2::ZERO;
+        };
+        let frame = match parent {
+            Parent::Node(id) if self.selection == [id] => self.scene().item(id),
+            _ => None,
+        };
+        let center = match (place, frame) {
+            (PastePlace::Same, _) => return Vec2::ZERO,
+            (PastePlace::OverSelection, _) => self
+                .selection_box()
+                .map(|area| area.transform * area.size.to_rect().center()),
+            (PastePlace::Center, Some(frame)) => Some(frame.bounds().center()),
+            (PastePlace::Center, None) => None,
+        };
+        let canvas = self.canvas_size().to_rect().center();
+        let center = center.unwrap_or_else(|| self.view.to_page(canvas));
+        // The top left corner decides, because it should lie on a whole number.
+        (center - bounds.size().to_vec2() / 2.0).round() - bounds.origin()
+    }
+
+    /// Copies the selected layers right in front of themselves. Repeated, every copy has
+    /// the same distance to the one before.
+    pub(crate) fn duplicate(&mut self) {
+        let nodes = in_page_order(&self.document, self.page, &self.top_selection());
+        let Some(from) = self.selection_origin() else {
+            return;
+        };
+        let last = self.duplicated.as_ref();
+        let distance = match last.filter(|last| last.copies == nodes) {
+            Some(last) => from - last.from,
+            None => DUPLICATE_DISTANCE,
+        };
+        let (ops, copies) = self.copies(&nodes, distance);
+        self.commit(ops);
+        self.duplicated = Some(Duplicated {
+            from,
+            copies: copies.clone(),
+        });
+        self.select_new(copies);
+    }
+
+    /// The operations that copy layers in page order, and the IDs of the copies.
+    pub(crate) fn copies(&mut self, nodes: &[NodeId], distance: Vec2) -> (Vec<Op>, Vec<NodeId>) {
+        let mut ops = vec![];
+        let mut copies = vec![];
+        for id in nodes {
+            let Some(mut layer) = self.copied(*id) else {
+                continue;
+            };
+            let root = layer.subtree.root;
+            if let Some(node) = layer.subtree.nodes.get_mut(&root) {
+                node.transform.position += distance;
+            }
+            let Some((parent, index)) = self.document.place(*id) else {
+                continue;
+            };
+            // Every copy before this one in the same parent has moved it by one place.
+            let is_sibling =
+                |id: &&NodeId| self.document.place(**id).map(|at| at.0) == Some(parent);
+            let earlier = nodes.iter().take_while(|other| *other != id);
+            let index = index + 1 + earlier.filter(is_sibling).count();
+            ops.push(self.insert_at(layer.subtree, parent, index));
+            copies.push(root);
+        }
+        (ops, copies)
+    }
+
+    /// The top left corner around the selection on the page.
+    pub(crate) fn selection_origin(&self) -> Option<Point> {
+        let area = self.selection_box()?;
+        let bounds = area.transform.transform_rect_bbox(area.size.to_rect());
+        Some(bounds.origin())
+    }
+
+    pub(crate) fn select_new(&mut self, mut nodes: Vec<NodeId>) {
+        // Layers that were too large or too deep do not exist.
+        nodes.retain(|id| self.document.node(*id).is_some());
+        self.selection = nodes;
+        self.tool = Tool::Move;
+    }
+
+    /// Inserts layers whose root has its transform given for the page. It is changed
+    /// here, so that it means the same inside the parent.
+    pub(crate) fn insert_at(&self, mut subtree: Subtree, parent: Parent, index: usize) -> Op {
+        let from_page = to_page(&self.document, parent).inverse();
+        if let Some(node) = subtree.nodes.get_mut(&subtree.root) {
+            let place = from_page * node.transform.to_affine(node.size);
+            node.transform = node.transform.with_affine(place, node.size);
+        }
+        Op::Insert {
+            subtree,
+            parent,
+            index,
+        }
+    }
+}
+
+/// Converts coordinates inside the parent into coordinates of the page. Unlike the
+/// scene, this also knows hidden layers.
+pub(crate) fn to_page(document: &Document, mut parent: Parent) -> Affine {
+    let mut transform = Affine::IDENTITY;
+    while let Parent::Node(id) = parent
+        && let Some(node) = document.node(id)
+    {
+        transform = node.transform.to_affine(node.size) * transform;
+        parent = node.parent;
+    }
+    transform
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Command;
+    use draftnook_doc::{Color, Node};
+
+    /// A frame at (100, 0) with a rectangle at (10, 20) inside it.
+    fn editor() -> (Editor, NodeId, NodeId) {
+        let mut document = Document::new();
+        let page = Parent::Page(document.add_page("Page 1"));
+        let frame = Node::frame(page, "Frame", Rect::new(100.0, 0.0, 300.0, 200.0));
+        let frame = document.add_node(frame).unwrap();
+        let rect = Rect::new(10.0, 20.0, 50.0, 40.0);
+        let child = Node::rectangle(Parent::Node(frame), "Rectangle", rect, Color::hex(0));
+        let child = document.add_node(child).unwrap();
+        let mut editor = Editor::new(document);
+        editor.set_canvas_size(Size::new(1000.0, 800.0));
+        (editor, frame, child)
+    }
+
+    fn selected_origin(editor: &Editor) -> (f64, f64) {
+        let origin = editor.selection_origin().unwrap();
+        (origin.x.round(), origin.y.round())
+    }
+
+    #[test]
+    fn copies_have_new_ids_and_come_back_with_undo() {
+        let (mut editor, frame, _) = editor();
+        let before = editor.document.clone();
+        editor.select(frame);
+        let text = editor.copy().unwrap();
+        editor.paste(&text, PastePlace::Same);
+        let copy = editor.selection[0];
+        assert_ne!(copy, frame);
+        // The frame was copied itself, so the copy lies beside it.
+        let node = editor.document.node(copy).unwrap();
+        assert_eq!(node.parent, Parent::Page(editor.page));
+        assert_eq!(node.children.len(), 1);
+        assert_eq!(selected_origin(&editor), (100.0, 0.0));
+        editor.run(Command::Undo);
+        assert_eq!(editor.document.pages(), before.pages());
+    }
+
+    #[test]
+    fn another_window_can_paste_into_a_selected_frame() {
+        let (mut source, _, child) = editor();
+        source.select(child);
+        let text = source.copy().unwrap();
+        let (mut target, frame, _) = editor();
+        target.commit(vec![Op::Set {
+            node: frame,
+            prop: draftnook_doc::Prop::Transform(draftnook_doc::Transform::at(Point::new(
+                500.0, 500.0,
+            ))),
+        }]);
+        target.select(frame);
+        target.paste(&text, PastePlace::Same);
+        let id = target.selection[0];
+        assert_eq!(target.document.place(id), Some((Parent::Node(frame), 1)));
+        // The same distance to the corner of the frame.
+        assert_eq!(selected_origin(&target), (510.0, 520.0));
+        target.select(frame);
+        target.paste(&text, PastePlace::Center);
+        assert_eq!(selected_origin(&target), (580.0, 590.0));
+        target.paste(&text, PastePlace::OverSelection);
+        assert_eq!(selected_origin(&target), (580.0, 590.0));
+        assert_eq!(
+            target.document.children(Parent::Node(frame)).unwrap().len(),
+            4
+        );
+    }
+
+    #[test]
+    fn broken_layers_change_nothing() {
+        let (mut editor, frame, _) = editor();
+        let before = editor.document.clone();
+        editor.select(frame);
+        let text = editor.copy().unwrap();
+        for (old, new) in [
+            // An impossible size, and a layer inside that does not exist.
+            ("\"width\":40.0", "\"width\":-40.0"),
+            ("\"children\":[]", "\"children\":[987]"),
+        ] {
+            assert!(text.contains(old), "{text}");
+            let text = text.replace(old, new);
+            editor.paste(&text, PastePlace::Center);
+            assert_eq!(editor.document.pages(), before.pages());
+        }
+    }
+
+    #[test]
+    fn other_text_becomes_a_text_layer() {
+        let (mut editor, ..) = editor();
+        for text in ["Hello\nworld", "{\"marker\":\"other\",\"layers\":[]}"] {
+            editor.paste(text, PastePlace::Center);
+            let id = editor.selection[0];
+            assert_eq!(editor.text(id).unwrap().text, text);
+        }
+        editor.paste(" \n", PastePlace::Center);
+        assert_eq!(editor.document.pages()[0].children.len(), 3);
+    }
+
+    #[test]
+    fn repeated_duplicates_keep_their_distance() {
+        let (mut editor, frame, child) = editor();
+        editor.select(child);
+        editor.run(Command::Duplicate);
+        assert_eq!(selected_origin(&editor), (120.0, 30.0));
+        editor.nudge(Vec2::new(40.0, -10.0));
+        editor.run(Command::Duplicate);
+        assert_eq!(selected_origin(&editor), (210.0, 20.0));
+        editor.run(Command::Duplicate);
+        assert_eq!(selected_origin(&editor), (260.0, 20.0));
+        let children = &editor.document.node(frame).unwrap().children;
+        assert_eq!(children.len(), 4);
+        // Something else starts from the beginning.
+        editor.select(child);
+        editor.run(Command::Duplicate);
+        assert_eq!(selected_origin(&editor), (120.0, 30.0));
+        assert_eq!(editor.document.place(editor.selection[0]).unwrap().1, 1);
+    }
+}
