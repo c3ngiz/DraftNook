@@ -7,7 +7,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     AssetId, AutoLayout, BindTarget, Color, Component, Effect, ExportSetting, Gradient, ImageMode,
-    Instance, Limits, Modes, NodeId, Outline, PageId, Prop, Sizing, TextContent, VariableId,
+    Instance, Limits, Modes, NodeId, Outline, PageId, Prop, Sizing, StyleId, StyleKind,
+    TextContent, VariableId,
 };
 
 /// One layer. Its ID is not stored here, because the document already files it there.
@@ -52,6 +53,9 @@ pub struct Node {
     /// counts if the variable is gone.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub bindings: BTreeMap<BindTarget, VariableId>,
+    /// Styles whose values replace those of the layer, like `bindings`.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub styles: BTreeMap<StyleKind, StyleId>,
     /// The modes for this layer and everything inside it, if they are not those of its
     /// parent. Only frames can choose one.
     #[serde(default, skip_serializing_if = "Modes::is_empty")]
@@ -153,6 +157,7 @@ impl Node {
             kind,
             component: None,
             bindings: BTreeMap::new(),
+            styles: BTreeMap::new(),
             modes: Modes::new(),
             opacity: 1.0,
             visible: true,

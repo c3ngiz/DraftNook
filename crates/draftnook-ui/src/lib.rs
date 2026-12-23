@@ -44,7 +44,7 @@ pub use nine_places::nine_places;
 pub use number_field::{NumberChange, NumberEdit, number_field};
 pub use palette::{PaletteResult, palette};
 pub use search_dropdown::search_dropdown;
-pub use section::{pair, section};
+pub use section::{pair, section, section_with};
 pub use style::apply;
 pub use text_field::{FieldResult, rename_field, search_field, text_field};
 pub use tokens::Theme;

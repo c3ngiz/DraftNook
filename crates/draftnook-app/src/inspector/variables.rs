@@ -124,6 +124,10 @@ fn bound(layers: &Layers, targets: &[BindTarget]) -> Option<VariableId> {
 }
 
 fn has_variables(layers: &Layers, targets: &[BindTarget]) -> bool {
+    // Styles have no connections of this kind.
+    if layers.is_style() {
+        return false;
+    }
     let collections = layers.editor().document().collections().iter();
     let mut variables = collections.flat_map(|collection| &collection.variables);
     let kind = targets.first().map(|target| target.kind());

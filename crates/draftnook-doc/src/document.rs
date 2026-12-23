@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use crate::validate::check_tree;
 use crate::{
     Asset, AssetId, AutoLayout, Collection, Color, Fill, Modes, Node, Op, OpError, Origin, Parent,
-    Subtree,
+    Style, Subtree,
 };
 
 /// Identifies a layer. Unique within a document and never used again after deleting.
@@ -78,6 +78,8 @@ pub struct Document {
     pub(crate) assets: BTreeMap<AssetId, Asset>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) collections: Vec<Collection>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) styles: Vec<Style>,
     /// Only filled in a resolved document.
     #[serde(skip)]
     pub(crate) origins: BTreeMap<NodeId, Origin>,

@@ -1,6 +1,8 @@
 use std::borrow::Cow;
 
-use draftnook_doc::{BindTarget, Document, Node, NodeId, NodeKind, Op, Prop, TextContent};
+use draftnook_doc::{
+    BindTarget, Document, Node, NodeId, NodeKind, Op, Prop, StyleKind, TextContent,
+};
 
 use crate::Editor;
 use crate::group::place;
@@ -16,15 +18,26 @@ pub struct Edit {
 /// The selected layers, for controls that show and change all of them at once.
 pub struct Layers<'a> {
     /// Before the current drag. Changes start from here.
-    saved: Vec<(NodeId, Cow<'a, Node>)>,
+    pub(crate) saved: Vec<(NodeId, Cow<'a, Node>)>,
     /// As they are visible now.
-    shown: Vec<Cow<'a, Node>>,
-    editor: &'a Editor,
+    pub(crate) shown: Vec<Cow<'a, Node>>,
+    pub(crate) editor: &'a Editor,
+    /// Whether this is a style that only looks like a layer.
+    pub(crate) is_style: bool,
 }
 
 impl Layers<'_> {
     pub fn editor(&self) -> &Editor {
         self.editor
+    }
+
+    pub fn is_style(&self) -> bool {
+        self.is_style
+    }
+
+    /// The first one before the current drag.
+    pub fn first_saved(&self) -> Option<&Node> {
+        self.saved.first().map(|(_, node)| node.as_ref())
     }
 
     pub fn count(&self) -> usize {
@@ -97,6 +110,7 @@ impl Editor {
                 .filter_map(|id| shown.measured(*id))
                 .collect(),
             editor: self,
+            is_style: false,
         }
     }
 
@@ -159,6 +173,11 @@ fn look(source: &Node, target: &Node) -> Vec<Prop> {
         {
             props.push(Prop::Binding(part, Some(*id)));
         }
+    }
+    if let Some(style) = source.styles.get(&StyleKind::Fills)
+        && !is_line(target)
+    {
+        props.push(Prop::Style(StyleKind::Fills, Some(*style)));
     }
     props
 }

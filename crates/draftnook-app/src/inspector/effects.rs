@@ -28,6 +28,7 @@ pub fn show(ui: &mut Ui, look: &Look, layers: &Layers) -> Option<Edit> {
         look.theme,
         "Effect",
         shown.as_deref(),
+        |_| {},
         |ui, effect, index| {
             let edit = kind_and_color(ui, look, effect, has_group);
             numbers = numbers

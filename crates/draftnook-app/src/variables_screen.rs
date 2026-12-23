@@ -155,6 +155,8 @@ impl VariablesScreen {
                 editor,
                 colors: &colors,
                 stop: None,
+                saved: None,
+                request: None,
                 edited: Some(variable.id),
             };
             ui.push_id(variable.id, |ui| {

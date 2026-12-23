@@ -6,7 +6,7 @@ use std::rc::Rc;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Color, Document, NodeId, NodeKind, OpError, Parent};
+use crate::{Color, Document, Node, NodeId, NodeKind, OpError, Parent};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct CollectionId(pub(crate) u64);
@@ -145,10 +145,19 @@ fn color_of(color: &mut Color, variables: &Variables, modes: &Modes) {
 }
 
 impl Document {
-    /// Gives every layer the current values of its variables.
+    /// Gives the colors of a single layer the values of their variables.
+    pub(crate) fn apply_colors(&self, node: &mut Node, modes: &Modes) {
+        let variables = Variables::new(&self.collections);
+        for color in node.colors_mut() {
+            color_of(color, &variables, modes);
+        }
+    }
+
+    /// Gives every layer the current values of its styles and variables.
     pub(crate) fn apply_variables(&mut self) {
         let collections = mem::take(&mut self.collections);
         let variables = Variables::new(&collections);
+        let styles: BTreeMap<_, _> = self.styles.iter().map(|style| (style.id, style)).collect();
         for page in &mut self.pages {
             let modes = Rc::new(page.modes.clone());
             color_of(&mut page.background, &variables, &modes);
@@ -161,6 +170,13 @@ impl Document {
                 if !node.modes.is_empty() {
                     // The nearest choice wins.
                     Rc::make_mut(&mut modes).extend(&node.modes);
+                }
+                // A style can contain variables, so it comes first.
+                for id in node.styles.clone().into_values() {
+                    let value = styles.get(&id).map(|style| &style.value);
+                    if let Some(prop) = value.and_then(|value| value.prop(node)) {
+                        prop.swap(node);
+                    }
                 }
                 for (target, id) in node.bindings.clone() {
                     let value = variables.resolve(id, &modes);
@@ -333,7 +349,7 @@ fn check_aliases(collections: &[Collection]) -> Result<(), OpError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Fill, Instance, Node, Op, Prop, Stroke};
+    use crate::{Fill, Instance, Op, Prop, Stroke};
     use kurbo::Rect;
 
     /// Light and Dark, with a variable for each list of values.
