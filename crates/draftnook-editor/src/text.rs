@@ -2,11 +2,10 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use draftnook_doc::kurbo::{Affine, Size};
 use draftnook_doc::{
-    Document, Node, NodeId, NodeKind, Op, OpError, Parent, Prop, Sizing, TextAlign, TextContent,
-    TextSizing,
+    Document, Node, NodeId, NodeKind, Op, OpError, Parent, Prop, Sizing, TextContent, TextSizing,
 };
+use draftnook_scene::fitted;
 use draftnook_text::Fonts;
 
 use crate::Editor;
@@ -46,11 +45,14 @@ impl Editor {
         self.commit(ops.collect());
     }
 
-    /// All text layers of all pages.
+    /// All text layers of all pages. Those of components come before their copies in
+    /// instances, which follow them.
     fn texts(&self) -> impl Iterator<Item = (NodeId, &TextContent)> {
         let top = self.document.pages().iter().flat_map(|page| &page.children);
         let all = top.flat_map(|id| self.document.with_descendants(*id));
-        all.filter_map(|id| Some((id, self.text(id)?)))
+        let mut all: Vec<_> = all.collect();
+        all.sort_by_key(|id| self.document.is_inside_instance(*id));
+        all.into_iter().filter_map(|id| Some((id, self.text(id)?)))
     }
 
     /// Call this when more fonts were loaded. The document stays as it is.
@@ -61,30 +63,35 @@ impl Editor {
     /// The document after these operations, and the operations with everything added that
     /// follows from them: a longer text, for example, needs a larger layer.
     pub(crate) fn settle(&self, new: Vec<Op>) -> Result<(Document, Vec<Op>), OpError> {
-        let mut ops = keep_places(&self.document, &new);
-        ops.extend(new);
+        let mut wanted = keep_places(&self.document, &new);
+        wanted.extend(new);
+        let mut ops = vec![];
         let mut document = self.source.clone();
         let mut touched = BTreeSet::new();
         let mut resized = BTreeSet::new();
         let mut parents = BTreeSet::new();
-        for op in &ops {
-            if let Op::Remove { node } | Op::Move { node, .. } = op
-                && let Some((Parent::Node(parent), _)) = document.place(*node)
-            {
-                parents.insert(parent);
-            }
-            document.apply(op.clone())?;
-            match op {
-                Op::Set { node, prop } => match prop {
-                    Prop::Size(_) => {
-                        touched.insert(*node);
-                        resized.insert(*node);
-                    }
-                    Prop::Kind(_) => _ = touched.insert(*node),
+        for op in wanted {
+            let steps = self.to_source(&document, op);
+            ops.extend(steps.iter().cloned());
+            for op in &steps {
+                if let Op::Remove { node } | Op::Move { node, .. } = op
+                    && let Some((Parent::Node(parent), _)) = document.place(*node)
+                {
+                    parents.insert(parent);
+                }
+                document.apply(op.clone())?;
+                match op {
+                    Op::Set { node, prop } => match prop {
+                        Prop::Size(_) => {
+                            touched.insert(*node);
+                            resized.insert(*node);
+                        }
+                        Prop::Kind(_) => _ = touched.insert(*node),
+                        _ => {}
+                    },
+                    Op::Insert { subtree, .. } => touched.extend(subtree.ids()),
                     _ => {}
-                },
-                Op::Insert { subtree, .. } => touched.extend(subtree.ids()),
-                _ => {}
+                }
             }
         }
         for id in touched {
@@ -150,24 +157,9 @@ fn fit(fonts: &Fonts, old: Option<&Node>, node: &Node) -> Vec<Prop> {
             props.push(Prop::Kind(NodeKind::Text(content.clone())));
         }
     }
-    let needed = fonts.layout(&content, node.size).size;
-    let size = match content.sizing {
-        // Rounded up, so that a line never breaks because of a rounding error.
-        TextSizing::AutoWidth => Size::new(needed.width.ceil(), needed.height),
-        TextSizing::AutoHeight => Size::new(node.size.width, needed.height),
-        TextSizing::Fixed => node.size,
-    };
-    if size != node.size {
-        // Centered text grows to both sides.
-        let part = match content.align {
-            TextAlign::Left | TextAlign::Justified => 0.0,
-            TextAlign::Center => 0.5,
-            TextAlign::Right => 1.0,
-        };
-        let grown = Affine::translate(((node.size.width - size.width) * part, 0.0));
-        let place = node.transform.to_affine(node.size) * grown;
+    if let Some((transform, size)) = fitted(fonts, node, &content) {
         props.push(Prop::Size(size));
-        props.push(Prop::Transform(node.transform.with_affine(place, size)));
+        props.push(Prop::Transform(transform));
     }
     props
 }
@@ -175,8 +167,8 @@ fn fit(fonts: &Fonts, old: Option<&Node>, node: &Node) -> Vec<Prop> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use draftnook_doc::kurbo::Rect;
-    use draftnook_doc::{AutoLayout, Direction, Parent};
+    use draftnook_doc::kurbo::{Rect, Size};
+    use draftnook_doc::{AutoLayout, Direction, Parent, TextAlign};
 
     fn editor(content: TextContent) -> (Editor, NodeId) {
         let mut editor = Editor::new(Document::new());

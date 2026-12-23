@@ -1,7 +1,7 @@
 //! Putting imported files on the page.
 
 use draftnook_doc::kurbo::{Point, Rect, Size, Vec2};
-use draftnook_doc::{Document, Fill, Node, Parent};
+use draftnook_doc::{Document, Fill, Node, NodeId, Parent};
 
 use crate::clipboard::Copied;
 use crate::{Editor, PastePlace};
@@ -17,15 +17,7 @@ impl Editor {
             return;
         }
         self.finish_typing();
-        let target = match at.map(|at| self.page_point(at)) {
-            Some(point) => {
-                let parent = self.container_at(self.scene(), point, &[]);
-                let children = self.document.children(parent);
-                children.map(|children| (parent, children.len()))
-            }
-            None => self.paste_target(PastePlace::Center),
-        };
-        let Some((parent, index)) = target else {
+        let Some((parent, index)) = self.place_target(at) else {
             return;
         };
         let room = self.room(parent);
@@ -53,12 +45,70 @@ impl Editor {
                     x += node.size.width + GAP;
                 }
                 let origin = Point::ZERO;
-                layers.push(Copied { subtree, origin });
+                layers.push(Copied {
+                    subtree,
+                    plain: None,
+                    origin,
+                });
             }
         }
+        self.place_layers(layers, x - GAP, parent, index, at);
+    }
+
+    /// Adds an instance of this component.
+    pub fn place_component(&mut self, component: NodeId, at: Option<Point>) {
+        if self.is_dragging() {
+            return;
+        }
+        self.finish_typing();
+        let (Some(target), Some(mut subtree)) = (self.place_target(at), self.copy_of(component))
+        else {
+            return;
+        };
+        // Not into itself, but in front of everything.
+        let is_inside = matches!(target.0, Parent::Node(id)
+            if id == component || self.source.contains(component, id));
+        let (parent, index) = match is_inside {
+            true => {
+                let page = Parent::Page(self.page);
+                (page, self.document.children(page).map_or(0, <[_]>::len))
+            }
+            false => target,
+        };
+        let mut width = 0.0;
+        if let Some(node) = subtree.nodes.get_mut(&subtree.root) {
+            node.transform.position = Point::ZERO;
+            width = node.size.width;
+        }
+        let layer = Copied {
+            subtree,
+            plain: None,
+            origin: Point::ZERO,
+        };
+        self.place_layers(vec![layer], width, parent, index, at);
+    }
+
+    fn place_target(&self, at: Option<Point>) -> Option<(Parent, usize)> {
+        let Some(at) = at else {
+            return self.paste_target(PastePlace::Center);
+        };
+        let parent = self.container_at(self.scene(), self.page_point(at), &[]);
+        let children = self.document.children(parent)?;
+        Some((parent, children.len()))
+    }
+
+    /// Centers the layers, which start at (0, 0), around a point on the canvas.
+    fn place_layers(
+        &mut self,
+        layers: Vec<Copied>,
+        width: f64,
+        parent: Parent,
+        index: usize,
+        at: Option<Point>,
+    ) {
         let distance = match at.map(|at| self.page_point(at)) {
             Some(point) => {
-                let size = Vec2::new(x - GAP, tallest(&layers));
+                let size = Vec2::new(width, tallest(&layers));
                 (point - size / 2.0).round().to_vec2()
             }
             None => self.paste_distance(&layers, parent, PastePlace::Center),
@@ -123,6 +173,28 @@ mod tests {
         node.fills[0].paint = Paint::Image { asset, mode };
         document.add_node(node).unwrap();
         document
+    }
+
+    #[test]
+    fn a_component_is_never_placed_in_itself() {
+        let mut editor = editor();
+        let page = Parent::Page(editor.page());
+        let mut node = Node::frame(page, "Card", Rect::new(0.0, 0.0, 200.0, 100.0));
+        node.component = Some(draftnook_doc::Component::default());
+        let card = editor.source.add_node(node).unwrap();
+        editor.refresh();
+        // On the component, on free space, and in the middle with the component selected.
+        for at in [Some((50.0, 50.0)), Some((600.0, 500.0)), None] {
+            editor.select(card);
+            editor.place_component(card, at.map(Point::from));
+            let instance = editor.document.node(editor.selection[0]).unwrap();
+            assert_eq!(instance.parent, page);
+            assert_eq!(instance.size, Size::new(200.0, 100.0));
+            if let Some((x, y)) = at {
+                assert_eq!(instance.transform.position, Point::new(x - 100.0, y - 50.0));
+            }
+        }
+        assert_eq!(editor.document.pages()[0].children.len(), 4);
     }
 
     /// Without layers, the view shows the point (0, 0) in the top left corner.

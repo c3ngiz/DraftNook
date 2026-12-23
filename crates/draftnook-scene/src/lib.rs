@@ -16,9 +16,11 @@ use draftnook_text::{Fonts, TextLayout};
 
 mod layout;
 mod stroke;
+mod text;
 
 pub use layout::laid_out;
 pub use stroke::{ShapeKind, StrokePart, StrokeShape};
+pub use text::fitted;
 
 /// How far curves may differ from the exact shape. At the largest zoom of 6400% this is
 /// a sixteenth of a pixel.
@@ -438,6 +440,8 @@ fn path(node: &Node) -> BezPath {
         // Clicks between the layers of a group do not hit it.
         NodeKind::Group => BezPath::new(),
         NodeKind::Path(outline) => outline.stretched(node.size),
+        // Its component is missing. This way, it can still be found and removed.
+        NodeKind::Instance(_) => Rect::from_origin_size(Point::ZERO, node.size).to_path(0.1),
         NodeKind::Text(_) => rect.to_path(TOLERANCE),
         NodeKind::Frame { .. } | NodeKind::Rectangle if node.corner_radii == [0.0; 4] => {
             rect.to_path(TOLERANCE)

@@ -5,14 +5,38 @@ use kurbo::Affine;
 use serde::{Deserialize, Serialize};
 
 use crate::validate::check_tree;
-use crate::{Asset, AssetId, AutoLayout, Color, Fill, Node, Op, OpError, Paint, Parent, Subtree};
+use crate::{Asset, AssetId, AutoLayout, Color, Fill, Node, Op, OpError, Origin, Parent, Subtree};
 
 /// Identifies a layer. Unique within a document and never used again after deleting.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
+)]
 pub struct NodeId(u64);
+
+impl NodeId {
+    /// Layers of a document count up from zero and never get this far.
+    const DERIVED: u64 = 1 << 63;
+
+    /// The ID of a layer that an instance shows. Mixes both numbers, so that different
+    /// pairs practically never have the same result.
+    pub(crate) fn inside(self, original: Self) -> Self {
+        let mix = |value: u64| {
+            let value = (value ^ (value >> 32)).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+            (value ^ (value >> 29)).wrapping_mul(0xBF58_476D_1CE4_E5B9)
+        };
+        let mixed = mix(mix(self.0.wrapping_add(1)) ^ original.0);
+        Self((mixed ^ (mixed >> 32)) | Self::DERIVED)
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct PageId(u64);
+
+impl PageId {
+    /// Holds components that were deleted while instances still use them. It is always the
+    /// last page, and nobody sees it.
+    pub const REMOVED: Self = Self(u64::MAX);
+}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Page {
@@ -45,6 +69,9 @@ pub struct Document {
     next_id: u64,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) assets: BTreeMap<AssetId, Asset>,
+    /// Only filled in a resolved document.
+    #[serde(skip)]
+    pub(crate) origins: BTreeMap<NodeId, Origin>,
 }
 
 impl Document {
@@ -52,8 +79,12 @@ impl Document {
         Self::default()
     }
 
+    /// Without the page for removed components.
     pub fn pages(&self) -> &[Page] {
-        &self.pages
+        match self.pages.split_last() {
+            Some((last, others)) if last.id == PageId::REMOVED => others,
+            _ => &self.pages,
+        }
     }
 
     pub fn page(&self, id: PageId) -> Option<&Page> {
@@ -136,18 +167,28 @@ impl Document {
     /// Whether drawing `source` also draws `node`, inside of it or in a pattern. Then
     /// `node` cannot have `source` as its pattern, because it would contain itself.
     pub fn draws(&self, source: NodeId, node: NodeId) -> bool {
-        let mut found = BTreeSet::from([source]);
-        let mut open = vec![source];
-        while let Some(id) = open.pop() {
+        self.reaches(source, node, |id| {
             // The source of a pattern can be missing.
-            let Some(node) = self.nodes.get(&id) else {
-                continue;
-            };
-            let patterns = node.paints().filter_map(Fill::pattern);
-            let next = node.children.iter().copied().chain(patterns);
-            open.extend(next.filter(|id| found.insert(*id)));
+            let node = self.nodes.get(&id);
+            let patterns = node.into_iter().flat_map(Node::paints);
+            let patterns = patterns.filter_map(Fill::pattern);
+            self.contents(id).chain(patterns).collect()
+        })
+    }
+
+    /// Follows the layers that `next` returns, each one only once.
+    pub(crate) fn reaches(
+        &self,
+        start: NodeId,
+        goal: NodeId,
+        next: impl Fn(NodeId) -> Vec<NodeId>,
+    ) -> bool {
+        let mut found = BTreeSet::from([start]);
+        let mut open = vec![start];
+        while let Some(id) = open.pop() {
+            open.extend(next(id).into_iter().filter(|id| found.insert(*id)));
         }
-        found.contains(&node)
+        found.contains(&goal)
     }
 
     /// All colors on a page, the most frequent one first.
@@ -177,11 +218,11 @@ impl Document {
     }
 
     pub(crate) fn is_reserved(&self, id: NodeId) -> bool {
-        id.0 < self.next_id
+        id.0 < self.next_id && id.0 < NodeId::DERIVED
     }
 
     pub(crate) fn is_reserved_page_id(&self, id: PageId) -> bool {
-        id.0 < self.next_id
+        id.0 < self.next_id || id == PageId::REMOVED
     }
 
     /// A layer with everything inside it.
@@ -211,14 +252,8 @@ impl Document {
             for child in &mut node.children {
                 *child = new_ids[child];
             }
-            // A pattern whose source was not copied keeps the old one.
-            for fill in node.paints_mut() {
-                if let Paint::Pattern { source, .. } = &mut fill.paint
-                    && let Some(new) = new_ids.get(source)
-                {
-                    *source = *new;
-                }
-            }
+            // What was not copied, like the source of a pattern, keeps its ID.
+            node.change_links(|id| new_ids.get(&id).copied().unwrap_or(id));
             (new_ids[id], node)
         });
         Ok(Subtree {

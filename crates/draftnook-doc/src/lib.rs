@@ -3,6 +3,7 @@
 mod asset;
 mod auto_layout;
 mod color;
+mod component;
 mod document;
 mod effect;
 mod export;
@@ -13,6 +14,7 @@ mod home_screen;
 mod node;
 mod op;
 mod outline;
+mod resolve;
 pub mod sample;
 mod text;
 mod validate;
@@ -20,6 +22,7 @@ mod validate;
 pub use asset::{Asset, AssetId, ImageFormat, ImageMode, MAX_IMAGE_PIXELS};
 pub use auto_layout::{Align, Alignment, AutoLayout, Direction, Gap, Limits, Sizing};
 pub use color::{Color, InvalidColor};
+pub use component::{Component, Instance, Override};
 pub use document::{Document, NodeId, Page, PageId};
 pub use effect::{Effect, EffectKind, Shadow};
 pub use export::{ExportFormat, ExportScale, ExportSetting, InvalidScale};
@@ -33,6 +36,7 @@ pub use node::{
 pub use op::{Op, OpError, PageProp, Prop, Subtree};
 
 pub use outline::{FillRule, Outline};
+pub use resolve::Origin;
 pub use text::{TextAlign, TextCase, TextContent, TextList, TextSizing, VerticalAlign};
 
 /// Positions, sizes and transforms, so that other crates use the same version.

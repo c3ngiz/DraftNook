@@ -7,7 +7,7 @@ use draftnook_editor::Editor;
 use draftnook_ui::fonts;
 use draftnook_ui::tokens::{Theme, space};
 use eframe::egui::text::{LayoutJob, TextFormat};
-use eframe::egui::{Galley, Pos2, Rect, Ui, vec2};
+use eframe::egui::{Color32, Galley, Pos2, Rect, Ui, vec2};
 
 use crate::overlay::position;
 
@@ -15,6 +15,7 @@ pub struct FrameName {
     pub node: NodeId,
     pub rect: Rect,
     text: Arc<Galley>,
+    color: Color32,
 }
 
 pub fn layout(ui: &Ui, theme: &Theme, editor: &Editor) -> Vec<FrameName> {
@@ -28,10 +29,12 @@ pub fn layout(ui: &Ui, theme: &Theme, editor: &Editor) -> Vec<FrameName> {
         let left = position(ui, editor, bounds.origin());
         let width = bounds.width() * editor.view.zoom();
         let font = fonts::regular(fonts::size::LABEL);
-        let mut job = LayoutJob::single_section(
-            node.name.clone(),
-            TextFormat::simple(font, theme.canvas_text),
-        );
+        let color = match editor.is_component(item.node) {
+            true => theme.canvas_component,
+            false => theme.canvas_text,
+        };
+        let format = TextFormat::simple(font, color);
+        let mut job = LayoutJob::single_section(node.name.clone(), format);
         // Longer names end with "…".
         job.wrap.max_width = width as f32;
         job.wrap.max_rows = 1;
@@ -42,15 +45,16 @@ pub fn layout(ui: &Ui, theme: &Theme, editor: &Editor) -> Vec<FrameName> {
             node: item.node,
             rect,
             text,
+            color,
         })
     });
     names.collect()
 }
 
-pub fn show(ui: &Ui, theme: &Theme, names: &[FrameName]) {
+pub fn show(ui: &Ui, names: &[FrameName]) {
     for name in names {
         let text = Arc::clone(&name.text);
-        ui.painter().galley(name.rect.min, text, theme.canvas_text);
+        ui.painter().galley(name.rect.min, text, name.color);
     }
 }
 

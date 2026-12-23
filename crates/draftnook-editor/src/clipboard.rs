@@ -7,7 +7,7 @@ use base64::Engine;
 use base64::prelude::BASE64_STANDARD as BASE64;
 use draftnook_doc::kurbo::{Point, Rect, Size, Vec2};
 use draftnook_doc::{
-    Asset, Fill, Node, NodeId, NodeKind, Op, Parent, Subtree, TextContent, TextSizing,
+    Asset, Fill, Node, NodeId, NodeKind, Op, Parent, Prop, Subtree, TextContent, TextSizing,
 };
 use serde::{Deserialize, Serialize};
 
@@ -43,6 +43,9 @@ struct CopiedImage {
 pub(crate) struct Copied {
     /// The transform of its root leads to the page, not to the parent it had.
     pub subtree: Subtree,
+    /// The same without instances, for a document that does not have their components.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plain: Option<Subtree>,
     /// Where the coordinates of the old parent started on the page.
     pub origin: Point,
 }
@@ -70,7 +73,10 @@ impl Editor {
     /// The selected layers as text for the clipboard.
     pub fn copy(&mut self) -> Option<String> {
         let nodes = in_page_order(&self.document, self.page, &self.top_selection());
-        let layers: Vec<_> = nodes.iter().filter_map(|id| self.copied(*id)).collect();
+        let layers: Vec<_> = nodes
+            .iter()
+            .filter_map(|id| self.copied_for_clipboard(*id))
+            .collect();
         if layers.is_empty() {
             return None;
         }
@@ -93,22 +99,34 @@ impl Editor {
         Some(text)
     }
 
-    /// A copy with new IDs.
+    /// A copy with new IDs. A copied component is an instance.
     pub(crate) fn copy_of(&mut self, id: NodeId) -> Option<Subtree> {
-        self.source.renumber(&self.document.subtree(id)?).ok()
+        let subtree = self.document.collapsed(id)?.with_instances(|_| true);
+        self.source.renumber(&subtree).ok()
     }
 
-    /// A copy with new IDs, whose root lies directly on the page.
-    fn copied(&mut self, id: NodeId) -> Option<Copied> {
-        let mut subtree = self.copy_of(id)?;
+    /// Puts a copy of this layer directly on the page, at the same place.
+    fn copied(&self, id: NodeId, subtree: Subtree, plain: Option<Subtree>) -> Option<Copied> {
         let parent = self.document.to_page(self.document.node(id)?.parent);
-        let root = subtree.nodes.get_mut(&subtree.root)?;
-        let place = parent * root.transform.to_affine(root.size);
-        root.transform = root.transform.with_affine(place, root.size);
+        let on_page = |mut subtree: Subtree| {
+            let root = subtree.nodes.get_mut(&subtree.root)?;
+            let place = parent * root.transform.to_affine(root.size);
+            root.transform = root.transform.with_affine(place, root.size);
+            Some(subtree)
+        };
         Some(Copied {
-            subtree,
+            subtree: on_page(subtree)?,
+            plain: plain.and_then(on_page),
             origin: parent.translation().to_point(),
         })
+    }
+
+    /// With the old IDs, to find the components again when pasting.
+    fn copied_for_clipboard(&self, id: NodeId) -> Option<Copied> {
+        let subtree = self.document.collapsed(id)?;
+        let has_instances = subtree.nodes.values().any(|node| node.instance().is_some());
+        let plain = has_instances.then(|| self.document.subtree(id)).flatten();
+        self.copied(id, subtree, plain)
     }
 
     /// Pastes copied layers. Any other text becomes a text layer.
@@ -128,7 +146,17 @@ impl Editor {
         // The text could have been changed, or come from anywhere.
         let is_ours = hash(text) == self.copied_text_hash;
         for layer in &mut layers {
-            if !is_ours {
+            if is_ours && self.is_removed(layer.subtree.root) {
+                // A component that was cut. `insert_new` moves it back.
+                continue;
+            }
+            if is_ours {
+                let exists = |id| self.source.node(id).is_some();
+                layer.subtree = layer.subtree.clone().with_instances(exists);
+            } else {
+                if let Some(plain) = layer.plain.take() {
+                    layer.subtree = plain;
+                }
                 remove_foreign_patterns(&mut layer.subtree);
             }
             let Ok(subtree) = self.source.renumber(&layer.subtree) else {
@@ -174,7 +202,21 @@ impl Editor {
             if let Some(node) = layer.subtree.nodes.get_mut(&root) {
                 node.transform.position += distance;
             }
-            ops.push(self.insert_at(layer.subtree, parent, index + offset));
+            let index = index + offset;
+            let transform = layer.subtree.nodes.get(&root).map(|node| node.transform);
+            match (self.insert_at(layer.subtree, parent, index), transform) {
+                (_, Some(transform)) if self.is_removed(root) => {
+                    let node = root;
+                    ops.push(Op::Move {
+                        node,
+                        parent,
+                        index,
+                    });
+                    let prop = Prop::Transform(transform);
+                    ops.push(Op::Set { node, prop });
+                }
+                (op, _) => ops.push(op),
+            }
         }
         self.commit(ops);
         self.select_new(pasted);
@@ -189,6 +231,7 @@ impl Editor {
         let node = new_text(Parent::Page(self.page), size.to_rect(), content);
         Copied {
             subtree: Subtree::single(self.source.reserve_id(), node),
+            plain: None,
             origin: Point::ZERO,
         }
     }
@@ -199,6 +242,7 @@ impl Editor {
         if let [id] = selected[..]
             && let Some(node) = self.document.node(id)
             && matches!(node.kind, NodeKind::Frame { .. })
+            && self.document.origin(id).is_none()
             && place != PastePlace::OverSelection
             // Someone who copies a frame wants a second one beside it, not inside.
             && self.copied != selected
@@ -207,7 +251,10 @@ impl Editor {
         }
         match selected.last() {
             Some(front) => {
-                let (parent, index) = self.document.place(*front)?;
+                // Not into an instance, but in front of it.
+                let origin = self.document.origin(*front);
+                let front = origin.map_or(*front, |origin| origin.instance);
+                let (parent, index) = self.document.place(front)?;
                 let index = match place {
                     PastePlace::OverSelection => index + 1,
                     _ => self.document.children(parent)?.len(),
@@ -272,8 +319,11 @@ impl Editor {
 
     /// Copies layers without inserting them, together with the IDs of the originals.
     pub(crate) fn copy_layers(&mut self, nodes: &[NodeId]) -> Vec<(NodeId, Copied)> {
-        let copies = nodes.iter().map(|id| Some((*id, self.copied(*id)?)));
-        copies.flatten().collect()
+        let copies = nodes.iter().filter_map(|id| {
+            let subtree = self.copy_of(*id)?;
+            Some((*id, self.copied(*id, subtree, None)?))
+        });
+        copies.collect()
     }
 
     /// Inserts copies at one place, or else each one right in front of its original.
