@@ -910,6 +910,7 @@ dependencies = [
  "draftnook-scene",
  "draftnook-text",
  "image",
+ "resvg",
 ]
 
 [[package]]
