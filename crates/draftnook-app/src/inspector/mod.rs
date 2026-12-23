@@ -24,6 +24,7 @@ mod typography;
 pub mod variables;
 mod variants;
 
+pub use paints::rgba;
 use std::ops::RangeInclusive;
 
 use draftnook_doc::{Color, DocumentKind, Node, NodeKind, Prop};

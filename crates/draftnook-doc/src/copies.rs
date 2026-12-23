@@ -325,7 +325,7 @@ impl Library {
     ///
     /// shortcut: a plain layer that is only the source of a pattern has no entry, so
     /// changes of it are not offered. Publish such layers as items once that matters.
-    fn copy(&self, id: ItemId) -> Option<Copy> {
+    pub fn copy(&self, id: ItemId) -> Option<Copy> {
         let item = self.items.iter().find(|item| item.id == id);
         let own = item.map(|item| Copy {
             library: self.id,

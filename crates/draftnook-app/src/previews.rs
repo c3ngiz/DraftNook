@@ -99,21 +99,26 @@ impl Preview {
     }
 
     fn draw(&self, scale: f32) -> Option<ColorImage> {
-        let bounds = self.scene.bounds()?;
-        let side = f64::from(SIDE * scale);
-        let room = side - 2.0 * f64::from(space::XS * scale);
-        // Small ones keep their size.
-        let zoom = (room / bounds.width())
-            .min(room / bounds.height())
-            .min(scale.into());
-        let view = Affine::translate((side / 2.0, side / 2.0))
-            * Affine::scale(zoom)
-            * Affine::translate(-bounds.center().to_vec2());
-        let side = side.ceil() as u32;
-        let pixmap = draftnook_render::render(&self.scene, view, side, side)?;
-        let size = [side as usize; 2];
-        Some(ColorImage::from_rgba_premultiplied(size, pixmap.data()))
+        square(&self.scene, SIDE, scale)
     }
+}
+
+/// A square picture with these sides, in points.
+pub fn square(scene: &Scene, side: f32, scale: f32) -> Option<ColorImage> {
+    let bounds = scene.bounds()?;
+    let side = f64::from(side * scale);
+    let room = side - 2.0 * f64::from(space::XS * scale);
+    // Small ones keep their size.
+    let zoom = (room / bounds.width())
+        .min(room / bounds.height())
+        .min(scale.into());
+    let view = Affine::translate((side / 2.0, side / 2.0))
+        * Affine::scale(zoom)
+        * Affine::translate(-bounds.center().to_vec2());
+    let side = side.ceil() as u32;
+    let pixmap = draftnook_render::render(scene, view, side, side)?;
+    let size = [side as usize; 2];
+    Some(ColorImage::from_rgba_premultiplied(size, pixmap.data()))
 }
 
 /// A slide with other sides than the picture keeps free space beside it.

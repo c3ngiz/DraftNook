@@ -52,6 +52,20 @@ pub enum ItemContent {
     Collection(Collection),
 }
 
+impl ItemContent {
+    pub fn describe(&self) -> (ItemKind, String) {
+        match self {
+            Self::Component(subtree) => {
+                let root = subtree.nodes.get(&subtree.root);
+                let name = root.map(|node| node.name.clone());
+                (ItemKind::Component, name.unwrap_or_default())
+            }
+            Self::Style(style) => (ItemKind::Style, style.name.clone()),
+            Self::Collection(collection) => (ItemKind::Collection, collection.name.clone()),
+        }
+    }
+}
+
 impl Document {
     /// What this file can share. Items that come from another library are left out.
     pub fn own_items(&self) -> Vec<(ItemId, ItemKind, &str)> {
