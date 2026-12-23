@@ -87,6 +87,11 @@ enum Action {
     Resize {
         handle: Handle,
     },
+    /// Selects everything in a rectangle.
+    Marquee {
+        /// What was selected before.
+        before: Vec<NodeId>,
+    },
 }
 
 /// The box with the handles. It is turned if a single rotated layer is selected.
@@ -118,14 +123,17 @@ impl Editor {
                 } else {
                     PickMode::Click
                 };
-                let Some(hit) = self.pick(now, mode) else {
-                    if !modifiers.shift {
-                        self.selection.clear();
+                match self.pick(now, mode) {
+                    Some(hit) => Action::Move {
+                        click: self.press(hit, modifiers.shift),
+                    },
+                    None => {
+                        let before = self.selection.clone();
+                        if !modifiers.shift {
+                            self.selection.clear();
+                        }
+                        Action::Marquee { before }
                     }
-                    return;
-                };
-                Action::Move {
-                    click: self.press(hit, modifiers.shift),
                 }
             }
             tool => Action::Draw {
@@ -221,7 +229,17 @@ impl Editor {
         gesture.now = now;
         gesture.modifiers = modifiers;
         gesture.moved |= now.distance(gesture.start) >= DRAG_DISTANCE;
-        if gesture.moved {
+        if !gesture.moved {
+            return;
+        }
+        if let Action::Marquee { before } = &gesture.action {
+            let kept = if modifiers.shift {
+                before.clone()
+            } else {
+                vec![]
+            };
+            self.select_marquee(kept);
+        } else {
             let ops = self.gesture_ops();
             self.preview(ops);
         }
@@ -244,7 +262,7 @@ impl Editor {
                 }
             }
             Action::Move { click: Some(click) } if !gesture.moved => self.selection = click,
-            Action::Move { .. } | Action::Resize { .. } => {}
+            Action::Move { .. } | Action::Resize { .. } | Action::Marquee { .. } => {}
         }
     }
 
@@ -263,8 +281,47 @@ impl Editor {
     }
 
     pub(crate) fn cancel_gesture(&mut self) {
-        if self.gesture.take().is_some() {
+        if let Some(gesture) = self.gesture.take() {
+            if let Action::Marquee { before } = gesture.action {
+                self.selection = before;
+            }
             self.refresh();
+        }
+    }
+
+    /// The rectangle on the page that is being dragged to select layers.
+    pub fn marquee(&self) -> Option<Rect> {
+        let gesture = self.gesture.as_ref()?;
+        let is_marquee = matches!(gesture.action, Action::Marquee { .. });
+        (is_marquee && gesture.moved).then(|| {
+            let corner = |screen| self.view.to_page(screen);
+            Rect::from_points(corner(gesture.start), corner(gesture.now))
+        })
+    }
+
+    /// Selects what the marquee touches, in addition to `kept`. The marquee has to
+    /// surround a frame on the page to select it, or else it selects what is inside.
+    fn select_marquee(&mut self, kept: Vec<NodeId>) {
+        let Some(area) = self.marquee() else {
+            return;
+        };
+        let mut found = vec![];
+        for (index, item) in self.scene().top_items().filter(|(_, item)| !item.locked) {
+            let node = self.document.node(item.node);
+            let is_frame = node.is_some_and(|node| matches!(node.kind, NodeKind::Frame { .. }));
+            if !is_frame {
+                found.extend(item.touches(area).then_some(item.node));
+            } else if area.union(item.bounds()) == area {
+                found.push(item.node);
+            } else if item.touches(area) || !item.clip {
+                let children = self.scene().children(index).map(|(_, child)| child);
+                let touched = children.filter(|child| !child.locked && child.touches(area));
+                found.extend(touched.map(|child| child.node));
+            }
+        }
+        self.selection = kept;
+        for id in found {
+            self.add_to_selection(id);
         }
     }
 
@@ -280,6 +337,7 @@ impl Editor {
         match gesture.action {
             Action::Draw { tool, id } => self.draw(gesture, tool, id),
             _ if !gesture.moved => vec![],
+            Action::Marquee { .. } => vec![],
             Action::Move { .. } => {
                 let start = self.view.to_page(gesture.start);
                 let distance = (self.view.to_page(gesture.now) - start).round();
@@ -456,18 +514,9 @@ impl Editor {
     /// The selection without layers whose parent is selected too, because everything
     /// that happens to the parent already includes them.
     pub(crate) fn top_selection(&self) -> Vec<NodeId> {
-        let inside = |id: NodeId| {
-            let mut node = self.document.node(id);
-            while let Some(Parent::Node(parent)) = node.map(|node| node.parent) {
-                if self.selection.contains(&parent) {
-                    return true;
-                }
-                node = self.document.node(parent);
-            }
-            false
-        };
         let ids = self.selection.iter().copied();
-        ids.filter(|id| !inside(*id)).collect()
+        ids.filter(|id| !self.is_inside(*id, &self.selection))
+            .collect()
     }
 
     /// Moves the selection by a distance on the page, for example with the arrow keys.

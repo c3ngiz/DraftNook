@@ -75,6 +75,14 @@ impl SceneItem {
         })
     }
 
+    /// Whether the box of the layer and this rectangle on the page overlap.
+    pub fn touches(&self, area: Rect) -> bool {
+        // Two rectangles are apart if one of them lies beside a side of the other. So it
+        // is enough to look at both, once upright on the page and once in the layer.
+        let in_layer = self.transform.inverse().transform_rect_bbox(area);
+        self.bounds().overlaps(area) && self.size.to_rect().overlaps(in_layer)
+    }
+
     /// Moving the point into the layer is easier than rotating the shape.
     /// `reach` is how far beside a line the pointer still finds it.
     fn contains(&self, page: Point, reach: f64) -> bool {
