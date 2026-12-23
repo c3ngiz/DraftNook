@@ -10,6 +10,8 @@ use draftnook_doc::{
 use draftnook_scene::{Scene, SceneItem};
 
 use crate::Editor;
+use crate::arrange::in_page_order;
+use crate::clipboard::{Copied, copied_ids};
 use crate::pick::{PickMode, pick};
 use crate::resize::{Handle, line_between, resize, scaled};
 
@@ -80,10 +82,7 @@ enum Action {
         tool: Tool,
         id: NodeId,
     },
-    Move {
-        /// What a click selects, so if the pointer does not move.
-        click: Option<Vec<NodeId>>,
-    },
+    Move(Moving),
     Resize {
         handle: Handle,
     },
@@ -92,6 +91,18 @@ enum Action {
         /// What was selected before.
         before: Vec<NodeId>,
     },
+}
+
+#[derive(Debug, Clone)]
+struct Moving {
+    /// What a click selects, so if the pointer does not move.
+    click: Option<Vec<NodeId>>,
+    /// The selected layers, in page order.
+    layers: Vec<NodeId>,
+    /// The top left corner around them.
+    from: Point,
+    /// Created when Alt is pressed for the first time.
+    copies: Vec<(NodeId, Copied)>,
 }
 
 /// The box with the handles. It is turned if a single rotated layer is selected.
@@ -124,9 +135,10 @@ impl Editor {
                     PickMode::Click
                 };
                 match self.pick(now, mode) {
-                    Some(hit) => Action::Move {
-                        click: self.press(hit, modifiers.shift),
-                    },
+                    Some(hit) => {
+                        let click = self.press(hit, modifiers.shift);
+                        self.moving(click)
+                    }
                     None => {
                         let before = self.selection.clone();
                         if !modifiers.shift {
@@ -203,7 +215,17 @@ impl Editor {
     pub fn pick_up(&mut self, node: NodeId, now: Point, modifiers: Modifiers) {
         self.finish_typing();
         let click = self.press(node, modifiers.shift);
-        self.start(Action::Move { click }, now, modifiers);
+        let action = self.moving(click);
+        self.start(action, now, modifiers);
+    }
+
+    fn moving(&self, click: Option<Vec<NodeId>>) -> Action {
+        Action::Move(Moving {
+            click,
+            layers: in_page_order(&self.document, self.page, &self.top_selection()),
+            from: self.selection_origin().unwrap_or_default(),
+            copies: vec![],
+        })
     }
 
     fn start(&mut self, action: Action, now: Point, modifiers: Modifiers) {
@@ -239,9 +261,31 @@ impl Editor {
                 vec![]
             };
             self.select_marquee(kept);
-        } else {
-            let ops = self.gesture_ops();
-            self.preview(ops);
+            return;
+        }
+        self.prepare_copies();
+        let ops = self.gesture_ops();
+        self.preview(ops);
+    }
+
+    /// With Alt, the selection becomes the copies, and the originals stay.
+    fn prepare_copies(&mut self) {
+        let Some(gesture) = &self.gesture else {
+            return;
+        };
+        let Action::Move(moving) = &gesture.action else {
+            return;
+        };
+        let (alt, mut moving) = (gesture.modifiers.alt, moving.clone());
+        if alt && moving.copies.is_empty() {
+            moving.copies = self.copy_layers(&moving.layers);
+        }
+        self.selection = match alt {
+            true => copied_ids(&moving.copies),
+            false => moving.layers.clone(),
+        };
+        if let Some(gesture) = &mut self.gesture {
+            gesture.action = Action::Move(moving);
         }
     }
 
@@ -252,7 +296,13 @@ impl Editor {
         let Some(gesture) = self.gesture.take() else {
             return;
         };
-        self.commit(ops);
+        match &gesture.action {
+            Action::Move(moving) if gesture.moved && gesture.modifiers.alt => {
+                self.finish_copies(moving.from, ops, &moving.copies);
+                return;
+            }
+            _ => self.commit(ops),
+        }
         match gesture.action {
             Action::Draw { id, tool } => {
                 self.selection = vec![id];
@@ -261,8 +311,10 @@ impl Editor {
                     self.type_into(id, true);
                 }
             }
-            Action::Move { click: Some(click) } if !gesture.moved => self.selection = click,
-            Action::Move { .. } | Action::Resize { .. } | Action::Marquee { .. } => {}
+            Action::Move(Moving {
+                click: Some(click), ..
+            }) if !gesture.moved => self.selection = click,
+            Action::Move(_) | Action::Resize { .. } | Action::Marquee { .. } => {}
         }
     }
 
@@ -282,8 +334,10 @@ impl Editor {
 
     pub(crate) fn cancel_gesture(&mut self) {
         if let Some(gesture) = self.gesture.take() {
-            if let Action::Marquee { before } = gesture.action {
-                self.selection = before;
+            match gesture.action {
+                Action::Marquee { before } => self.selection = before,
+                Action::Move(moving) => self.selection = moving.layers,
+                _ => {}
             }
             self.refresh();
         }
@@ -334,11 +388,11 @@ impl Editor {
         let Some(gesture) = &self.gesture else {
             return vec![];
         };
-        match gesture.action {
-            Action::Draw { tool, id } => self.draw(gesture, tool, id),
+        match &gesture.action {
+            Action::Draw { tool, id } => self.draw(gesture, *tool, *id),
             _ if !gesture.moved => vec![],
             Action::Marquee { .. } => vec![],
-            Action::Move { .. } => {
+            Action::Move(moving) => {
                 let start = self.view.to_page(gesture.start);
                 let distance = (self.view.to_page(gesture.now) - start).round();
                 let distance = if !gesture.modifiers.shift {
@@ -348,9 +402,9 @@ impl Editor {
                 } else {
                     Vec2::new(0.0, distance.y)
                 };
-                self.drag_selection(gesture, distance)
+                self.drag_layers(gesture, moving, distance)
             }
-            Action::Resize { handle } => self.resize(gesture, handle).unwrap_or_default(),
+            Action::Resize { handle } => self.resize(gesture, *handle).unwrap_or_default(),
         }
     }
 
@@ -479,21 +533,24 @@ impl Editor {
         Some(ops.flatten().collect())
     }
 
-    /// Moves the selection, and puts it into the frame under the pointer.
-    fn drag_selection(&self, gesture: &Gesture, distance: Vec2) -> Vec<Op> {
-        let Some(target) = self.new_container(gesture) else {
-            return self.move_selection(&gesture.before, distance);
+    /// Moves the layers or their copies, and puts them into the frame under the pointer.
+    fn drag_layers(&self, gesture: &Gesture, moving: &Moving, distance: Vec2) -> Vec<Op> {
+        let target = self.new_container(gesture, moving);
+        if gesture.modifiers.alt {
+            return self.insert_copies(&moving.copies, target, distance);
+        }
+        let Some(target) = target else {
+            return self.move_layers_by(&gesture.before, &moving.layers, distance);
         };
         let front = self.document.children(target).map_or(0, <[_]>::len);
-        let nodes = self.top_selection();
-        self.move_into(&gesture.before, &nodes, target, front, distance)
+        self.move_into(&gesture.before, &moving.layers, target, front, distance)
     }
 
     /// Where a drag puts the selection. `None` if it ends in the frame where it started.
-    fn new_container(&self, gesture: &Gesture) -> Option<Parent> {
+    fn new_container(&self, gesture: &Gesture, moving: &Moving) -> Option<Parent> {
         let at = |screen| {
             let page = self.view.to_page(screen);
-            self.container_at(&gesture.before, page, &self.selection)
+            self.container_at(&gesture.before, page, &moving.layers)
         };
         let target = at(gesture.now);
         (target != at(gesture.start)).then_some(target)
@@ -502,10 +559,13 @@ impl Editor {
     /// The frame that would receive the layers if the current drag ended now.
     pub fn drop_target(&self) -> Option<&SceneItem> {
         let gesture = self.gesture.as_ref()?;
-        if !gesture.moved || !matches!(gesture.action, Action::Move { .. }) {
+        let Action::Move(moving) = &gesture.action else {
+            return None;
+        };
+        if !gesture.moved {
             return None;
         }
-        match self.new_container(gesture)? {
+        match self.new_container(gesture, moving)? {
             Parent::Page(_) => None,
             Parent::Node(id) => self.scene().item(id),
         }
@@ -522,15 +582,17 @@ impl Editor {
     /// Moves the selection by a distance on the page, for example with the arrow keys.
     pub fn nudge(&mut self, distance: Vec2) {
         if !self.is_dragging() {
-            self.commit(self.move_selection(self.scene(), distance));
+            let ops = self.move_layers_by(self.scene(), &self.top_selection(), distance);
+            self.commit(ops);
         }
     }
 
-    fn move_selection(&self, scene: &Scene, distance: Vec2) -> Vec<Op> {
+    fn move_layers_by(&self, scene: &Scene, nodes: &[NodeId], distance: Vec2) -> Vec<Op> {
         if distance == Vec2::ZERO {
             return vec![];
         }
-        let moved = self.top_selection().into_iter().filter_map(|id| {
+        let moved = nodes.iter().filter_map(|id| {
+            let id = *id;
             let node = self.document.node(id)?;
             // Inside a rotated parent, "right on the page" is another direction.
             let to_parent = parent_transform(scene, id, node)?.inverse();

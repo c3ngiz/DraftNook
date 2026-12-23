@@ -21,8 +21,8 @@ struct Clipboard {
     layers: Vec<Copied>,
 }
 
-#[derive(Serialize, Deserialize)]
-struct Copied {
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(crate) struct Copied {
     /// The transform of its root leads to the page, not to the parent it had.
     subtree: Subtree,
     /// Where the coordinates of the old parent started on the page.
@@ -196,39 +196,55 @@ impl Editor {
             Some(last) => from - last.from,
             None => DUPLICATE_DISTANCE,
         };
-        let (ops, copies) = self.copies(&nodes, distance);
+        let copies = self.copy_layers(&nodes);
+        let ops = self.insert_copies(&copies, None, distance);
+        self.finish_copies(from, ops, &copies);
+    }
+
+    /// Copies layers without inserting them, together with the IDs of the originals.
+    pub(crate) fn copy_layers(&mut self, nodes: &[NodeId]) -> Vec<(NodeId, Copied)> {
+        let copies = nodes.iter().map(|id| Some((*id, self.copied(*id)?)));
+        copies.flatten().collect()
+    }
+
+    /// Inserts copies in front of all layers in `target`, or else each one right in front
+    /// of its original.
+    pub(crate) fn insert_copies(
+        &self,
+        copies: &[(NodeId, Copied)],
+        target: Option<Parent>,
+        distance: Vec2,
+    ) -> Vec<Op> {
+        let place_of = |copy: &(NodeId, Copied)| match target {
+            Some(target) => Some((target, self.document.children(target)?.len())),
+            None => {
+                let (parent, index) = self.document.place(copy.0)?;
+                Some((parent, index + 1))
+            }
+        };
+        let ops = copies.iter().enumerate().filter_map(|(number, copy)| {
+            let (parent, index) = place_of(copy)?;
+            // Every copy before this one in the same parent has moved it by one place.
+            let earlier = copies[..number].iter().filter_map(place_of);
+            let index = index + earlier.filter(|place| place.0 == parent).count();
+            let mut subtree = copy.1.subtree.clone();
+            if let Some(node) = subtree.nodes.get_mut(&subtree.root) {
+                node.transform.position += distance;
+            }
+            Some(self.insert_at(subtree, parent, index))
+        });
+        ops.collect()
+    }
+
+    /// `from` is the top left corner around the originals.
+    pub(crate) fn finish_copies(&mut self, from: Point, ops: Vec<Op>, copies: &[(NodeId, Copied)]) {
         self.commit(ops);
+        let copies = copied_ids(copies);
         self.duplicated = Some(Duplicated {
             from,
             copies: copies.clone(),
         });
         self.select_new(copies);
-    }
-
-    /// The operations that copy layers in page order, and the IDs of the copies.
-    pub(crate) fn copies(&mut self, nodes: &[NodeId], distance: Vec2) -> (Vec<Op>, Vec<NodeId>) {
-        let mut ops = vec![];
-        let mut copies = vec![];
-        for id in nodes {
-            let Some(mut layer) = self.copied(*id) else {
-                continue;
-            };
-            let root = layer.subtree.root;
-            if let Some(node) = layer.subtree.nodes.get_mut(&root) {
-                node.transform.position += distance;
-            }
-            let Some((parent, index)) = self.document.place(*id) else {
-                continue;
-            };
-            // Every copy before this one in the same parent has moved it by one place.
-            let is_sibling =
-                |id: &&NodeId| self.document.place(**id).map(|at| at.0) == Some(parent);
-            let earlier = nodes.iter().take_while(|other| *other != id);
-            let index = index + 1 + earlier.filter(is_sibling).count();
-            ops.push(self.insert_at(layer.subtree, parent, index));
-            copies.push(root);
-        }
-        (ops, copies)
     }
 
     /// The top left corner around the selection on the page.
@@ -259,6 +275,10 @@ impl Editor {
             index,
         }
     }
+}
+
+pub(crate) fn copied_ids(copies: &[(NodeId, Copied)]) -> Vec<NodeId> {
+    copies.iter().map(|(_, copy)| copy.subtree.root).collect()
 }
 
 /// Converts coordinates inside the parent into coordinates of the page. Unlike the
