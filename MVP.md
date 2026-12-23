@@ -858,7 +858,7 @@ Try: install it on a clean Windows account.
 2. Shortcut screen
 3. Keyboard and contrast review of the entire interface
 4. Performance against section 8
-5. Windows installer, app icon, `.dnk` file association
+5. App icon, Windows installer with the `.dnk` file association
 6. License notices for dependencies, fonts and icons, plus a publishing checklist
 
 ## 10. Risks
