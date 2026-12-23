@@ -51,6 +51,14 @@ fn draw_item(pixmap: &mut Pixmap, scene: &Scene, index: usize, item: &SceneItem,
     if let Some(path) = &path {
         draw_paint(pixmap, item, path, view);
     }
+    for (shape, color) in item.text.iter().flat_map(|text| &text.colored) {
+        if let Some(path) = outline(shape, view * item.transform)
+            && let Some(paint) = paint(&Fill::solid(*color))
+        {
+            let transform = Transform::identity();
+            pixmap.fill_path(&path, &paint, FillRule::Winding, transform, None);
+        }
+    }
     let children = scene.children(index);
     if !item.clip || !needs_clip(item, children.clone(), view, visible(pixmap)) {
         draw(pixmap, scene, children, view);

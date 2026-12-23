@@ -14,8 +14,16 @@ pub struct TextContent {
     /// From 100 (thin) to 900 (black). 400 is regular.
     pub weight: u16,
     pub size: f64,
+    #[serde(default)]
+    pub italic: bool,
     /// From one baseline to the next. `None` depends on the size.
     pub line_height: Option<f64>,
+    /// Room between two letters, in percent of the size.
+    #[serde(default)]
+    pub letter_spacing: f64,
+    /// Room between two paragraphs, in addition to the line height.
+    #[serde(default)]
+    pub paragraph_spacing: f64,
     pub align: TextAlign,
     pub sizing: TextSizing,
 }
@@ -42,6 +50,10 @@ impl TextContent {
     /// The font that is part of the app.
     pub const DEFAULT_FAMILY: &str = "Inter";
     pub const SIZES: RangeInclusive<f64> = 1.0..=10_000.0;
+    /// Of `letter_spacing`. Below that, letters would lie on top of each other.
+    pub const LETTER_SPACINGS: RangeInclusive<f64> = -50.0..=1000.0;
+    /// The automatic line height, relative to the size.
+    pub const LINE_HEIGHT: f64 = 1.2;
     pub const WEIGHTS: RangeInclusive<u16> = 1..=1000;
     /// In bytes. Longer texts would make every key press slow.
     pub const MAX_BYTES: usize = 100_000;
@@ -52,7 +64,10 @@ impl TextContent {
             family: Self::DEFAULT_FAMILY.to_owned(),
             weight: 400,
             size: 16.0,
+            italic: false,
             line_height: None,
+            letter_spacing: 0.0,
+            paragraph_spacing: 0.0,
             align: TextAlign::Left,
             sizing: TextSizing::AutoWidth,
         }
@@ -62,6 +77,8 @@ impl TextContent {
         self.text.len() <= Self::MAX_BYTES
             && Self::SIZES.contains(&self.size)
             && Self::WEIGHTS.contains(&self.weight)
+            && Self::LETTER_SPACINGS.contains(&self.letter_spacing)
+            && is_length(self.paragraph_spacing)
             && self
                 .line_height
                 .is_none_or(|height| is_length(height) && height >= 1.0)

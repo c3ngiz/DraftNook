@@ -5,6 +5,7 @@
 //! protects the work.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use draftnook_doc::Document;
@@ -325,7 +326,7 @@ impl EditorApp {
             recovery.clear();
         }
         self.save_timer = Timer::default();
-        self.editor = Editor::new(document);
+        self.editor = Editor::with_fonts(document, Arc::clone(&self.fonts));
         self.file = file;
         self.message = None;
         self.page_list = PageList::default();

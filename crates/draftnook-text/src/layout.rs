@@ -2,19 +2,13 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use cosmic_text::{
-    Align, Attrs, Buffer, CacheKey, CacheKeyFlags, Command, Family, LayoutGlyph, Metrics, Shaping,
-    Weight, Wrap,
+    Align, Attrs, Buffer, Family, LayoutGlyph, Metrics, Shaping, Style, Weight, Wrap,
 };
 use draftnook_doc::kurbo::{Affine, BezPath, Rect, Shape, Size};
-use draftnook_doc::{TextAlign, TextContent, TextSizing};
+use draftnook_doc::{Color, TextAlign, TextContent, TextSizing};
 
 use crate::fonts::State;
-
-/// The automatic line height, relative to the size of the font.
-const LINE_HEIGHT: f64 = 1.2;
-
-/// Outlines are read in this size and then scaled, so there is only one for all sizes.
-const OUTLINE_SIZE: f64 = 1000.0;
+use crate::glyph::{self, GlyphShape, OUTLINE_SIZE};
 
 /// Text with final positions. (0, 0) is the top left corner of the layer.
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -23,8 +17,10 @@ pub struct TextLayout {
     pub size: Size,
     /// From top to bottom. There is always at least one.
     pub lines: Vec<Line>,
-    /// The outlines of all glyphs.
+    /// The outlines of all glyphs that take the color of the layer.
     pub path: BezPath,
+    /// Emoji bring their own colors. From back to front.
+    pub colored: Vec<(BezPath, Color)>,
     /// What the outlines cover. Some letters reach out of their line.
     pub bounds: Rect,
 }
@@ -53,7 +49,7 @@ pub(crate) struct Cluster {
 /// A glyph with the place of its origin, which is on the baseline.
 struct Glyph {
     line: usize,
-    outline: Arc<BezPath>,
+    shape: Arc<GlyphShape>,
     x: f64,
     y: f64,
 }
@@ -86,16 +82,27 @@ pub(crate) fn layout(state: &mut State, content: &TextContent, size: Size) -> Te
         line.shift(*offset);
     }
     let mut path = BezPath::new();
+    let mut colored = vec![];
     let scale = Affine::scale(content.size / OUTLINE_SIZE);
     for glyph in glyphs {
         let place = Affine::translate((glyph.x + offsets[glyph.line], glyph.y));
-        path.extend(place * scale * glyph.outline.as_ref());
+        path.extend(place * scale * &glyph.shape.outline);
+        let layers = glyph.shape.layers.iter();
+        colored.extend(layers.map(|(outline, color)| (place * scale * outline, *color)));
     }
     TextLayout {
         size: Size::new(widest, lines.last().map_or(0.0, |line| line.rect.y1)),
         lines,
-        bounds: path.bounding_box(),
+        bounds: colored
+            .iter()
+            .map(|(path, _)| path)
+            .chain([&path])
+            .filter(|path| !path.is_empty())
+            .map(Shape::bounding_box)
+            .reduce(|all, path| all.union(path))
+            .unwrap_or_default(),
         path,
+        colored,
     }
 }
 
@@ -108,17 +115,30 @@ fn add_paragraph(
     lines: &mut Vec<Line>,
     glyphs: &mut Vec<Glyph>,
 ) {
-    let height = content.line_height.unwrap_or(LINE_HEIGHT * content.size);
-    let top = lines.last().map_or(0.0, |line| line.rect.y1);
+    let automatic = TextContent::LINE_HEIGHT * content.size;
+    let height = content.line_height.unwrap_or(automatic);
+    let top = lines
+        .last()
+        .map_or(0.0, |line| line.rect.y1 + content.paragraph_spacing);
     let mut buffer = Buffer::new_empty(Metrics::new(content.size as f32, height as f32));
     buffer.set_size(width.map(|width| width as f32), None);
     buffer.set_wrap(match width {
         Some(_) => Wrap::WordOrGlyph,
         None => Wrap::None,
     });
-    let attrs = Attrs::new()
-        .family(Family::Name(&content.family))
-        .weight(Weight(content.weight));
+    let (family, weight) = state.resolve(&content.family, content.weight);
+    let style = if content.italic {
+        Style::Italic
+    } else {
+        Style::Normal
+    };
+    let mut attrs = Attrs::new()
+        .family(Family::Name(&family))
+        .weight(Weight(weight))
+        .style(style);
+    if content.letter_spacing != 0.0 {
+        attrs = attrs.letter_spacing((content.letter_spacing / 100.0) as f32);
+    }
     let align = match content.align {
         TextAlign::Justified if width.is_some() => Align::Justified,
         _ => Align::Left,
@@ -150,7 +170,7 @@ fn add_paragraph(
             let size = f64::from(glyph.font_size);
             glyphs.push(Glyph {
                 line: lines.len(),
-                outline: outline(state, glyph),
+                shape: glyph::shape(state, glyph),
                 x: f64::from(glyph.x) + size * f64::from(glyph.x_offset),
                 y: baseline + f64::from(glyph.y) - size * f64::from(glyph.y_offset),
             });
@@ -201,43 +221,6 @@ fn clusters(glyphs: &[LayoutGlyph], start: usize) -> Vec<Cluster> {
         }
     }
     clusters
-}
-
-/// Empty for glyphs without a shape, like the space.
-fn outline(state: &mut State, glyph: &LayoutGlyph) -> Arc<BezPath> {
-    // Hinting would move the lines of a glyph to whole pixels of one size. This outline is
-    // used for all sizes.
-    let flags = glyph.cache_key_flags | CacheKeyFlags::DISABLE_HINTING;
-    let size = OUTLINE_SIZE as f32;
-    let weight = glyph.font_weight;
-    let origin = (0.0, 0.0);
-    let (key, ..) = CacheKey::new(glyph.font_id, glyph.glyph_id, size, origin, weight, flags);
-    if let Some(outline) = state.outlines.get(&key) {
-        return Arc::clone(outline);
-    }
-    let commands = state
-        .scaler
-        .get_outline_commands_uncached(&mut state.system, key);
-    let mut path = BezPath::new();
-    // Fonts count upward, and the canvas counts downward.
-    let point = |x: f32, y: f32| (f64::from(x), -f64::from(y));
-    for command in commands.as_deref().unwrap_or_default() {
-        match command {
-            Command::MoveTo(to) => path.move_to(point(to.x, to.y)),
-            Command::LineTo(to) => path.line_to(point(to.x, to.y)),
-            Command::QuadTo(control, to) => {
-                path.quad_to(point(control.x, control.y), point(to.x, to.y));
-            }
-            Command::CurveTo(first, second, to) => {
-                let (first, second) = (point(first.x, first.y), point(second.x, second.y));
-                path.curve_to(first, second, point(to.x, to.y));
-            }
-            Command::Close => path.close_path(),
-        }
-    }
-    let outline = Arc::new(path);
-    state.outlines.insert(key, Arc::clone(&outline));
-    outline
 }
 
 #[cfg(test)]
@@ -324,6 +307,33 @@ mod tests {
             (bounds.y1 - right.lines[1].baseline).abs() < 0.5,
             "{bounds:?}"
         );
+    }
+
+    #[test]
+    fn spacing_adds_room() {
+        let plain = TextContent::new("One\nTwo");
+        let wide = TextContent {
+            letter_spacing: 50.0,
+            paragraph_spacing: 10.0,
+            ..plain.clone()
+        };
+        let (old, new) = (size(&plain), size(&wide));
+        // Each of the three letters gets half of the size of 16.
+        assert!((new.width - old.width - 24.0).abs() < 0.01, "{new:?}");
+        assert!((new.height - old.height - 10.0).abs() < 0.01, "{new:?}");
+    }
+
+    #[test]
+    fn italic_letters_lean_to_the_right() {
+        let plain = TextContent::new("l");
+        let italic = TextContent {
+            italic: true,
+            ..plain.clone()
+        };
+        let fonts = Fonts::new();
+        let [plain, italic] = [plain, italic].map(|content| fonts.layout(&content, Size::ZERO));
+        assert_eq!(plain.size, italic.size);
+        assert!(italic.bounds.width() > plain.bounds.width() + 1.0);
     }
 
     #[test]
