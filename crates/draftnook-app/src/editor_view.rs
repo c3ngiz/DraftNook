@@ -416,6 +416,9 @@ impl EditorApp {
         }
         let requests = inspector::show(ui, &self.theme, &self.editor);
         self.editor.edit(requests.edit);
+        if let Some(color) = requests.color {
+            self.editor.select_color(color);
+        }
         if let Some(stop) = requests.stop {
             self.editor.choose_stop(stop);
         }

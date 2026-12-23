@@ -52,6 +52,42 @@ impl Node {
         self.fills.iter_mut().chain(strokes)
     }
 
+    /// All colors: of fills, strokes, gradients and shadows.
+    pub fn colors(&self) -> Vec<Color> {
+        let mut colors = vec![];
+        self.clone().change_colors(|color| {
+            colors.push(color);
+            color
+        });
+        colors
+    }
+
+    pub fn change_colors(&mut self, mut change: impl FnMut(Color) -> Color) {
+        for fill in self.paints_mut() {
+            let shown = fill.color();
+            match &mut fill.paint {
+                Paint::Solid(color) => {
+                    let new = shown.map(&mut change);
+                    // The visible color includes the opacity.
+                    if new != shown {
+                        *color = new.unwrap_or(*color);
+                        fill.opacity = 1.0;
+                    }
+                }
+                Paint::Gradient(gradient) => {
+                    for stop in &mut gradient.stops {
+                        stop.color = change(stop.color);
+                    }
+                }
+                Paint::Image { .. } | Paint::Pattern { .. } => {}
+            }
+        }
+        for effect in &mut self.effects {
+            let shadow = effect.kind.shadow_mut();
+            shadow.color = change(shadow.color);
+        }
+    }
+
     pub fn new(parent: Parent, name: impl Into<String>, rect: Rect, kind: NodeKind) -> Self {
         Self {
             name: name.into(),
