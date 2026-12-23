@@ -2,36 +2,40 @@
 
 use draftnook_doc::kurbo::Size;
 use draftnook_doc::{
-    Color, Document, Fill, GradientKind, ImageMode, MAX_LENGTH, Node, Op, Page, PageProp, Paint,
-    Prop, Stroke,
+    Color, Document, Fill, Gradient, GradientKind, GradientStop, ImageMode, MAX_LENGTH, Node, Op,
+    Page, PageProp, Paint, Prop, Stroke,
 };
-use draftnook_editor::{Edit, Layers, NEW_FILL, NEW_STROKE};
+use draftnook_editor::{Edit, Editor, Layers, NEW_FILL, NEW_STROKE, StopPlace};
 use draftnook_ui::tokens::{height, space};
 use draftnook_ui::{
-    ColorEdit, FieldResult, Icon, Rgba, Theme, arrow_keys, color_button, dropdown, fonts,
-    icon_button, number_field, parse_hex, section, text_field, to_hex,
+    ColorEdit, ColorStop, FieldResult, Icon, Rgba, Theme, arrow_keys, color_button, color_choice,
+    dropdown, fonts, gradient_bar, icon_button, number_field, paint_button, parse_hex, section,
+    text_field, to_hex,
 };
 use eframe::egui::{
-    self, Align, CursorIcon, Layout, Response, RichText, Sense, Ui, WidgetInfo, vec2,
+    self, Align, CursorIcon, Id, Layout, Response, RichText, Sense, Ui, WidgetInfo, vec2,
 };
 
 use super::Number;
 
 const GRIP_WIDTH: f32 = 14.0;
 
-pub fn fills(
-    ui: &mut Ui,
-    theme: &Theme,
-    document: &Document,
-    layers: &Layers,
-    colors: &[Rgba],
-) -> Option<Edit> {
+/// What every row needs.
+pub struct Look<'a> {
+    pub theme: &'a Theme,
+    pub editor: &'a Editor,
+    /// The colors to choose from.
+    pub colors: &'a [Rgba],
+    /// The stop of a gradient that was chosen in this frame.
+    pub stop: Option<StopPlace>,
+}
+
+pub fn fills(ui: &mut Ui, look: &mut Look, layers: &Layers) -> Option<Edit> {
     let size = layers.first().map_or(Size::ZERO, |node| node.size);
     let shown = layers.common(|node| node.fills.clone());
-    let (change, done) = list(ui, theme, "Fill", shown.as_deref(), |ui, fill, _| {
-        row(ui, theme, fill, colors, |ui, fill| {
-            image(ui, theme, document, size, fill)
-        })
+    let theme = look.theme;
+    let (change, done) = list(ui, theme, "Fill", shown.as_deref(), |ui, fill, index| {
+        row(ui, look, fill, size, (false, index))
     })?;
     let ops = layers.change(|node| {
         let old = shown.as_ref().map(|_| node.fills.clone());
@@ -42,25 +46,18 @@ pub fn fills(
     Some(Edit { ops, done })
 }
 
-pub fn strokes(
-    ui: &mut Ui,
-    theme: &Theme,
-    document: &Document,
-    layers: &Layers,
-    colors: &[Rgba],
-) -> Option<Edit> {
+pub fn strokes(ui: &mut Ui, look: &mut Look, layers: &Layers) -> Option<Edit> {
     let size = layers.first().map_or(Size::ZERO, |node| node.size);
     let shown = layers.common(|node| node.strokes.clone());
     let mut width = None;
+    let theme = look.theme;
     let result = list(
         ui,
         theme,
         "Stroke",
         shown.as_deref(),
         |ui, stroke, index| {
-            let edit = row(ui, theme, &stroke.fill, colors, |ui, fill| {
-                image(ui, theme, document, size, fill)
-            });
+            let edit = row(ui, look, &stroke.fill, size, (true, index));
             let edit = edit.map(|(fill, done)| {
                 (
                     Stroke {
@@ -283,30 +280,42 @@ fn color(ui: &mut Ui, theme: &Theme, old: Rgba, width: f32, colors: &[Rgba]) -> 
     picked.or(typed)
 }
 
-/// Color, hex text and visibility of one fill. `image` shows what an image has instead
-/// of a color.
+/// Color, hex text and visibility of one fill. `place` says whether it belongs to a
+/// stroke, and its index in the list.
 fn row(
     ui: &mut Ui,
-    theme: &Theme,
+    look: &mut Look,
     fill: &Fill,
-    colors: &[Rgba],
-    image: impl FnOnce(&mut Ui, &Fill) -> Option<(Fill, bool)>,
+    layer: Size,
+    (is_stroke, index): (bool, usize),
 ) -> Option<(Fill, bool)> {
+    let theme = look.theme;
     let mut result = None;
     // Images and patterns take several lines. The button belongs to the first one.
     ui.horizontal_top(|ui| {
         let width = ui.available_width() - height::CONTROL - space::XS;
-        match fill.color() {
-            Some(old) => {
-                if let Some(edit) = color(ui, theme, rgba(old), width, colors) {
-                    result = Some((with_color(fill, edit.color), edit.done));
+        let size = vec2(width, height::CONTROL);
+        let edit = ui.allocate_ui(size, |ui| match &fill.paint {
+            Paint::Solid(_) | Paint::Gradient(_) => {
+                let place = look.editor.stop_place();
+                let place =
+                    place.filter(|place| (place.is_stroke, place.index) == (is_stroke, index));
+                let mut stop = place.map_or(0, |place| place.stop);
+                let edit = paint(ui, look, fill, &mut stop);
+                // Also without a change, when only another stop was chosen.
+                if place.map_or(0, |place| place.stop) != stop {
+                    look.stop = Some(StopPlace {
+                        is_stroke,
+                        index,
+                        stop,
+                    });
                 }
+                edit
             }
-            None => {
-                let size = vec2(width, height::CONTROL);
-                result = ui.allocate_ui(size, |ui| image(ui, fill)).inner;
-            }
-        }
+            Paint::Image { .. } => image(ui, theme, look.editor.shown(), layer, fill),
+            Paint::Pattern { .. } => pattern(ui, theme, look.editor.shown(), fill),
+        });
+        result = edit.inner;
         let (icon, name) = match fill.visible {
             true => (Icon::Eye, "Hide"),
             false => (Icon::EyeOff, "Show"),
@@ -320,6 +329,158 @@ fn row(
     result
 }
 
+/// The button that opens everything about a color or a gradient, and beside it the most
+/// important value as text.
+fn paint(ui: &mut Ui, look: &Look, fill: &Fill, stop: &mut usize) -> Option<(Fill, bool)> {
+    let theme = look.theme;
+    let stops = stops(fill);
+    let (edit, picked) = paint_button(ui, theme, "Color", &stops, |ui, button| {
+        paint_choice(ui, look, button, fill, stop)
+    });
+    if let Some(color) = picked {
+        return Some((with_stop_color(fill, *stop, color), true));
+    }
+    let size = vec2(ui.available_width(), height::CONTROL);
+    let typed = ui.allocate_ui(size, |ui| match fill.color() {
+        Some(old) => {
+            let old = rgba(old);
+            let mut hex = to_hex(old);
+            let field = text_field(ui, theme, "HEX", &mut hex, None);
+            let typed = (field == FieldResult::Committed).then(|| parse_hex(&hex, old));
+            typed.flatten().map(|color| (with_color(fill, color), true))
+        }
+        None => {
+            let value = Some(fill.opacity * 100.0);
+            let edit = number_field(ui, theme, "Opacity", value, "%")?;
+            let opacity = edit.change.apply(fill.opacity * 100.0, &(0.0..=100.0)) / 100.0;
+            let fill = Fill {
+                opacity,
+                ..fill.clone()
+            };
+            Some((fill, edit.done))
+        }
+    });
+    edit.or(typed.inner)
+}
+
+fn paint_choice(
+    ui: &mut Ui,
+    look: &Look,
+    button: Id,
+    fill: &Fill,
+    selected: &mut usize,
+) -> Option<(Fill, bool)> {
+    let theme = look.theme;
+    let kind = match &fill.paint {
+        Paint::Gradient(gradient) => Some(gradient.kind),
+        _ => None,
+    };
+    let mut result = None;
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = space::XS;
+        for (choice, icon, name) in PAINT_KINDS {
+            let is_current = *choice == kind;
+            let response = icon_button(ui, theme, *icon, name, None, is_current);
+            if response.clicked() && !is_current {
+                result = Some((with_kind(fill, *choice), true));
+            }
+        }
+    });
+    let mut stops = stops(fill);
+    if kind.is_some()
+        && let Some(done) = gradient_bar(ui, theme, &mut stops, selected)
+    {
+        result = Some((with_stops(fill, &stops), done));
+    }
+    let color = stops.get(*selected).or(stops.first())?.color;
+    let edit = color_choice(ui, theme, button, color, look.colors);
+    let edit = edit.map(|edit| (with_stop_color(fill, *selected, edit.color), edit.done));
+    result.or(edit)
+}
+
+const PAINT_KINDS: &[(Option<GradientKind>, Icon, &str)] = &[
+    (None, Icon::Square, "Solid"),
+    (
+        Some(GradientKind::Linear),
+        Icon::MoveDown,
+        "Linear gradient",
+    ),
+    (
+        Some(GradientKind::Radial),
+        Icon::CircleDot,
+        "Radial gradient",
+    ),
+];
+
+/// A plain color counts as one stop.
+fn stops(fill: &Fill) -> Vec<ColorStop> {
+    if let Paint::Gradient(gradient) = &fill.paint {
+        let stop = |stop: &GradientStop| ColorStop {
+            offset: stop.offset as f32,
+            color: rgba(stop.color),
+        };
+        return gradient.stops.iter().map(stop).collect();
+    }
+    let color = fill.color().map(rgba);
+    let stop = color.map(|color| ColorStop { offset: 0.0, color });
+    stop.into_iter().collect()
+}
+
+fn with_stops(fill: &Fill, stops: &[ColorStop]) -> Fill {
+    let mut fill = fill.clone();
+    if let Paint::Gradient(gradient) = &mut fill.paint {
+        let stop = |stop: &ColorStop| GradientStop {
+            offset: stop.offset.into(),
+            color: to_color(stop.color),
+        };
+        gradient.stops = stops.iter().map(stop).collect();
+    }
+    fill
+}
+
+fn with_stop_color(fill: &Fill, stop: usize, color: Rgba) -> Fill {
+    let mut fill = fill.clone();
+    match &mut fill.paint {
+        Paint::Gradient(gradient) => {
+            if let Some(stop) = gradient.stops.get_mut(stop) {
+                stop.color = to_color(color);
+            }
+            fill
+        }
+        _ => with_color(&fill, color),
+    }
+}
+
+/// Keeps as much of the colors as possible. `None` stands for a plain color.
+fn with_kind(fill: &Fill, kind: Option<GradientKind>) -> Fill {
+    let mut stops = stops(fill);
+    let Some(kind) = kind else {
+        let color = stops
+            .first()
+            .map_or([0.0, 0.0, 0.0, 1.0], |stop| stop.color);
+        return with_color(fill, color);
+    };
+    if let [only] = stops[..] {
+        // Fades out, so the change is visible at once.
+        let [red, green, blue, _] = only.color;
+        stops.push(ColorStop {
+            offset: 1.0,
+            color: [red, green, blue, 0.0],
+        });
+    }
+    let opacity = match fill.paint {
+        // Its opacity is already part of the first stop.
+        Paint::Solid(_) => 1.0,
+        _ => fill.opacity,
+    };
+    let fill = Fill {
+        paint: Paint::Gradient(Gradient::new(kind, vec![])),
+        opacity,
+        visible: fill.visible,
+    };
+    with_stops(&fill, &stops)
+}
+
 /// How a picture is placed in a layer of this size.
 fn image(
     ui: &mut Ui,
@@ -328,16 +489,6 @@ fn image(
     layer: Size,
     fill: &Fill,
 ) -> Option<(Fill, bool)> {
-    if let Paint::Gradient(gradient) = &fill.paint {
-        let name = match gradient.kind {
-            GradientKind::Linear => "Linear gradient",
-            GradientKind::Radial => "Radial gradient",
-        };
-        line(ui, name);
-    }
-    if let Paint::Pattern { .. } = fill.paint {
-        return pattern(ui, theme, document, fill);
-    }
     let Paint::Image { asset, mode } = fill.paint else {
         return None;
     };
@@ -470,6 +621,19 @@ mod tests {
         );
         assert_eq!(Change::Remove(3).apply(list(), 'd'), ['a', 'b', 'c']);
         assert_eq!(Change::Add.apply(None, 'd'), ['d']);
+    }
+
+    #[test]
+    fn changing_the_kind_keeps_the_colors() {
+        let mut fill = Fill::solid(Color::hex(0xF2A33A));
+        fill.opacity = 0.5;
+        let linear = with_kind(&fill, Some(GradientKind::Linear));
+        let colors = stops(&linear);
+        assert_eq!(colors.len(), 2);
+        assert_eq!([colors[0].color[3], colors[1].color[3]], [0.5, 0.0]);
+        let radial = with_kind(&linear, Some(GradientKind::Radial));
+        assert_eq!(stops(&radial), colors);
+        assert_eq!(with_kind(&radial, None), fill);
     }
 
     #[test]

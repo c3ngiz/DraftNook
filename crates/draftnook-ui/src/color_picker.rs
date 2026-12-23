@@ -2,18 +2,19 @@
 
 use egui::epaint::Mesh;
 use egui::{
-    Align2, Color32, Key, Modifiers, Popup, PopupCloseBehavior, Rect, RectAlign, Response,
+    Align2, Color32, Id, Key, Modifiers, Popup, PopupCloseBehavior, Rect, RectAlign, Response,
     RichText, Role, Sense, Shape, Stroke, StrokeKind, Ui, UiBuilder, Vec2, WidgetInfo, lerp, vec2,
 };
 
 use crate::color::{Hsb, Rgba, to_hex};
 use crate::color_fields::color_fields;
 use crate::fonts::{self, Icon};
+use crate::gradient_bar::{ColorStop, gradient};
 use crate::paint;
 use crate::tokens::{Theme, height, space};
 use crate::{ButtonKind, button, eyedropper};
 
-const WIDTH: f32 = 224.0;
+pub(crate) const WIDTH: f32 = 224.0;
 const AREA_HEIGHT: f32 = 144.0;
 const TRACK_HEIGHT: f32 = 14.0;
 const HANDLE_RADIUS: f32 = 6.0;
@@ -37,27 +38,54 @@ pub fn color_button(
     color: Option<Rgba>,
     used: &[Rgba],
 ) -> Option<ColorEdit> {
+    let stops = color.map(|color| ColorStop { offset: 0.0, color });
+    let old = color.unwrap_or([0.5, 0.5, 0.5, 1.0]);
+    let (edit, picked) = paint_button(ui, theme, name, stops.as_slice(), |ui, button| {
+        color_choice(ui, theme, button, old, used)
+    });
+    let picked = picked.map(|color| ColorEdit { color, done: true });
+    picked.or(edit)
+}
+
+/// A small field with a color or a gradient, which opens `content`. Also returns the
+/// color that was picked from the canvas for this button, see `color_choice`.
+pub fn paint_button<R>(
+    ui: &mut Ui,
+    theme: &Theme,
+    name: &str,
+    stops: &[ColorStop],
+    content: impl FnOnce(&mut Ui, Id) -> Option<R>,
+) -> (Option<R>, Option<Rgba>) {
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(height::CONTROL), Sense::click());
     let enabled = ui.is_enabled();
     response.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, name));
     paint::control(ui, theme, &response, theme.surface_field);
-    swatch(ui, theme, rect.shrink(space::XS), color);
+    swatch(ui, theme, rect.shrink(space::XS), stops);
 
     let popup = Popup::menu(&response)
         .align(RectAlign::LEFT_START)
         .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
         .gap(space::L);
-    let shown = popup.show(|ui| {
-        let edit = color_picker(ui, theme, color.unwrap_or([0.5, 0.5, 0.5, 1.0]));
-        if button(ui, theme, "Pick from canvas", ButtonKind::Secondary).clicked() {
-            eyedropper::start_for(ui.ctx(), Some(response.id));
-            ui.close();
-        }
-        edit.or(used_colors(ui, theme, used))
-    });
+    let shown = popup.show(|ui| content(ui, response.id));
     let picked = eyedropper::take(ui.ctx(), response.id);
-    let picked = picked.map(|color| ColorEdit { color, done: true });
-    picked.or(shown.and_then(|shown| shown.inner))
+    (shown.and_then(|shown| shown.inner), picked)
+}
+
+/// Everything to choose a color with. `button_id` belongs to the one that gets a color from the
+/// canvas, because this closes until then.
+pub fn color_choice(
+    ui: &mut Ui,
+    theme: &Theme,
+    button_id: Id,
+    color: Rgba,
+    used: &[Rgba],
+) -> Option<ColorEdit> {
+    let edit = color_picker(ui, theme, color);
+    if button(ui, theme, "Pick from canvas", ButtonKind::Secondary).clicked() {
+        eyedropper::start_for(ui.ctx(), Some(button_id));
+        ui.close();
+    }
+    edit.or(used_colors(ui, theme, used))
 }
 
 fn used_colors(ui: &mut Ui, theme: &Theme, used: &[Rgba]) -> Option<ColorEdit> {
@@ -73,10 +101,10 @@ fn used_colors(ui: &mut Ui, theme: &Theme, used: &[Rgba]) -> Option<ColorEdit> {
             let (rect, response) = ui.allocate_exact_size(Vec2::splat(USED_SIZE), Sense::click());
             let name = to_hex(*color);
             response.widget_info(|| WidgetInfo::labeled(Role::Button, true, &name));
-            swatch(ui, theme, rect, Some(*color));
+            let (offset, color) = (0.0, *color);
+            swatch(ui, theme, rect, &[ColorStop { offset, color }]);
             paint::ring(ui, theme, rect, response.has_focus());
             if response.on_hover_text(name).clicked() {
-                let color = *color;
                 chosen = Some(ColorEdit { color, done: true });
             }
         }
@@ -84,12 +112,9 @@ fn used_colors(ui: &mut Ui, theme: &Theme, used: &[Rgba]) -> Option<ColorEdit> {
     chosen
 }
 
-/// Shows a color, on a pattern that makes transparency visible.
-fn swatch(ui: &Ui, theme: &Theme, rect: Rect, color: Option<Rgba>) {
-    if let Some(color) = color {
-        checkerboard(ui, theme, rect);
-        ui.painter().rect_filled(rect, 0.0, color32(color));
-    } else {
+/// Shows a color or a gradient, on a pattern that makes transparency visible.
+fn swatch(ui: &Ui, theme: &Theme, rect: Rect, stops: &[ColorStop]) {
+    if stops.is_empty() {
         let font = fonts::icon_font(fonts::size::BODY);
         let icon = char::from(Icon::Minus);
         ui.painter().text(
@@ -99,6 +124,9 @@ fn swatch(ui: &Ui, theme: &Theme, rect: Rect, color: Option<Rgba>) {
             font,
             theme.text_muted,
         );
+    } else {
+        checkerboard(ui, theme, rect);
+        gradient(ui, rect, rect, stops);
     }
     let outline = Stroke::new(1.0, theme.border_strong);
     ui.painter()
@@ -289,7 +317,7 @@ fn handle(ui: &Ui, theme: &Theme, rect: Rect, place: Vec2, color: Color32, respo
 }
 
 /// The colors belong to the corners top left, top right, bottom right, bottom left.
-fn quad(mesh: &mut Mesh, rect: Rect, colors: [Color32; 4]) {
+pub(crate) fn quad(mesh: &mut Mesh, rect: Rect, colors: [Color32; 4]) {
     let first = mesh.vertices.len() as u32;
     let corners = [
         rect.left_top(),
@@ -304,7 +332,7 @@ fn quad(mesh: &mut Mesh, rect: Rect, colors: [Color32; 4]) {
     mesh.add_triangle(first, first + 2, first + 3);
 }
 
-fn checkerboard(ui: &Ui, theme: &Theme, rect: Rect) {
+pub(crate) fn checkerboard(ui: &Ui, theme: &Theme, rect: Rect) {
     let size = 5.0;
     let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
     painter.rect_filled(rect, 0.0, theme.text_primary);
@@ -322,7 +350,7 @@ fn opaque([red, green, blue]: [f32; 3]) -> Color32 {
     color32([red, green, blue, 1.0])
 }
 
-fn color32(color: Rgba) -> Color32 {
+pub(crate) fn color32(color: Rgba) -> Color32 {
     let [red, green, blue, alpha] = color.map(|part| (part.clamp(0.0, 1.0) * 255.0).round() as u8);
     Color32::from_rgba_unmultiplied(red, green, blue, alpha)
 }

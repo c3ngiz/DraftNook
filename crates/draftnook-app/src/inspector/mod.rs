@@ -11,7 +11,7 @@ mod typography;
 use std::ops::RangeInclusive;
 
 use draftnook_doc::{Node, NodeKind, Prop};
-use draftnook_editor::{Command, Edit, Editor, Layers};
+use draftnook_editor::{Command, Edit, Editor, Layers, StopPlace};
 use draftnook_ui::tokens::space;
 use draftnook_ui::{Icon, Theme, fonts, icon_button, number_field};
 use eframe::egui::{Align, Label, Layout, RichText, ScrollArea, Ui};
@@ -23,6 +23,7 @@ use crate::layer_tree;
 pub struct Requests {
     pub edit: Option<Edit>,
     pub command: Option<Command>,
+    pub stop: Option<StopPlace>,
 }
 
 pub fn show(ui: &mut Ui, theme: &Theme, editor: &Editor) -> Requests {
@@ -34,10 +35,16 @@ pub fn show(ui: &mut Ui, theme: &Theme, editor: &Editor) -> Requests {
         let edit = page.and_then(|page| paints::background(ui, theme, page, &colors));
         return Requests {
             edit,
-            command: None,
+            ..Requests::default()
         };
     };
     let command = header(ui, theme, &layers, first).or(align(ui, theme, editor));
+    let mut look = paints::Look {
+        theme,
+        editor,
+        colors: &colors,
+        stop: None,
+    };
     let edit = ScrollArea::vertical()
         // Fields of other layers are other fields. Otherwise, a number that is still
         // being typed could end up in the layer that was clicked meanwhile.
@@ -50,12 +57,17 @@ pub fn show(ui: &mut Ui, theme: &Theme, editor: &Editor) -> Requests {
             if !layers.all(|node| node.kind != NodeKind::Group) {
                 return edit;
             }
-            let fills = paints::fills(ui, theme, editor.shown(), &layers, &colors);
-            let strokes = paints::strokes(ui, theme, editor.shown(), &layers, &colors);
+            let fills = paints::fills(ui, &mut look, &layers);
+            let strokes = paints::strokes(ui, &mut look, &layers);
             edit.or(fills).or(strokes)
         })
         .inner;
-    Requests { edit, command }
+    let stop = look.stop;
+    Requests {
+        edit,
+        command,
+        stop,
+    }
 }
 
 fn header(ui: &mut Ui, theme: &Theme, layers: &Layers, first: &Node) -> Option<Command> {
