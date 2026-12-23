@@ -1,6 +1,6 @@
 # Milestone 26: smart prototypes
 
-**Status:** built  
+**Status:** done, merged on 2026-12-23  
 **Branch:** `m26-smart-prototypes`  
 **Based on:** [MVP.md](../../MVP.md), section 9, M26  
 **Features:** PRO-6, PRO-8, PRO-9  
@@ -129,8 +129,8 @@ Code and names in this plan are a design, not finished code. Compare them with t
 - [x] All 6 commits exist, and the app runs at each one
 - [x] A toggle, a counter with a limit, and a light and dark switch work in one prototype
 - [x] MVP.md section 11 is fulfilled: old files open, gallery and command list are up to date, MVP.md matches the result
-- [ ] You have read the commits, tried the app and agreed to merge
-- [ ] `m26-smart-prototypes` is merged into `main` with `git merge --no-ff`
+- [ ] You have read the commits and tried the app (merged before that, as you asked)
+- [x] `m26-smart-prototypes` is merged into `main` with `git merge --no-ff`
 
 ## Questions to check your understanding
 
