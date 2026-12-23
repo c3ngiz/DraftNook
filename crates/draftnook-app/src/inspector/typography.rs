@@ -1,5 +1,6 @@
 use draftnook_doc::{
-    MAX_LENGTH, Node, NodeKind, Prop, TextAlign, TextCase, TextContent, TextList, VerticalAlign,
+    MAX_LENGTH, Node, NodeKind, Prop, TextAlign, TextCase, TextContent, TextList, TextSizing,
+    VerticalAlign,
 };
 use draftnook_editor::{Edit, Editor, Layers};
 use draftnook_text::FontFamily;
@@ -56,10 +57,15 @@ pub fn show(ui: &mut Ui, theme: &Theme, editor: &Editor, layers: &Layers) -> Opt
                     |node, spacing| change(node, |text| text.paragraph_spacing = spacing),
                 )
             },
-            |ui| case(ui, theme, layers),
+            |ui| choice(ui, theme, layers, "Case", &CASES, |text| &mut text.case),
         );
         let alignment = buttons(ui, theme, layers, &ALIGNMENT);
         let style = buttons(ui, theme, layers, &STYLE);
+        let (sizing, truncate) = pair(
+            ui,
+            |ui| choice(ui, theme, layers, "Size", &SIZINGS, |text| &mut text.sizing),
+            |ui| truncate(ui, theme, layers),
+        );
         let edits = [
             family,
             weight,
@@ -70,11 +76,26 @@ pub fn show(ui: &mut Ui, theme: &Theme, editor: &Editor, layers: &Layers) -> Opt
             case,
             alignment,
             style,
+            sizing,
+            truncate,
         ];
         edits.into_iter().flatten().next()
     });
     edit
 }
+
+const CASES: [(TextCase, &str); 4] = [
+    (TextCase::Original, "As typed"),
+    (TextCase::Upper, "UPPER"),
+    (TextCase::Lower, "lower"),
+    (TextCase::Title, "Title"),
+];
+
+const SIZINGS: [(TextSizing, &str); 3] = [
+    (TextSizing::AutoWidth, "Auto width"),
+    (TextSizing::AutoHeight, "Auto height"),
+    (TextSizing::Fixed, "Fixed size"),
+];
 
 /// Buttons that turn something on and off. A function gets whether it should be on.
 type Switch = (Icon, &'static str, fn(&mut TextContent, bool));
@@ -152,22 +173,57 @@ fn buttons(ui: &mut Ui, theme: &Theme, layers: &Layers, switches: &[Switch]) -> 
     row.inner
 }
 
-fn case(ui: &mut Ui, theme: &Theme, layers: &Layers) -> Option<Edit> {
-    const CASES: [(TextCase, &str); 4] = [
-        (TextCase::Original, "As typed"),
-        (TextCase::Upper, "UPPER"),
-        (TextCase::Lower, "lower"),
-        (TextCase::Title, "Title"),
-    ];
-    let mut value = layers
-        .common(|node| content(node).map(|text| text.case))
-        .flatten();
-    let changed = dropdown(ui, theme, "Case", &mut value, &CASES);
-    let case = value.filter(|_| changed)?;
+/// A dropdown for one property of the texts.
+fn choice<T: PartialEq + Copy>(
+    ui: &mut Ui,
+    theme: &Theme,
+    layers: &Layers,
+    name: &str,
+    options: &[(T, &str)],
+    property: fn(&mut TextContent) -> &mut T,
+) -> Option<Edit> {
+    let value = |node: &Node| content(node).map(|text| *property(&mut text.clone()));
+    let mut value = layers.common(value).flatten();
+    let changed = dropdown(ui, theme, name, &mut value, options);
+    let value = value.filter(|_| changed)?;
     Some(Edit {
-        ops: layers.change(|node| change(node, |text| text.case = case)),
+        ops: layers.change(|node| change(node, |text| *property(text) = value)),
         done: true,
     })
+}
+
+/// A button to show only some lines, and how many.
+fn truncate(ui: &mut Ui, theme: &Theme, layers: &Layers) -> Option<Edit> {
+    let show = |ui: &mut Ui| {
+        ui.spacing_mut().item_spacing.x = space::XS;
+        let is_on = layers.all(|node| content(node).is_some_and(|text| text.max_lines.is_some()));
+        if icon_button(ui, theme, Icon::Ellipsis, "Truncate", None, is_on).clicked() {
+            let lines = (!is_on).then_some(1);
+            let ops = layers.change(|node| change(node, |text| text.max_lines = lines));
+            return Some(Edit { ops, done: true });
+        }
+        if !is_on {
+            return None;
+        }
+        let size = vec2(ui.available_width(), height::CONTROL);
+        let field = ui.allocate_ui(size, |ui| {
+            number("Lines", 1.0..=1000.0, "").show(
+                ui,
+                theme,
+                layers,
+                |node| {
+                    content(node)
+                        .and_then(|text| text.max_lines)
+                        .map_or(1.0, f64::from)
+                },
+                |node, lines| change(node, |text| text.max_lines = Some(lines.round() as u32)),
+            )
+        });
+        field.inner
+    };
+    let size = vec2(ui.available_width(), height::CONTROL);
+    ui.allocate_ui_with_layout(size, Layout::right_to_left(Align::Min), show)
+        .inner
 }
 
 fn content(node: &Node) -> Option<&TextContent> {

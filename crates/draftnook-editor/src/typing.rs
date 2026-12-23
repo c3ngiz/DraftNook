@@ -1,10 +1,11 @@
 //! Writing directly on the canvas: the caret, the selected part and the keys.
 
 use std::ops::Range;
+use std::sync::Arc;
 
 use draftnook_doc::kurbo::{Affine, Point, Rect, Vec2};
-use draftnook_doc::{NodeId, NodeKind, Op, Prop, TextContent};
-use draftnook_scene::SceneItem;
+use draftnook_doc::{Document, NodeId, NodeKind, Op, Prop, TextContent};
+use draftnook_scene::{Scene, SceneItem};
 use draftnook_text::{TextLayout, caret};
 
 use crate::Editor;
@@ -102,6 +103,31 @@ impl Editor {
             composition: String::new(),
         });
         self.selection = vec![node];
+        if self.is_truncated(node) {
+            self.refresh();
+        }
+    }
+
+    fn is_truncated(&self, node: NodeId) -> bool {
+        self.text(node).is_some_and(|text| text.max_lines.is_some())
+    }
+
+    /// A text that is being edited is shown completely, even if it is too long otherwise.
+    pub(crate) fn build_scene(&self, document: &Document) -> Arc<Scene> {
+        let node = self.typing.as_ref().map(|typing| typing.node);
+        let node = node.filter(|node| self.is_truncated(*node));
+        let full = node.and_then(|id| {
+            let mut kind = document.node(id)?.kind.clone();
+            if let NodeKind::Text(content) = &mut kind {
+                content.max_lines = None;
+            }
+            let mut document = document.clone();
+            let prop = Prop::Kind(kind);
+            document.apply(Op::Set { node: id, prop }).ok()?;
+            Some(document)
+        });
+        let document = full.as_ref().unwrap_or(document);
+        Arc::new(draftnook_scene::build(document, self.page, &self.fonts))
     }
 
     /// A text layer that stays empty disappears.
@@ -112,14 +138,14 @@ impl Editor {
         let Some(text) = self.text(typing.node).map(|content| &content.text) else {
             return;
         };
-        let is_composing = !typing.composition.is_empty();
+        let is_shown_differently = !typing.composition.is_empty() || self.is_truncated(typing.node);
         let is_own_step = typing.step == Some(self.position());
         if is_own_step && *text == typing.original {
             self.history.revert(&mut self.document);
             self.refresh();
         } else if text.is_empty() {
             self.commit(vec![Op::Remove { node: typing.node }]);
-        } else if is_composing {
+        } else if is_shown_differently {
             self.refresh();
         }
     }
@@ -255,9 +281,10 @@ impl Editor {
     pub fn is_in_text(&self, screen: Point) -> bool {
         // A small text is hard to hit, and one that is still empty has no width.
         let reach = 8.0 / self.view.zoom();
-        let area = |item: &SceneItem| item.size.to_rect().inflate(reach, reach);
-        self.layout().is_some_and(|(item, _)| {
-            area(item).contains(item.transform.inverse() * self.view.to_page(screen))
+        self.layout().is_some_and(|(item, layout)| {
+            let area = item.size.to_rect().union(layout.size.to_rect());
+            area.inflate(reach, reach)
+                .contains(item.transform.inverse() * self.view.to_page(screen))
         })
     }
 
@@ -609,6 +636,26 @@ mod tests {
         editor.compose_text("´");
         editor.compose_text("");
         assert_eq!(editor.shown(), editor.document());
+    }
+
+    #[test]
+    fn a_truncated_text_is_shown_completely_while_typing() {
+        let mut editor = typing("one\ntwo\nthree");
+        editor.finish_typing();
+        let id = editor.document().pages()[0].children[0];
+        let mut content = editor.text(id).unwrap().clone();
+        content.max_lines = Some(1);
+        let prop = Prop::Kind(NodeKind::Text(content));
+        editor.commit(vec![Op::Set { node: id, prop }]);
+        let lines = |editor: &Editor| {
+            let item = editor.scene().item(id).unwrap();
+            item.text.as_ref().unwrap().lines.len()
+        };
+        assert_eq!(lines(&editor), 1);
+        editor.type_into(id, false);
+        assert_eq!(lines(&editor), 3);
+        editor.finish_typing();
+        assert_eq!(lines(&editor), 1);
     }
 
     #[test]

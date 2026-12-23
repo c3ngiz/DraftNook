@@ -2,7 +2,8 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use cosmic_text::{
-    Align, Attrs, Buffer, Family, LayoutGlyph, Metrics, Shaping, Style, Weight, Wrap,
+    Align, Attrs, Buffer, Ellipsize, EllipsizeHeightLimit, Family, LayoutGlyph, Metrics, Shaping,
+    Style, Weight, Wrap,
 };
 use draftnook_doc::kurbo::{Affine, BezPath, Rect, Shape, Size, Vec2};
 use draftnook_doc::{Color, TextAlign, TextContent, TextList, TextSizing, VerticalAlign};
@@ -68,7 +69,7 @@ pub(crate) fn layout(state: &mut State, content: &TextContent, size: Size) -> Te
     let paragraphs: Vec<_> = content.text.split('\n').collect();
     let markers: Vec<_> = (1..=paragraphs.len())
         .filter_map(|number| marker(content.list, number))
-        .map(|text| shape(state, content, &text, None))
+        .map(|text| shape(state, content, &text, None, usize::MAX))
         .collect();
     let widest = markers.iter().map(line_width).fold(0.0, f64::max);
     let indent = if markers.is_empty() {
@@ -77,13 +78,24 @@ pub(crate) fn layout(state: &mut State, content: &TextContent, size: Size) -> Te
         widest + LIST_GAP * content.size
     };
 
+    let max_lines = content.max_lines.map_or(usize::MAX, |lines| lines as usize);
+    let count = paragraphs.len();
     let mut result = Lines::default();
     let mut start = 0;
     for (index, paragraph) in paragraphs.into_iter().enumerate() {
         let first = result.lines.len();
+        if first >= max_lines {
+            break;
+        }
+        let source = Paragraph {
+            text: paragraph,
+            start,
+            max_lines: max_lines - first,
+            is_last: index + 1 == count,
+        };
         // Without any room, each letter gets its own line.
         let room = width.map(|width| (width - indent).max(0.0));
-        result.add_paragraph(state, content, paragraph, start, indent, room);
+        result.add_paragraph(state, content, &source, indent, room);
         if let (Some(marker), Some(line)) = (markers.get(index), result.lines.get(first)) {
             let x = widest - line_width(marker);
             let baseline = line.baseline;
@@ -109,8 +121,23 @@ fn line_width(buffer: &Buffer) -> f64 {
     widths.fold(0.0, f64::max)
 }
 
+struct Paragraph<'a> {
+    text: &'a str,
+    /// Where it starts in the text of the layer.
+    start: usize,
+    /// At least one.
+    max_lines: usize,
+    is_last: bool,
+}
+
 /// Turns one paragraph into glyphs. `width` is where its lines end.
-fn shape(state: &mut State, content: &TextContent, text: &str, width: Option<f64>) -> Buffer {
+fn shape(
+    state: &mut State,
+    content: &TextContent,
+    text: &str,
+    width: Option<f64>,
+    max_lines: usize,
+) -> Buffer {
     let height = content.used_line_height();
     let mut buffer = Buffer::new_empty(Metrics::new(content.size as f32, height as f32));
     buffer.set_size(width.map(|width| width as f32), None);
@@ -118,6 +145,10 @@ fn shape(state: &mut State, content: &TextContent, text: &str, width: Option<f64
         Some(_) => Wrap::WordOrGlyph,
         None => Wrap::None,
     });
+    if width.is_some() && max_lines != usize::MAX {
+        let limit = EllipsizeHeightLimit::Lines(max_lines);
+        buffer.set_ellipsize(Ellipsize::End(limit));
+    }
     let (family, weight) = state.resolve(&content.family, content.weight);
     let style = if content.italic {
         Style::Italic
@@ -153,25 +184,35 @@ struct Lines {
 }
 
 impl Lines {
-    /// `start` is where the paragraph starts in the text of the layer.
     fn add_paragraph(
         &mut self,
         state: &mut State,
         content: &TextContent,
-        text: &str,
-        start: usize,
+        paragraph: &Paragraph,
         indent: f64,
         width: Option<f64>,
     ) {
+        let Paragraph {
+            text,
+            start,
+            max_lines,
+            is_last,
+        } = *paragraph;
         let height = content.used_line_height();
         let above = self.lines.last();
         let top = above.map_or(0.0, |line| line.rect.y1 + content.paragraph_spacing);
         let shown = Shown::new(text, content.case);
         let stored = |range: Range<usize>| {
             let range = shown.stored(range);
-            start + range.start..start + range.end
+            // The "…" is not part of the document.
+            start + range.start.min(text.len())..start + range.end.min(text.len())
         };
-        let buffer = shape(state, content, &shown.text, width);
+        let mut buffer = shape(state, content, &shown.text, width, max_lines);
+        if !is_last && buffer.layout_runs().count() >= max_lines {
+            // This paragraph fits, but the next one is hidden.
+            let text = format!("{}…", shown.text);
+            buffer = shape(state, content, &text, width, max_lines);
+        }
 
         // A line reaches to the start of the next one. The space between them has no
         // glyph, but still belongs to the text.
@@ -489,6 +530,32 @@ mod tests {
         assert!(layout.lines.iter().all(|line| line.rect.x0 == indent));
         assert!(layout.lines.iter().all(|line| line.rect.x1 <= 140.0));
         assert!((0.0..indent / 2.0).contains(&layout.bounds.x0));
+    }
+
+    #[test]
+    fn long_text_ends_with_an_ellipsis() {
+        let fonts = Fonts::new();
+        let glyphs = |text: &str, max_lines| {
+            let mut content = TextContent::new(text);
+            content.sizing = TextSizing::AutoHeight;
+            content.max_lines = max_lines;
+            let layout = fonts.layout(&content, Size::new(120.0, 0.0));
+            assert!(layout.size.width <= 120.0);
+            // Each letter has its own outlines, and "…" has three.
+            let dots = layout.path.subpaths().count();
+            (layout.lines.len(), dots)
+        };
+        let (all, _) = glyphs("Größe ändern: Über uns, schöne Grüße", None);
+        assert_eq!(all, 3);
+        for lines in [1, 2] {
+            let (count, _) = glyphs("Größe ändern: Über uns, schöne Grüße", Some(lines));
+            assert_eq!(count, lines as usize);
+        }
+        // One that just fits stays as it is.
+        assert_eq!(glyphs("Kurz", Some(1)), glyphs("Kurz", None));
+        // Hidden paragraphs count, too.
+        assert_eq!(glyphs("l\nl", Some(1)), (1, 1 + 3));
+        assert_eq!(glyphs("l\nl", Some(2)), (2, 2));
     }
 
     #[test]
