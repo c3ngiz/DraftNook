@@ -1,12 +1,20 @@
 //! What the layers of a whiteboard look like. Each of them is one item for its shape and
 //! one for every text in it, so drawing and export know nothing about them.
 
-use draftnook_doc::kurbo::{Rect, Size};
-use draftnook_doc::{BoardLayer, Color, Fill, Node, NodeKind, TextContent, TextSizing};
+use std::f64::consts::FRAC_1_SQRT_2;
+
+use draftnook_doc::kurbo::{BezPath, Ellipse, Point, Rect, Shape, Size};
+use draftnook_doc::{BoardLayer, BoardShape, Color, Fill, Node, NodeKind, TextContent, TextSizing};
 use draftnook_text::Fonts;
+
+use crate::TOLERANCE;
 
 /// The room between the edge of a note and its text.
 const NOTE_PADDING: f64 = 16.0;
+/// The same for a shape.
+const SHAPE_PADDING: f64 = 8.0;
+/// How round the corners of a rounded rectangle are.
+const SHAPE_RADIUS: f64 = 16.0;
 /// How much the text of a note shrinks in one step.
 const SHRINK: f64 = 2.0;
 const DARK_INK: Color = Color::hex(0x1B1A18);
@@ -36,7 +44,62 @@ pub(crate) fn parts(node: &Node, fonts: &Fonts) -> Vec<Part> {
                 fills: vec![Fill::solid(ink_on(&node.fills))],
             }]
         }
+        BoardLayer::Shape { shape, text } => vec![Part {
+            index: 0,
+            area: text_area(*shape, node.size).inset(-SHAPE_PADDING),
+            content: text.clone(),
+            fills: vec![Fill::solid(ink_on(&node.fills))],
+        }],
     }
+}
+
+/// The outline in the coordinates of the layer.
+pub(crate) fn path(layer: &BoardLayer, size: Size) -> BezPath {
+    let rect = size.to_rect();
+    let points = |points: &[(f64, f64)]| {
+        let mut path = BezPath::new();
+        for (index, (x, y)) in points.iter().enumerate() {
+            let point = Point::new(x * size.width, y * size.height);
+            match index {
+                0 => path.move_to(point),
+                _ => path.line_to(point),
+            }
+        }
+        path.close_path();
+        path
+    };
+    match layer {
+        BoardLayer::Shape { shape, .. } => match shape {
+            BoardShape::Rectangle => rect.to_path(TOLERANCE),
+            BoardShape::Rounded => {
+                let radius = SHAPE_RADIUS.min(rect.width().min(rect.height()) / 2.0);
+                rect.to_rounded_rect(radius).to_path(TOLERANCE)
+            }
+            BoardShape::Ellipse => Ellipse::from_rect(rect).to_path(TOLERANCE),
+            BoardShape::Diamond => points(&[(0.5, 0.0), (1.0, 0.5), (0.5, 1.0), (0.0, 0.5)]),
+            BoardShape::Triangle => points(&[(0.5, 0.0), (1.0, 1.0), (0.0, 1.0)]),
+        },
+        BoardLayer::Sticky { .. } => rect.to_path(TOLERANCE),
+    }
+}
+
+/// The largest upright rectangle inside of a shape.
+fn text_area(shape: BoardShape, size: Size) -> Rect {
+    let part = match shape {
+        BoardShape::Rectangle | BoardShape::Rounded => Rect::new(0.0, 0.0, 1.0, 1.0),
+        BoardShape::Ellipse => {
+            let edge = (1.0 - FRAC_1_SQRT_2) / 2.0;
+            Rect::new(edge, edge, 1.0 - edge, 1.0 - edge)
+        }
+        BoardShape::Diamond => Rect::new(0.25, 0.25, 0.75, 0.75),
+        BoardShape::Triangle => Rect::new(0.25, 0.5, 0.75, 1.0),
+    };
+    Rect::new(
+        part.x0 * size.width,
+        part.y0 * size.height,
+        part.x1 * size.width,
+        part.y1 * size.height,
+    )
 }
 
 /// The size that a layer of a board gets from its content.
@@ -48,6 +111,12 @@ pub fn board_size(fonts: &Fonts, size: Size, layer: &BoardLayer) -> Size {
             let content = shrunk(fonts, text, room.size());
             let needed = fonts.layout(&content, room.size()).size.height + 2.0 * NOTE_PADDING;
             Size::new(size.width, height.max(needed.ceil()))
+        }
+        BoardLayer::Shape { shape, text } => {
+            let room = text_area(*shape, size).inset(-SHAPE_PADDING).size();
+            let needed = fonts.layout(text, room).size.height + 2.0 * SHAPE_PADDING;
+            let part = text_area(*shape, Size::new(1.0, 1.0)).height();
+            Size::new(size.width, size.height.max((needed / part).ceil()))
         }
     }
 }
@@ -96,11 +165,18 @@ fn ink_on(fills: &[Fill]) -> Color {
 mod tests {
     use super::*;
 
+    fn with_text(layer: BoardLayer, text: &str) -> BoardLayer {
+        let mut kind = NodeKind::Board(layer);
+        text.clone_into(&mut kind.texts_mut()[0].text);
+        match kind {
+            NodeKind::Board(layer) => layer,
+            _ => unreachable!(),
+        }
+    }
+
     fn note(text: &str) -> (Size, f64) {
         let fonts = Fonts::new();
-        let mut layer = BoardLayer::sticky(false);
-        let BoardLayer::Sticky { text: content, .. } = &mut layer;
-        content.text = text.to_owned();
+        let layer = with_text(BoardLayer::sticky(false), text);
         let size = board_size(&fonts, Size::new(160.0, 160.0), &layer);
         let rect = size.to_rect();
         let page = draftnook_doc::Document::new().add_page("Page 1");
@@ -123,5 +199,36 @@ mod tests {
     #[test]
     fn a_long_word_shrinks_before_it_breaks() {
         assert!(note("Extraordinary").1 < 24.0);
+    }
+
+    #[test]
+    fn a_text_stays_inside_of_its_shape() {
+        let fonts = Fonts::new();
+        for shape in [
+            BoardShape::Rectangle,
+            BoardShape::Rounded,
+            BoardShape::Ellipse,
+            BoardShape::Diamond,
+            BoardShape::Triangle,
+        ] {
+            let text = "Is there anything else that somebody has to decide?";
+            let layer = with_text(BoardLayer::shape(shape), text);
+            let size = board_size(&fonts, Size::new(140.0, 80.0), &layer);
+            assert_eq!(board_size(&fonts, size, &layer), size);
+            let area = text_area(shape, size).inset(-SHAPE_PADDING);
+            let BoardLayer::Shape { text, .. } = &layer else {
+                continue;
+            };
+            let text = fonts.layout(text, area.size()).bounds + area.origin().to_vec2();
+            let path = path(&layer, size);
+            for corner in [
+                (text.x0, text.y0),
+                (text.x1, text.y0),
+                (text.x1, text.y1),
+                (text.x0, text.y1),
+            ] {
+                assert!(path.contains(corner.into()), "{shape:?} {corner:?}");
+            }
+        }
     }
 }

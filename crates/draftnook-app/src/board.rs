@@ -10,14 +10,22 @@ const DOT_DISTANCE: f64 = 24.0;
 const MIN_DISTANCE: f64 = 16.0;
 const DOT_SIZE: f32 = 1.5;
 
-pub const TOOLS: &[(Command, Tool, Icon)] = &[
-    (Command::MoveTool, Tool::Move, Icon::MousePointer2),
-    (Command::StickyTool, Tool::Sticky, Icon::StickyNote),
-    (Command::RectangleTool, Tool::Rectangle, Icon::Square),
-    (Command::EllipseTool, Tool::Ellipse, Icon::Circle),
-    (Command::PolygonTool, Tool::Polygon, Icon::Triangle),
-    (Command::TextTool, Tool::Text, Icon::Type),
-    (Command::SectionTool, Tool::Section, Icon::LayoutTemplate),
+type Tools = &'static [(Command, Tool, Icon)];
+
+/// The buttons of the toolbar. Tools of one group share a button, which shows the one that
+/// was used last, and a menu.
+pub const TOOLS: [Tools; 5] = [
+    &[(Command::MoveTool, Tool::Move, Icon::MousePointer2)],
+    &[(Command::StickyTool, Tool::Sticky, Icon::StickyNote)],
+    &[
+        (Command::RectangleTool, Tool::Rectangle, Icon::Square),
+        (Command::RoundedTool, Tool::Rounded, Icon::Squircle),
+        (Command::EllipseTool, Tool::Ellipse, Icon::Circle),
+        (Command::DiamondTool, Tool::Diamond, Icon::Diamond),
+        (Command::PolygonTool, Tool::Polygon, Icon::Triangle),
+    ],
+    &[(Command::TextTool, Tool::Text, Icon::Type)],
+    &[(Command::SectionTool, Tool::Section, Icon::SquareDashed)],
 ];
 
 /// A grid of dots behind everything. It only helps the eye and is never exported.

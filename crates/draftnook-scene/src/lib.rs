@@ -612,7 +612,8 @@ fn path(node: &Node) -> BezPath {
         NodeKind::Path(outline) => outline.stretched(node.size),
         // Its component is missing. This way, it can still be found and removed.
         NodeKind::Instance(_) => Rect::from_origin_size(Point::ZERO, node.size).to_path(0.1),
-        NodeKind::Text(_) | NodeKind::Board(_) => rect.to_path(TOLERANCE),
+        NodeKind::Text(_) => rect.to_path(TOLERANCE),
+        NodeKind::Board(layer) => board::path(layer, node.size),
         NodeKind::Frame { .. } | NodeKind::Section | NodeKind::Rectangle
             if node.corner_radii == [0.0; 4] =>
         {

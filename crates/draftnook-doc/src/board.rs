@@ -4,7 +4,10 @@ use std::slice;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Document, Node, NodeKind, OpError, Prop, Subtree, TextAlign, TextContent, TextSizing};
+use crate::{
+    Document, Node, NodeKind, OpError, Prop, Subtree, TextAlign, TextContent, TextSizing,
+    VerticalAlign,
+};
 
 /// What a document is for. Everything else about it is the same, so all kinds share the
 /// canvas, the file format and most of the layers.
@@ -24,6 +27,21 @@ pub enum BoardLayer {
     /// A note whose text becomes smaller until it fits. The size of the text is the largest
     /// one. The height of the layer follows from its width and its text.
     Sticky { wide: bool, text: TextContent },
+    /// Part of a diagram. It grows when its text needs more room.
+    Shape {
+        shape: BoardShape,
+        text: TextContent,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum BoardShape {
+    Rectangle,
+    Rounded,
+    Ellipse,
+    Diamond,
+    /// With the point at the top.
+    Triangle,
 }
 
 impl BoardLayer {
@@ -40,22 +58,39 @@ impl BoardLayer {
         Self::Sticky { wide, text }
     }
 
+    pub fn shape(shape: BoardShape) -> Self {
+        let text = TextContent {
+            align: TextAlign::Center,
+            vertical: VerticalAlign::Middle,
+            sizing: TextSizing::Fixed,
+            ..TextContent::new("")
+        };
+        Self::Shape { shape, text }
+    }
+
     /// What a new layer of this kind is called.
     pub fn name(&self) -> &'static str {
         match self {
             Self::Sticky { .. } => "Sticky note",
+            Self::Shape { shape, .. } => match shape {
+                BoardShape::Rectangle => "Rectangle",
+                BoardShape::Rounded => "Rounded rectangle",
+                BoardShape::Ellipse => "Ellipse",
+                BoardShape::Diamond => "Diamond",
+                BoardShape::Triangle => "Triangle",
+            },
         }
     }
 
     pub fn texts(&self) -> &[TextContent] {
         match self {
-            Self::Sticky { text, .. } => slice::from_ref(text),
+            Self::Sticky { text, .. } | Self::Shape { text, .. } => slice::from_ref(text),
         }
     }
 
     fn texts_mut(&mut self) -> &mut [TextContent] {
         match self {
-            Self::Sticky { text, .. } => slice::from_mut(text),
+            Self::Sticky { text, .. } | Self::Shape { text, .. } => slice::from_mut(text),
         }
     }
 

@@ -53,6 +53,8 @@ fn colors(ui: &mut Ui, theme: &Theme, layers: &Layers) -> Option<Edit> {
     let common = layers.common(|node| node.fills.first().and_then(Fill::color));
     section(ui, theme, "Color", None, |ui| {
         let colors = NOTE_COLORS.map(|(name, color)| (name, paints::rgba(color)));
+        let white = ("White", [1.0; 4]);
+        let colors: Vec<_> = colors.into_iter().chain([white]).collect();
         let chosen = color_swatches(ui, theme, &colors, common.flatten().map(paints::rgba))?;
         let fills = vec![Fill::solid(Color::new(chosen))];
         Some(Edit {
