@@ -237,6 +237,9 @@ impl Document {
             grid: node.grid,
             exports: node.exports.clone(),
             annotations: node.annotations.clone(),
+            // Those of the component work everywhere, and an instance can add its own.
+            interactions: [&root.interactions[..], &node.interactions].concat(),
+            when_scrolled: node.when_scrolled,
             ready: node.ready.clone(),
             ..root.clone()
         };
@@ -268,6 +271,8 @@ impl Node {
             grid: self.grid,
             exports: self.exports,
             annotations: self.annotations,
+            interactions: self.interactions,
+            when_scrolled: self.when_scrolled,
             ready: self.ready,
             links: self.links,
             bindings,

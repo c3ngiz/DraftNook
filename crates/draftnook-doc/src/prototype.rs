@@ -1,0 +1,476 @@
+//! What happens in a prototype: when somebody does this, show that.
+
+use serde::{Deserialize, Serialize};
+
+use kurbo::{CubicBez, ParamCurve, Size};
+
+use crate::{Document, NodeId, NodeKind, PageId, Parent};
+
+/// The longest delay or transition, in milliseconds.
+const MAX_TIME: f64 = 60_000.0;
+
+/// Where a prototype can start.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Flow {
+    pub name: String,
+    pub start: NodeId,
+}
+
+/// The screen of the device around a prototype.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum Device {
+    /// As large as each screen.
+    #[default]
+    None,
+    Phone,
+    Tablet,
+    Laptop,
+}
+
+impl Device {
+    pub fn size(self) -> Option<Size> {
+        match self {
+            Self::None => None,
+            Self::Phone => Some(Size::new(390.0, 844.0)),
+            Self::Tablet => Some(Size::new(820.0, 1180.0)),
+            Self::Laptop => Some(Size::new(1440.0, 900.0)),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Interaction {
+    pub trigger: Trigger,
+    /// One after the other.
+    pub actions: Vec<Action>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum Trigger {
+    Click,
+    Drag,
+    /// Only while the pointer is over the layer. Then everything is like before.
+    Hover,
+    /// Only while the button is held down.
+    Press,
+    MouseEnter,
+    MouseLeave,
+    /// Like "Ctrl+Enter". Works wherever the pointer is.
+    Key(String),
+    /// Milliseconds after the screen appeared.
+    Delay(f64),
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum Action {
+    /// Something that is not decided yet does nothing.
+    Navigate {
+        target: Option<NodeId>,
+        transition: Transition,
+    },
+    Back,
+    ScrollTo {
+        target: Option<NodeId>,
+        transition: Transition,
+    },
+    /// As it was typed. Only `web_link` says whether to open it.
+    OpenLink {
+        url: String,
+    },
+    OpenOverlay {
+        target: Option<NodeId>,
+        overlay: Overlay,
+        transition: Transition,
+    },
+    /// Another overlay at the same place.
+    SwapOverlay {
+        target: Option<NodeId>,
+        transition: Transition,
+    },
+    CloseOverlay,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Overlay {
+    pub place: OverlayPlace,
+    /// Everything behind it becomes darker.
+    pub dims: bool,
+    pub closes_outside: bool,
+}
+
+impl Default for Overlay {
+    fn default() -> Self {
+        Self {
+            place: OverlayPlace::Center,
+            dims: true,
+            closes_outside: true,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum OverlayPlace {
+    #[default]
+    Center,
+    Top,
+    Bottom,
+    Left,
+    Right,
+    /// Right below the layer that opened it, like a menu.
+    Below,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Transition {
+    pub kind: TransitionKind,
+    /// Where the new screen comes from. Only for those that move.
+    pub from: Side,
+    pub easing: Easing,
+    /// In milliseconds.
+    pub duration: f64,
+}
+
+impl Default for Transition {
+    fn default() -> Self {
+        Self {
+            kind: TransitionKind::Instant,
+            from: Side::Right,
+            easing: Easing::InOut,
+            duration: 300.0,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TransitionKind {
+    Instant,
+    Dissolve,
+    /// The new screen moves over the old one.
+    Move,
+    /// The new screen pushes the old one away.
+    Push,
+    /// The old screen moves a little, too, and fades.
+    Slide,
+}
+
+impl TransitionKind {
+    pub fn has_side(self) -> bool {
+        matches!(self, Self::Move | Self::Push | Self::Slide)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Side {
+    Left,
+    Right,
+    Top,
+    Bottom,
+}
+
+/// How a movement gets faster and slower.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub enum Easing {
+    Linear,
+    In,
+    Out,
+    InOut,
+    /// The two handles of a curve from (0, 0) to (1, 1), like in CSS.
+    Curve([f64; 4]),
+    /// Moves too far and comes back. From 0 for not at all to 1 for a lot.
+    Spring(f64),
+}
+
+impl Easing {
+    /// How much of the way is done. Both numbers are from 0 to 1, but a spring can be over
+    /// its goal for a while. The start and the end are always exact.
+    pub fn at(self, time: f64) -> f64 {
+        if time <= 0.0 {
+            return 0.0;
+        }
+        if time >= 1.0 {
+            return 1.0;
+        }
+        match self {
+            Self::Linear => time,
+            Self::In => curve([0.42, 0.0, 1.0, 1.0], time),
+            Self::Out => curve([0.0, 0.0, 0.58, 1.0], time),
+            Self::InOut => curve([0.42, 0.0, 0.58, 1.0], time),
+            Self::Curve(handles) => curve(handles, time),
+            Self::Spring(bounce) => {
+                // A weight on a spring. The friction brings it to rest within the time, so
+                // that only a thousandth is left at the end.
+                let friction = 7.0;
+                let speed = friction * (1.0 + 4.0 * bounce.clamp(0.0, 1.0)) - friction;
+                let (sin, cos) = (speed * time).sin_cos();
+                let swing = match speed {
+                    0.0 => 1.0 + friction * time,
+                    _ => cos + friction / speed * sin,
+                };
+                1.0 - (-friction * time).exp() * swing
+            }
+        }
+    }
+
+    fn is_valid(self) -> bool {
+        match self {
+            // A handle outside would go back in time.
+            Self::Curve([x1, y1, x2, y2]) => {
+                [x1, x2].iter().all(|x| (0.0..=1.0).contains(x))
+                    && [y1, y2].iter().all(|y| (-10.0..=10.0).contains(y))
+            }
+            Self::Spring(bounce) => (0.0..=1.0).contains(&bounce),
+            _ => true,
+        }
+    }
+}
+
+/// The y of the curve where its x is `time`.
+fn curve([x1, y1, x2, y2]: [f64; 4], time: f64) -> f64 {
+    let curve = CubicBez::new((0.0, 0.0), (x1, y1), (x2, y2), (1.0, 1.0));
+    let (mut low, mut high) = (0.0, 1.0);
+    // Each step halves the error, and nobody sees a millionth.
+    for _ in 0..20 {
+        let middle = (low + high) / 2.0;
+        match curve.eval(middle).x < time {
+            true => low = middle,
+            false => high = middle,
+        }
+    }
+    curve.eval((low + high) / 2.0).y
+}
+
+/// The directions in which the content of a frame can be scrolled.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum Scroll {
+    #[default]
+    None,
+    Vertical,
+    Horizontal,
+    Both,
+}
+
+impl Scroll {
+    pub fn is_none(&self) -> bool {
+        *self == Self::None
+    }
+
+    /// Horizontally and vertically.
+    pub fn axes(self) -> [bool; 2] {
+        [
+            matches!(self, Self::Horizontal | Self::Both),
+            matches!(self, Self::Vertical | Self::Both),
+        ]
+    }
+}
+
+/// What a layer does when the frame around it is scrolled.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum WhenScrolled {
+    #[default]
+    Moves,
+    /// Stays where it is.
+    Fixed,
+    /// Moves until it touches the top, and stays there.
+    Sticks,
+}
+
+impl WhenScrolled {
+    pub fn moves(&self) -> bool {
+        *self == Self::Moves
+    }
+}
+
+impl Interaction {
+    pub(crate) fn is_valid(&self) -> bool {
+        let is_time = |time: f64| (0.0..=MAX_TIME).contains(&time);
+        let has_time = match self.trigger {
+            Trigger::Delay(time) => is_time(time),
+            _ => true,
+        };
+        let actions = self.actions.iter().filter_map(Action::transition);
+        let mut transitions =
+            actions.map(|transition| is_time(transition.duration) && transition.easing.is_valid());
+        has_time && transitions.all(|is_valid| is_valid)
+    }
+}
+
+impl Action {
+    /// Where it leads. `Some(None)` is not decided yet.
+    pub fn target(&self) -> Option<Option<NodeId>> {
+        match self {
+            Self::Navigate { target, .. }
+            | Self::ScrollTo { target, .. }
+            | Self::OpenOverlay { target, .. }
+            | Self::SwapOverlay { target, .. } => Some(*target),
+            Self::Back | Self::OpenLink { .. } | Self::CloseOverlay => None,
+        }
+    }
+
+    pub fn target_mut(&mut self) -> Option<&mut Option<NodeId>> {
+        match self {
+            Self::Navigate { target, .. }
+            | Self::ScrollTo { target, .. }
+            | Self::OpenOverlay { target, .. }
+            | Self::SwapOverlay { target, .. } => Some(target),
+            Self::Back | Self::OpenLink { .. } | Self::CloseOverlay => None,
+        }
+    }
+
+    pub fn transition(&self) -> Option<&Transition> {
+        match self {
+            Self::Navigate { transition, .. }
+            | Self::ScrollTo { transition, .. }
+            | Self::OpenOverlay { transition, .. }
+            | Self::SwapOverlay { transition, .. } => Some(transition),
+            Self::Back | Self::OpenLink { .. } | Self::CloseOverlay => None,
+        }
+    }
+
+    pub fn transition_mut(&mut self) -> Option<&mut Transition> {
+        match self {
+            Self::Navigate { transition, .. }
+            | Self::ScrollTo { transition, .. }
+            | Self::OpenOverlay { transition, .. }
+            | Self::SwapOverlay { transition, .. } => Some(transition),
+            Self::Back | Self::OpenLink { .. } | Self::CloseOverlay => None,
+        }
+    }
+}
+
+impl Document {
+    /// The frames of a page that a prototype can show: those that are not inside of another
+    /// one.
+    pub fn screens(&self, page: PageId) -> Vec<NodeId> {
+        let mut found = vec![];
+        let mut open = self.page(page).map_or(vec![], |page| page.children.clone());
+        open.reverse();
+        while let Some(id) = open.pop() {
+            match self.node(id) {
+                Some(node) if node.kind == NodeKind::Section => {
+                    open.extend(node.children.iter().rev());
+                }
+                Some(node) if matches!(node.kind, NodeKind::Frame { .. }) => found.push(id),
+                Some(node) if matches!(node.kind, NodeKind::Instance(_)) => found.push(id),
+                _ => {}
+            }
+        }
+        found
+    }
+
+    /// The screen that a layer belongs to, or is.
+    pub fn screen_of(&self, layer: NodeId) -> Option<NodeId> {
+        let mut screen = layer;
+        loop {
+            match self.node(screen)?.parent {
+                Parent::Node(parent)
+                    if self
+                        .node(parent)
+                        .is_some_and(|node| node.kind != NodeKind::Section) =>
+                {
+                    screen = parent;
+                }
+                _ => return Some(screen),
+            }
+        }
+    }
+
+    /// Whether the action leads somewhere. The target can be gone, or on another page.
+    pub fn is_possible(&self, page: PageId, action: &Action) -> bool {
+        let Some(target) = action.target() else {
+            return true;
+        };
+        target.is_some_and(|target| match action {
+            Action::ScrollTo { .. } => {
+                let screen = self.screen_of(target);
+                screen.is_some_and(|screen| self.screens(page).contains(&screen))
+            }
+            _ => self.screens(page).contains(&target),
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{History, Node, Op, Prop};
+    use kurbo::Rect;
+
+    #[test]
+    fn every_easing_starts_and_ends_exactly() {
+        for easing in [
+            Easing::Linear,
+            Easing::In,
+            Easing::Out,
+            Easing::InOut,
+            Easing::Curve([0.2, -0.5, 0.1, 1.5]),
+            Easing::Spring(0.0),
+            Easing::Spring(1.0),
+        ] {
+            assert!(easing.is_valid());
+            assert_eq!((easing.at(0.0), easing.at(1.0)), (0.0, 1.0));
+            assert!(easing.at(0.001).abs() < 0.02, "{easing:?}");
+            assert!((easing.at(0.999) - 1.0).abs() < 0.02, "{easing:?}");
+        }
+        assert!((Easing::InOut.at(0.5) - 0.5).abs() < 1e-5);
+        assert!(Easing::In.at(0.3) < 0.3 && Easing::Out.at(0.3) > 0.3);
+        let most = |easing: Easing| {
+            (0..100)
+                .map(|i| easing.at(f64::from(i) / 100.0))
+                .fold(0.0, f64::max)
+        };
+        assert!(most(Easing::Spring(0.0)) <= 1.0);
+        assert!(most(Easing::Spring(1.0)) > 1.2);
+        assert!(!Easing::Curve([1.5, 0.0, 0.0, 0.0]).is_valid());
+    }
+
+    #[test]
+    fn an_action_is_impossible_while_its_target_is_gone() {
+        let mut document = Document::new();
+        let page = document.add_page("Page 1");
+        let other = document.add_page("Page 2");
+        let rect = Rect::new(0.0, 0.0, 10.0, 10.0);
+        let mut add = |parent, name| {
+            let node = Node::frame(parent, name, rect);
+            document.add_node(node).unwrap()
+        };
+        let first = add(Parent::Page(page), "First");
+        let second = add(Parent::Page(page), "Second");
+        let inside = add(Parent::Node(second), "Inside");
+        let far = add(Parent::Page(other), "Far");
+        let go = |target| Action::Navigate {
+            target,
+            transition: Transition::default(),
+        };
+        let mut history = History::default();
+        let interaction = Interaction {
+            trigger: Trigger::Click,
+            actions: vec![go(Some(second))],
+        };
+        let op = Op::Set {
+            node: first,
+            prop: Prop::Interactions(vec![interaction]),
+        };
+        history.commit(&mut document, vec![op]).unwrap();
+
+        assert!(document.is_possible(page, &go(Some(second))));
+        for target in [None, Some(inside), Some(far)] {
+            assert!(!document.is_possible(page, &go(target)));
+        }
+        let scroll = Action::ScrollTo {
+            target: Some(inside),
+            transition: Transition::default(),
+        };
+        assert!(document.is_possible(page, &scroll));
+        assert!(document.is_possible(page, &Action::Back));
+
+        let saved = document.clone();
+        history
+            .commit(&mut document, vec![Op::Remove { node: second }])
+            .unwrap();
+        let action = document.node(first).unwrap().interactions[0].actions[0].clone();
+        assert!(!document.is_possible(page, &action));
+        history.undo(&mut document);
+        assert_eq!(document, saved);
+        assert!(document.is_possible(page, &action));
+    }
+}

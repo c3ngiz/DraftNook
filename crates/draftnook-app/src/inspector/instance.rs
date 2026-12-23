@@ -139,6 +139,8 @@ fn name(prop: &Prop) -> &'static str {
         Prop::Effects(_) => "effects",
         Prop::Exports(_) => "export",
         Prop::Annotations(_) => "notes",
+        Prop::Interactions(_) => "interactions",
+        Prop::Scroll(_) | Prop::WhenScrolled(_) => "scrolling",
         Prop::Ready(_) => "status",
         Prop::Layout(_) => "auto layout",
         Prop::Sizing(_) => "resizing",
