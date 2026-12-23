@@ -3,6 +3,8 @@
 mod button;
 mod check;
 mod choice;
+mod color;
+mod color_picker;
 mod dialog;
 mod dropdown;
 mod expression;
@@ -22,6 +24,8 @@ mod tree;
 pub use button::{ButtonKind, button, icon_button, tool_button};
 pub use check::{checkbox, toggle};
 pub use choice::{segmented_control, tabs};
+pub use color::Rgba;
+pub use color_picker::{ColorEdit, color_button, color_picker};
 pub use dialog::{MessageResult, dialog, message};
 pub use dropdown::dropdown;
 pub use expression::{ExpressionError, evaluate};
