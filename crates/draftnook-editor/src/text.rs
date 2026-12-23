@@ -123,6 +123,7 @@ impl Editor {
                 ops.push(op);
             }
         }
+        self.release_connectors(&mut document, &mut ops)?;
         self.fit_bound_texts(&mut document, &mut ops)?;
         remove_empty(&mut document, parents, &mut ops)?;
         Ok((document, ops))

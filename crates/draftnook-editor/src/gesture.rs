@@ -10,6 +10,7 @@ mod path_editing;
 mod pen;
 mod rotating;
 mod snapping;
+mod wiring;
 
 use std::cmp::Ordering;
 use std::collections::BTreeSet;
@@ -31,6 +32,8 @@ pub(crate) use path_editing::{PathEdit, with_contours};
 pub use path_editing::{PointIndex, SelectedPoints, ShownPath};
 pub use pen::Drawing;
 pub(crate) use pen::{Pen, fitted};
+pub use wiring::Dot;
+pub(crate) use wiring::place_connector;
 
 use crate::Editor;
 use crate::arrange::{Order, in_page_order};
@@ -80,6 +83,7 @@ pub enum Tool {
     Sticky,
     Rounded,
     Diamond,
+    Connector,
 }
 
 impl Tool {
@@ -135,6 +139,8 @@ enum Action {
     Rotate,
     /// Leads from a layer to a screen of a prototype.
     Connect(connecting::Connecting),
+    /// Draws or changes a connector of a board.
+    Wire(wiring::Wiring),
     RulerLine(DraggedLine),
     /// Moves the picture behind its frame, or scales it at a corner.
     Crop {
@@ -241,6 +247,9 @@ impl Editor {
         }
         if let Some(connecting) = self.press_connection(now) {
             return self.start(Action::Connect(connecting), now, modifiers);
+        }
+        if let Some(wiring) = self.press_wire(now) {
+            return self.start(Action::Wire(wiring), now, modifiers);
         }
         let handle = self.handle_at(now);
         let action = match self.tool {
@@ -492,6 +501,9 @@ impl Editor {
                     self.type_into(id, true);
                 }
             }
+            Action::Wire(wiring::Wiring::New(id)) if gesture.moved => {
+                self.select_new(vec![id]);
+            }
             Action::Move(Moving {
                 click: Some(click), ..
             }) if !gesture.moved => self.selection = click,
@@ -508,6 +520,7 @@ impl Editor {
             | Action::Scale { .. }
             | Action::Rotate
             | Action::Connect(_)
+            | Action::Wire(_)
             | Action::RulerLine(_)
             | Action::Crop { .. }
             | Action::Gradient(_)
@@ -644,6 +657,7 @@ impl Editor {
             Action::RulerLine(line) => self.drag_ruler_line(*line, gesture.now),
             Action::Rotate => self.rotate(gesture).unwrap_or_default(),
             Action::Connect(connecting) => self.drag_connection(gesture, *connecting),
+            Action::Wire(wiring) => self.drag_wire(gesture, *wiring),
             Action::CurveHandle { point, side } => {
                 self.drag_handle(gesture, *point, *side).unwrap_or_default()
             }
@@ -673,7 +687,8 @@ impl Editor {
                 transform: item.transform,
                 size: item.size,
                 is_line: self.is_line(item.node),
-                is_locked: item.locked,
+                // Its two ends are moved in another way, see `connector_ends`.
+                is_locked: item.locked || self.is_connector(item.node),
             });
         }
         let bounds = items.iter().map(|item| item.bounds());
@@ -701,6 +716,11 @@ impl Editor {
             return Some(Handle { x: end.0, y: 0 });
         }
         Handle::at(point, area.size, reach)
+    }
+
+    pub(crate) fn is_connector(&self, id: NodeId) -> bool {
+        let node = self.document.node(id);
+        node.is_some_and(|node| node.connector().is_some())
     }
 
     fn is_line(&self, id: NodeId) -> bool {

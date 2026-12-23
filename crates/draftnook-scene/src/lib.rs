@@ -178,7 +178,7 @@ impl SceneItem {
     /// `reach` is how far beside a line the pointer still finds it.
     fn contains(&self, page: Point, reach: f64) -> bool {
         let point = self.transform.inverse() * page;
-        let is_line = self.size.height == 0.0;
+        let is_line = self.kind == ShapeKind::Open && self.fills.is_empty();
         if !is_line && self.is_inside(point) {
             return true;
         }
@@ -437,9 +437,12 @@ impl Builder<'_> {
             let transform = parent * node.transform.to_affine(node.size);
             let index = scene.items.len();
             let is_combined = combined.is_some();
-            let path = match combined {
-                Some(path) => transform.inverse() * inside * path,
-                None => path(&node),
+            let line = board::line(document, *id, &node, fonts);
+            let label = line.as_ref().map(|line| line.label);
+            let path = match (combined, line) {
+                (Some(path), _) => transform.inverse() * inside * path,
+                (None, Some(line)) => line.path,
+                (None, None) => path(&node),
             };
             let kind = ShapeKind::of(&node, &path);
             let reach = SceneItem::stroke_reach(kind, &node.strokes);
@@ -495,7 +498,7 @@ impl Builder<'_> {
                 end: 0,
                 extent,
             });
-            for part in board::parts(&node, fonts) {
+            for part in board::parts(&node, label, fonts) {
                 let item = self.part(&scene.items[index], part, scene.items.len());
                 scene.items.push(item);
             }

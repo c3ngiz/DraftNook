@@ -1,5 +1,6 @@
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
+use std::slice;
 
 use kurbo::Affine;
 use serde::{Deserialize, Serialize};
@@ -163,6 +164,12 @@ impl Document {
         Some((parent, index))
     }
 
+    /// These layers and everything inside them.
+    pub fn with_all_descendants(&self, nodes: &[NodeId]) -> BTreeSet<NodeId> {
+        let all = nodes.iter().flat_map(|id| self.with_descendants(*id));
+        all.collect()
+    }
+
     /// The layer itself and everything inside it, each parent before its children.
     pub fn with_descendants(&self, node: NodeId) -> Vec<NodeId> {
         let mut found = vec![node];
@@ -189,15 +196,8 @@ impl Document {
 
     /// Converts coordinates inside the parent into coordinates of the page. Unlike the
     /// scene, this also knows hidden layers.
-    pub fn to_page(&self, mut parent: Parent) -> Affine {
-        let mut transform = Affine::IDENTITY;
-        while let Parent::Node(id) = parent
-            && let Some(node) = self.node(id)
-        {
-            transform = node.transform.to_affine(node.size) * transform;
-            parent = node.parent;
-        }
-        transform
+    pub fn to_page(&self, parent: Parent) -> Affine {
+        to_page(&self.nodes, parent)
     }
 
     /// Whether drawing `source` also draws `node`, inside of it or in a pattern. Then
@@ -277,10 +277,29 @@ impl Document {
     /// The same layers with new IDs. They may come from another document, so this checks
     /// whether they fit together.
     pub fn renumber(&mut self, subtree: &Subtree) -> Result<Subtree, OpError> {
-        check_tree(&subtree.nodes, vec![subtree.root], 0)?;
-        self.check_assets(subtree.nodes.values().flat_map(Node::assets))?;
-        let ids = subtree.ids();
-        let new_ids: BTreeMap<_, _> = ids.map(|id| (id, self.reserve_id())).collect();
+        let copies = self.renumber_all(slice::from_ref(subtree))?;
+        copies.into_iter().next().ok_or(OpError::BrokenSubtree)
+    }
+
+    /// The same for several layers. Links from one of them to another lead to its copy.
+    pub fn renumber_all(&mut self, subtrees: &[Subtree]) -> Result<Vec<Subtree>, OpError> {
+        let mut new_ids = BTreeMap::new();
+        for subtree in subtrees {
+            check_tree(&subtree.nodes, vec![subtree.root], 0)?;
+            self.check_assets(subtree.nodes.values().flat_map(Node::assets))?;
+            for id in subtree.ids() {
+                if new_ids.insert(id, self.reserve_id()).is_some() {
+                    return Err(OpError::InvalidId);
+                }
+            }
+        }
+        let copies = subtrees.iter();
+        Ok(copies
+            .map(|subtree| self.renumbered(subtree, &new_ids))
+            .collect())
+    }
+
+    fn renumbered(&mut self, subtree: &Subtree, new_ids: &BTreeMap<NodeId, NodeId>) -> Subtree {
         let old = subtree.nodes.values().flat_map(Node::properties);
         let properties = old.map(|old| (old.id, self.reserve_property_id()));
         let properties: BTreeMap<_, _> = properties.collect();
@@ -300,10 +319,10 @@ impl Document {
             node.change_property_ids(&properties);
             (new_ids[id], node)
         });
-        Ok(Subtree {
+        Subtree {
             root: new_ids[&subtree.root],
             nodes: nodes.collect(),
-        })
+        }
     }
 
     /// Adds a layer in front of the others in its parent. This is a shortcut for samples
@@ -327,6 +346,18 @@ impl Document {
         self.next_id += 1;
         id
     }
+}
+
+/// See `Document::to_page`.
+pub(crate) fn to_page(nodes: &BTreeMap<NodeId, Node>, mut parent: Parent) -> Affine {
+    let mut transform = Affine::IDENTITY;
+    while let Parent::Node(id) = parent
+        && let Some(node) = nodes.get(&id)
+    {
+        transform = node.transform.to_affine(node.size) * transform;
+        parent = node.parent;
+    }
+    transform
 }
 
 #[cfg(test)]
