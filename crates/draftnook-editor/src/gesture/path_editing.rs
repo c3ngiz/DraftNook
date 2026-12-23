@@ -3,10 +3,10 @@
 use std::collections::BTreeSet;
 
 use draftnook_doc::kurbo::{Affine, BezPath, Point, Rect, Vec2};
-use draftnook_doc::{NodeId, NodeKind, Op, Prop};
-use draftnook_vector::{AnchorKind, Contour, Side, contours, path};
+use draftnook_doc::{Document, NodeId, NodeKind, Op, Prop};
+use draftnook_vector::{AnchorKind, Contour, Side, contours, join, path};
 
-use super::pen::{fitted, in_steps};
+use super::pen::{Continued, fitted, in_steps, on_other};
 use super::{Action, Gesture, HANDLE_REACH};
 use crate::snap::Snap;
 use crate::{Editor, Modifiers};
@@ -119,17 +119,71 @@ impl Editor {
         self.path_in(self.shown())
     }
 
-    fn path_in(&self, document: &draftnook_doc::Document) -> Option<ShownPath> {
+    fn path_in(&self, document: &Document) -> Option<ShownPath> {
         let edit = self.path_edit.as_ref()?;
-        let node = document.node(edit.node)?;
-        let NodeKind::Path(outline) = &node.kind else {
+        Some(ShownPath {
+            selected: edit.selected.clone(),
+            ..shown_path(document, edit.node)?
+        })
+    }
+
+    /// An open end of the edited path, or of the only selected layer.
+    pub(super) fn open_end_at(&self, screen: Point) -> Option<(NodeId, PointIndex)> {
+        let [id] = self.selection[..] else {
             return None;
         };
-        Some(ShownPath {
-            transform: document.to_page(node.parent) * node.transform.to_affine(node.size),
-            contours: contours(&outline.stretched(node.size)),
-            selected: edit.selected.clone(),
-        })
+        if !self.can_edit_path(id) {
+            return None;
+        }
+        let shown = shown_path(&self.document, id)?;
+        let page = self.view.to_page(screen);
+        let reach = HANDLE_REACH / self.view.zoom();
+        let near = shown.points().find(|((contour, index), at)| {
+            shown.contours[*contour].is_end(*index) && at.distance(page) <= reach
+        });
+        near.map(|(index, _)| (id, index))
+    }
+
+    /// Adds a line on the page to the edited path, or puts it in the place of the one that
+    /// it goes on with.
+    pub(super) fn add_line(&mut self, line: Contour, continued: Option<Continued>) {
+        let Some(mut shown) = self.path_in(&self.document) else {
+            return;
+        };
+        let mut line = on_other(line, shown.transform.inverse());
+        match continued {
+            Some(old) => {
+                if old.is_reversed {
+                    line.reverse();
+                }
+                shown.contours[old.contour] = line;
+            }
+            None => shown.contours.push(line),
+        }
+        let ops = self.set_contours(&shown.contours);
+        self.commit(ops.unwrap_or_default());
+    }
+
+    /// The path after connecting the two selected ends, if that is what is selected.
+    fn joined(&self) -> Option<Vec<Contour>> {
+        let mut shown = self.path_in(&self.document)?;
+        let selected: Vec<_> = shown.selected.iter().copied().collect();
+        let [first, second] = selected[..] else {
+            return None;
+        };
+        join(&mut shown.contours, first, second).then_some(shown.contours)
+    }
+
+    pub(crate) fn can_join_points(&self) -> bool {
+        self.joined().is_some()
+    }
+
+    pub(crate) fn join_points(&mut self) {
+        let ops = self.joined().and_then(|joined| self.set_contours(&joined));
+        self.commit(ops.unwrap_or_default());
+        if let Some(edit) = &mut self.path_edit {
+            edit.selected.clear();
+        }
     }
 
     /// The handle of a selected point here, unless the point itself is closer.
@@ -430,13 +484,26 @@ impl Editor {
     }
 }
 
+/// The path of a layer, with nothing selected.
+fn shown_path(document: &Document, id: NodeId) -> Option<ShownPath> {
+    let node = document.node(id)?;
+    let NodeKind::Path(outline) = &node.kind else {
+        return None;
+    };
+    Some(ShownPath {
+        transform: document.to_page(node.parent) * node.transform.to_affine(node.size),
+        contours: contours(&outline.stretched(node.size)),
+        selected: BTreeSet::new(),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::Command;
     use crate::gesture::tests::drag;
     use draftnook_doc::kurbo::{ParamCurve, PathSeg, Size};
-    use draftnook_doc::{Color, Document, FillRule, Node, Outline, Parent};
+    use draftnook_doc::{Color, FillRule, Node, Outline, Parent};
 
     /// An editor with this path at (0, 0), 100 x 100 in size, which is being edited.
     pub(super) fn example(path: &str, rotation: f64) -> Editor {

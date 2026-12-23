@@ -7,7 +7,7 @@
 use draftnook_doc::kurbo::{BezPath, PathEl, Point, Vec2};
 
 /// Two places that are closer than this are the same, in units of the layer.
-const NEAR: f64 = 1e-6;
+pub(crate) const NEAR: f64 = 1e-6;
 
 /// A point of a path, with its two handles.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]

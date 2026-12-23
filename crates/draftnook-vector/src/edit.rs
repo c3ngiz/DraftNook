@@ -2,6 +2,7 @@
 
 use draftnook_doc::kurbo::{CubicBez, Line, ParamCurveNearest, PathSeg, Point, Vec2};
 
+use crate::contour::NEAR;
 use crate::{Anchor, AnchorKind, Contour};
 
 /// How exact the nearest point on a curve is found.
@@ -112,6 +113,19 @@ impl Contour {
         to.set_handle(Side::Before, to.before + distance * (second / sum), false);
     }
 
+    /// The same line, drawn from the other side.
+    pub fn reverse(&mut self) {
+        self.anchors.reverse();
+        for anchor in &mut self.anchors {
+            std::mem::swap(&mut anchor.before, &mut anchor.after);
+        }
+    }
+
+    /// Whether an open line starts or ends at this anchor.
+    pub fn is_end(&self, index: usize) -> bool {
+        !self.is_closed && (index == 0 || index + 1 == self.anchors.len())
+    }
+
     /// Whether there is a line on both sides of this anchor.
     pub fn is_between(&self, index: usize) -> bool {
         self.previous(index).is_some() && self.next(index).is_some()
@@ -174,6 +188,47 @@ impl Contour {
         self.anchors.insert(index + 1, new);
         Some(index + 1)
     }
+}
+
+/// Connects two open ends with a straight line, or makes them one anchor if they are in the
+/// same place. An anchor is given by the index of its contour and its own. The first contour
+/// keeps its direction, because the direction decides which areas are holes. Returns whether
+/// this was possible.
+pub fn join(contours: &mut Vec<Contour>, first: (usize, usize), second: (usize, usize)) -> bool {
+    let is_end = |(contour, index): (usize, usize)| {
+        let contour: Option<&Contour> = contours.get(contour);
+        contour.is_some_and(|contour| contour.is_end(index))
+    };
+    if first == second || !is_end(first) || !is_end(second) {
+        return false;
+    }
+    if first.0 == second.0 {
+        contours[first.0].close();
+        return true;
+    }
+    let mut end = contours[second.0].clone();
+    let start = &mut contours[first.0];
+    // The first one has to end where the second one starts.
+    let is_reversed = first.1 == 0;
+    if is_reversed {
+        start.reverse();
+    }
+    if second.1 != 0 {
+        end.reverse();
+    }
+    let mut others = end.anchors.into_iter().peekable();
+    if let (Some(last), Some(next)) = (start.anchors.last_mut(), others.peek())
+        && last.point.distance(next.point) <= NEAR
+    {
+        last.after = next.after;
+        others.next();
+    }
+    start.anchors.extend(others);
+    if is_reversed {
+        start.reverse();
+    }
+    contours.remove(second.0);
+    true
 }
 
 #[cfg(test)]
@@ -249,6 +304,52 @@ mod tests {
                 assert!(distance < 1e-9, "{path} at {t}: {distance}");
             }
         }
+    }
+
+    #[test]
+    fn ends_are_joined_in_the_direction_of_the_first() {
+        for (path, first, second, expected) in [
+            // End to start, end to end, start to start and start to end.
+            (
+                "M0 0L10 0M20 0L30 0",
+                (0, 1),
+                (1, 0),
+                "M0,0 L10,0 L20,0 L30,0",
+            ),
+            (
+                "M0 0L10 0M30 0L20 0",
+                (0, 1),
+                (1, 1),
+                "M0,0 L10,0 L20,0 L30,0",
+            ),
+            (
+                "M10 0L0 0M20 0L30 0",
+                (0, 0),
+                (1, 0),
+                "M30,0 L20,0 L10,0 L0,0",
+            ),
+            (
+                "M10 0L0 0M30 0L20 0",
+                (0, 0),
+                (1, 1),
+                "M30,0 L20,0 L10,0 L0,0",
+            ),
+            // In the same place, with a curve on each side.
+            (
+                "M0 0C1 1 9 9 10 0M20 0C19 5 12 6 10 0",
+                (0, 1),
+                (1, 1),
+                "M0,0 C1,1 9,9 10,0 C12,6 19,5 20,0",
+            ),
+            // Both ends of one line.
+            ("M0 0L10 0L10 10", (0, 0), (0, 2), "M0,0 L10,0 L10,10 Z"),
+        ] {
+            let mut all = contours(&BezPath::from_svg(path).unwrap());
+            assert!(join(&mut all, first, second), "{path}");
+            assert_eq!(crate::path(&all).to_svg(), expected, "{path}");
+        }
+        let mut closed = contours(&BezPath::from_svg("M0 0L10 0L10 10ZM20 0L30 0").unwrap());
+        assert!(!join(&mut closed, (0, 0), (1, 0)));
     }
 
     #[test]
