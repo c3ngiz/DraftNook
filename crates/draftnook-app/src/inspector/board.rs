@@ -1,10 +1,12 @@
 //! The panel on the right of a whiteboard. It has less than that of a design.
 
-use draftnook_doc::{Color, Fill, LineEnd, Node, NodeKind, Prop};
-use draftnook_editor::{Edit, Editor, INK_COLORS, Ink, Layers, NOTE_COLORS, Stamp, Tool};
+use draftnook_doc::{BoardLayer, Color, Fill, LineEnd, Node, NodeKind, Prop};
+use draftnook_editor::{Command, Edit, Editor, INK_COLORS, Ink, Layers, NOTE_COLORS, Stamp, Tool};
 use draftnook_ui::tokens::space;
-use draftnook_ui::{Theme, color_swatches, section, segmented_control, toggle, tool_button};
-use eframe::egui::{ScrollArea, Ui, vec2};
+use draftnook_ui::{
+    Icon, Theme, color_swatches, icon_button, section, segmented_control, toggle, tool_button,
+};
+use eframe::egui::{RichText, ScrollArea, Ui, vec2};
 
 use super::paints::{self, Look};
 use super::{Requests, align, export, header, typography};
@@ -30,7 +32,9 @@ pub fn show(ui: &mut Ui, theme: &Theme, look: &mut Look) -> Requests {
         };
     };
     let icon = layer_tree::icon(editor.document(), editor.selection()[0]);
-    let command = header(ui, theme, editor, &layers, first, icon).or(align(ui, theme, editor));
+    let command = header(ui, theme, editor, &layers, first, icon)
+        .or(align(ui, theme, editor))
+        .or(table(ui, theme, editor, first));
     let area = ScrollArea::vertical().id_salt(editor.selection());
     let (edit, export) = area
         .show(ui, |ui| {
@@ -171,4 +175,46 @@ fn ink(ui: &mut Ui, theme: &Theme, old: Ink, is_stamp: bool) -> Option<Ink> {
         ink.width = width.unwrap_or(ink.width);
     });
     (ink != old).then_some(ink)
+}
+
+/// Changes the rows and columns around the cell that someone types into.
+fn table(ui: &mut Ui, theme: &Theme, editor: &Editor, node: &Node) -> Option<Command> {
+    if !matches!(node.kind, NodeKind::Board(BoardLayer::Table(_))) {
+        return None;
+    }
+    section(ui, theme, "Table", None, |ui| {
+        if !editor.is_typing() {
+            let hint = "Double-click a cell to change its row or column.";
+            ui.label(RichText::new(hint).color(theme.text_muted));
+            return None;
+        }
+        let mut chosen = None;
+        for row in [
+            [
+                (Command::AddRow, Icon::BetweenHorizontalEnd),
+                (Command::MoveRowUp, Icon::ArrowUp),
+                (Command::MoveRowDown, Icon::ArrowDown),
+                (Command::RemoveRow, Icon::Trash),
+            ],
+            [
+                (Command::AddColumn, Icon::BetweenVerticalEnd),
+                (Command::MoveColumnLeft, Icon::ArrowLeft),
+                (Command::MoveColumnRight, Icon::ArrowRight),
+                (Command::RemoveColumn, Icon::Trash),
+            ],
+        ] {
+            ui.horizontal(|ui| {
+                for (command, icon) in row {
+                    let name = command.info().name;
+                    ui.add_enabled_ui(editor.is_enabled(command), |ui| {
+                        if icon_button(ui, theme, icon, name, None, false).clicked() {
+                            chosen = Some(command);
+                        }
+                    });
+                }
+            });
+        }
+        chosen
+    })
+    .1
 }

@@ -88,6 +88,11 @@ impl Editor {
         self.typing.as_ref().map(|typing| typing.node)
     }
 
+    /// Which of its texts that is, see `NodeKind::texts`.
+    pub(crate) fn typing_part(&self) -> Option<usize> {
+        self.typing.as_ref().map(|typing| typing.part)
+    }
+
     /// Starts typing at the end of the text. `is_new` is for a layer that the last undo
     /// step has created: it becomes one step with everything that is typed.
     pub(crate) fn type_into(&mut self, node: NodeId, is_new: bool) {

@@ -5,7 +5,7 @@ use std::slice;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    Connector, Document, Node, NodeKind, OpError, Prop, Subtree, TextAlign, TextContent,
+    Connector, Document, Node, NodeKind, OpError, Prop, Subtree, Table, TextAlign, TextContent,
     TextSizing, VerticalAlign,
 };
 
@@ -34,6 +34,8 @@ pub enum BoardLayer {
     },
     /// See `Document::measured` for its place and size.
     Connector(Connector),
+    /// Its height follows from the texts.
+    Table(Table),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -75,6 +77,7 @@ impl BoardLayer {
         match self {
             Self::Sticky { .. } => "Sticky note",
             Self::Connector(_) => "Connector",
+            Self::Table(_) => "Table",
             Self::Shape { shape, .. } => match shape {
                 BoardShape::Rectangle => "Rectangle",
                 BoardShape::Rounded => "Rounded rectangle",
@@ -89,6 +92,7 @@ impl BoardLayer {
         match self {
             Self::Sticky { text, .. } | Self::Shape { text, .. } => slice::from_ref(text),
             Self::Connector(connector) => slice::from_ref(&connector.text),
+            Self::Table(table) => table.cells(),
         }
     }
 
@@ -96,15 +100,17 @@ impl BoardLayer {
         match self {
             Self::Sticky { text, .. } | Self::Shape { text, .. } => slice::from_mut(text),
             Self::Connector(connector) => slice::from_mut(&mut connector.text),
+            Self::Table(table) => table.cells_mut(),
         }
     }
 
     pub(crate) fn is_valid(&self) -> bool {
-        let is_line_valid = match self {
+        let is_shape_valid = match self {
             Self::Connector(connector) => connector.is_valid(),
+            Self::Table(table) => table.is_valid(),
             _ => true,
         };
-        is_line_valid && self.texts().iter().all(TextContent::is_valid)
+        is_shape_valid && self.texts().iter().all(TextContent::is_valid)
     }
 }
 

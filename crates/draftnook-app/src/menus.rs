@@ -74,7 +74,7 @@ pub const MAIN: &[(&str, Sections)] = &[
     ),
     (
         "Object",
-        &[GROUPING, &SHAPES, PATHS, COMPONENT, ORDER, STATE],
+        &[GROUPING, &SHAPES, PATHS, COMPONENT, ORDER, STATE, TABLE],
     ),
     (
         "Arrange",
@@ -128,6 +128,7 @@ pub const MAIN: &[(&str, Sections)] = &[
                 Command::HighlighterTool,
                 Command::EraserTool,
                 Command::StampTool,
+                Command::TableTool,
             ],
             &[Command::PickColor],
         ],
@@ -174,6 +175,17 @@ const STATE: &[Command] = &[
     Command::Rename,
     Command::ToggleVisible,
     Command::ToggleLocked,
+];
+
+pub const TABLE: &[Command] = &[
+    Command::AddRow,
+    Command::MoveRowUp,
+    Command::MoveRowDown,
+    Command::RemoveRow,
+    Command::AddColumn,
+    Command::MoveColumnLeft,
+    Command::MoveColumnRight,
+    Command::RemoveColumn,
 ];
 
 /// For selected layers, on the canvas and in the list.

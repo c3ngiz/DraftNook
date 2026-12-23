@@ -90,6 +90,7 @@ pub enum Tool {
     Marker,
     Highlighter,
     Stamp,
+    Table,
     /// Removes lines that were drawn by hand.
     Eraser,
 }
@@ -227,7 +228,7 @@ impl Editor {
             return self.press_in_dev_mode(now, modifiers);
         }
         if self.is_typing() {
-            if self.click_text(now, modifiers.shift) {
+            if self.click_text(now, modifiers.shift) || self.click_cell(now) {
                 return;
             }
             self.finish_typing();
@@ -518,7 +519,7 @@ impl Editor {
             Action::Draw { id, tool } => {
                 self.selection = vec![id];
                 self.tool = Tool::Move;
-                if matches!(tool, Tool::Text | Tool::Sticky) {
+                if matches!(tool, Tool::Text | Tool::Sticky | Tool::Table) {
                     self.type_into(id, true);
                 }
             }

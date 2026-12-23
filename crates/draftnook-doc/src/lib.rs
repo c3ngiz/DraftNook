@@ -30,6 +30,7 @@ mod route;
 pub mod sample;
 mod scale;
 mod style;
+mod table;
 mod text;
 mod validate;
 mod variable;
@@ -60,6 +61,7 @@ pub use node::{
 };
 pub use op::{Op, OpError, PageProp, Prop, Subtree};
 pub use property::{Property, PropertyId, PropertyKind, PropertyValue};
+pub use table::{Table, TableEdit};
 pub use variant::{Variant, combined_names, parse_variant, variant_name};
 
 pub use outline::{FillRule, Outline};
