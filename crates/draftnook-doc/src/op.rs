@@ -554,7 +554,8 @@ impl Prop {
         }
     }
 
-    pub(crate) fn check(&self) -> Result<(), OpError> {
+    /// Whether a layer could have this value. `Document::apply` checks it as well.
+    pub fn check(&self) -> Result<(), OpError> {
         let valid = match self {
             Self::Absolute(_)
             | Self::Constraints(_)

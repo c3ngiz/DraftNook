@@ -31,6 +31,10 @@ pub(crate) fn read_layer(id: &str) -> Option<NodeId> {
     read("", id)
 }
 
+pub(crate) fn read_variable(id: &str) -> Option<VariableId> {
+    read("v", id)
+}
+
 pub(crate) fn read_page(id: &str) -> Option<PageId> {
     read("p", id)
 }

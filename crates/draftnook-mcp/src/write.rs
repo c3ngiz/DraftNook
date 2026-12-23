@@ -1,0 +1,302 @@
+//! Changes of the design. Each request is one undo step, or nothing at all.
+
+use std::collections::BTreeMap;
+
+use draftnook_doc::kurbo::{Rect, Vec2};
+use draftnook_doc::{
+    Color, LineEnd, Node, NodeId, NodeKind, Op, OpError, Parent, Subtree, TextContent,
+};
+use draftnook_editor::NEW_FILL;
+use rmcp::schemars::{self, JsonSchema};
+use serde::Deserialize;
+use serde_json::Value;
+
+use crate::props::{LayoutMode, Props, SizeMode};
+use crate::queue::Design;
+use crate::read::{find, find_parent, outcome, start};
+
+/// More in one request would block the app for a noticeable time.
+const MAX_LAYERS: usize = 1000;
+const DEFAULT_SIZE: f64 = 100.0;
+const TEXT_COLOR: Color = Color::hex(0x1F1D1A);
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(crate = "schemars")]
+pub(crate) struct NewLayer {
+    kind: NewKind,
+    /// Without `fill`, frames are transparent. A frame with a layout hugs its content
+    /// where it has no size. Other shapes are 100 x 100.
+    #[serde(default)]
+    props: Props,
+    /// Only for frames. From back to front, or in the order of the layout.
+    #[serde(default)]
+    children: Vec<NewLayer>,
+}
+
+#[derive(Clone, Copy, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+#[schemars(crate = "schemars")]
+enum NewKind {
+    Frame,
+    Rectangle,
+    Ellipse,
+    /// Runs along its width. `rotation` gives it another direction.
+    Line,
+    Text,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(crate = "schemars")]
+pub(crate) struct Update {
+    id: String,
+    props: Props,
+}
+
+pub(crate) fn create(
+    design: &mut Design,
+    parent: Option<&str>,
+    index: Option<usize>,
+    layers: &[NewLayer],
+) -> Result<Value, String> {
+    check_count(count(layers))?;
+    let parent = find_holder(design, parent)?;
+    let mut ops = vec![];
+    let mut created = vec![];
+    let end = index_in(design, parent, index)?;
+    for (number, layer) in layers.iter().enumerate() {
+        let mut nodes = BTreeMap::new();
+        let root = build(design, layer, parent, &mut nodes)
+            .map_err(|(name, error)| format!("Nothing was created. \"{name}\": {error}"))?;
+        created.push(root);
+        ops.push(Op::Insert {
+            subtree: Subtree { root, nodes },
+            parent,
+            index: end + number,
+        });
+    }
+    commit(design, ops)?;
+    Ok(outcome(design, &created, true))
+}
+
+fn count(layers: &[NewLayer]) -> usize {
+    layers.iter().map(|layer| 1 + count(&layer.children)).sum()
+}
+
+fn check_count(count: usize) -> Result<(), String> {
+    match count {
+        0 => Err("The list of layers is empty.".to_owned()),
+        1..=MAX_LAYERS => Ok(()),
+        _ => Err(format!(
+            "{count} layers are too many. The limit is {MAX_LAYERS}."
+        )),
+    }
+}
+
+/// Adds the layer and its children to `nodes`. An error comes with the name of the layer.
+fn build(
+    design: &mut Design,
+    new: &NewLayer,
+    parent: Parent,
+    nodes: &mut BTreeMap<NodeId, Node>,
+) -> Result<NodeId, (String, String)> {
+    let mut node = plain(new.kind, parent);
+    let name = new.props.name.as_deref().unwrap_or(&node.name);
+    let name = start(name);
+    let props = with_defaults(new);
+    let changes = props.changes(design.editor.document(), &node, &node);
+    for prop in changes.map_err(|error| (name.clone(), error))? {
+        node = node.with(prop);
+    }
+    if !new.children.is_empty() && !node.is_frame() {
+        let reason = "children: only frames can have some".to_owned();
+        return Err((name, reason));
+    }
+    let id = design.editor.reserve_id();
+    for child in &new.children {
+        node.children
+            .push(build(design, child, Parent::Node(id), nodes)?);
+    }
+    nodes.insert(id, node);
+    Ok(id)
+}
+
+fn plain(kind: NewKind, parent: Parent) -> Node {
+    let rect = Rect::new(0.0, 0.0, DEFAULT_SIZE, DEFAULT_SIZE);
+    let line = Rect::new(0.0, 0.0, DEFAULT_SIZE, 0.0);
+    match kind {
+        NewKind::Frame => Node {
+            fills: vec![],
+            ..Node::frame(parent, "Frame", rect)
+        },
+        NewKind::Rectangle => Node::rectangle(parent, "Rectangle", rect, NEW_FILL),
+        NewKind::Ellipse => Node::shape(parent, "Ellipse", rect, NEW_FILL, NodeKind::FULL_ELLIPSE),
+        NewKind::Line => Node {
+            strokes: vec![draftnook_editor::NEW_STROKE],
+            ..Node::new(
+                parent,
+                "Line",
+                line,
+                NodeKind::Line {
+                    start: LineEnd::Plain,
+                    end: LineEnd::Plain,
+                },
+            )
+        },
+        NewKind::Text => {
+            let kind = NodeKind::Text(TextContent::new("Text"));
+            Node::shape(parent, "Text", Rect::ZERO, TEXT_COLOR, kind)
+        }
+    }
+}
+
+/// Nobody says that a button is as large as its label, but everybody expects it.
+fn with_defaults(new: &NewLayer) -> Props {
+    let mut props = new.props.clone();
+    let has_layout = matches!(props.layout, Some(LayoutMode::Row | LayoutMode::Column));
+    if has_layout {
+        if props.width.is_none() {
+            props.width_mode = props.width_mode.or(Some(SizeMode::Hug));
+        }
+        if props.height.is_none() {
+            props.height_mode = props.height_mode.or(Some(SizeMode::Hug));
+        }
+    }
+    // The list of layers is easier to read with what a text says.
+    if props.name.is_none()
+        && let Some(text) = props.text.as_deref().map(str::trim)
+        && !text.is_empty()
+    {
+        props.name = Some(start(text));
+    }
+    props
+}
+
+pub(crate) fn update(design: &mut Design, updates: &[Update]) -> Result<Value, String> {
+    check_count(updates.len())?;
+    let mut ops = vec![];
+    let mut changed = vec![];
+    for update in updates {
+        let id = find(design, &update.id)?;
+        let document = design.editor.document();
+        let (Some(node), Some(shown)) = (document.node(id), document.measured(id)) else {
+            continue;
+        };
+        let changes = update.props.changes(document, node, &shown);
+        let changes = changes.map_err(|error| {
+            let name = start(&node.name);
+            format!(
+                "Nothing was changed. Layer {} \"{name}\": {error}",
+                start(&update.id)
+            )
+        })?;
+        ops.extend(changes.into_iter().map(|prop| Op::Set { node: id, prop }));
+        changed.push(id);
+    }
+    commit(design, ops)?;
+    Ok(outcome(design, &changed, false))
+}
+
+pub(crate) fn move_layers(
+    design: &mut Design,
+    ids: &[String],
+    parent: &str,
+    index: Option<usize>,
+) -> Result<Value, String> {
+    let layers = find_all(design, ids)?;
+    let parent = find_holder(design, Some(parent))?;
+    let index = index_in(design, parent, index)?;
+    let document = design.editor.document();
+    if layers.iter().any(|id| document.is_inside_instance(*id)) {
+        return Err(STRUCTURE.to_owned());
+    }
+    let is_around = |id: &NodeId| match parent {
+        Parent::Node(parent) => document.with_descendants(*id).contains(&parent),
+        Parent::Page(_) => false,
+    };
+    if layers.iter().any(is_around) {
+        return Err(refused(OpError::MoveIntoItself));
+    }
+    let ops = design.editor.move_ops(&layers, parent, index, Vec2::ZERO);
+    commit(design, ops)?;
+    Ok(outcome(design, &layers, false))
+}
+
+pub(crate) fn delete(design: &mut Design, ids: &[String]) -> Result<Value, String> {
+    let layers = find_all(design, ids)?;
+    let document = design.editor.document();
+    if layers.iter().any(|id| document.is_inside_instance(*id)) {
+        return Err(STRUCTURE.to_owned());
+    }
+    // A layer goes together with the one around it.
+    let is_inside = |inner: &NodeId, outer: &NodeId| {
+        inner != outer && document.with_descendants(*outer).contains(inner)
+    };
+    let is_top = |id: &&NodeId| !layers.iter().any(|outer| is_inside(id, outer));
+    let ops = layers.iter().filter(is_top);
+    let ops = ops.map(|id| Op::Remove { node: *id }).collect();
+    commit(design, ops)?;
+    Ok(outcome(design, &layers, false))
+}
+
+const STRUCTURE: &str = "Nothing was changed. The structure of an instance comes from its \
+    component. Change the component, or hide the layer with visible: false.";
+
+/// Each layer once, in the order of the request.
+fn find_all(design: &Design, ids: &[String]) -> Result<Vec<NodeId>, String> {
+    check_count(ids.len())?;
+    let mut layers = vec![];
+    for id in ids {
+        let id = find(design, id)?;
+        if !layers.contains(&id) {
+            layers.push(id);
+        }
+    }
+    Ok(layers)
+}
+
+/// A page or a layer that can get new children.
+fn find_holder(design: &Design, id: Option<&str>) -> Result<Parent, String> {
+    let parent = find_parent(design, id)?;
+    let document = design.editor.document();
+    if let Parent::Node(id) = parent {
+        if document.origin(id).is_some() {
+            return Err(STRUCTURE.to_owned());
+        }
+        let can_hold = document.node(id).is_some_and(|node| {
+            node.is_frame() || node.kind.is_group() || node.kind == NodeKind::Section
+        });
+        if !can_hold {
+            return Err("parent: only frames, groups and sections can hold layers".to_owned());
+        }
+    }
+    Ok(parent)
+}
+
+fn index_in(design: &Design, parent: Parent, index: Option<usize>) -> Result<usize, String> {
+    let children = design.editor.document().children(parent);
+    let count = children.unwrap_or_default().len();
+    match index {
+        Some(index) if index > count => Err(format!("index: the parent only has {count} children")),
+        index => Ok(index.unwrap_or(count)),
+    }
+}
+
+/// The same door as for every change with the mouse.
+fn commit(design: &mut Design, ops: Vec<Op>) -> Result<(), String> {
+    // The user can have left a text without finishing it. That is a step of its own.
+    design.editor.finish_typing();
+    let before = design.editor.position();
+    design.editor.try_commit(ops).map_err(refused)?;
+    if design.editor.position() == before {
+        return Err("Nothing was changed. Everything is like this already, \
+                    or cannot be changed here."
+            .to_owned());
+    }
+    Ok(())
+}
+
+fn refused(error: OpError) -> String {
+    format!("Nothing was changed, because {error}.")
+}
