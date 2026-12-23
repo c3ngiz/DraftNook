@@ -109,6 +109,8 @@ pub enum Command {
     TextTool,
     PolygonTool,
     StickyTool,
+    RoundedTool,
+    DiamondTool,
     StarTool,
 }
 
@@ -301,6 +303,8 @@ pub const COMMANDS: &[CommandInfo] = &[
     info(Command::TextTool, "Text", &["T"]),
     info(Command::PolygonTool, "Polygon", &[]),
     info(Command::StickyTool, "Sticky note", &["S"]),
+    info(Command::RoundedTool, "Rounded rectangle", &[]),
+    info(Command::DiamondTool, "Diamond", &[]),
     info(Command::StarTool, "Star", &[]),
 ];
 
@@ -427,6 +431,8 @@ impl Editor {
             | Command::TextTool
             | Command::PolygonTool
             | Command::StickyTool
+            | Command::RoundedTool
+            | Command::DiamondTool
             | Command::StarTool => true,
             Command::SelectChildren if self.pen.is_some() => true,
             Command::SelectChildren if self.dev_mode => !self.selected_children().is_empty(),
@@ -691,6 +697,8 @@ impl Editor {
             Command::TextTool => self.tool = Tool::Text,
             Command::PolygonTool => self.tool = Tool::Polygon,
             Command::StickyTool => self.tool = Tool::Sticky,
+            Command::RoundedTool => self.tool = Tool::Rounded,
+            Command::DiamondTool => self.tool = Tool::Diamond,
             Command::StarTool => self.tool = Tool::Star,
         }
     }

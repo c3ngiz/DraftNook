@@ -1,13 +1,17 @@
 //! What is different on a whiteboard.
 
 use draftnook_doc::kurbo::{Affine, Point, Rect, Size, Vec2};
-use draftnook_doc::{BoardLayer, Color, DocumentKind, Node, NodeId, NodeKind, Op, Parent, Subtree};
+use draftnook_doc::{
+    BoardLayer, BoardShape, Color, DocumentKind, Node, NodeId, NodeKind, Op, Parent, Stroke,
+    Subtree,
+};
 
-use crate::gesture::Tool;
+use crate::gesture::{INK, Tool};
 use crate::{Command, Editor};
 
 /// The width of a new note.
 const NOTE_SIZE: f64 = 160.0;
+const SHAPE_FILL: Color = Color::hex(0xFFFFFF);
 /// Between a note and the next one.
 const NOTE_GAP: f64 = 16.0;
 /// The first one is for new notes.
@@ -62,7 +66,10 @@ impl Command {
                 | Self::ArrowTool
                 | Self::StarTool
         );
-        let is_for_board = matches!(self, Self::StickyTool);
+        let is_for_board = matches!(
+            self,
+            Self::StickyTool | Self::RoundedTool | Self::DiamondTool
+        );
         match kind {
             DocumentKind::Design => !is_for_board,
             DocumentKind::Board => !is_for_design,
@@ -70,19 +77,44 @@ impl Command {
     }
 }
 
-/// What a click with this tool creates, if it is a tool of boards.
-pub(crate) fn board_click_size(tool: Tool) -> Option<Size> {
+/// The size of what a click with this tool creates on a board.
+pub(crate) fn click_size(tool: Tool) -> Option<Size> {
     match tool {
         Tool::Sticky => Some(Size::new(NOTE_SIZE, NOTE_SIZE)),
+        Tool::Rectangle | Tool::Rounded => Some(Size::new(140.0, 80.0)),
+        Tool::Ellipse | Tool::Diamond | Tool::Polygon => Some(Size::new(160.0, 120.0)),
         _ => None,
     }
 }
 
-/// A square, unless the area is much wider than high.
-pub(crate) fn new_sticky(parent: Parent, area: Rect) -> Node {
-    let layer = BoardLayer::sticky(area.width() > 1.5 * area.height());
+/// What this tool draws on a board. `None` if it is the same as in a design.
+pub(crate) fn board_layer(tool: Tool, parent: Parent, area: Rect) -> Option<Node> {
+    let shape = match tool {
+        // A square, unless the area is much wider than high.
+        Tool::Sticky => {
+            let layer = BoardLayer::sticky(area.width() > 1.5 * area.height());
+            let (name, color) = (layer.name(), NOTE_COLORS[0].1);
+            return Some(Node::shape(
+                parent,
+                name,
+                area,
+                color,
+                NodeKind::Board(layer),
+            ));
+        }
+        Tool::Rectangle => BoardShape::Rectangle,
+        Tool::Rounded => BoardShape::Rounded,
+        Tool::Ellipse => BoardShape::Ellipse,
+        Tool::Diamond => BoardShape::Diamond,
+        Tool::Polygon => BoardShape::Triangle,
+        _ => return None,
+    };
+    let layer = BoardLayer::shape(shape);
     let name = layer.name();
-    Node::shape(parent, name, area, NOTE_COLORS[0].1, NodeKind::Board(layer))
+    Some(Node {
+        strokes: vec![Stroke::border(INK, 1.5)],
+        ..Node::shape(parent, name, area, SHAPE_FILL, NodeKind::Board(layer))
+    })
 }
 
 impl Editor {

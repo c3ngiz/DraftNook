@@ -204,6 +204,7 @@ fn kind(kind: &NodeKind) -> &'static str {
         NodeKind::Text(_) => "text",
         NodeKind::Instance(_) => "instance",
         NodeKind::Board(BoardLayer::Sticky { .. }) => "sticky",
+        NodeKind::Board(BoardLayer::Shape { .. }) => "diagram_shape",
     }
 }
 

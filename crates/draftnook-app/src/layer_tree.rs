@@ -3,7 +3,9 @@
 
 use std::collections::HashSet;
 
-use draftnook_doc::{BoardLayer, BooleanOperation, Document, NodeId, NodeKind, PageId, Parent};
+use draftnook_doc::{
+    BoardLayer, BoardShape, BooleanOperation, Document, NodeId, NodeKind, PageId, Parent,
+};
 use draftnook_editor::{Command, Editor};
 use draftnook_ui::tokens::{height, radius};
 use draftnook_ui::{
@@ -413,6 +415,13 @@ pub fn icon(document: &Document, id: NodeId) -> Icon {
         NodeKind::Instance(_) => Icon::Diamond,
         NodeKind::Text(_) => Icon::Type,
         NodeKind::Board(BoardLayer::Sticky { .. }) => Icon::StickyNote,
+        NodeKind::Board(BoardLayer::Shape { shape, .. }) => match shape {
+            BoardShape::Rectangle => Icon::Square,
+            BoardShape::Rounded => Icon::Squircle,
+            BoardShape::Ellipse => Icon::Circle,
+            BoardShape::Diamond => Icon::Diamond,
+            BoardShape::Triangle => Icon::Triangle,
+        },
     }
 }
 

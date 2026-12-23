@@ -17,8 +17,8 @@ use std::sync::Arc;
 
 use draftnook_doc::kurbo::{Affine, Point, Rect, Size, Vec2};
 use draftnook_doc::{
-    Color, LineEnd, Node, NodeId, NodeKind, Op, Parent, Prop, Stroke, Subtree, TextContent,
-    TextSizing, Transform,
+    Color, DocumentKind, LineEnd, Node, NodeId, NodeKind, Op, Parent, Prop, Stroke, Subtree,
+    TextContent, TextSizing, Transform,
 };
 use draftnook_scene::{Scene, SceneItem, Siblings};
 use draftnook_vector::Side;
@@ -34,7 +34,7 @@ pub(crate) use pen::{Pen, fitted};
 
 use crate::Editor;
 use crate::arrange::{Order, in_page_order};
-use crate::board::{board_click_size, new_sticky};
+use crate::board::{board_layer, click_size};
 use crate::clipboard::{Copied, copied_ids};
 use crate::group::{place, stretch};
 use crate::pick::{PickMode, pick};
@@ -54,7 +54,7 @@ const CLICK_SIZE: Size = Size::new(100.0, 100.0);
 pub const NEW_FILL: Color = Color::hex(0xBDB8AE);
 const SECTION_FILL: Color = Color::hex(0xF1EFEA);
 /// For new text and lines.
-const INK: Color = Color::hex(0x1B1A18);
+pub(crate) const INK: Color = Color::hex(0x1B1A18);
 pub const NEW_STROKE: Stroke = Stroke::border(INK, 1.0);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -78,6 +78,8 @@ pub enum Tool {
     Bucket,
     Text,
     Sticky,
+    Rounded,
+    Diamond,
 }
 
 impl Tool {
@@ -950,20 +952,22 @@ impl Editor {
             false => self.page_point(gesture.start),
         };
         let end = self.draw_snap(gesture).0;
+        let is_board = self.document.kind() == DocumentKind::Board;
         let rect = if gesture.moved {
             let distance = end - start;
             drawn_rect(start, distance, gesture.modifiers)
         } else if tool == Tool::Text {
             // The first line is centered on the pointer.
             Rect::from_origin_size(start - Vec2::new(0.0, 10.0), Size::ZERO)
-        } else if let Some(size) = board_click_size(tool) {
+        } else if let Some(size) = click_size(tool).filter(|_| is_board) {
             Rect::from_center_size(start, size)
         } else {
             Rect::from_origin_size(start, CLICK_SIZE)
         };
         let is_section = tool == Tool::Section;
         let parent = self.container_at(&gesture.before, start, &[], is_section);
-        let mut node = new_layer(tool, parent, rect);
+        let node = is_board.then(|| board_layer(tool, parent, rect)).flatten();
+        let mut node = node.unwrap_or_else(|| new_layer(tool, parent, rect));
         if let NodeKind::Line { .. } = node.kind {
             let end = if gesture.moved {
                 end
@@ -1054,9 +1058,6 @@ fn new_layer(tool: Tool, parent: Parent, rect: Rect) -> Node {
     match tool {
         Tool::Frame => Node::frame(parent, "Frame", rect),
         Tool::Section => Node::shape(parent, "Section", rect, SECTION_FILL, NodeKind::Section),
-        Tool::Move | Tool::Scale | Tool::Pen | Tool::Pencil | Tool::Bucket | Tool::Rectangle => {
-            Node::rectangle(parent, "Rectangle", rect, NEW_FILL)
-        }
         Tool::Ellipse => Node::shape(parent, "Ellipse", rect, NEW_FILL, NodeKind::FULL_ELLIPSE),
         Tool::Polygon => {
             let kind = NodeKind::Polygon { points: 3 };
@@ -1079,9 +1080,9 @@ fn new_layer(tool: Tool, parent: Parent, rect: Rect) -> Node {
             };
             new_text(parent, rect, content)
         }
-        Tool::Sticky => new_sticky(parent, rect),
         Tool::Line => new_line(parent, "Line", LineEnd::Plain),
         Tool::Arrow => new_line(parent, "Arrow", LineEnd::Arrow),
+        _ => Node::rectangle(parent, "Rectangle", rect, NEW_FILL),
     }
 }
 

@@ -37,7 +37,7 @@ pub use asset::{Asset, AssetId, ImageFormat, ImageMode, MAX_IMAGE_PIXELS};
 pub use auto_layout::{Align, Alignment, AutoLayout, Direction, Gap, Limits, Sizing, sizing_of};
 pub use bind::BindTarget;
 pub use blend::BlendMode;
-pub use board::{BoardLayer, DocumentKind};
+pub use board::{BoardLayer, BoardShape, DocumentKind};
 pub use color::{Color, InvalidColor};
 pub use component::{Component, Instance, Override, web_link};
 pub use constraints::Constraint;

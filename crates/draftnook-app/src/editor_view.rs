@@ -17,8 +17,9 @@ use draftnook_scene::Scene;
 use draftnook_text::Fonts;
 use draftnook_ui::tokens::{height, radius, space};
 use draftnook_ui::{
-    ARROW_WIDTH, ButtonKind, Icon, PaletteResult, Theme, button, context_menu, fonts, icon_button,
-    icon_menu, main_menu, menu_button, palette, rename_field, segmented_control, tool_button,
+    ARROW_WIDTH, ButtonKind, Icon, MenuItem, PaletteResult, Theme, button, context_menu, fonts,
+    icon_button, icon_menu, main_menu, menu_button, palette, rename_field, segmented_control,
+    tool_button,
 };
 use eframe::egui::{
     Align, CentralPanel, ColorImage, Context, CursorIcon, Event, Frame, Key, Layout, Margin, Panel,
@@ -157,6 +158,8 @@ pub struct EditorApp {
     outlines: Option<(Arc<Scene>, f64, Arc<Scene>)>,
     /// An index in `SHAPES`.
     last_shape: usize,
+    /// The same for each group in the toolbar of a board.
+    last_tools: [usize; board::TOOLS.len()],
 }
 
 /// What the rail opens.
@@ -223,6 +226,7 @@ impl EditorApp {
             hides_interface: false,
             outlines: None,
             last_shape: 0,
+            last_tools: [0; board::TOOLS.len()],
         }
     }
 
@@ -681,20 +685,15 @@ impl EditorApp {
             }
             ui.spacing_mut().item_spacing.x = 0.0;
             let shapes = SHAPES.map(|(command, ..)| menus::item(&self.editor, command));
-            let control = height::TOOLBAR_CONTROL;
-            let size = vec2(ARROW_WIDTH, control);
-            let arrow = Icon::ChevronDown;
-            let command = icon_menu(ui, &self.theme, arrow, "Shapes", size, &shapes);
-            if let Some(command) = command {
-                self.run(ui.ctx(), command);
-            }
+            self.tool_menu(ui, "Shapes", &shapes);
             ui.spacing_mut().item_spacing.x = space::XS;
             for tool in right {
                 self.tool(ui, tool);
             }
             if can_combine {
                 let items = menus::SHAPES.map(|command| menus::item(&self.editor, command));
-                let (icon, size) = (Icon::SquaresUnite, vec2(control, control));
+                let control = vec2(height::TOOLBAR_CONTROL, height::TOOLBAR_CONTROL);
+                let (icon, size) = (Icon::SquaresUnite, control);
                 let command = icon_menu(ui, &self.theme, icon, "Combine shapes", size, &items);
                 if let Some(command) = command {
                     self.run(ui.ctx(), command);
@@ -705,12 +704,40 @@ impl EditorApp {
     }
 
     fn board_toolbar(&mut self, ui: &mut Ui) {
-        let width = board::TOOLS.len() as f32 * (height::TOOLBAR_CONTROL + space::XS) + space::XS;
+        let menus = board::TOOLS.iter().filter(|group| group.len() > 1).count();
+        let width = board::TOOLS.len() as f32 * (height::TOOLBAR_CONTROL + space::XS)
+            + menus as f32 * ARROW_WIDTH
+            + space::XS;
         self.toolbar_area(ui, width).scope(|ui| {
-            for tool in board::TOOLS {
-                self.tool(ui, *tool);
+            for (index, group) in board::TOOLS.iter().enumerate() {
+                let used = group
+                    .iter()
+                    .position(|(_, tool, _)| *tool == self.editor.tool);
+                let last = &mut self.last_tools[index];
+                *last = used.unwrap_or(*last);
+                let tool = group[*last];
+                if group.len() == 1 {
+                    self.tool(ui, tool);
+                    continue;
+                }
+                ui.push_id(index, |ui| {
+                    ui.spacing_mut().item_spacing.x = 0.0;
+                    self.tool(ui, tool);
+                    let items = group.iter();
+                    let items = items.map(|(command, ..)| menus::item(&self.editor, *command));
+                    self.tool_menu(ui, "More tools", &items.collect::<Vec<_>>());
+                });
             }
         });
+    }
+
+    /// The arrow beside a tool, which opens others of its kind.
+    fn tool_menu(&mut self, ui: &mut Ui, name: &str, items: &[MenuItem<Command>]) {
+        let size = vec2(ARROW_WIDTH, height::TOOLBAR_CONTROL);
+        let command = icon_menu(ui, &self.theme, Icon::ChevronDown, name, size, items);
+        if let Some(command) = command {
+            self.run(ui.ctx(), command);
+        }
     }
 
     /// An empty bar at the bottom of the canvas, for buttons beside each other.
