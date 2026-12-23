@@ -125,7 +125,7 @@ Document
 Node
 ├─ id, name, parent, visible, locked, opacity, mask, blend mode
 ├─ transform (position + rotation + flip), size, constraints, sizing
-├─ fills, strokes, effects, corner radii            (always lists)
+├─ fills, strokes, effects, corner radii            (always lists), corner smoothing
 ├─ bindings: property → variable, styles, and modes for everything inside
 ├─ component: makes a frame a component
 ├─ interactions, export settings, dev annotations
