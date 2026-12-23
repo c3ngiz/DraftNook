@@ -171,13 +171,13 @@ impl Document {
         id.0 < self.next_id
     }
 
-    /// Copies a layer with everything inside it. All copies get new IDs.
-    pub fn copy(&mut self, node: NodeId) -> Option<Subtree> {
-        self.node(node)?;
-        let ids = self.with_descendants(node).into_iter();
+    /// A layer with everything inside it.
+    pub fn subtree(&self, root: NodeId) -> Option<Subtree> {
+        self.node(root)?;
+        let ids = self.with_descendants(root).into_iter();
         let nodes = ids.filter_map(|id| Some((id, self.node(id)?.clone())));
         let nodes = nodes.collect();
-        self.renumber(&Subtree { root: node, nodes }).ok()
+        Some(Subtree { root, nodes })
     }
 
     /// The same layers with new IDs. They may come from another document, so this checks
@@ -294,7 +294,8 @@ mod tests {
         let outer = document.add_node(rectangle(Parent::Page(page))).unwrap();
         let inner = document.add_node(rectangle(Parent::Node(outer))).unwrap();
         document.add_node(rectangle(Parent::Node(inner))).unwrap();
-        let copy = document.copy(outer).unwrap();
+        let subtree = document.subtree(outer).unwrap();
+        let copy = document.renumber(&subtree).unwrap();
         assert_eq!(copy.nodes.len(), 3);
         assert!(copy.nodes.keys().all(|id| document.node(*id).is_none()));
         // Inserting checks that parents and children inside the copy fit together.

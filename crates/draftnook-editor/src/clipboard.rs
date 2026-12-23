@@ -93,9 +93,14 @@ impl Editor {
         Some(text)
     }
 
+    /// A copy with new IDs.
+    pub(crate) fn copy_of(&mut self, id: NodeId) -> Option<Subtree> {
+        self.source.renumber(&self.document.subtree(id)?).ok()
+    }
+
     /// A copy with new IDs, whose root lies directly on the page.
     fn copied(&mut self, id: NodeId) -> Option<Copied> {
-        let mut subtree = self.document.copy(id)?;
+        let mut subtree = self.copy_of(id)?;
         let parent = self.document.to_page(self.document.node(id)?.parent);
         let root = subtree.nodes.get_mut(&subtree.root)?;
         let place = parent * root.transform.to_affine(root.size);
@@ -126,7 +131,7 @@ impl Editor {
             if !is_ours {
                 remove_foreign_patterns(&mut layer.subtree);
             }
-            let Ok(subtree) = self.document.renumber(&layer.subtree) else {
+            let Ok(subtree) = self.source.renumber(&layer.subtree) else {
                 return;
             };
             layer.subtree = subtree;
@@ -147,7 +152,7 @@ impl Editor {
             // Without its content, the layer is refused later.
             if let Ok(bytes) = BASE64.decode(data) {
                 asset.bytes = bytes.into();
-                self.document.add_asset(asset);
+                self.source.add_asset(asset);
             }
         }
     }
@@ -183,7 +188,7 @@ impl Editor {
         let size = self.fonts.layout(&content, Size::ZERO).size;
         let node = new_text(Parent::Page(self.page), size.to_rect(), content);
         Copied {
-            subtree: Subtree::single(self.document.reserve_id(), node),
+            subtree: Subtree::single(self.source.reserve_id(), node),
             origin: Point::ZERO,
         }
     }
@@ -393,7 +398,8 @@ mod tests {
         let top = Parent::Page(editor.page());
         let rect = Rect::new(0.0, 0.0, 5.0, 5.0);
         let other = Node::rectangle(top, "Other", rect, Color::hex(0));
-        let other = editor.document.add_node(other).unwrap();
+        let other = editor.source.add_node(other).unwrap();
+        editor.refresh();
         editor.selection = vec![other, child];
         let scene = editor.selected_scene();
         let nodes: Vec<_> = scene.items.iter().map(|item| item.node).collect();

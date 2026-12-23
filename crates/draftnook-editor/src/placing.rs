@@ -31,17 +31,17 @@ impl Editor {
         let room = self.room(parent);
         let mut layers = vec![];
         let mut x = 0.0;
-        for mut document in documents {
+        for document in documents {
             for id in document.used_assets() {
                 if let Some(asset) = document.asset(id) {
-                    self.document.add_asset(asset.clone());
+                    self.source.add_asset(asset.clone());
                 }
             }
             let pages = document.pages().iter();
             let nodes: Vec<_> = pages.flat_map(|page| page.children.clone()).collect();
             for id in nodes {
-                let copy = document.copy(id);
-                let copy = copy.and_then(|copy| self.document.renumber(&copy).ok());
+                let copy = document.subtree(id);
+                let copy = copy.and_then(|copy| self.source.renumber(&copy).ok());
                 let Some(mut subtree) = copy else {
                     continue;
                 };

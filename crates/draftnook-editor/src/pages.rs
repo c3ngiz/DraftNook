@@ -27,10 +27,7 @@ impl Editor {
     /// Adds an empty page behind the current one and shows it.
     pub fn add_page(&mut self) {
         let count = self.document.pages().len();
-        let page = Page::new(
-            self.document.reserve_page_id(),
-            format!("Page {}", count + 1),
-        );
+        let page = Page::new(self.source.reserve_page_id(), format!("Page {}", count + 1));
         let id = page.id;
         let index = self.page_index(self.page) + 1;
         self.commit(vec![Op::InsertPage { page, index }]);
@@ -42,7 +39,7 @@ impl Editor {
         let Some(original) = self.document.page(page).cloned() else {
             return;
         };
-        let id = self.document.reserve_page_id();
+        let id = self.source.reserve_page_id();
         let mut ops = vec![Op::InsertPage {
             page: Page {
                 background: original.background,
@@ -51,7 +48,7 @@ impl Editor {
             index: self.page_index(page) + 1,
         }];
         for (index, node) in original.children.into_iter().enumerate() {
-            let Some(subtree) = self.document.copy(node) else {
+            let Some(subtree) = self.copy_of(node) else {
                 continue;
             };
             ops.push(Op::Insert {
