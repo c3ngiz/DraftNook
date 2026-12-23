@@ -154,6 +154,15 @@ mod tests {
     }
 
     #[test]
+    fn the_interface_can_be_hidden_on_a_german_keyboard() {
+        let ctrl = Modifiers::CTRL | Modifiers::COMMAND;
+        for key in [Key::Period, Key::Backslash] {
+            let command = press(key, key, ctrl);
+            assert_eq!(command, Some(Command::ToggleInterface));
+        }
+    }
+
+    #[test]
     fn digits_go_by_their_place() {
         let key = press(Key::Exclamationmark, Key::Num1, Modifiers::SHIFT);
         assert_eq!(key, Some(Command::ZoomFit));

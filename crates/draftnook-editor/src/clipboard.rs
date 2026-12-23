@@ -166,7 +166,11 @@ impl Editor {
             };
             layer.subtree = subtree;
         }
-        let Some((parent, index)) = self.paste_target(place) else {
+        let has_section = layers.iter().any(|layer| {
+            let root = layer.subtree.nodes.get(&layer.subtree.root);
+            root.is_some_and(|node| node.kind == NodeKind::Section)
+        });
+        let Some((parent, index)) = self.paste_target(place, has_section) else {
             return;
         };
         let distance = self.paste_distance(&layers, parent, place);
@@ -239,11 +243,24 @@ impl Editor {
     }
 
     /// The parent for new layers, and the index of the first one there.
-    pub(crate) fn paste_target(&self, place: PastePlace) -> Option<(Parent, usize)> {
+    pub(crate) fn paste_target(
+        &self,
+        place: PastePlace,
+        has_section: bool,
+    ) -> Option<(Parent, usize)> {
+        let (parent, index) = self.wanted_target(place)?;
+        let allowed = self.allowed_parent(parent, has_section);
+        match allowed == parent {
+            true => Some((parent, index)),
+            false => Some((allowed, self.document.children(allowed)?.len())),
+        }
+    }
+
+    fn wanted_target(&self, place: PastePlace) -> Option<(Parent, usize)> {
         let selected = in_page_order(&self.document, self.page, &self.selection);
         if let [id] = selected[..]
             && let Some(node) = self.document.node(id)
-            && matches!(node.kind, NodeKind::Frame { .. })
+            && matches!(node.kind, NodeKind::Frame { .. } | NodeKind::Section)
             && self.document.origin(id).is_none()
             && place != PastePlace::OverSelection
             // Someone who copies a frame wants a second one beside it, not inside.

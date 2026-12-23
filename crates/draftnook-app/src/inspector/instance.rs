@@ -141,6 +141,7 @@ fn name(prop: &Prop) -> &'static str {
         Prop::Layout(_) => "auto layout",
         Prop::Sizing(_) => "resizing",
         Prop::Guides(_) => "layout guides",
+        Prop::RulerLines(_) => "ruler lines",
         Prop::Limits(_) => "size limits",
         Prop::Grid(_) => "cells",
         Prop::Constraints(_) => "constraints",

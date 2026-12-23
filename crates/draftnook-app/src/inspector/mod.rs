@@ -14,6 +14,7 @@ pub mod paints;
 mod picker;
 mod position;
 mod properties;
+mod scale;
 mod stroke;
 pub mod styles;
 mod typography;
@@ -93,7 +94,8 @@ pub fn show(ui: &mut Ui, theme: &Theme, editor: &Editor, previews: &mut Previews
             instance = instance
                 .take()
                 .or(property.map(instance::Request::Property));
-            let position = position::show(ui, theme, editor, &layers);
+            let scale = scale::show(ui, theme, editor);
+            let position = position::show(ui, theme, editor, &layers).or(scale);
             // The layout belongs to the component.
             let ids = editor.selection().iter();
             let is_own = !ids

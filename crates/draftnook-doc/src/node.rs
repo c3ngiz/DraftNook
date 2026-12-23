@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use crate::{
     AssetId, AutoLayout, BindTarget, Color, Component, Constraint, Effect, ExportSetting, Gradient,
     GridPlacement, ImageMode, Instance, LayoutGuide, Limits, Modes, NodeId, Outline, PageId, Prop,
-    PropertyId, PropertyKind, Sizing, StyleId, StyleKind, TextContent, VariableId,
+    PropertyId, PropertyKind, RulerLines, Sizing, StyleId, StyleKind, TextContent, VariableId,
 };
 
 /// One layer. Its ID is not stored here, because the document already files it there.
@@ -39,6 +39,9 @@ pub struct Node {
     /// Only for frames.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub guides: Vec<LayoutGuide>,
+    /// Only for frames directly on a page.
+    #[serde(default, skip_serializing_if = "crate::document::no_lines")]
+    pub ruler_lines: RulerLines,
     /// Inside of an auto layout, this layer keeps its own place and takes no space.
     #[serde(default)]
     pub absolute: bool,
@@ -168,6 +171,7 @@ impl Node {
             sizing: [Sizing::Fixed; 2],
             limits: Default::default(),
             guides: vec![],
+            ruler_lines: Default::default(),
             absolute: false,
             grid: None,
             constraints: Default::default(),
@@ -222,7 +226,10 @@ impl Node {
 
     /// Whether the corners can be round.
     pub fn has_corners(&self) -> bool {
-        matches!(self.kind, NodeKind::Frame { .. } | NodeKind::Rectangle)
+        matches!(
+            self.kind,
+            NodeKind::Frame { .. } | NodeKind::Section | NodeKind::Rectangle
+        )
     }
 
     /// A white frame that hides what sticks out of it.
@@ -250,6 +257,9 @@ pub enum NodeKind {
     /// Holds layers together, but has no look of its own. Its `size` stays zero, see
     /// `Document::measured`.
     Group,
+    /// An area that organizes the canvas, with its name as the title. It lies on a page or
+    /// in another section, never in a frame, because it is not part of a design.
+    Section,
     Rectangle,
     /// Runs along the width of the layer, whose height is 0. Its direction is the rotation
     /// of the layer.
@@ -310,7 +320,11 @@ impl NodeKind {
             Self::Path(outline) => outline.is_valid(),
             Self::Text(content) => content.is_valid(),
             Self::Instance(instance) => instance.is_valid(),
-            Self::Frame { .. } | Self::Group | Self::Rectangle | Self::Line { .. } => true,
+            Self::Frame { .. }
+            | Self::Group
+            | Self::Section
+            | Self::Rectangle
+            | Self::Line { .. } => true,
             Self::Polygon { points } => Self::POINTS.contains(points),
             Self::Star {
                 points,
@@ -529,14 +543,39 @@ impl Transform {
         let rotation = (sign * b).atan2(sign * a).to_degrees();
         let half = size.to_vec2() / 2.0;
         let position = affine * half.to_point() - half;
-        // Many small rounding errors would add up to numbers like 89.99999999999999.
-        let round = |value: f64| (value * 1e9).round() / 1e9;
         Self {
             position: Point::new(round(position.x), round(position.y)),
             rotation: round(rotation),
             flip_x,
             flip_y: self.flip_y,
         }
+    }
+
+    /// Turned to this angle, which can be written in several ways: 270 becomes -90.
+    #[must_use]
+    pub fn with_rotation(self, degrees: f64) -> Self {
+        let rotation = 180.0 - (180.0 - round(degrees)).rem_euclid(360.0);
+        Self { rotation, ..self }
+    }
+
+    /// Whether the width still runs from left to right or back.
+    pub fn is_upright(self) -> bool {
+        self.rotation % 180.0 == 0.0
+    }
+
+    /// Where the top left corner of the box lies in the parent. A flip only changes what
+    /// is inside of the box.
+    pub fn corner(self, size: Size) -> Point {
+        let half = size.to_vec2() / 2.0;
+        let turned = Affine::rotate(self.rotation.to_radians()) * half.to_point();
+        let corner = self.position + half - turned.to_vec2();
+        Point::new(round(corner.x), round(corner.y))
+    }
+
+    #[must_use]
+    pub fn with_corner(self, corner: Point, size: Size) -> Self {
+        let position = self.position + (corner - self.corner(size));
+        Self { position, ..self }
     }
 
     /// Converts a point inside the layer, where (0, 0) is its top left corner, into a
@@ -550,6 +589,11 @@ impl Transform {
             * Affine::scale_non_uniform(sign(self.flip_x), sign(self.flip_y))
             * Affine::translate(Vec2::ZERO - center)
     }
+}
+
+/// Many small rounding errors would add up to numbers like 89.99999999999999.
+fn round(value: f64) -> f64 {
+    (value * 1e9).round() / 1e9
 }
 
 #[cfg(test)]
@@ -596,6 +640,27 @@ mod tests {
                 assert_eq!(transform.with_affine(affine, size), transform);
             }
         }
+    }
+
+    #[test]
+    fn four_quarter_turns_lead_back() {
+        let size = Size::new(100.0, 40.0);
+        let start = Transform::at(Point::new(10.5, 20.0));
+        for step in [90.0, 45.0, -30.0] {
+            let mut transform = start;
+            for _ in 0..(360.0_f64 / step).abs() as usize {
+                transform = transform.with_rotation(transform.rotation + step);
+                assert!((-180.0..=180.0).contains(&transform.rotation));
+                let corner = transform.corner(size);
+                assert_near(transform.to_affine(size) * Point::ZERO, corner.into());
+                let back = transform.with_corner((5.0, 6.0).into(), size).corner(size);
+                assert_near(back, (5.0, 6.0));
+            }
+            assert_eq!(transform, start);
+        }
+        assert_eq!(start.with_rotation(270.0).rotation, -90.0);
+        assert_eq!(start.with_rotation(-180.0).rotation, 180.0);
+        assert_eq!(start.corner(size), start.position);
     }
 
     #[test]

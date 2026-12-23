@@ -102,7 +102,7 @@ impl Editor {
 
     /// Keeps the place on the page when the parent changes. `from_page` leads into the
     /// new parent.
-    fn moved_to(&self, id: NodeId, from_page: Affine) -> Option<Op> {
+    pub(crate) fn moved_to(&self, id: NodeId, from_page: Affine) -> Option<Op> {
         let node = self.document.node(id)?;
         let old = self.document.to_page(node.parent) * node.transform.to_affine(node.size);
         let transform = node.transform.with_affine(from_page * old, node.size);
@@ -115,7 +115,10 @@ impl Editor {
 
 fn is_container(document: &Document, id: NodeId) -> bool {
     let is_container = |node: &Node| {
-        let kind = matches!(node.kind, NodeKind::Group | NodeKind::Frame { .. });
+        let kind = matches!(
+            node.kind,
+            NodeKind::Group | NodeKind::Section | NodeKind::Frame { .. }
+        );
         kind && !node.children.is_empty() && document.instance(id).is_none()
     };
     document.node(id).is_some_and(is_container)

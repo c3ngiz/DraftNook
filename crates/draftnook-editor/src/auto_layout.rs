@@ -107,6 +107,7 @@ impl Editor {
         }
         let can_fill = |node: &Node| match node.kind {
             NodeKind::Group => false,
+            _ if !node.transform.is_upright() => false,
             NodeKind::Line { .. } => axis == 0,
             _ => true,
         };
@@ -237,6 +238,21 @@ pub(crate) fn keep_places(document: &Document, ops: &[Op]) -> Vec<Op> {
             }
             Op::Set {
                 node,
+                prop: Prop::Transform(new),
+            } => {
+                // A turned layer cannot fill its frame, so it keeps the size it has.
+                if let Some(old) = document.node(*node)
+                    && old.transform.is_upright()
+                    && !new.is_upright()
+                    && old.sizing.contains(&Sizing::Fill)
+                {
+                    let props = [Prop::Size(old.size), Prop::Sizing(without_fill(old))];
+                    kept.extend(props.map(|prop| Op::Set { node: *node, prop }));
+                }
+                continue;
+            }
+            Op::Set {
+                node,
                 prop: Prop::Absolute(true),
             } => {
                 let old = document.node(*node);
@@ -252,16 +268,19 @@ pub(crate) fn keep_places(document: &Document, ops: &[Op]) -> Vec<Op> {
             let props = [Prop::Transform(node.transform), Prop::Size(node.size)];
             kept.extend(props.map(|prop| Op::Set { node: id, prop }));
             if !stays_inside && node.sizing.contains(&Sizing::Fill) {
-                let sizing = node.sizing.map(|sizing| match sizing {
-                    Sizing::Fill => Sizing::Fixed,
-                    sizing => sizing,
-                });
-                let prop = Prop::Sizing(sizing);
+                let prop = Prop::Sizing(without_fill(node));
                 kept.push(Op::Set { node: id, prop });
             }
         }
     }
     kept
+}
+
+fn without_fill(node: &Node) -> [Sizing; 2] {
+    node.sizing.map(|sizing| match sizing {
+        Sizing::Fill => Sizing::Fixed,
+        sizing => sizing,
+    })
 }
 
 /// Finds the settings that change the picture the least.

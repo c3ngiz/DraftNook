@@ -62,24 +62,42 @@ pub fn text_field(
 
 /// A field that changes `value` with every key, for filtering a list.
 pub fn search_field(ui: &mut Ui, theme: &Theme, name: &str, value: &mut String) -> egui::Response {
+    field_with_icon(ui, theme, name, value, Some(Icon::Search))
+}
+
+/// A field that changes `value` with every key, for something that shows the result.
+pub fn live_field(ui: &mut Ui, theme: &Theme, name: &str, value: &mut String) -> egui::Response {
+    field_with_icon(ui, theme, name, value, None)
+}
+
+fn field_with_icon(
+    ui: &mut Ui,
+    theme: &Theme,
+    name: &str,
+    value: &mut String,
+    icon: Option<Icon>,
+) -> egui::Response {
     let size = vec2(ui.available_width(), height::CONTROL);
     let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
     let id = ui.make_persistent_id(name);
     let outline = paint::hover_outline(theme, ui.rect_contains_pointer(rect));
     paint::frame(ui, rect, theme.surface_field, outline);
+    let icon_width = icon.map_or(0.0, |_| fonts::size::ICON + space::XS);
     let margin = Margin {
-        left: (space::S + fonts::size::ICON + space::XS) as i8,
+        left: (space::S + icon_width) as i8,
         right: space::S as i8,
         top: 0,
         bottom: 0,
     };
-    ui.painter().text(
-        rect.left_center() + vec2(space::S, 0.0),
-        Align2::LEFT_CENTER,
-        char::from(Icon::Search),
-        fonts::icon_font(fonts::size::BODY),
-        theme.text_muted,
-    );
+    if let Some(icon) = icon {
+        ui.painter().text(
+            rect.left_center() + vec2(space::S, 0.0),
+            Align2::LEFT_CENTER,
+            char::from(icon),
+            fonts::icon_font(fonts::size::BODY),
+            theme.text_muted,
+        );
+    }
     let field = ui.scope_builder(UiBuilder::new().max_rect(rect), |ui| {
         let field = TextEdit::singleline(value)
             .id(id)

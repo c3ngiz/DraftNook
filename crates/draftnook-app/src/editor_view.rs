@@ -11,6 +11,7 @@ use draftnook_doc::kurbo::{Point, Size, Vec2};
 use draftnook_doc::{Document, NodeId};
 use draftnook_editor::{COMMANDS, Command, Deletion, Edit, Editor, Modifiers, PastePlace, Tool};
 use draftnook_file::Recovery;
+use draftnook_scene::Scene;
 use draftnook_text::Fonts;
 use draftnook_ui::tokens::{height, radius, space};
 use draftnook_ui::{
@@ -34,11 +35,12 @@ use crate::library_screen::{self, LibraryScreen};
 use crate::missing_fonts::MissingFonts;
 use crate::page_list::PageList;
 use crate::previews::Previews;
+use crate::renaming_dialog::RenamingDialog;
 use crate::saver::{Saver, Timer};
 use crate::settings::Settings;
 use crate::settings_dialog::SettingsDialog;
 use crate::variables_screen::VariablesScreen;
-use crate::{assets, grid_handles, inspector, menus, overlay, shortcuts, tools, typing};
+use crate::{assets, grid_handles, inspector, menus, overlay, rulers, shortcuts, tools, typing};
 use files::{CurrentFile, Message, Question};
 use inspector::{instance, styles};
 
@@ -97,6 +99,7 @@ pub struct EditorApp {
     fonts_checked: bool,
     missing_fonts: Option<MissingFonts>,
     deleting: Option<Deleting>,
+    renaming_dialog: Option<RenamingDialog>,
     importer: Importer,
     exporter: Exporter,
     saver: Saver,
@@ -133,6 +136,10 @@ pub struct EditorApp {
     renaming: Option<Renaming>,
     /// What the handles on the canvas changed. Applied in the next frame.
     canvas_edit: Option<Edit>,
+    /// Nothing but the canvas is visible.
+    hides_interface: bool,
+    /// What the outline view shows, and the scene and the zoom that it belongs to.
+    outlines: Option<(Arc<Scene>, f64, Arc<Scene>)>,
     /// An index in `SHAPES`.
     last_shape: usize,
 }
@@ -166,6 +173,7 @@ impl EditorApp {
             fonts_checked: false,
             missing_fonts: None,
             deleting: None,
+            renaming_dialog: None,
             importer: Importer::new(),
             exporter: Exporter::default(),
             saver: Saver::new(ctx, Arc::clone(&fonts)),
@@ -193,6 +201,8 @@ impl EditorApp {
             layer_tree: LayerTree::default(),
             renaming: None,
             canvas_edit: None,
+            hides_interface: false,
+            outlines: None,
             last_shape: 0,
         }
     }
@@ -233,12 +243,15 @@ impl EditorApp {
                     None => Some(VariablesScreen::default()),
                 };
             }
+            Command::Rename if self.editor.selection().len() > 1 => {
+                self.renaming_dialog = Some(RenamingDialog::new());
+            }
             Command::Rename => {
-                self.left_panel = Some(LeftPanel::File);
+                self.show_file_panel();
                 self.layer_tree.rename_selected(&self.editor);
             }
             Command::RenamePage => {
-                self.left_panel = Some(LeftPanel::File);
+                self.show_file_panel();
                 self.page_list.rename_current(&self.editor);
             }
             Command::NewFile
@@ -255,6 +268,7 @@ impl EditorApp {
                 self.exporter.choose(files);
             }
             Command::Palette => self.show_palette = true,
+            Command::ToggleInterface => self.hides_interface = !self.hides_interface,
             Command::Settings => self.settings_dialog = Some(SettingsDialog::new(&self.settings)),
             Command::PickColor => draftnook_ui::eyedropper::start(ctx),
             Command::Copy | Command::Cut => {
@@ -284,6 +298,28 @@ impl EditorApp {
             }
             _ => self.editor.run(command),
         }
+    }
+
+    fn show_file_panel(&mut self) {
+        self.left_panel = Some(LeftPanel::File);
+        self.hides_interface = false;
+    }
+
+    /// The scene for the canvas.
+    fn shown_scene(&mut self) -> Arc<Scene> {
+        let scene = self.editor.scene();
+        let zoom = self.editor.view.zoom();
+        let is_current = |(from, at, _): &&(Arc<Scene>, f64, Arc<Scene>)| {
+            Arc::ptr_eq(from, scene) && *at == zoom && self.editor.shows_outlines()
+        };
+        if let Some((_, _, outlines)) = self.outlines.as_ref().filter(is_current) {
+            return Arc::clone(outlines);
+        }
+        let color = overlay::color(self.theme.canvas_text);
+        let outlines = self.editor.outlines(color).map(Arc::new);
+        let shown = Arc::clone(outlines.as_ref().unwrap_or(scene));
+        self.outlines = outlines.map(|outlines| (Arc::clone(scene), zoom, outlines));
+        shown
     }
 
     fn palette(&mut self, ctx: &Context) {
@@ -419,11 +455,22 @@ impl EditorApp {
             .hover_pos()
             .map(|pointer| canvas_point(ui, pointer));
         self.canvas_menu(ui, &response, pointer);
-        self.canvas
-            .show(ui, self.editor.scene(), self.editor.view.to_affine());
+        let scene = self.shown_scene();
+        self.canvas.show(ui, &scene, self.editor.view.to_affine());
         frame_names::show(ui, &names);
         overlay::show(ui, &self.theme, &self.editor, pointer);
+        let is_on_name = |at| frame_names::at(&names, at).is_some();
+        let is_busy = self.editor.is_dragging();
+        if let Some(at) = response.interact_pointer_pos().or(response.hover_pos())
+            && self.editor.rotates_at(canvas_point(ui, at))
+            && (is_busy || !is_on_name(at))
+            && !ui.input(|input| input.key_down(Key::Space))
+        {
+            let angle = self.editor.shown_angle();
+            overlay::turning_pointer(ui, &self.theme, at, angle);
+        }
         self.canvas_edit = grid_handles::show(ui, &self.theme, &self.editor);
+        rulers::show(ui, &self.theme, &self.editor);
         typing::show(ui, &self.theme, &self.editor);
         self.rename_on_canvas(ui, &names);
 
@@ -431,7 +478,9 @@ impl EditorApp {
             self.pill(ui, area.center(), "Press F to draw a frame");
         }
 
-        self.toolbar(ui);
+        if !self.hides_interface {
+            self.toolbar(ui);
+        }
         eyedropper::show(ui, &self.theme, &self.editor);
     }
 
@@ -503,7 +552,10 @@ impl EditorApp {
             .position(|(_, tool, _)| *tool == self.editor.tool);
         self.last_shape = shape.unwrap_or(self.last_shape);
         let left = [
-            (Command::MoveTool, Tool::Move, Icon::MousePointer2),
+            match self.editor.tool {
+                Tool::Scale => (Command::ScaleTool, Tool::Scale, Icon::Scaling),
+                _ => (Command::MoveTool, Tool::Move, Icon::MousePointer2),
+            },
             (Command::FrameTool, Tool::Frame, Icon::Frame),
             SHAPES[self.last_shape],
         ];
@@ -656,12 +708,14 @@ impl EditorApp {
             if self.editor.is_dragging() {
                 self.editor.cancel();
             }
-            if response.hovered() && self.editor.tool != Tool::Move && !space_down {
+            if response.hovered() && !self.editor.tool.selects() && !space_down {
                 ui.ctx().set_cursor_icon(CursorIcon::Crosshair);
             }
             return response;
         };
-        let name = frame_names::at(names, pointer).filter(|_| self.editor.tool == Tool::Move);
+        let name = frame_names::at(names, pointer).filter(|_| {
+            self.editor.tool.selects() && !self.editor.is_on_ruler(canvas_point(ui, pointer))
+        });
         let double_click =
             ui.input(|input| input.pointer.button_double_clicked(PointerButton::Primary));
         if double_click
@@ -807,11 +861,13 @@ impl eframe::App for EditorApp {
             .fill(self.theme.surface_panel)
             .inner_margin(Margin::same(space::S as i8));
 
-        Panel::left("rail")
-            .exact_size(RAIL_WIDTH)
-            .resizable(false)
-            .frame(panel)
-            .show(ui, |ui| self.rail(ui));
+        if !self.hides_interface || self.variables.is_some() {
+            Panel::left("rail")
+                .exact_size(RAIL_WIDTH)
+                .resizable(false)
+                .frame(panel)
+                .show(ui, |ui| self.rail(ui));
+        }
         if self.variables.is_some() {
             CentralPanel::no_frame()
                 .frame(panel)
@@ -822,15 +878,17 @@ impl eframe::App for EditorApp {
         }
         // Before everything that can change the selection, so typed values still reach the
         // layers they were meant for.
-        Panel::right("inspector")
-            .default_size(PANEL_WIDTH)
-            .size_range(PANEL_WIDTHS)
-            .frame(panel)
-            .show(ui, |ui| {
-                self.inspector(ui);
-                ui.take_available_space();
-            });
-        if let Some(open) = self.left_panel {
+        if !self.hides_interface {
+            Panel::right("inspector")
+                .default_size(PANEL_WIDTH)
+                .size_range(PANEL_WIDTHS)
+                .frame(panel)
+                .show(ui, |ui| {
+                    self.inspector(ui);
+                    ui.take_available_space();
+                });
+        }
+        if let Some(open) = self.left_panel.filter(|_| !self.hides_interface) {
             Panel::left("left_panel")
                 .default_size(PANEL_WIDTH)
                 .size_range(PANEL_WIDTHS)
@@ -856,7 +914,9 @@ impl eframe::App for EditorApp {
         }
         let page = self.editor.shown().page(self.editor.page());
         let mut background = self.theme.canvas_background;
-        if let Some(page) = page {
+        if let Some(page) = page
+            && !self.editor.shows_outlines()
+        {
             background = background.blend(overlay::color32(page.background));
         }
         CentralPanel::no_frame()

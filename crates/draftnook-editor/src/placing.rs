@@ -90,9 +90,9 @@ impl Editor {
 
     fn place_target(&self, at: Option<Point>) -> Option<(Parent, usize)> {
         let Some(at) = at else {
-            return self.paste_target(PastePlace::Center);
+            return self.paste_target(PastePlace::Center, false);
         };
-        let parent = self.container_at(self.scene(), self.page_point(at), &[]);
+        let parent = self.container_at(self.scene(), self.page_point(at), &[], false);
         let children = self.document.children(parent)?;
         Some((parent, children.len()))
     }

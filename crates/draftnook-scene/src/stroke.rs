@@ -39,7 +39,7 @@ pub enum StrokePart {
 impl ShapeKind {
     pub(crate) fn of(node: &Node, path: &BezPath) -> Self {
         match &node.kind {
-            NodeKind::Frame { .. } | NodeKind::Rectangle => {
+            NodeKind::Frame { .. } | NodeKind::Section | NodeKind::Rectangle => {
                 let [top_left, top_right, bottom_right, bottom_left] = node.corner_radii;
                 let radii = RoundedRectRadii::new(top_left, top_right, bottom_right, bottom_left);
                 Self::Rectangle(node.size.to_rounded_rect(radii).radii())

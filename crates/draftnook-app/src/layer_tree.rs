@@ -309,8 +309,10 @@ fn drop_place(document: &Document, rows: &[Row], y: f32) -> Option<DropPlace> {
         marker,
     };
     // The content of an instance comes from its component.
-    let has_middle = matches!(node.kind, NodeKind::Frame { .. } | NodeKind::Group)
-        && document.instance(row.node).is_none();
+    let has_middle = matches!(
+        node.kind,
+        NodeKind::Frame { .. } | NodeKind::Section | NodeKind::Group
+    ) && document.instance(row.node).is_none();
     if has_middle && (0.25..0.75).contains(&part) {
         return Some(into(Marker::Into { row: index }));
     }
@@ -373,6 +375,7 @@ pub fn icon(document: &Document, id: NodeId) -> Icon {
     }
     match node.kind {
         NodeKind::Frame { .. } => Icon::Frame,
+        NodeKind::Section => Icon::SquareDashed,
         NodeKind::Group => Icon::Group,
         NodeKind::Rectangle if node.assets().next().is_some() => Icon::Image,
         NodeKind::Rectangle => Icon::Square,

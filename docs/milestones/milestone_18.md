@@ -1,10 +1,27 @@
 # Milestone 18: transforms and precision
 
-**Status:** planned  
+**Status:** done, merged on 2026-12-23  
 **Branch:** `m18-transforms-and-precision`  
 **Based on:** [MVP.md](../../MVP.md), section 9, M18  
 **Features:** SEL-11, SEL-12, SEL-13, CAN-4, CAN-5, LAY-7, LAY-10  
 **Needs:** M17 merged
+
+## Result
+
+**Built as planned:** turning by number and by hand, resizing turned layers, flipping, the scale tool, rulers with guides, the pixel grid, outline view, hidden interface, sections, selecting similar layers, and renaming several layers.
+
+**Decisions along the way:**
+
+- X and Y show the turned corner of a layer. Dragging turns in steps of 1°, with Shift 15°.
+- A turned layer cannot fill its auto layout, because the size would depend on itself. It keeps its size.
+- Scaling leaves the content of instances, variables and styles alone, and the panel names what kept its size.
+- `Ctrl+.` also hides the interface, because the backslash needs AltGr on a German keyboard.
+- A line from a ruler belongs to the frame directly on the page where it is dropped, or else to the page.
+- A section never lies in a frame. A new one goes behind everything and takes in what it surrounds.
+
+**Limits:** resizing a turned layer does not snap. Layers inside of an instance cannot be turned. Frames in a section have no ruler lines of their own.
+
+**Benchmark** (`cargo run --release -p draftnook-render --example bench`), compared with `main` on the same day: the scene of 1,000 layers takes 0.66 ms (0.65 before), the picture 13.1 ms (13.4), 200 shadows 32.7 ms (32.9), the layout of 1,204 layers 6.7 ms (6.4).
 
 ## Goal
 
@@ -152,12 +169,12 @@ Code and names in this plan are a design, not finished code. Compare them with t
 
 ## Done when
 
-- [ ] All 12 commits exist, and the app runs at each one
-- [ ] Rotated layers can be selected, moved, resized, aligned and exported
-- [ ] The benchmark has not become slower by more than 10%
-- [ ] MVP.md section 11 is fulfilled: old files open, gallery and command list are up to date, MVP.md matches the result
-- [ ] You have read the commits, tried the app and agreed to merge
-- [ ] `m18-transforms-and-precision` is merged into `main` with `git merge --no-ff`
+- [x] All 12 commits exist, and the app runs at each one
+- [x] Rotated layers can be selected, moved, resized, aligned and exported
+- [x] The benchmark has not become slower by more than 10%
+- [x] MVP.md section 11 is fulfilled: old files open, gallery and command list are up to date, MVP.md matches the result
+- [ ] You have read the commits and tried the app (merged before that, as you asked)
+- [x] `m18-transforms-and-precision` is merged into `main` with `git merge --no-ff`
 
 ## Questions to check your understanding
 

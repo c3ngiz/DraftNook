@@ -3,13 +3,15 @@
 use draftnook_doc::kurbo::{Affine, Line, Point, Rect as PageRect, Size};
 use draftnook_doc::{Color, GuideKind};
 use draftnook_editor::{Editor, GradientHandles, SelectionBox};
-use draftnook_ui::fonts;
 use draftnook_ui::tokens::{Theme, radius, space};
+use draftnook_ui::{Icon, fonts};
 use eframe::egui::{
-    Align2, Color32, CornerRadius, Pos2, Rect, Shape, Stroke, StrokeKind, Ui, Vec2, pos2, vec2,
+    Align2, Color32, CornerRadius, CursorIcon, Pos2, Rect, Shape, Stroke, StrokeKind, Ui, Vec2,
+    pos2, vec2,
 };
 
 const HANDLE_SIZE: f32 = 8.0;
+const PIXEL_GRID_ZOOM: f64 = 8.0;
 
 /// `pointer` is where the pointer is while it is over the canvas.
 pub fn show(ui: &Ui, theme: &Theme, editor: &Editor, pointer: Option<Point>) {
@@ -19,6 +21,7 @@ pub fn show(ui: &Ui, theme: &Theme, editor: &Editor, pointer: Option<Point>) {
         theme.canvas_selection = theme.canvas_component;
     }
     let theme = &theme;
+    pixel_grid(ui, theme, editor);
     layout_guides(ui, theme, editor);
     if let Some(area) = editor.marquee() {
         let corners = [(area.x0, area.y0), (area.x1, area.y1)];
@@ -67,7 +70,9 @@ pub fn show(ui: &Ui, theme: &Theme, editor: &Editor, pointer: Option<Point>) {
     if !editor.is_dragging() && !area.is_locked {
         handles(ui, theme, editor, &area);
     }
-    size_label(ui, theme, editor, &area);
+    if editor.shown_angle().is_none() {
+        size_label(ui, theme, editor, &area);
+    }
     if let Some(handles) = editor.gradient_handles() {
         gradient(ui, theme, &handles);
     }
@@ -83,6 +88,27 @@ pub fn show(ui: &Ui, theme: &Theme, editor: &Editor, pointer: Option<Point>) {
             let stroke = Stroke::new(1.0, line);
             ui.painter().circle(center, HANDLE_SIZE / 2.0, fill, stroke);
         }
+    }
+}
+
+/// Lines between the pixels, once they are large enough to see them.
+fn pixel_grid(ui: &Ui, theme: &Theme, editor: &Editor) {
+    if editor.view.zoom() < PIXEL_GRID_ZOOM {
+        return;
+    }
+    let area = ui.max_rect();
+    let start = editor.view.to_page(Point::ZERO).ceil();
+    let end = area.size();
+    let end = Point::new(end.x.into(), end.y.into());
+    let end = editor.view.to_page(end);
+    let stroke = Stroke::new(1.0, theme.canvas_text.gamma_multiply(0.15));
+    for x in start.x as i64..=end.x as i64 {
+        let x = position(ui, editor, Point::new(x as f64, 0.0)).x;
+        ui.painter().vline(x, area.y_range(), stroke);
+    }
+    for y in start.y as i64..=end.y as i64 {
+        let y = position(ui, editor, Point::new(0.0, y as f64)).y;
+        ui.painter().hline(area.x_range(), y, stroke);
     }
 }
 
@@ -169,6 +195,20 @@ pub fn color32(color: Color) -> Color32 {
         part(color.blue),
         part(color.alpha),
     )
+}
+
+/// The reverse of `color32`.
+pub fn color(color: Color32) -> Color {
+    let [red, green, blue, alpha] = color
+        .to_srgba_unmultiplied()
+        .map(|part| f32::from(part) / 255.0);
+    Color {
+        red,
+        green,
+        blue,
+        alpha,
+        variable: None,
+    }
 }
 
 /// Converts a point of the page into a point of the window.
@@ -261,4 +301,31 @@ fn label(ui: &Ui, theme: &Theme, text: &str, place: Pos2, align: Align2, color: 
 /// At most two digits after the point, and none if they are zero.
 fn number(value: f64) -> String {
     ((value * 100.0).round() / 100.0).to_string()
+}
+
+/// Windows has no pointer for turning. `at` is where the pointer is, and `angle` is shown
+/// beside it.
+pub fn turning_pointer(ui: &Ui, theme: &Theme, at: Pos2, angle: Option<f64>) {
+    ui.ctx().set_cursor_icon(CursorIcon::None);
+    let line = Stroke::new(1.0, theme.canvas_selection);
+    let radius = fonts::size::ICON * 0.75;
+    ui.painter()
+        .circle(at, radius, theme.canvas_background, line);
+    let icon = char::from(Icon::RotateCw).to_string();
+    let font = fonts::icon_font(fonts::size::ICON);
+    let color = theme.canvas_text;
+    ui.painter()
+        .text(at, Align2::CENTER_CENTER, icon, font, color);
+    if let Some(angle) = angle {
+        let text = format!("{}°", number(angle));
+        let place = at + vec2(radius + space::XS, 0.0);
+        label(
+            ui,
+            theme,
+            &text,
+            place,
+            Align2::LEFT_CENTER,
+            theme.canvas_selection,
+        );
+    }
 }
