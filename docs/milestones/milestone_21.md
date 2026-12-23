@@ -1,6 +1,6 @@
 # Milestone 21: advanced effects
 
-**Status:** built  
+**Status:** done, merged on 2026-12-23  
 **Branch:** `m21-advanced-effects`  
 **Based on:** [MVP.md](../../MVP.md), section 9, M21  
 **Features:** APP-7, APP-8, APP-9, APP-10  
@@ -143,8 +143,8 @@ Code and names in this plan are a design, not finished code. Compare them with t
 - [x] A frosted navigation bar over a photo looks right on the canvas and in the PNG
 - [x] The benchmark with effects is written into this file
 - [x] MVP.md section 11 is fulfilled: old files open, gallery and command list are up to date, MVP.md matches the result
-- [ ] You have read the commits, tried the app and agreed to merge
-- [ ] `m21-advanced-effects` is merged into `main` with `git merge --no-ff`
+- [ ] You have read the commits and tried the app (merged before that, as you asked)
+- [x] `m21-advanced-effects` is merged into `main` with `git merge --no-ff`
 
 ## Questions to check your understanding
 
