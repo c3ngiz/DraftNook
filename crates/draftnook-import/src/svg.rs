@@ -5,8 +5,8 @@ use std::collections::BTreeSet;
 
 use draftnook_doc::kurbo::{Affine, BezPath, Point, Rect, Shape, Size};
 use draftnook_doc::{
-    Color, Document, Fill, FillRule, Gradient, GradientKind, GradientStop, ImageMode, LineCap,
-    LineJoin, Node, NodeId, NodeKind, Outline, Paint, Parent, Stroke, StrokePosition,
+    Color, Dashes, Document, Fill, FillRule, Gradient, GradientKind, GradientStop, ImageMode,
+    LineCap, LineJoin, Node, NodeId, NodeKind, Outline, Paint, Parent, Stroke, StrokePosition,
 };
 use usvg::tiny_skia_path::PathSegment;
 use usvg::{FontdbResolver, ImageHrefResolver, ImageKind, Options, PaintOrder, Resolvers, Tree};
@@ -296,9 +296,20 @@ impl Converter {
     }
 
     fn stroke(&mut self, stroke: &usvg::Stroke, to_layer: Affine, size: Size) -> Option<Stroke> {
-        if stroke.dasharray().is_some() {
-            self.miss("dashes");
-        }
+        let scale = to_layer.determinant().abs().sqrt();
+        let dashes = stroke.dasharray().and_then(|list| {
+            let is_same = |list: &[f32]| list.chunks(2).all(|pair| *pair == list[..2]);
+            if list.len() < 2 || !is_same(list) || stroke.dashoffset() != 0.0 {
+                self.miss("dashes of different lengths");
+                return None;
+            }
+            Some(Dashes {
+                length: round(f64::from(list[0]) * scale),
+                gap: round(f64::from(list[1]) * scale),
+            })
+        });
+        // Rounded to nothing, they would not be valid.
+        let dashes = dashes.filter(|dashes| dashes.length + dashes.gap > 0.0);
         // Our strokes are equally wide everywhere, even if the file stretches them.
         let [a, b, c, d, ..] = to_layer.as_coeffs();
         if (a.hypot(b) - c.hypot(d)).abs() > 0.01 * a.hypot(b) {
@@ -306,7 +317,7 @@ impl Converter {
         }
         Some(Stroke {
             fill: self.fill(stroke.paint(), stroke.opacity(), to_layer, size)?,
-            width: round(f64::from(stroke.width().get()) * to_layer.determinant().abs().sqrt()),
+            width: round(f64::from(stroke.width().get()) * scale),
             cap: match stroke.linecap() {
                 usvg::LineCap::Butt => LineCap::Butt,
                 usvg::LineCap::Round => LineCap::Round,
@@ -318,6 +329,8 @@ impl Converter {
                 usvg::LineJoin::Bevel => LineJoin::Bevel,
             },
             position: StrokePosition::Center,
+            dashes,
+            sides: None,
         })
     }
 }
@@ -468,9 +481,12 @@ mod tests {
 
     #[test]
     fn missing_parts_are_named() {
-        let blurred = r#"<filter id="f"><feGaussianBlur stdDeviation="2"/></filter><rect width="9" height="9" filter="url(#f)" stroke="red" stroke-dasharray="2"/>"#;
+        let blurred = r#"<filter id="f"><feGaussianBlur stdDeviation="2"/></filter><rect width="9" height="9" filter="url(#f)" stroke="red" stroke-dasharray="2 1 3 1"/>"#;
         let unsupported = import(blurred).unsupported;
-        assert_eq!(Vec::from_iter(unsupported), ["dashes", "filters"]);
+        assert_eq!(
+            Vec::from_iter(unsupported),
+            ["dashes of different lengths", "filters"]
+        );
     }
 
     #[test]

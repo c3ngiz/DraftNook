@@ -10,7 +10,7 @@ use std::path::Path;
 
 use draftnook_doc::kurbo::{Affine, BezPath, Point, Rect, Size};
 use draftnook_doc::{
-    Asset, AssetId, Color, Document, Fill, FillRule, Gradient, GradientKind, GradientStop,
+    Asset, AssetId, Color, Dashes, Document, Fill, FillRule, Gradient, GradientKind, GradientStop,
     ImageFormat, ImageMode, LineCap, LineEnd, LineJoin, Node, NodeKind, Outline, Paint, Parent,
     Stroke, StrokePosition, TextAlign, TextCase, TextContent, TextList, TextSizing, VerticalAlign,
 };
@@ -594,4 +594,39 @@ fn a_border_of_one_pixel_is_exactly_one_pixel_wide() {
         none, none, black, white, white, white, white, black, none, none,
     ];
     assert_eq!(row.collect::<Vec<_>>(), expected);
+}
+
+#[test]
+fn dashes_and_sides() {
+    let mut document = Document::new();
+    let page = Parent::Page(document.add_page("Page 1"));
+    let mut add = |x: f64, y: f64, stroke: Stroke| {
+        let rect = Rect::from_origin_size((x, y), (30.0, 24.0));
+        let mut node = Node::rectangle(page, "Shape", rect, Color::hex(0xF2A33A));
+        node.corner_radii = [0.0, 8.0, 0.0, 8.0];
+        node.strokes = vec![stroke];
+        document.add_node(node).unwrap();
+    };
+    let stroke = Stroke::solid(Color::hex(0x7C3AED).with_alpha(0.7), 3.0);
+    let (inside, outside) = (StrokePosition::Inside, StrokePosition::Outside);
+    let dashed = |position, length, gap, cap| Stroke {
+        position,
+        dashes: Some(Dashes { length, gap }),
+        cap,
+        ..stroke.clone()
+    };
+    add(6.0, 6.0, dashed(inside, 6.0, 4.0, LineCap::Butt));
+    // Dashes without a length and with round ends are dots.
+    add(46.0, 6.0, dashed(outside, 0.0, 6.0, LineCap::Round));
+    add(86.0, 6.0, dashed(outside, 3.0, 7.0, LineCap::Square));
+    let sides = |position, sides| Stroke {
+        position,
+        sides: Some(sides),
+        ..stroke.clone()
+    };
+    add(6.0, 42.0, sides(inside, [0.0, 0.0, 3.0, 0.0]));
+    add(46.0, 42.0, sides(outside, [1.0, 2.0, 3.0, 4.0]));
+    // There is no room left for the shape itself.
+    add(86.0, 42.0, sides(inside, [14.0, 0.0, 14.0, 0.0]));
+    compare("dashes_and_sides", &document, Affine::IDENTITY);
 }

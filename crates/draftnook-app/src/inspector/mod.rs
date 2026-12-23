@@ -6,6 +6,7 @@
 mod appearance;
 mod paints;
 mod position;
+mod stroke;
 mod typography;
 
 use std::ops::RangeInclusive;

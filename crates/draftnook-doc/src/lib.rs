@@ -19,7 +19,7 @@ pub use document::{Document, NodeId, Page, PageId};
 pub use gradient::{Gradient, GradientKind, GradientStop};
 pub use history::History;
 pub use node::{
-    Fill, LineCap, LineEnd, LineJoin, MAX_LENGTH, Node, NodeKind, Paint, Parent, Stroke,
+    Dashes, Fill, LineCap, LineEnd, LineJoin, MAX_LENGTH, Node, NodeKind, Paint, Parent, Stroke,
     StrokePosition, Transform,
 };
 pub use op::{Op, OpError, PageProp, Prop, Subtree};
