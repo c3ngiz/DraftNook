@@ -603,7 +603,7 @@ impl Editor {
     }
 
     /// Whole numbers, because edges between two pixels look blurred.
-    fn page_point(&self, screen: Point) -> Point {
+    pub(crate) fn page_point(&self, screen: Point) -> Point {
         self.view.to_page(screen).round()
     }
 
@@ -636,7 +636,7 @@ impl Editor {
     }
 
     /// The deepest frame at this point of the page, or else the page itself.
-    fn container_at(&self, scene: &Scene, page: Point, ignored: &[NodeId]) -> Parent {
+    pub(crate) fn container_at(&self, scene: &Scene, page: Point, ignored: &[NodeId]) -> Parent {
         let path = scene.hit_path(page, 0.0, ignored);
         let frame = path.into_iter().rev().find(|id| {
             let node = self.document.node(*id);

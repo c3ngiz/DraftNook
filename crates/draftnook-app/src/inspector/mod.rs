@@ -50,8 +50,8 @@ pub fn show(ui: &mut Ui, theme: &Theme, editor: &Editor) -> Requests {
             if !layers.all(|node| node.kind != NodeKind::Group) {
                 return edit;
             }
-            let fills = paints::fills(ui, theme, &layers, &colors);
-            let strokes = paints::strokes(ui, theme, &layers, &colors);
+            let fills = paints::fills(ui, theme, editor.shown(), &layers, &colors);
+            let strokes = paints::strokes(ui, theme, editor.shown(), &layers, &colors);
             edit.or(fills).or(strokes)
         })
         .inner;
@@ -77,9 +77,7 @@ fn header(ui: &mut Ui, theme: &Theme, layers: &Layers, first: &Node) -> Option<C
     ];
     let mut clicked = None;
     ui.horizontal(|ui| {
-        ui.label(
-            fonts::icon(layer_tree::icon(&first.kind), fonts::size::ICON).color(theme.text_muted),
-        );
+        ui.label(fonts::icon(layer_tree::icon(first), fonts::size::ICON).color(theme.text_muted));
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             ui.spacing_mut().item_spacing.x = space::XS;
             for (command, icon) in buttons {

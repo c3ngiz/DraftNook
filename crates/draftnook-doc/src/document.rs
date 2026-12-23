@@ -156,6 +156,7 @@ impl Document {
     /// whether they fit together.
     pub fn renumber(&mut self, subtree: &Subtree) -> Result<Subtree, OpError> {
         check_tree(&subtree.nodes, vec![subtree.root], 0)?;
+        self.check_assets(subtree.nodes.values().flat_map(Node::assets))?;
         let ids = subtree.ids();
         let new_ids: BTreeMap<_, _> = ids.map(|id| (id, self.reserve_id())).collect();
         // The check makes sure that every ID in the layers is one of theirs.

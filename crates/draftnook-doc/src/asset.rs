@@ -76,6 +76,16 @@ impl ImageMode {
         }
     }
 
+    /// The mode that shows the same as this one now, but can be moved freely.
+    pub fn to_crop(self, picture: Size, layer: Size) -> Self {
+        let area = self.area(picture, layer);
+        let part = Rect::from_origin_size(
+            (-area.x0 / area.width(), -area.y0 / area.height()),
+            (layer.width / area.width(), layer.height / area.height()),
+        );
+        Self::Crop(part)
+    }
+
     pub(crate) fn is_valid(self) -> bool {
         // Tiny values would enlarge the picture without a limit.
         match self {
@@ -140,7 +150,10 @@ impl Document {
         &self,
         mut used: impl Iterator<Item = AssetId>,
     ) -> Result<(), OpError> {
-        if used.all(|id| self.assets.contains_key(&id)) {
+        if used.all(|id| {
+            self.asset(id)
+                .is_some_and(|asset| asset.width > 0 && asset.height > 0)
+        }) {
             Ok(())
         } else {
             Err(OpError::MissingAsset)
@@ -250,6 +263,9 @@ mod tests {
         // The right half fills the layer.
         let half = ImageMode::Crop(Rect::new(0.5, 0.0, 1.0, 1.0));
         assert_eq!(area(half), Rect::new(-50.0, 0.0, 50.0, 50.0));
+        for mode in [ImageMode::Fill, ImageMode::Fit, half] {
+            assert_eq!(area(mode.to_crop(picture, layer)), area(mode));
+        }
         let tile = ImageMode::Tile { scale: 0.1 };
         assert_eq!(area(tile), Rect::new(0.0, 0.0, 20.0, 10.0));
     }
