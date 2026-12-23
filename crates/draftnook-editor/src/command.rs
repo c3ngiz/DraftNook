@@ -296,11 +296,11 @@ impl Editor {
         }
         match command {
             Command::Undo => {
-                self.history.undo(&mut self.document);
+                self.history.undo(&mut self.source);
                 self.refresh();
             }
             Command::Redo => {
-                self.history.redo(&mut self.document);
+                self.history.redo(&mut self.source);
                 self.refresh();
             }
             Command::Duplicate => self.duplicate(),

@@ -146,7 +146,7 @@ impl Editor {
         let is_shown_differently = !typing.composition.is_empty() || self.is_truncated(typing.node);
         let is_own_step = typing.step == Some(self.position());
         if is_own_step && *text == typing.original {
-            self.history.revert(&mut self.document);
+            self.history.revert(&mut self.source);
             self.refresh();
         } else if text.is_empty() {
             self.commit(vec![Op::Remove { node: typing.node }]);

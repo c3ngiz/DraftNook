@@ -59,8 +59,9 @@ impl Editor {
     /// The document after these operations, and the operations with everything added that
     /// follows from them: a longer text, for example, needs a larger layer.
     pub(crate) fn settle(&self, mut ops: Vec<Op>) -> Result<(Document, Vec<Op>), OpError> {
-        let mut document = self.document.clone();
+        let mut document = self.source.clone();
         let mut touched = BTreeSet::new();
+        let mut resized = BTreeSet::new();
         let mut parents = BTreeSet::new();
         for op in &ops {
             if let Op::Remove { node } | Op::Move { node, .. } = op
@@ -70,10 +71,14 @@ impl Editor {
             }
             document.apply(op.clone())?;
             match op {
-                Op::Set {
-                    node,
-                    prop: Prop::Size(_) | Prop::Kind(_),
-                } => _ = touched.insert(*node),
+                Op::Set { node, prop } => match prop {
+                    Prop::Size(_) => {
+                        touched.insert(*node);
+                        resized.insert(*node);
+                    }
+                    Prop::Kind(_) => _ = touched.insert(*node),
+                    _ => {}
+                },
                 Op::Insert { subtree, .. } => touched.extend(subtree.ids()),
                 _ => {}
             }
@@ -82,7 +87,8 @@ impl Editor {
             let Some(node) = document.node(id) else {
                 continue;
             };
-            for prop in fit(&self.fonts, self.document.node(id), node) {
+            let old = self.document.node(id).filter(|_| resized.contains(&id));
+            for prop in fit(&self.fonts, old, node) {
                 let op = Op::Set { node: id, prop };
                 document.apply(op.clone())?;
                 ops.push(op);
@@ -101,7 +107,8 @@ impl Editor {
     }
 }
 
-/// What must change so that the layer fits its text again.
+/// What must change so that the layer fits its text again. `old` is the layer before
+/// someone gave it another size.
 fn fit(fonts: &Fonts, old: Option<&Node>, node: &Node) -> Vec<Prop> {
     let NodeKind::Text(content) = &node.kind else {
         return vec![];
@@ -156,7 +163,7 @@ mod tests {
         let page = Parent::Page(editor.page());
         let rect = Rect::new(100.0, 0.0, 100.0, 0.0);
         let node = Node::new(page, "Text", rect, NodeKind::Text(content));
-        let id = editor.document.reserve_id();
+        let id = editor.source.reserve_id();
         editor.commit(vec![Op::Insert {
             subtree: draftnook_doc::Subtree::single(id, node),
             parent: page,

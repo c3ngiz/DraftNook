@@ -170,7 +170,7 @@ impl Editor {
             }
             tool => Action::Draw {
                 tool,
-                id: self.document.reserve_id(),
+                id: self.source.reserve_id(),
             },
         };
         self.start(action, now, modifiers);
@@ -705,7 +705,7 @@ impl Editor {
         let center = self.page_point(self.canvas_size().to_rect().center());
         let rect = Rect::from_center_size(center, size);
         let rect = rect.with_origin(rect.origin().round());
-        let id = self.document.reserve_id();
+        let id = self.source.reserve_id();
         let node = Node::frame(Parent::Page(self.page), name, rect);
         self.commit(Vec::from_iter(self.insert(id, node)));
         self.selection = vec![id];
@@ -888,7 +888,7 @@ mod tests {
         let outer = editor.scene().items[0].node;
         let rect = Rect::new(20.0, 20.0, 40.0, 40.0);
         let inner = Node::rectangle(Parent::Node(outer), "Inner", rect, Color::hex(0));
-        let inner = editor.document.add_node(inner).unwrap();
+        let inner = editor.source.add_node(inner).unwrap();
         let turned = Transform {
             rotation: 90.0,
             ..Transform::at(Point::ZERO)
