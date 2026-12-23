@@ -6,8 +6,8 @@ use draftnook_ui::tokens::space;
 use draftnook_ui::{
     ButtonKind, ColorStop, Icon, MenuItem, MessageKind, MessageResult, PaletteResult, Rgba, Theme,
     button, checkbox, color_button, dialog, dropdown, fonts, gradient_bar, icon_button,
-    menu_button, message, number_field, palette, search_dropdown, segmented_control, tabs,
-    text_field, toggle,
+    menu_button, message, nine_places, number_field, palette, search_dropdown, segmented_control,
+    tabs, text_field, toggle,
 };
 use eframe::egui::{self, RichText, ScrollArea, Ui};
 
@@ -40,6 +40,7 @@ pub struct GalleryApp {
     blend: Option<Blend>,
     /// An index in `COUNTRIES`.
     country: usize,
+    place: Option<[usize; 2]>,
     align: Option<Align>,
     tab: Align,
     checked: Option<bool>,
@@ -64,6 +65,7 @@ impl GalleryApp {
             commits: 0,
             blend: Some(Blend::Normal),
             country: 0,
+            place: Some([1, 1]),
             align: Some(Align::Left),
             tab: Align::Left,
             checked: Some(true),
@@ -206,6 +208,13 @@ impl GalleryApp {
         self.country = chosen.unwrap_or(self.country);
     }
 
+    fn nine_places(&mut self, ui: &mut Ui) {
+        ui.set_max_width(FIELD_WIDTH / 2.0);
+        nine_places(ui, &self.theme, 64.0, &mut self.place);
+        // Widgets with equal names need something that tells them apart.
+        ui.push_id("mixed", |ui| nine_places(ui, &self.theme, 64.0, &mut None));
+    }
+
     fn menu(&mut self, ui: &mut Ui) {
         let item = |action, label, shortcut| MenuItem {
             action,
@@ -329,6 +338,7 @@ impl eframe::App for GalleryApp {
                 section(ui, "Text field", |ui| self.text_fields(ui));
                 section(ui, "Number field", |ui| self.number_fields(ui));
                 section(ui, "Dropdown and segmented control", |ui| self.choices(ui));
+                section(ui, "Nine places", |ui| self.nine_places(ui));
                 section(ui, "Menu", |ui| self.menu(ui));
                 section(ui, "Checkbox and toggle", |ui| self.checks(ui));
                 section(ui, "Color picker", |ui| self.colors(ui));
