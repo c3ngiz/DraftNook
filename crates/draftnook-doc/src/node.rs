@@ -72,6 +72,11 @@ impl Node {
         }
     }
 
+    /// Whether the corners can be round.
+    pub fn has_corners(&self) -> bool {
+        matches!(self.kind, NodeKind::Frame { .. } | NodeKind::Rectangle)
+    }
+
     /// A white frame that hides what sticks out of it.
     pub fn frame(parent: Parent, name: impl Into<String>, rect: Rect) -> Self {
         Self {
@@ -94,6 +99,9 @@ pub enum NodeKind {
     Frame {
         clip: bool,
     },
+    /// Holds layers together, but has no look of its own. Its `size` stays zero, see
+    /// `Document::measured`.
+    Group,
     Rectangle,
     /// Runs along the width of the layer, whose height is 0. Its direction is the rotation
     /// of the layer.
@@ -149,7 +157,7 @@ impl NodeKind {
     pub(crate) fn is_valid(&self) -> bool {
         match self {
             Self::Text(content) => content.is_valid(),
-            Self::Frame { .. } | Self::Rectangle | Self::Line { .. } => true,
+            Self::Frame { .. } | Self::Group | Self::Rectangle | Self::Line { .. } => true,
             Self::Polygon { points } => Self::POINTS.contains(points),
             Self::Star {
                 points,

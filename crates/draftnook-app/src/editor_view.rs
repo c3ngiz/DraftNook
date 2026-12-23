@@ -7,17 +7,18 @@ use std::thread::{self, JoinHandle};
 
 use draftnook_doc::kurbo::{Point, Size, Vec2};
 use draftnook_doc::{Document, NodeId};
-use draftnook_editor::{Command, Editor, Modifiers, Tool};
+use draftnook_editor::{COMMANDS, Command, Editor, Modifiers, PastePlace, Tool};
 use draftnook_file::Recovery;
 use draftnook_text::Fonts;
 use draftnook_ui::tokens::{height, radius, space};
 use draftnook_ui::{
-    ARROW_WIDTH, ButtonKind, Icon, MenuItem, Theme, arrow_menu, button, fonts, icon_button,
-    menu_button, rename_field, tool_button,
+    ARROW_WIDTH, ButtonKind, Icon, PaletteResult, Theme, arrow_menu, button, context_menu, fonts,
+    icon_button, main_menu, menu_button, palette, rename_field, tool_button,
 };
 use eframe::egui::{
-    Align, CentralPanel, Context, CursorIcon, Frame, Key, Layout, Margin, Panel, PointerButton,
-    Popup, Pos2, Rect, Response, Role, Sense, Stroke, StrokeKind, Ui, UiBuilder, WidgetInfo, vec2,
+    Align, CentralPanel, Context, CursorIcon, Event, Frame, Key, Layout, Margin, Panel,
+    PointerButton, Popup, Pos2, Rect, Response, Role, Sense, Stroke, StrokeKind, Ui, UiBuilder,
+    ViewportCommand, WidgetInfo, vec2,
 };
 
 use crate::canvas::Canvas;
@@ -27,7 +28,7 @@ use crate::layer_tree::LayerTree;
 use crate::missing_fonts::MissingFonts;
 use crate::page_list::PageList;
 use crate::saver::{Saver, Timer};
-use crate::{inspector, overlay, shortcuts, typing};
+use crate::{inspector, menus, overlay, shortcuts, typing};
 use files::{CurrentFile, Message, Question};
 
 const RAIL_WIDTH: f32 = 56.0;
@@ -74,6 +75,13 @@ pub struct EditorApp {
     /// The title that the window has now.
     title: String,
     quitting: bool,
+    /// Where the text goes that was requested from the clipboard.
+    paste_place: PastePlace,
+    show_palette: bool,
+    /// What was chosen in the palette, the last one first.
+    recent: Vec<Command>,
+    /// Runs in the next frame. Until then, the palette still blocks the clipboard.
+    chosen: Option<Command>,
     show_left_panel: bool,
     page_list: PageList,
     layer_tree: LayerTree,
@@ -108,6 +116,10 @@ impl EditorApp {
             recovery: None,
             title: String::new(),
             quitting: false,
+            paste_place: PastePlace::default(),
+            show_palette: false,
+            recent: vec![],
+            chosen: None,
             show_left_panel: true,
             page_list: PageList::default(),
             layer_tree: LayerTree::default(),
@@ -139,21 +151,82 @@ impl EditorApp {
         }
     }
 
-    fn run(&mut self, command: Command) {
+    fn run(&mut self, ctx: &Context, command: Command) {
         match command {
             Command::Rename => {
                 self.show_left_panel = true;
                 self.layer_tree.rename_selected(&self.editor);
             }
+            Command::RenamePage => {
+                self.show_left_panel = true;
+                self.page_list.rename_current(&self.editor);
+            }
             Command::NewFile | Command::OpenFile | Command::Save | Command::SaveAs => {
                 self.file_command = Some(command);
+            }
+            Command::Palette => self.show_palette = true,
+            Command::PickColor => draftnook_ui::eyedropper::start(ctx),
+            Command::Copy | Command::Cut => {
+                if let Some(text) = self.editor.copy() {
+                    ctx.copy_text(text);
+                    self.editor.run(command);
+                }
+            }
+            Command::Paste | Command::PasteInPlace | Command::PasteOver => {
+                self.paste_place = match command {
+                    Command::PasteInPlace => PastePlace::Same,
+                    Command::PasteOver => PastePlace::OverSelection,
+                    _ => PastePlace::Center,
+                };
+                // The text arrives as an event in the next frame.
+                ctx.send_viewport_cmd(ViewportCommand::RequestPaste);
             }
             _ => self.editor.run(command),
         }
     }
 
+    fn palette(&mut self, ctx: &Context) {
+        if let Some(command) = self.chosen.take() {
+            self.run(ctx, command);
+        }
+        if !self.show_palette {
+            return;
+        }
+        let items: Vec<_> = COMMANDS
+            .iter()
+            .map(|info| menus::item(&self.editor, info.command))
+            .collect();
+        let find = |query: &str| {
+            let found = self.editor.find_commands(query, &self.recent).into_iter();
+            let index = |command| items.iter().position(|item| item.action == command);
+            found.filter_map(index).collect()
+        };
+        let (hint, empty) = ("Search actions", "No matching action");
+        let result = palette(ctx, &self.theme, hint, empty, &items, find);
+        self.show_palette = result == PaletteResult::Open;
+        if !self.show_palette {
+            // Otherwise, the field would still get the keys of the next frame.
+            ctx.memory_mut(|memory| memory.stop_text_input());
+        }
+        if let PaletteResult::Chosen(command) = result {
+            self.recent.retain(|other| *other != command);
+            self.recent.insert(0, command);
+            self.chosen = Some(command);
+            ctx.request_repaint();
+        }
+    }
+
     fn rail(&mut self, ui: &mut Ui) {
         ui.vertical_centered(|ui| {
+            let logo = icon_button(ui, &self.theme, Icon::Menu, "Main menu", None, false);
+            let menus = menus::MAIN.iter();
+            let menus =
+                menus.map(|(name, commands)| (*name, menus::sections(&self.editor, commands)));
+            let menus: Vec<_> = menus.collect();
+            if let Some(command) = main_menu(ui, &self.theme, &logo, &menus) {
+                self.run(ui.ctx(), command);
+            }
+            ui.add_space(space::S);
             let open = self.show_left_panel;
             if icon_button(ui, &self.theme, Icon::File, "File", None, open).clicked() {
                 self.show_left_panel = !open;
@@ -168,9 +241,9 @@ impl EditorApp {
             Command::Save,
             Command::SaveAs,
         ];
-        let items = items.map(menu_item);
+        let items = items.map(|command| menus::item(&self.editor, command));
         if let Some(command) = menu_button(ui, &self.theme, "File", &self.file.name(), &items) {
-            self.run(command);
+            self.run(ui.ctx(), command);
         }
     }
 
@@ -182,11 +255,15 @@ impl EditorApp {
         typing::read(ui, &mut self.editor);
         self.read_keys(ui);
         let names = frame_names::layout(ui, &self.theme, &self.editor);
-        self.read_pointer(ui, &names, escape_is_taken);
+        let response = self.read_pointer(ui, &names, escape_is_taken);
+        let pointer = response
+            .hover_pos()
+            .map(|pointer| canvas_point(ui, pointer));
+        self.canvas_menu(ui, &response, pointer);
         self.canvas
             .show(ui, self.editor.scene(), self.editor.view.to_affine());
         frame_names::show(ui, &self.theme, &names);
-        overlay::show(ui, &self.theme, &self.editor);
+        overlay::show(ui, &self.theme, &self.editor, pointer);
         typing::show(ui, &self.theme, &self.editor);
         self.rename_on_canvas(ui, &names);
 
@@ -199,12 +276,19 @@ impl EditorApp {
     }
 
     fn read_keys(&mut self, ui: &Ui) {
-        for command in shortcuts::pressed(ui) {
-            if command == Command::PickColor {
-                draftnook_ui::eyedropper::start(ui.ctx());
-            } else {
-                self.run(command);
+        for event in shortcuts::clipboard_events(ui) {
+            match event {
+                Event::Copy => self.run(ui.ctx(), Command::Copy),
+                Event::Cut => self.run(ui.ctx(), Command::Cut),
+                Event::Paste(text) => {
+                    let place = std::mem::take(&mut self.paste_place);
+                    self.editor.paste(&text, place);
+                }
+                _ => {}
             }
+        }
+        for command in shortcuts::pressed(ui) {
+            self.run(ui.ctx(), command);
         }
         let distance = shortcuts::nudge(ui);
         if distance != Vec2::ZERO {
@@ -259,10 +343,10 @@ impl EditorApp {
                 self.tool(ui, tool);
             }
             ui.spacing_mut().item_spacing.x = 0.0;
-            let shapes = SHAPES.map(|(command, ..)| menu_item(command));
+            let shapes = SHAPES.map(|(command, ..)| menus::item(&self.editor, command));
             let control = height::TOOLBAR_CONTROL;
             if let Some(command) = arrow_menu(ui, &self.theme, "Shapes", control, &shapes) {
-                self.run(command);
+                self.run(ui.ctx(), command);
             }
             ui.spacing_mut().item_spacing.x = space::XS;
             for tool in right {
@@ -276,7 +360,7 @@ impl EditorApp {
         let shortcut = Some(info.shortcut()).filter(|text| !text.is_empty());
         let selected = self.editor.tool == tool;
         if tool_button(ui, &self.theme, icon, info.name, shortcut, selected).clicked() {
-            self.run(command);
+            self.run(ui.ctx(), command);
         }
     }
 
@@ -286,11 +370,11 @@ impl EditorApp {
             Command::ZoomFit,
             Command::ZoomSelection,
         ];
-        let items = zoom.map(menu_item);
+        let items = zoom.map(|command| menus::item(&self.editor, command));
         let label = format!("{:.0}%", self.editor.view.zoom() * 100.0);
         ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
             if let Some(command) = menu_button(ui, &self.theme, "Zoom", &label, &items) {
-                self.run(command);
+                self.run(ui.ctx(), command);
             }
         });
         if self.editor.tool == Tool::Frame {
@@ -300,7 +384,7 @@ impl EditorApp {
         let requests = inspector::show(ui, &self.theme, &self.editor);
         self.editor.edit(requests.edit);
         if let Some(command) = requests.command {
-            self.run(command);
+            self.run(ui.ctx(), command);
         }
     }
 
@@ -314,7 +398,25 @@ impl EditorApp {
         }
     }
 
-    fn read_pointer(&mut self, ui: &Ui, names: &[FrameName], escape_is_taken: bool) {
+    fn canvas_menu(&mut self, ui: &Ui, response: &Response, pointer: Option<Point>) {
+        let is_clicked = ui.input(|input| input.pointer.secondary_clicked());
+        let is_clicked = is_clicked && !self.editor.is_dragging();
+        let pointer = pointer.filter(|_| is_clicked);
+        if let Some(pointer) = pointer {
+            self.editor.select_at(pointer);
+        }
+        let commands = match self.editor.selection().is_empty() {
+            true => menus::CANVAS,
+            false => menus::LAYERS,
+        };
+        let sections = menus::sections(&self.editor, commands);
+        if let Some(command) = context_menu(ui, &self.theme, response, pointer.is_some(), &sections)
+        {
+            self.run(ui.ctx(), command);
+        }
+    }
+
+    fn read_pointer(&mut self, ui: &Ui, names: &[FrameName], escape_is_taken: bool) -> Response {
         // DRAG alone, so that Tab does not stop at the canvas.
         let response = ui.interact(ui.max_rect(), ui.scope_id().with("canvas"), Sense::DRAG);
         self.navigate(ui, &response);
@@ -349,7 +451,7 @@ impl EditorApp {
             if response.hovered() && self.editor.tool != Tool::Move && !space_down {
                 ui.ctx().set_cursor_icon(CursorIcon::Crosshair);
             }
-            return;
+            return response;
         };
         let name = frame_names::at(names, pointer).filter(|_| self.editor.tool == Tool::Move);
         let double_click =
@@ -383,6 +485,7 @@ impl EditorApp {
         if ui.input(|input| input.pointer.button_triple_clicked(PointerButton::Primary)) {
             self.editor.triple_click();
         }
+        response
     }
 
     /// Pans with the scroll wheel, the middle mouse button, or Space and dragging.
@@ -433,15 +536,6 @@ impl EditorApp {
             Stroke::new(1.0, self.theme.border_subtle),
             StrokeKind::Inside,
         );
-    }
-}
-
-fn menu_item(command: Command) -> MenuItem<'static, Command> {
-    let info = command.info();
-    MenuItem {
-        action: command,
-        label: info.name,
-        shortcut: info.shortcut(),
     }
 }
 
@@ -520,9 +614,12 @@ impl eframe::App for EditorApp {
                 .show(ui, |ui| {
                     self.file_menu(ui);
                     ui.separator();
-                    self.page_list.show(ui, &self.theme, &mut self.editor);
+                    let page = self.page_list.show(ui, &self.theme, &mut self.editor);
                     ui.separator();
-                    self.layer_tree.show(ui, &self.theme, &mut self.editor)
+                    let layer = self.layer_tree.show(ui, &self.theme, &mut self.editor);
+                    if let Some(command) = page.or(layer) {
+                        self.run(ui.ctx(), command);
+                    }
                 });
         }
         let page = self.editor.shown().page(self.editor.page());
@@ -533,6 +630,7 @@ impl eframe::App for EditorApp {
         CentralPanel::no_frame()
             .frame(Frame::new().fill(background))
             .show(ui, |ui| self.canvas(ui, escape_is_taken));
+        self.palette(ui.ctx());
         self.handle_files(ui.ctx(), frame);
     }
 

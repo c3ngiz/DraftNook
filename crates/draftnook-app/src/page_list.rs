@@ -1,10 +1,14 @@
 //! The pages of the document (CAN-6).
 
 use draftnook_doc::PageId;
-use draftnook_editor::Editor;
+use draftnook_editor::{Command, Editor};
 use draftnook_ui::tokens::height;
-use draftnook_ui::{Icon, RowAction, Theme, TreeRow, icon_button, rename_field, tree_row};
+use draftnook_ui::{
+    Icon, RowAction, Theme, TreeRow, context_menu, icon_button, rename_field, tree_row,
+};
 use eframe::egui::{Align, Layout, Stroke, Ui};
+
+use crate::menus;
 
 #[derive(Default)]
 pub struct PageList {
@@ -13,7 +17,14 @@ pub struct PageList {
 }
 
 impl PageList {
-    pub fn show(&mut self, ui: &mut Ui, theme: &Theme, editor: &mut Editor) {
+    /// Opens the name of the current page for typing.
+    pub fn rename_current(&mut self, editor: &Editor) {
+        let page = editor.document().page(editor.page());
+        self.renaming = page.map(|page| (page.id, page.name.clone()));
+    }
+
+    /// Returns what was chosen in the menu of a page.
+    pub fn show(&mut self, ui: &mut Ui, theme: &Theme, editor: &mut Editor) -> Option<Command> {
         ui.horizontal(|ui| {
             ui.weak("Pages");
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -32,17 +43,24 @@ impl PageList {
                 .iter()
                 .map(|page| page.id)
                 .collect();
+            let mut command = None;
             for page in &pages {
-                self.row(ui, theme, editor, *page);
+                command = command.or(self.row(ui, theme, editor, *page));
             }
             self.drop(ui, theme, editor, &pages, top);
-        });
+            command
+        })
+        .inner
     }
 
-    fn row(&mut self, ui: &mut Ui, theme: &Theme, editor: &mut Editor, id: PageId) {
-        let Some(page) = editor.document().page(id) else {
-            return;
-        };
+    fn row(
+        &mut self,
+        ui: &mut Ui,
+        theme: &Theme,
+        editor: &mut Editor,
+        id: PageId,
+    ) -> Option<Command> {
+        let page = editor.document().page(id)?;
         let action = |icon, name| RowAction {
             icon,
             name,
@@ -77,7 +95,7 @@ impl PageList {
             {
                 editor.rename_page(page, &name);
             }
-            return;
+            return None;
         }
         match result.action {
             Some(0) => editor.duplicate_page(id),
@@ -87,6 +105,13 @@ impl PageList {
             None if result.response.drag_started() => self.dragged = Some(id),
             None => {}
         }
+        let is_clicked = result.response.secondary_clicked();
+        if is_clicked {
+            // The commands always mean the page that is shown.
+            editor.show_page(id);
+        }
+        let sections = menus::sections(editor, menus::PAGE);
+        context_menu(ui, theme, &result.response, is_clicked, &sections)
     }
 
     fn drop(&mut self, ui: &Ui, theme: &Theme, editor: &mut Editor, pages: &[PageId], top: f32) {
