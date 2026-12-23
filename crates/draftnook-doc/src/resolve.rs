@@ -237,8 +237,11 @@ impl Document {
             grid: node.grid,
             exports: node.exports.clone(),
             annotations: node.annotations.clone(),
-            // Those of the component work everywhere, and an instance can add its own.
-            interactions: [&root.interactions[..], &node.interactions].concat(),
+            // Its own ones replace those of the component.
+            interactions: match node.interactions.is_empty() {
+                true => root.interactions.clone(),
+                false => node.interactions.clone(),
+            },
             when_scrolled: node.when_scrolled,
             ready: node.ready.clone(),
             ..root.clone()

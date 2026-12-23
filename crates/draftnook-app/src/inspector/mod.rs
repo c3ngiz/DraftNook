@@ -15,6 +15,7 @@ mod picker;
 mod points;
 mod position;
 mod properties;
+mod prototype;
 mod scale;
 mod stroke;
 pub mod styles;
@@ -53,6 +54,12 @@ pub struct Requests {
 }
 
 pub fn show(ui: &mut Ui, theme: &Theme, editor: &Editor, previews: &mut Previews) -> Requests {
+    if editor.is_prototyping {
+        return Requests {
+            edit: prototype::show(ui, theme, editor),
+            ..Requests::default()
+        };
+    }
     let colors = editor.document().colors(editor.page());
     let colors: Vec<_> = colors.into_iter().map(paints::rgba).collect();
     let mut look = paints::Look {
