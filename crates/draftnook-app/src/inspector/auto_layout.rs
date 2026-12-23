@@ -2,7 +2,7 @@
 
 use draftnook_doc::{
     Align, AutoLayout, BindTarget, Direction, Gap, Grid, GridPlacement, Limits, MAX_LENGTH,
-    MAX_TRACKS, Node, NodeKind, Op, Prop, Sizing, Track, sizing_of,
+    MAX_TRACKS, Node, Op, Prop, Sizing, Track, sizing_of,
 };
 use draftnook_editor::{Command, Edit, Editor, Layers};
 use draftnook_ui::tokens::{height, space};
@@ -22,7 +22,7 @@ const PLACES_HEIGHT: f32 = 2.0 * height::CONTROL + space::S;
 
 /// Only for frames.
 pub fn show(ui: &mut Ui, theme: &Theme, layers: &Layers) -> (Option<Edit>, Option<Command>) {
-    if !layers.all(|node| matches!(node.kind, NodeKind::Frame { .. })) {
+    if !layers.all(Node::is_frame) {
         return (None, None);
     }
     let is_on = layers.all(|node| node.layout.is_some());

@@ -1,6 +1,6 @@
 //! Turns layers into plain paths, whose points can be edited.
 
-use draftnook_doc::kurbo::{Affine, BezPath, Point, Rect, Size};
+use draftnook_doc::kurbo::{BezPath, Point, Rect, Size};
 use draftnook_doc::{
     BooleanOperation, Effect, Fill, FillRule, Node, NodeId, NodeKind, Op, Parent, Prop, Sizing,
     StyleKind, Subtree, Transform,
@@ -9,15 +9,14 @@ use draftnook_scene::{SceneItem, ShapeKind};
 use draftnook_vector::{Contour, combine, contours, simplified};
 
 use crate::Editor;
-use crate::arrange::in_page_order;
-use crate::gesture::{fitted, with_contours};
+use crate::gesture::{fitted, placed, with_contours};
 
 impl Editor {
     /// The visible shapes in the selection, from back to front. `None` if there is something
     /// that has more than a shape, such as a frame.
     fn selected_shapes(&self) -> Option<Vec<&SceneItem>> {
         let mut shapes = vec![];
-        for id in in_page_order(&self.document, self.page, &self.top_selection()) {
+        for id in self.ordered_selection() {
             self.add_shapes(id, &mut shapes)?;
         }
         (!shapes.is_empty()).then_some(shapes)
@@ -58,7 +57,7 @@ impl Editor {
 
     /// Replaces the selection with one path, which looks like the layer in front.
     pub(crate) fn flatten(&mut self) {
-        let old = in_page_order(&self.document, self.page, &self.top_selection());
+        let old = self.ordered_selection();
         let Some(shapes) = self.selected_shapes() else {
             return;
         };
@@ -92,11 +91,10 @@ impl Editor {
             return;
         };
         let (outline, area) = fitted(path, fill_rule);
-        let place = page.inverse() * base * Affine::translate(area.origin().to_vec2());
         let mut node = plain(look, parent, NodeKind::Path(outline));
         node.name = "Path".into();
         node.size = area.size();
-        node.transform = look.transform.with_affine(place, node.size);
+        node.transform = placed(look.transform, page.inverse() * base, area);
         let id = self.source.reserve_id();
         let mut ops = vec![Op::Insert {
             subtree: Subtree::single(id, node),
@@ -156,10 +154,9 @@ impl Editor {
             let path = |parent, fill: Fill, path| {
                 let (outline, area) = fitted(path, FillRule::NonZero);
                 let place = measured.transform.to_affine(measured.size);
-                let place = place * Affine::translate(area.origin().to_vec2());
                 let mut node = plain(old, parent, NodeKind::Path(outline));
                 node.size = area.size();
-                node.transform = old.transform.with_affine(place, node.size);
+                node.transform = placed(old.transform, place, area);
                 node.fills = vec![fill];
                 node.strokes = vec![];
                 // It was the style of the old fill.
@@ -235,7 +232,7 @@ impl Editor {
     /// Replaces each selected text with a group that has a path for every letter.
     pub(crate) fn convert_texts(&mut self) {
         let (mut ops, mut new) = (vec![], vec![]);
-        for id in in_page_order(&self.document, self.page, &self.top_selection()) {
+        for id in self.ordered_selection() {
             let (Some(old), Some((parent, index)), Some(text)) = (
                 self.document.node(id),
                 self.document.place(id),
@@ -267,9 +264,8 @@ impl Editor {
             for (index, (path, color)) in paths.enumerate() {
                 let (outline, area) = fitted(path, FillRule::NonZero);
                 let place = old.transform.to_affine(old.size);
-                let place = place * Affine::translate(area.origin().to_vec2());
                 let mut node = Node::new(inside, "Letter", area, NodeKind::Path(outline));
-                node.transform = old.transform.with_affine(place, area.size());
+                node.transform = placed(old.transform, place, area);
                 (node.fills, node.strokes) = (old.fills.clone(), old.strokes.clone());
                 match color {
                     // Emoji bring their own colors.

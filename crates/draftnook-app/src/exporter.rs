@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, channel};
 use std::thread;
 
-use draftnook_doc::{Document, ExportFormat, ExportSetting, Node, NodeId, NodeKind, PageId};
+use draftnook_doc::{Document, ExportFormat, ExportSetting, Node, NodeId, PageId};
 use draftnook_export::FileNames;
 use draftnook_text::Fonts;
 use draftnook_ui::tokens::space;
@@ -66,8 +66,7 @@ pub fn frames(document: &Document, page: PageId) -> Option<File> {
     let page = document.page(page)?;
     let nodes = page.children.iter().copied();
     let nodes = nodes.filter_map(|id| Some((id, document.node(id)?)));
-    let is_frame =
-        |(_, node): &(NodeId, &Node)| node.visible && matches!(node.kind, NodeKind::Frame { .. });
+    let is_frame = |(_, node): &(NodeId, &Node)| node.visible && node.is_frame();
     let mut frames: Vec<_> = nodes.filter(is_frame).collect();
     // Frames in a row belong together, even if one is a little higher than the others.
     let row = |node: &Node| (node.transform.position.y / ROW).round() as i64;

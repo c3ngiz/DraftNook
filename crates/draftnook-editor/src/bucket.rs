@@ -1,6 +1,6 @@
 //! The paint bucket: fills the areas between the lines of a path.
 
-use draftnook_doc::kurbo::{Affine, BezPath, Point, Rect, Shape};
+use draftnook_doc::kurbo::{BezPath, Point, Rect, Shape};
 use draftnook_doc::{
     BooleanOperation, Fill, FillRule, Node, NodeId, NodeKind, Op, Parent, Prop, StyleKind, Subtree,
 };
@@ -8,7 +8,7 @@ use draftnook_scene::SceneItem;
 use draftnook_vector::{areas, combine};
 
 use crate::flatten::plain;
-use crate::gesture::{NEW_FILL, fitted};
+use crate::gesture::{NEW_FILL, fitted, placed};
 use crate::{Editor, Tool};
 
 impl Editor {
@@ -48,19 +48,16 @@ impl Editor {
             false => vec![self.fill_beside(node)],
         };
         let prop = Prop::Fills(fills);
-        self.commit(self.without_bindings(Op::Set { node: id, prop }));
+        self.commit(vec![Op::Set { node: id, prop }]);
         self.select_new(vec![id]);
     }
 
     /// The color of another area of the same drawing, so that it does not need to be chosen
     /// for each one.
     fn fill_beside(&self, node: &Node) -> Fill {
-        let siblings = match node.parent {
-            Parent::Node(parent) => self.document.node(parent),
-            Parent::Page(_) => None,
-        };
-        let siblings = siblings.filter(|parent| parent.kind == NodeKind::Group);
-        let siblings = siblings.into_iter().flat_map(|parent| &parent.children);
+        let parent = node.parent.node().and_then(|id| self.document.node(id));
+        let group = parent.filter(|parent| parent.kind == NodeKind::Group);
+        let siblings = group.into_iter().flat_map(|parent| &parent.children);
         let mut siblings = siblings.filter_map(|id| self.document.node(*id));
         let other = siblings.find(|node| has_fill(node));
         let fill = other.and_then(|node| node.fills.iter().find(|fill| fill.visible));
@@ -94,8 +91,7 @@ impl Editor {
             let mut node = plain(old, Parent::Node(top), NodeKind::Path(outline));
             node.name = "Area".into();
             node.size = bounds.size();
-            let place = place * Affine::translate(bounds.origin().to_vec2());
-            node.transform = old.transform.with_affine(place, node.size);
+            node.transform = placed(old.transform, place, bounds);
             (node.opacity, node.effects) = (1.0, vec![]);
             node.styles.remove(&StyleKind::Effects);
             if was_filled == (index == hit) {

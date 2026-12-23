@@ -39,9 +39,7 @@ impl Editor {
             return None;
         }
         let parent = self.container(gesture, moving, gesture.now);
-        let Parent::Node(id) = parent else {
-            return None;
-        };
+        let id = parent.node()?;
         let node = self.document.node(id)?;
         let layout = node.auto_layout()?;
         let frame = gesture.before.item(id)?;
@@ -88,8 +86,8 @@ impl Editor {
         let distance = self.distance(gesture);
         Some(if gesture.modifiers.alt {
             let page = Parent::Page(self.page);
-            let front = self.document.children(page).map_or(0, <[_]>::len);
-            self.insert_copies(&moving.copies, Some((page, front)), distance)
+            let target = Some((page, self.front_of(page)));
+            self.insert_copies(&moving.copies, target, distance)
         } else {
             self.move_layers_by(&moving.layers, distance)
         })

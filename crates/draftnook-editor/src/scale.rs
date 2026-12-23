@@ -160,6 +160,7 @@ pub(crate) fn scale_by_handle(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::gesture::tests::drag;
     use crate::{Command, Tool};
     use draftnook_doc::kurbo::Rect;
     use draftnook_doc::{AutoLayout, Color, Direction, Document, Parent, TextAlign, TextContent};
@@ -230,16 +231,11 @@ mod tests {
         let mut editor = Editor::new(document);
         editor.selection = vec![id];
         editor.run(Command::ScaleTool);
-        let drag = |editor: &mut Editor, from: (f64, f64), to: (f64, f64)| {
-            editor.pointer_down(from.into(), Modifiers::NONE);
-            editor.pointer_move(to.into(), Modifiers::NONE);
-            editor.pointer_up();
-        };
-        drag(&mut editor, (100.0, 50.0), (150.0, 50.0));
+        drag(&mut editor, (100.0, 50.0), (150.0, 50.0), Modifiers::NONE);
         let node = editor.document.node(id).unwrap();
         assert_eq!(node.size, Size::new(150.0, 75.0));
         assert_eq!(node.corner_radii, [15.0; 4]);
-        drag(&mut editor, (0.0, 0.0), (75.0, 38.0));
+        drag(&mut editor, (0.0, 0.0), (75.0, 38.0), Modifiers::NONE);
         let node = editor.document.node(id).unwrap();
         assert_eq!(node.transform.position, Point::new(75.0, 37.5));
         assert_eq!(editor.tool, Tool::Scale);

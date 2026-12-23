@@ -107,7 +107,7 @@ fn mask(ui: &mut Ui, theme: &Theme, layers: &Layers) -> Option<Edit> {
 
 /// Only for frames.
 fn mode(ui: &mut Ui, theme: &Theme, layers: &Layers) -> Option<Edit> {
-    if !layers.all(|node| matches!(node.kind, NodeKind::Frame { .. })) {
+    if !layers.all(Node::is_frame) {
         return None;
     }
     let current = |id| layers.common(|node| node.modes.get(&id).copied());
@@ -208,7 +208,7 @@ fn four_radii(ui: &mut Ui, theme: &Theme, layers: &Layers) -> Option<Edit> {
 }
 
 fn clip(ui: &mut Ui, theme: &Theme, layers: &Layers) -> Option<Edit> {
-    if !layers.all(|node| matches!(node.kind, NodeKind::Frame { .. })) {
+    if !layers.all(Node::is_frame) {
         return None;
     }
     let mut clip = layers.common(|node| node.kind == NodeKind::Frame { clip: true });

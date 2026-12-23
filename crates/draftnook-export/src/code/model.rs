@@ -4,8 +4,8 @@ use std::collections::BTreeMap;
 
 use draftnook_doc::kurbo::Rect;
 use draftnook_doc::{
-    BindTarget, Color, Document, Effect, EffectKind, Fill, Node, NodeId, NodeKind, Paint, Parent,
-    Sizing, Stroke, TextContent, Transform, VariableId, VariableValue, sizing_of,
+    BindTarget, Color, Document, Effect, EffectKind, Fill, Node, NodeId, NodeKind, Paint, Sizing,
+    Stroke, TextContent, Transform, VariableId, VariableValue, sizing_of,
 };
 use draftnook_text::Fonts;
 
@@ -142,9 +142,7 @@ impl Builder<'_> {
             });
         if let Some(parent) = parent.filter(|parent| parent.kind.is_group()) {
             // The box of a group starts somewhere else than its coordinates.
-            let Parent::Node(group) = own.parent else {
-                return None;
-            };
+            let group = own.parent.node()?;
             let place = self
                 .document
                 .node(group)?

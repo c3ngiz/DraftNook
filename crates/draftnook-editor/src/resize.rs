@@ -137,6 +137,11 @@ fn side(old: f64, new: f64, handle: i8, from_center: bool) -> (f64, f64) {
     }
 }
 
+/// A direction or a distance, without the movement that is part of the transform.
+pub(crate) fn turned(transform: Affine, by: Vec2) -> Vec2 {
+    transform * by.to_point() - transform * Point::ZERO
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

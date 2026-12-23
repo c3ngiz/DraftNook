@@ -96,10 +96,7 @@ impl Editor {
                 let Some(node) = self.document.node(id) else {
                     continue;
                 };
-                let text = match &node.kind {
-                    NodeKind::Text(content) => Some(&content.text),
-                    _ => None,
-                };
+                let text = self.text(id).map(|content| &content.text);
                 if let Some(text) = text.filter(|text| !self.follows(id, text, search)) {
                     add(Place::Text(page.id, id), text);
                 }

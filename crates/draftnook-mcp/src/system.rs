@@ -118,7 +118,7 @@ pub(crate) fn set_variant(design: &mut Design, new: &SetVariant) -> Result<Value
             format!("values: there is no variant with {wanted}, but these: {options:?}")
         })?;
     }
-    let ops = design.editor.swap_ops(id, component);
+    let ops = design.editor.swap_ops(&[id], component);
     commit(design, ops, "Chose a variant".to_owned(), &[id])?;
     Ok(outcome(design, &[id], true))
 }

@@ -91,10 +91,10 @@ impl Editor {
                         open.push(*node);
                     }
                 }
-                Op::Insert { parent, .. } => open.extend(node_of(*parent)),
+                Op::Insert { parent, .. } => open.extend(parent.node()),
                 Op::Move { node, parent, .. } => {
                     open.push(*node);
-                    open.extend(node_of(*parent));
+                    open.extend(parent.node());
                 }
                 _ => {}
             }
@@ -103,7 +103,7 @@ impl Editor {
         let mut frames = BTreeSet::new();
         while let Some(id) = open.pop() {
             if frames.insert(id) {
-                open.extend(self.document.node(id).and_then(|node| node_of(node.parent)));
+                open.extend(self.document.node(id).and_then(|node| node.parent.node()));
             }
         }
         let is_other = |id: &NodeId, size: Size| {
@@ -143,13 +143,6 @@ impl Editor {
     fn saved_frame(&self, id: NodeId) -> Option<&Node> {
         let node = self.document.node(id)?;
         (node.is_frame() && self.document.origin(id).is_none()).then_some(node)
-    }
-}
-
-fn node_of(parent: Parent) -> Option<NodeId> {
-    match parent {
-        Parent::Node(id) => Some(id),
-        Parent::Page(_) => None,
     }
 }
 
