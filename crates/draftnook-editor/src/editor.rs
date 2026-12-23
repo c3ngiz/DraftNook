@@ -45,6 +45,7 @@ pub struct Editor {
     pub(crate) copied_text_hash: u64,
     pub(crate) duplicated: Option<Duplicated>,
     pub(crate) copied_look: Option<Node>,
+    pub(crate) hides_guides: bool,
     /// Unknown until the canvas was shown once.
     canvas_size: Option<Size>,
 }
@@ -80,6 +81,7 @@ impl Editor {
             copied_text_hash: 0,
             duplicated: None,
             copied_look: None,
+            hides_guides: false,
             canvas_size: None,
         };
         editor.refresh();

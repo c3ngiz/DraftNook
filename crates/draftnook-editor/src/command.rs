@@ -66,6 +66,7 @@ pub enum Command {
     ZoomActual,
     ZoomFit,
     ZoomSelection,
+    ToggleGuides,
     PickColor,
     MoveTool,
     FrameTool,
@@ -200,6 +201,7 @@ pub const COMMANDS: &[CommandInfo] = &[
     info(Command::ZoomActual, "Zoom to 100%", &["Ctrl+0"]),
     info(Command::ZoomFit, "Fit all", &["Shift+1"]),
     info(Command::ZoomSelection, "Zoom to selection", &["Shift+2"]),
+    info(Command::ToggleGuides, "Toggle layout guides", &["Shift+G"]),
     info(Command::PickColor, "Pick color", &["I"]),
     info(Command::MoveTool, "Move", &["V"]),
     info(Command::FrameTool, "Frame", &["F"]),
@@ -299,6 +301,7 @@ impl Editor {
             | Command::RenamePage
             | Command::ZoomActual
             | Command::ZoomFit
+            | Command::ToggleGuides
             | Command::PickColor
             | Command::MoveTool
             | Command::FrameTool
@@ -479,6 +482,7 @@ impl Editor {
             }
             Command::ZoomFit => self.zoom_to_fit(),
             Command::ZoomSelection => self.zoom_to_selection(),
+            Command::ToggleGuides => self.hides_guides = !self.hides_guides,
             Command::MoveTool => self.tool = Tool::Move,
             Command::FrameTool => self.tool = Tool::Frame,
             Command::RectangleTool => self.tool = Tool::Rectangle,

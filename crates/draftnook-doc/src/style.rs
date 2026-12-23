@@ -7,8 +7,8 @@ use kurbo::Rect;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    Color, Document, Effect, Fill, Modes, Node, NodeKind, OpError, PageId, Parent, Prop,
-    TextContent,
+    Color, Document, Effect, Fill, LayoutGuide, Modes, Node, NodeKind, OpError, PageId, Parent,
+    Prop, TextContent,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -29,6 +29,7 @@ pub enum StyleValue {
     Text(TextStyle),
     /// From back to front.
     Effects(Vec<Effect>),
+    Guides(Vec<LayoutGuide>),
 }
 
 /// The font of a text. What it says, its color and its alignment are up to the layer.
@@ -71,6 +72,7 @@ pub enum StyleKind {
     Fills,
     Text,
     Effects,
+    Guides,
 }
 
 impl StyleValue {
@@ -79,6 +81,7 @@ impl StyleValue {
             Self::Fills(_) => StyleKind::Fills,
             Self::Text(_) => StyleKind::Text,
             Self::Effects(_) => StyleKind::Effects,
+            Self::Guides(_) => StyleKind::Guides,
         }
     }
 
@@ -88,6 +91,7 @@ impl StyleValue {
         Some(match self {
             Self::Fills(fills) => Prop::Fills(fills.clone()),
             Self::Effects(effects) => Prop::Effects(effects.clone()),
+            Self::Guides(guides) => Prop::Guides(guides.clone()),
             Self::Text(style) => match &node.kind {
                 NodeKind::Text(content) => Prop::Kind(NodeKind::Text(style.apply(content))),
                 _ => return None,
@@ -103,19 +107,20 @@ impl StyleValue {
             }
             Self::Text(style) => style.apply(&TextContent::new("")).is_valid(),
             Self::Effects(effects) => effects.iter().all(Effect::is_valid),
+            Self::Guides(guides) => guides.iter().all(LayoutGuide::is_valid),
         }
     }
 
     pub(crate) fn fills(&self) -> &[Fill] {
         match self {
             Self::Fills(fills) => fills,
-            Self::Text(_) | Self::Effects(_) => &[],
+            Self::Text(_) | Self::Effects(_) | Self::Guides(_) => &[],
         }
     }
 }
 
 impl StyleKind {
-    pub const ALL: [Self; 3] = [Self::Fills, Self::Text, Self::Effects];
+    pub const ALL: [Self; 4] = [Self::Fills, Self::Text, Self::Effects, Self::Guides];
 
     /// The values of a layer that a style of this kind can replace.
     pub fn value(self, node: &Node) -> Option<StyleValue> {
@@ -127,6 +132,8 @@ impl StyleKind {
                 _ => None,
             },
             Self::Effects => Some(StyleValue::Effects(node.effects.clone())),
+            Self::Guides if !node.is_frame() => None,
+            Self::Guides => Some(StyleValue::Guides(node.guides.clone())),
         }
     }
 }
@@ -152,6 +159,7 @@ impl Document {
         let color = Color::hex(0);
         let kind = match style.value {
             StyleValue::Text(_) => NodeKind::Text(TextContent::new("Text")),
+            StyleValue::Guides(_) => NodeKind::Frame { clip: false },
             _ => NodeKind::Rectangle,
         };
         let node = Node::shape(parent, &style.name, rect, color, kind);

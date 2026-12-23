@@ -140,6 +140,7 @@ fn name(prop: &Prop) -> &'static str {
         Prop::Exports(_) => "export",
         Prop::Layout(_) => "auto layout",
         Prop::Sizing(_) => "resizing",
+        Prop::Guides(_) => "layout guides",
         Prop::Limits(_) => "size limits",
         Prop::Constraints(_) => "constraints",
         Prop::Absolute(_) => "place in the layout",
