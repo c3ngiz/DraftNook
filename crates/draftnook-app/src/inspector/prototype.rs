@@ -4,7 +4,8 @@ use std::mem;
 
 use draftnook_doc::{
     Action, Device, Easing, Flow, Interaction, Node, NodeId, Op, Overlay, OverlayPlace, Page,
-    PageProp, Prop, Side, Transition, TransitionKind, Trigger, web_link,
+    PageProp, Parent, Prop, Scroll, Side, Transition, TransitionKind, Trigger, WhenScrolled,
+    web_link,
 };
 use draftnook_editor::{Edit, Editor, Layers};
 use draftnook_ui::tokens::{radius, space};
@@ -46,6 +47,25 @@ const SIDES: [(Side, &str); 4] = [
     (Side::Top, "From above"),
 ];
 
+/// For the action that scrolls.
+const WAYS: [(TransitionKind, &str); 2] = [
+    (TransitionKind::Instant, "Instant"),
+    (TransitionKind::Move, "Animate"),
+];
+
+const SCROLLS: [(Scroll, &str); 4] = [
+    (Scroll::None, "Content stays"),
+    (Scroll::Vertical, "Scrolls up and down"),
+    (Scroll::Horizontal, "Scrolls left and right"),
+    (Scroll::Both, "Scrolls both ways"),
+];
+
+const WHEN_SCROLLED: [(WhenScrolled, &str); 3] = [
+    (WhenScrolled::Moves, "Moves with its frame"),
+    (WhenScrolled::Fixed, "Stays in its place"),
+    (WhenScrolled::Sticks, "Sticks to the top"),
+];
+
 const EASINGS: [(Easing, &str); 6] = [
     (Easing::Linear, "Linear"),
     (Easing::In, "Ease in"),
@@ -68,7 +88,10 @@ pub fn show(ui: &mut Ui, theme: &Theme, editor: &Editor) -> Option<Edit> {
             return page_settings(ui, theme, editor, page);
         }
         let start = start_button(ui, theme, editor, page);
-        start.or(interactions(ui, theme, editor, &layers))
+        let interactions = interactions(ui, theme, editor, &layers);
+        start
+            .or(interactions)
+            .or(scrolling(ui, theme, editor, &layers))
     });
     edit.inner
 }
@@ -168,8 +191,9 @@ fn interactions(ui: &mut Ui, theme: &Theme, editor: &Editor, layers: &Layers) ->
                 let edit = ui.push_id(position, |ui| {
                     action_rows(ui, theme, editor, action);
                     let place = [index, position];
+                    let scrolls = matches!(action, Action::ScrollTo { .. });
                     let transition = action.transition_mut()?;
-                    transition_rows(ui, theme, layers, transition, place)
+                    transition_rows(ui, theme, layers, transition, place, scrolls)
                 });
                 numbers = numbers.take().or(edit.inner);
             }
@@ -191,6 +215,37 @@ fn interactions(ui: &mut Ui, theme: &Theme, editor: &Editor, layers: &Layers) ->
         vec![Prop::Interactions(change.clone().apply(old, new.clone()))]
     });
     Some(Edit { ops, done })
+}
+
+fn scrolling(ui: &mut Ui, theme: &Theme, editor: &Editor, layers: &Layers) -> Option<Edit> {
+    let can_scroll = layers.all(Node::is_frame);
+    // Only the layers directly inside of a frame can stay when it is scrolled.
+    let is_inside = layers.all(|node| match node.parent {
+        Parent::Node(parent) => {
+            let parent = editor.document().node(parent);
+            parent.is_some_and(Node::is_frame)
+        }
+        Parent::Page(_) => false,
+    });
+    if !can_scroll && !is_inside {
+        return None;
+    }
+    let mut prop = None;
+    section(ui, theme, "Scrolling", None, |ui| {
+        let mut scroll = layers.common(|node| node.scroll);
+        if can_scroll && dropdown(ui, theme, "Content", &mut scroll, &SCROLLS) {
+            prop = scroll.map(Prop::Scroll);
+        }
+        let mut when = layers.common(|node| node.when_scrolled);
+        if is_inside && dropdown(ui, theme, "This layer", &mut when, &WHEN_SCROLLED) {
+            prop = when.map(Prop::WhenScrolled);
+        }
+    });
+    let prop = prop?;
+    Some(Edit {
+        ops: layers.change(|_| vec![prop.clone()]),
+        done: true,
+    })
 }
 
 /// A dropdown for the variants of an enum. Choosing the current one again keeps its values.
@@ -326,15 +381,17 @@ fn transition_rows(
     layers: &Layers,
     transition: &mut Transition,
     place: [usize; 2],
+    scrolls: bool,
 ) -> Option<Edit> {
+    let kinds = if scrolls { &WAYS[..] } else { &KINDS };
     let mut chosen = Some(transition.kind);
-    if dropdown(ui, theme, "Transition", &mut chosen, &KINDS) {
+    if dropdown(ui, theme, "Transition", &mut chosen, kinds) {
         transition.kind = chosen.unwrap_or(transition.kind);
     }
     if transition.kind == TransitionKind::Instant {
         return None;
     }
-    if transition.kind.has_side() {
+    if transition.kind.has_side() && !scrolls {
         let mut from = Some(transition.from);
         if dropdown(ui, theme, "Side", &mut from, &SIDES) {
             transition.from = from.unwrap_or(transition.from);

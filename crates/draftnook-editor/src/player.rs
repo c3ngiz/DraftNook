@@ -4,12 +4,14 @@
 //! out. It knows nothing about windows, so tests can play a prototype, too. It works on a copy
 //! of the document and cannot change the design.
 
+mod scrolling;
 mod transition;
 
+use std::collections::BTreeMap;
 use std::mem;
 use std::sync::Arc;
 
-use draftnook_doc::kurbo::{Point, Rect, Size};
+use draftnook_doc::kurbo::{Point, Rect, Size, Vec2};
 use draftnook_doc::{
     Action, Document, Interaction, NodeId, Overlay, OverlayPlace, PageId, Transition,
     TransitionKind, Trigger, web_link,
@@ -17,6 +19,7 @@ use draftnook_doc::{
 use draftnook_scene::{Scene, SceneItem, build_layers};
 use draftnook_text::Fonts;
 
+use scrolling::{Scrolling, raise_fixed};
 use transition::Moving;
 
 pub struct Player {
@@ -27,6 +30,7 @@ pub struct Player {
     device: Option<Size>,
     state: State,
     moving: Option<Moving>,
+    scrolling: Option<Scrolling>,
     /// The layers under the pointer.
     under: Vec<NodeId>,
     /// What ends when the pointer leaves or lets go.
@@ -50,6 +54,10 @@ struct State {
 struct Sheet {
     node: NodeId,
     scene: Arc<Scene>,
+    /// The scene before anything was scrolled.
+    base: Arc<Scene>,
+    /// How far each frame is scrolled.
+    scrolled: BTreeMap<NodeId, Vec2>,
     /// The visible part of the scene.
     area: Rect,
     /// Milliseconds since it appeared.
@@ -101,6 +109,11 @@ pub enum PlayerEvent {
     Move(Point),
     Press(Point),
     Release(Point),
+    /// The wheel was turned. Positive numbers show what is further right or down.
+    Scroll {
+        at: Point,
+        by: Vec2,
+    },
     /// Written like in `Trigger::Key`.
     Key(String),
 }
@@ -144,6 +157,7 @@ impl Player {
                 history: vec![],
             },
             moving: None,
+            scrolling: None,
             under: vec![],
             held: vec![],
             pressed: None,
@@ -203,6 +217,10 @@ impl Player {
                     .or_nothing()
             }
             PlayerEvent::Release(at) => self.release(at),
+            PlayerEvent::Scroll { at, by } => {
+                self.scroll(at, by);
+                Reaction::None
+            }
             PlayerEvent::Key(key) => {
                 let mut layers = vec![];
                 for (sheet, _, dims) in self.sheets() {
@@ -226,6 +244,7 @@ impl Player {
             moving.clock += time;
         }
         self.moving.take_if(|moving| moving.is_over());
+        self.tick_scrolling(time);
         let mut due = vec![];
         let overlays = self.state.overlays.iter_mut().map(|open| &mut open.sheet);
         for sheet in [&mut self.state.screen].into_iter().chain(overlays) {
@@ -258,7 +277,7 @@ impl Player {
 
     /// How long until something changes without an event, in milliseconds.
     pub fn next_change(&self) -> Option<f64> {
-        if self.moving.is_some() {
+        if self.moving.is_some() || self.scrolling.is_some() {
             return Some(0.0);
         }
         let mut next: Option<f64> = None;
@@ -338,6 +357,7 @@ impl Player {
             if let Some(held) = ended.next() {
                 self.state = held.before;
                 self.moving = None;
+                self.scrolling = None;
             }
         }
     }
@@ -467,8 +487,65 @@ impl Player {
                 });
             }
             (Action::CloseOverlay, _) => self.close_overlay(),
+            (
+                Action::ScrollTo {
+                    target: Some(target),
+                    ..
+                },
+                _,
+            ) => {
+                let sheets = self.sheets().into_iter().enumerate();
+                let mut ways = sheets.filter_map(|(index, (sheet, ..))| {
+                    sheet.way_to(&self.document, *target, index, transition)
+                });
+                self.scrolling = ways.next();
+                self.tick_scrolling(0.0);
+            }
             _ => {}
         }
+    }
+
+    /// The innermost frame at this point that can still move that way is scrolled.
+    fn scroll(&mut self, at: Point, by: Vec2) {
+        let path = self.path(at);
+        self.scrolling = None;
+        for index in (0..self.sheets().len()).rev() {
+            let document = &self.document;
+            let sheet = match index.checked_sub(1) {
+                None => &mut self.state.screen,
+                Some(index) => &mut self.state.overlays[index].sheet,
+            };
+            for layer in path.iter().rev() {
+                if sheet.base.item(*layer).is_none() {
+                    continue;
+                }
+                let old = sheet.scrolled.get(layer).copied().unwrap_or_default();
+                if sheet.scroll(document, *layer, old + by) {
+                    // The pointer did not move, so it does not enter anything.
+                    self.under = self.path(at);
+                    return;
+                }
+            }
+        }
+    }
+
+    fn tick_scrolling(&mut self, time: f64) {
+        let Some(scrolling) = &mut self.scrolling else {
+            return;
+        };
+        let to = scrolling.tick(time);
+        let sheet = match scrolling.sheet.checked_sub(1) {
+            None => Some(&mut self.state.screen),
+            Some(index) => self
+                .state
+                .overlays
+                .get_mut(index)
+                .map(|open| &mut open.sheet),
+        };
+        if let Some(sheet) = sheet {
+            sheet.scroll(&self.document, scrolling.frame, to);
+        }
+        self.scrolling.take_if(|scrolling| scrolling.is_over());
     }
 
     fn close_overlay(&mut self) {
@@ -480,6 +557,7 @@ impl Player {
     /// Everything reacts to the new state at once, and only the view needs more time.
     fn change(&mut self, transition: Transition, backwards: bool, change: impl FnOnce(&mut State)) {
         let before = self.resting();
+        self.scrolling = None;
         change(&mut self.state);
         let is_instant = transition.kind == TransitionKind::Instant || transition.duration <= 0.0;
         self.moving = (!is_instant).then_some(Moving {
@@ -532,19 +610,25 @@ fn sheet(document: &Document, node: NodeId, device: Option<Size>, fonts: &Fonts)
         area.x1 = area.x1.min(area.x0 + device.width);
         area.y1 = area.y1.min(area.y0 + device.height);
     }
-    Some(Sheet {
+    raise_fixed(&mut scene, document);
+    let base = Arc::new(scene);
+    let mut sheet = Sheet {
         node,
-        scene: Arc::new(scene),
+        scene: Arc::clone(&base),
+        base,
+        scrolled: BTreeMap::new(),
         area,
         clock: 0.0,
-    })
+    };
+    // What belongs to the lower end of the device is there from the start.
+    sheet.update(document);
+    Some(sheet)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use draftnook_doc::kurbo::Vec2;
-    use draftnook_doc::{Node, Op, PageProp, Parent, Prop};
+    use draftnook_doc::{Node, Op, PageProp, Parent, Prop, Scroll, WhenScrolled};
 
     fn on(trigger: Trigger, action: Action) -> Interaction {
         Interaction {
@@ -763,6 +847,110 @@ mod tests {
         assert_eq!(player.screen(), first);
         player.tick(200.0);
         assert_eq!((player.view().len(), player.next_change()), (1, None));
+    }
+
+    /// A screen as large as the stage with a header, a long list and a part of the list.
+    fn long_screen(when_scrolled: WhenScrolled) -> (Document, PageId, [NodeId; 3]) {
+        let mut document = Document::new();
+        let page = document.add_page("Page 1");
+        let mut add = |parent, name, y0, y1| {
+            let rect = Rect::new(0.0, y0, 100.0, y1);
+            document.add_node(Node::frame(parent, name, rect)).unwrap()
+        };
+        let screen = add(Parent::Page(page), "Screen", 0.0, 200.0);
+        let header = add(Parent::Node(screen), "Header", 20.0, 50.0);
+        let list = add(Parent::Node(screen), "List", 50.0, 500.0);
+        let part = add(Parent::Node(list), "Part", 150.0, 200.0);
+        for (node, prop) in [
+            (screen, Prop::Scroll(Scroll::Vertical)),
+            (header, Prop::WhenScrolled(when_scrolled)),
+        ] {
+            document.apply(Op::Set { node, prop }).unwrap();
+        }
+        (document, page, [screen, header, part])
+    }
+
+    #[test]
+    fn a_header_stays_and_scrolling_stops_at_the_end() {
+        let at = Point::new(50.0, 150.0);
+        let wheel = |player: &mut Player, y| {
+            let by = Vec2::new(0.0, y);
+            player.handle(PlayerEvent::Scroll { at, by });
+        };
+        for (when_scrolled, after_10, after_60, at_the_end) in [
+            (WhenScrolled::Moves, 10.0, -40.0, -280.0),
+            (WhenScrolled::Fixed, 20.0, 20.0, 20.0),
+            (WhenScrolled::Sticks, 10.0, 0.0, 0.0),
+        ] {
+            let (document, page, [screen, header, part]) = long_screen(when_scrolled);
+            let mut player = play(&document, page, screen);
+            let top = |player: &Player, layer| player.area_of(layer).unwrap().y0;
+            wheel(&mut player, 10.0);
+            assert_eq!(top(&player, header), after_10);
+            wheel(&mut player, 50.0);
+            assert_eq!(top(&player, header), after_60);
+            assert_eq!(top(&player, part), 140.0);
+            wheel(&mut player, 9000.0);
+            assert_eq!(top(&player, header), at_the_end);
+            assert_eq!(top(&player, part), -100.0);
+            // It covers the list, although it was behind it in the design.
+            if when_scrolled != WhenScrolled::Moves {
+                assert_eq!(player.path(Point::new(5.0, 25.0)).last(), Some(&header));
+            }
+            wheel(&mut player, -9000.0);
+            assert_eq!(top(&player, header), 20.0);
+        }
+    }
+
+    #[test]
+    fn an_action_scrolls_to_a_layer() {
+        let (document, page, [screen, _, part]) = long_screen(WhenScrolled::Moves);
+        let mut player = play(&document, page, screen);
+        let scroll = |kind| Action::ScrollTo {
+            target: Some(part),
+            transition: Transition {
+                kind,
+                easing: draftnook_doc::Easing::Linear,
+                duration: 100.0,
+                ..Transition::default()
+            },
+        };
+        player.run(&scroll(TransitionKind::Move), Rect::ZERO);
+        player.tick(50.0);
+        assert_eq!(player.area_of(part).unwrap().y0, 100.0);
+        player.tick(60.0);
+        assert_eq!(player.area_of(part).unwrap().y0, 0.0);
+        assert_eq!(player.next_change(), None);
+
+        let mut player = play(&document, page, screen);
+        player.run(&scroll(TransitionKind::Instant), Rect::ZERO);
+        assert_eq!(player.area_of(part).unwrap().y0, 0.0);
+    }
+
+    #[test]
+    fn a_screen_that_is_too_tall_can_be_scrolled() {
+        let (mut document, page, [_, _, _]) = long_screen(WhenScrolled::Fixed);
+        let rect = Rect::new(0.0, 0.0, 390.0, 2000.0);
+        let tall = Node::frame(Parent::Page(page), "Tall", rect);
+        let tall = document.add_node(tall).unwrap();
+        let bar = Rect::new(0.0, 1950.0, 390.0, 2000.0);
+        let mut bar = Node::frame(Parent::Node(tall), "Bar", bar);
+        bar.when_scrolled = WhenScrolled::Fixed;
+        bar.constraints[1] = draftnook_doc::Constraint::End;
+        let bar = document.add_node(bar).unwrap();
+        let prop = PageProp::Device(draftnook_doc::Device::Phone);
+        document.apply(Op::SetPage { page, prop }).unwrap();
+        let mut player = play(&document, page, tall);
+        let bottom = |player: &Player, layer| player.area_of(layer).unwrap().y1;
+        assert_eq!(bottom(&player, bar), 844.0);
+        player.handle(PlayerEvent::Scroll {
+            at: Point::new(5.0, 5.0),
+            by: Vec2::new(0.0, 9000.0),
+        });
+        assert_eq!(
+            (bottom(&player, bar), bottom(&player, tall)),
+            (844.0, 844.0)
+        );
     }
 
     #[test]
