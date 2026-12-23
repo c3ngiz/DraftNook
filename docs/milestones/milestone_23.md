@@ -1,10 +1,29 @@
 # Milestone 23: mCP server
 
-**Status:** planned  
+**Status:** built  
 **Branch:** `m23-mcp-server`  
 **Based on:** [MVP.md](../../MVP.md), section 9, M23  
 **Features:** MCP-1, MCP-2, MCP-3, MCP-4  
 **Needs:** M22 merged
+
+## Result
+
+All 16 tools work. A script used the real app like an agent: it found the settings screen of `examples/marlow.dnk`, added a row to it as an instance, changed its texts and looked at the result. The app also answered while its window was minimized.
+
+What turned out differently from the plan:
+
+- Texts are changed with `update_layers`, so there is no `set_text`.
+- Undo steps have no names in this app. The list behind the sign in the rail names the changes instead.
+- "Connected" means that a request came within the last minute, because the server keeps no sessions.
+- The port is always 47800, so an agent has to be set up only once. With several windows, the first one has the connection, and another one takes over after it closes.
+
+Limits:
+
+- Gradients, images, effects, styles and grids are named in the answers but cannot be changed.
+- Requests wait while you drag or type. After 10 seconds, the agent is told to try again later.
+- The token is stored as plain text in your settings folder. Programs that run as you can read it.
+
+Not checked: a connection from Claude Code itself, because that would have changed your Claude settings. So the row was added by a script and not by Claude. The undo of agent changes is checked by tests, not with the keyboard in the app.
 
 ## Goal
 
@@ -131,10 +150,10 @@ Code and names in this plan are a design, not finished code. Compare them with t
 
 ## Done when
 
-- [ ] All 7 commits exist, and the app runs at each one
+- [x] All 7 commits exist, and the app runs at each one
 - [ ] Claude adds a settings row to a Marlow screen, and one `Ctrl+Z` removes it
-- [ ] The server is off after a fresh installation
-- [ ] MVP.md section 11 is fulfilled: old files open, gallery and command list are up to date, MVP.md matches the result
+- [x] The server is off after a fresh installation
+- [x] MVP.md section 11 is fulfilled: old files open, gallery and command list are up to date, MVP.md matches the result
 - [ ] You have read the commits, tried the app and agreed to merge
 - [ ] `m23-mcp-server` is merged into `main` with `git merge --no-ff`
 
