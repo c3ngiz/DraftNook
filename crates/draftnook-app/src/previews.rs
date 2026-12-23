@@ -6,6 +6,7 @@ use std::sync::Arc;
 use draftnook_doc::NodeId;
 use draftnook_doc::kurbo::Affine;
 use draftnook_editor::Editor;
+use draftnook_render::Pixmap;
 use draftnook_scene::Scene;
 use draftnook_ui::Theme;
 use draftnook_ui::tokens::{radius, space};
@@ -18,6 +19,12 @@ pub const WHOLE: Rect = Rect {
     min: pos2(0.0, 0.0),
     max: pos2(1.0, 1.0),
 };
+
+/// What the renderer drew, for egui.
+pub fn image(picture: &Pixmap) -> ColorImage {
+    let size = [picture.width() as usize, picture.height() as usize];
+    ColorImage::from_rgba_premultiplied(size, picture.data())
+}
 
 #[derive(Default)]
 pub struct Previews(HashMap<NodeId, Preview>);
@@ -37,7 +44,7 @@ impl Previews {
     pub fn draw(&mut self, ui: &Ui, theme: &Theme, editor: &Editor, id: NodeId, area: Rect) {
         let preview = self.0.entry(id).or_default();
         if preview.update(editor, id) {
-            let picture = preview.draw(ui.pixels_per_point());
+            let picture = square(&preview.scene, SIDE, ui.pixels_per_point());
             let load = |picture| {
                 let options = Default::default();
                 ui.ctx().load_texture("component", picture, options)
@@ -97,10 +104,6 @@ impl Preview {
         self.scene = scene;
         is_new
     }
-
-    fn draw(&self, scale: f32) -> Option<ColorImage> {
-        square(&self.scene, SIDE, scale)
-    }
 }
 
 /// A square picture with these sides, in points.
@@ -116,9 +119,7 @@ pub fn square(scene: &Scene, side: f32, scale: f32) -> Option<ColorImage> {
         * Affine::scale(zoom)
         * Affine::translate(-bounds.center().to_vec2());
     let side = side.ceil() as u32;
-    let pixmap = draftnook_render::render(scene, view, side, side)?;
-    let size = [side as usize; 2];
-    Some(ColorImage::from_rgba_premultiplied(size, pixmap.data()))
+    Some(image(&draftnook_render::render(scene, view, side, side)?))
 }
 
 /// A slide with other sides than the picture keeps free space beside it.
@@ -130,9 +131,8 @@ pub fn picture_of(scene: &Scene, slide: NodeId, size: [u32; 2]) -> Option<ColorI
         * Affine::scale(zoom)
         * Affine::translate(-slide.size.to_rect().center().to_vec2())
         * slide.transform.inverse();
-    let pixmap = draftnook_render::render(scene, view, size[0], size[1])?;
-    let size = size.map(|side| side as usize);
-    Some(ColorImage::from_rgba_premultiplied(size, pixmap.data()))
+    let picture = draftnook_render::render(scene, view, size[0], size[1])?;
+    Some(image(&picture))
 }
 
 #[cfg(test)]
@@ -157,7 +157,7 @@ mod tests {
         let mut paint = |node| {
             let prop = Prop::Fills(vec![Fill::solid(Color::hex(0xFF0000))]);
             let ops = vec![Op::Set { node, prop }];
-            editor.edit(Some(Edit { ops, done: true }));
+            editor.edit(Some(Edit::finished(ops)));
             preview.update(&editor, button)
         };
         assert!(!paint(card));

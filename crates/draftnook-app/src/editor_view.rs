@@ -10,7 +10,7 @@ use std::thread::{self, JoinHandle};
 
 use draftnook_doc::kurbo::{Point, Size, Vec2};
 use draftnook_doc::{Document, DocumentKind, NodeId};
-use draftnook_editor::{COMMANDS, Command, Deletion, Edit, Editor, Modifiers, PastePlace, Tool};
+use draftnook_editor::{COMMANDS, Command, Deletion, Edit, Editor, PastePlace, Tool};
 use draftnook_export::Language;
 use draftnook_file::Recovery;
 use draftnook_mcp::Design;
@@ -23,17 +23,18 @@ use draftnook_ui::{
     tool_button,
 };
 use eframe::egui::{
-    Align, CentralPanel, ColorImage, Context, CursorIcon, Event, Frame, Key, Layout, Margin, Panel,
+    Align, CentralPanel, Context, CursorIcon, Event, Frame, Key, Layout, Margin, Panel,
     PointerButton, Popup, Pos2, Rect, Response, Role, Sense, Stroke, StrokeKind, Ui, UiBuilder,
     ViewportCommand, WidgetInfo, vec2,
 };
+use files::{CurrentFile, Message, Question};
+use inspector::{instance, styles};
 
 use crate::agents::Agents;
 use crate::canvas::Canvas;
 use crate::deleting::Deleting;
 use crate::dev_panel::DevPanel;
 use crate::exporter::{self, Exporter};
-use crate::eyedropper;
 use crate::frame_names::{self, FrameName};
 use crate::importer::Importer;
 use crate::layer_tree::LayerTree;
@@ -57,10 +58,9 @@ use crate::tools::Tools;
 use crate::updates_dialog::UpdatesDialog;
 use crate::variables_screen::VariablesScreen;
 use crate::{
-    assets, board, grid_handles, handoff, inspector, menus, overlay, rulers, shortcuts, typing,
+    assets, board, eyedropper, grid_handles, handoff, inspector, menus, overlay, rulers, shortcuts,
+    typing,
 };
-use files::{CurrentFile, Message, Question};
-use inspector::{instance, styles};
 
 /// Copied pictures stay sharp on screens with a high resolution.
 const COPIED_SCALE: f64 = 2.0;
@@ -349,15 +349,13 @@ impl EditorApp {
                 let document = self.editor.document();
                 match exporter::frames(document, self.editor.page()) {
                     Some(file) => self.exporter.start(vec![file]),
-                    None => {
-                        self.message = Some(Message::new("This page has no frames.".to_owned()))
-                    }
+                    None => self.tell("This page has no frames."),
                 }
             }
             Command::ExportSlides => {
                 match exporter::slides(self.editor.document(), &self.file.name()) {
                     Some(file) => self.exporter.start(vec![file]),
-                    None => self.message = Some(Message::new(ALL_HIDDEN.to_owned())),
+                    None => self.tell(ALL_HIDDEN),
                 }
             }
             Command::ExportSlide => {
@@ -369,7 +367,7 @@ impl EditorApp {
                 let fonts = Arc::clone(&self.fonts);
                 self.slideshow = Slideshow::new(&self.editor, fonts, self.file.name());
                 if self.slideshow.is_none() {
-                    self.message = Some(Message::new(ALL_HIDDEN.to_owned()));
+                    self.tell(ALL_HIDDEN);
                 }
             }
             Command::Present => {
@@ -391,11 +389,9 @@ impl EditorApp {
             Command::CopyAsPng => {
                 match draftnook_export::picture(&self.editor.selected_scene(), COPIED_SCALE) {
                     Ok(picture) => {
-                        let size = [picture.width() as usize, picture.height() as usize];
-                        let image = ColorImage::from_rgba_premultiplied(size, picture.data());
-                        ctx.copy_image(image);
+                        ctx.copy_image(crate::previews::image(&picture));
                     }
-                    Err(error) => self.message = Some(Message::new(error.to_string())),
+                    Err(error) => self.tell(error.to_string()),
                 }
             }
             Command::CopyAsSvg => {
@@ -404,10 +400,10 @@ impl EditorApp {
                         ctx.copy_text(String::from_utf8_lossy(&exported.bytes).into_owned());
                         let notes = Vec::from_iter(exported.notes).join(", ");
                         if !notes.is_empty() {
-                            self.message = Some(Message::new(format!("In the SVG, {notes}.")));
+                            self.tell(format!("In the SVG, {notes}."));
                         }
                     }
-                    Err(error) => self.message = Some(Message::new(error.to_string())),
+                    Err(error) => self.tell(error.to_string()),
                 }
             }
             Command::CopyAsCss => {
@@ -622,7 +618,7 @@ impl EditorApp {
         if let Some((component, at)) = self.dropped.take()
             && ui.max_rect().contains(at)
         {
-            let at = canvas_point(ui, at);
+            let at = overlay::canvas_point(ui, at);
             self.editor.place_component(component, Some(at));
         }
         let ready = match self.editor.is_dev_mode() {
@@ -633,7 +629,7 @@ impl EditorApp {
         let response = self.read_pointer(ui, &names, escape_is_taken);
         let pointer = response
             .hover_pos()
-            .map(|pointer| canvas_point(ui, pointer));
+            .map(|pointer| overlay::canvas_point(ui, pointer));
         self.canvas_menu(ui, &response, pointer);
         let scene = self.shown_scene();
         if self.is(DocumentKind::Board) && !self.editor.shows_outlines() {
@@ -651,7 +647,7 @@ impl EditorApp {
         let is_on_name = |at| frame_names::at(&names, at).is_some();
         let is_busy = self.editor.is_dragging();
         if let Some(at) = response.interact_pointer_pos().or(response.hover_pos())
-            && self.editor.rotates_at(canvas_point(ui, at))
+            && self.editor.rotates_at(overlay::canvas_point(ui, at))
             && (is_busy || !is_on_name(at))
             && !ui.input(|input| input.key_down(Key::Space))
         {
@@ -715,12 +711,12 @@ impl EditorApp {
         }
         while let Some(imported) = self.importer.next() {
             let position = imported.position.filter(|at| ui.max_rect().contains(*at));
-            let position = position.map(|at| canvas_point(ui, at));
+            let position = position.map(|at| overlay::canvas_point(ui, at));
             if !imported.documents.is_empty() {
                 self.editor.place(imported.documents, position);
             }
             if !imported.errors.is_empty() {
-                self.message = Some(Message::new(imported.errors.join("\n")));
+                self.tell(imported.errors.join("\n"));
             }
         }
     }
@@ -896,9 +892,7 @@ impl EditorApp {
             if !Command::Present.works_on(self.editor.document().kind()) {
                 return;
             }
-            let info = Command::Present.info();
-            let shortcut = Some(info.shortcut());
-            if icon_button(ui, &self.theme, Icon::Play, info.name, shortcut, false).clicked() {
+            if menus::command_button(ui, &self.theme, Command::Present, Icon::Play) {
                 self.run(ui.ctx(), Command::Present);
             }
         });
@@ -991,26 +985,22 @@ impl EditorApp {
         // DRAG alone, so that Tab does not stop at the canvas.
         let response = ui.interact(ui.max_rect(), ui.scope_id().with("canvas"), Sense::DRAG);
         self.navigate(ui, &response);
-        let (space_down, escape, modifiers) = ui.input(|input| {
-            let modifiers = Modifiers {
-                shift: input.modifiers.shift,
-                alt: input.modifiers.alt,
-                ctrl: input.modifiers.ctrl,
-            };
-            let escape = input.key_pressed(Key::Escape);
-            (input.key_down(Key::Space), escape, modifiers)
-        });
+        let modifiers = overlay::modifiers(ui);
+        let (space_down, escape) =
+            ui.input(|input| (input.key_down(Key::Space), input.key_pressed(Key::Escape)));
         let is_blocked = shortcuts::are_blocked(ui) && !typing::has_focus(ui);
         if escape && !escape_is_taken && !is_blocked {
             self.editor.cancel();
         }
         if let Some(pointer) = response.hover_pos()
-            && self.editor.is_in_text(canvas_point(ui, pointer))
+            && self.editor.is_in_text(overlay::canvas_point(ui, pointer))
         {
             ui.ctx().set_cursor_icon(CursorIcon::Text);
         }
         if let Some(pointer) = response.hover_pos()
-            && let Some(direction) = self.editor.resize_direction(canvas_point(ui, pointer))
+            && let Some(direction) = self
+                .editor
+                .resize_direction(overlay::canvas_point(ui, pointer))
         {
             ui.ctx().set_cursor_icon(resize_cursor(direction));
         }
@@ -1025,7 +1015,8 @@ impl EditorApp {
             return response;
         };
         let name = frame_names::at(names, pointer).filter(|_| {
-            self.editor.tool.selects() && !self.editor.is_on_ruler(canvas_point(ui, pointer))
+            self.editor.tool.selects()
+                && !self.editor.is_on_ruler(overlay::canvas_point(ui, pointer))
         });
         let double_click =
             ui.input(|input| input.pointer.button_double_clicked(PointerButton::Primary));
@@ -1039,7 +1030,7 @@ impl EditorApp {
                 name: node.name.clone(),
             });
         }
-        let pointer = canvas_point(ui, pointer);
+        let pointer = overlay::canvas_point(ui, pointer);
         if response.drag_started_by(PointerButton::Primary) && !space_down {
             match name {
                 Some(name) => self.editor.pick_up(name.node, pointer, modifiers),
@@ -1083,7 +1074,7 @@ impl EditorApp {
 
         if let Some(pointer) = response.hover_pos() {
             let factor = ui.input(|input| input.zoom_delta());
-            *view = view.zoom_at(canvas_point(ui, pointer), factor.into());
+            *view = view.zoom_at(overlay::canvas_point(ui, pointer), factor.into());
         }
     }
 
@@ -1133,12 +1124,6 @@ fn leave_text_field(ui: &Ui) {
     {
         ui.memory_mut(|memory| memory.surrender_focus(id));
     }
-}
-
-/// The editor counts from the top left corner of the canvas.
-fn canvas_point(ui: &Ui, pointer: Pos2) -> Point {
-    let point = pointer - ui.max_rect().min;
-    Point::new(point.x.into(), point.y.into())
 }
 
 fn resize_cursor(direction: Vec2) -> CursorIcon {

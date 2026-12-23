@@ -1,12 +1,13 @@
 //! Publishes the file as a library, after showing what other files will get.
 
+use std::path::{Path, PathBuf};
+
 use draftnook_doc::{Document, FileId, ItemKind, Library};
 use draftnook_file::FileError;
 use draftnook_library::{Change, differences, load, publish, snapshot};
 use draftnook_ui::tokens::space;
 use draftnook_ui::{ButtonKind, Theme, dialog, dialog_with};
-use eframe::egui::{Context, RichText, ScrollArea, Ui};
-use std::path::{Path, PathBuf};
+use eframe::egui::{Context, ScrollArea, Ui};
 
 const LIST_HEIGHT: f32 = 280.0;
 
@@ -82,10 +83,10 @@ impl PublishDialog {
                     let items = changes.iter().filter(|(other, _)| *other == change);
                     let items: Vec<_> = items.map(|(_, item)| *item).collect();
                     if !items.is_empty() {
-                        ui.label(RichText::new(title).color(theme.text_muted));
+                        ui.weak(title);
                     }
                     for item in items {
-                        row(ui, theme, &item.name, item.kind);
+                        row(ui, &item.name, item.kind);
                     }
                 }
             });
@@ -94,10 +95,10 @@ impl PublishDialog {
     }
 }
 
-fn row(ui: &mut Ui, theme: &Theme, name: &str, kind: ItemKind) {
+fn row(ui: &mut Ui, name: &str, kind: ItemKind) {
     ui.horizontal(|ui| {
         ui.label(name);
-        ui.label(RichText::new(kind_name(kind)).color(theme.text_muted));
+        ui.weak(kind_name(kind));
     });
 }
 

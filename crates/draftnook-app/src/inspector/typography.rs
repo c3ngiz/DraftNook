@@ -10,12 +10,13 @@ use draftnook_ui::tokens::{height, space};
 use draftnook_ui::{
     Icon, Theme, dropdown, icon_button, pair, search_dropdown, section, section_with,
 };
-use eframe::egui::{Align, Layout, Ui, vec2};
+use eframe::egui::{Ui, vec2};
 
 use super::paints::Look;
 use super::variables::{bindable, only_variable};
 use super::{Number, styles};
 use crate::font_preview;
+use crate::inspector::from_right;
 
 /// Only for text layers.
 pub fn show(ui: &mut Ui, look: &mut Look, layers: &Layers) -> Option<Edit> {
@@ -71,18 +72,22 @@ pub fn on_board(ui: &mut Ui, look: &Look, layers: &Layers) -> Option<Edit> {
     }
     let theme = look.theme;
     section(ui, theme, "Text", None, |ui| {
-        let size = number("Size", TextContent::SIZES, "").show(
-            ui,
-            theme,
-            layers,
-            |node| content(node).map_or(0.0, |text| text.size),
-            |node, size| change(node, |text| text.size = size),
-        );
+        let size = size(ui, theme, layers);
         let alignment = buttons(ui, theme, layers, &ALIGNMENT[..3]);
         let style = buttons(ui, theme, layers, &[BOLD, STYLE[0], STYLE[1], STYLE[2]]);
         size.or(alignment).or(style)
     })
     .1
+}
+
+fn size(ui: &mut Ui, theme: &Theme, layers: &Layers) -> Option<Edit> {
+    number("Size", TextContent::SIZES, "").show(
+        ui,
+        theme,
+        layers,
+        |node| content(node).map_or(0.0, |text| text.size),
+        |node, size| change(node, |text| text.size = size),
+    )
 }
 
 /// The part that a text style contains.
@@ -95,13 +100,7 @@ pub fn font(ui: &mut Ui, theme: &Theme, layers: &Layers) -> Option<Edit> {
         |ui| weight(ui, theme, layers, &families),
         |ui| {
             bindable(ui, theme, layers, &[BindTarget::FontSize], "Size", |ui| {
-                number("Size", TextContent::SIZES, "").show(
-                    ui,
-                    theme,
-                    layers,
-                    |node| content(node).map_or(0.0, |text| text.size),
-                    |node, size| change(node, |text| text.size = size),
-                )
+                size(ui, theme, layers)
             })
         },
     );
@@ -206,7 +205,7 @@ fn buttons(ui: &mut Ui, theme: &Theme, layers: &Layers, switches: &[Switch]) -> 
             });
             if icon_button(ui, theme, *icon, name, None, is_on).clicked() {
                 let ops = layers.change(|node| change(node, |text| set(text, !is_on)));
-                edit = Some(Edit { ops, done: true });
+                edit = Some(Edit::finished(ops));
             }
         }
         edit
@@ -227,21 +226,19 @@ fn choice<T: PartialEq + Copy>(
     let mut value = layers.common(value).flatten();
     let changed = dropdown(ui, theme, name, &mut value, options);
     let value = value.filter(|_| changed)?;
-    Some(Edit {
-        ops: layers.change(|node| change(node, |text| *property(text) = value)),
-        done: true,
-    })
+    Some(Edit::finished(
+        layers.change(|node| change(node, |text| *property(text) = value)),
+    ))
 }
 
 /// A button to show only some lines, and how many.
 fn truncate(ui: &mut Ui, theme: &Theme, layers: &Layers) -> Option<Edit> {
-    let show = |ui: &mut Ui| {
-        ui.spacing_mut().item_spacing.x = space::XS;
+    from_right(ui, |ui| {
         let is_on = layers.all(|node| content(node).is_some_and(|text| text.max_lines.is_some()));
         if icon_button(ui, theme, Icon::Ellipsis, "Truncate", None, is_on).clicked() {
             let lines = (!is_on).then_some(1);
             let ops = layers.change(|node| change(node, |text| text.max_lines = lines));
-            return Some(Edit { ops, done: true });
+            return Some(Edit::finished(ops));
         }
         if !is_on {
             return None;
@@ -261,10 +258,7 @@ fn truncate(ui: &mut Ui, theme: &Theme, layers: &Layers) -> Option<Edit> {
             )
         });
         field.inner
-    };
-    let size = vec2(ui.available_width(), height::CONTROL);
-    ui.allocate_ui_with_layout(size, Layout::right_to_left(Align::Min), show)
-        .inner
+    })
 }
 
 fn content(node: &Node) -> Option<&TextContent> {
@@ -307,7 +301,7 @@ fn family(
         },
     )?;
     let ops = layers.change(|node| change(node, |text| text.family = names[new].to_owned()));
-    Some(Edit { ops, done: true })
+    Some(Edit::finished(ops))
 }
 
 fn weight(ui: &mut Ui, theme: &Theme, layers: &Layers, families: &[FontFamily]) -> Option<Edit> {
@@ -336,10 +330,9 @@ fn weight(ui: &mut Ui, theme: &Theme, layers: &Layers, families: &[FontFamily]) 
         .collect();
     let changed = dropdown(ui, theme, "Weight", &mut value, &options);
     let weight = value.filter(|_| changed)?;
-    Some(Edit {
-        ops: layers.change(|node| change(node, |text| text.weight = weight)),
-        done: true,
-    })
+    Some(Edit::finished(
+        layers.change(|node| change(node, |text| text.weight = weight)),
+    ))
 }
 
 fn weight_name(weight: u16) -> String {
@@ -360,15 +353,14 @@ fn weight_name(weight: u16) -> String {
 
 /// The height in use, and a button that lets it follow the size of the font.
 fn line_height(ui: &mut Ui, theme: &Theme, layers: &Layers) -> Option<Edit> {
-    let show = |ui: &mut Ui| {
-        ui.spacing_mut().item_spacing.x = space::XS;
+    from_right(ui, |ui| {
         let is_automatic =
             layers.all(|node| content(node).is_some_and(|text| text.line_height.is_none()));
         let name = "Automatic line height";
         let button = icon_button(ui, theme, Icon::WandSparkles, name, None, is_automatic);
         if button.clicked() && !is_automatic {
             let ops = layers.change(|node| change(node, |text| text.line_height = None));
-            return Some(Edit { ops, done: true });
+            return Some(Edit::finished(ops));
         }
         let size = vec2(ui.available_width(), height::CONTROL);
         let field = ui.allocate_ui(size, |ui| {
@@ -381,8 +373,5 @@ fn line_height(ui: &mut Ui, theme: &Theme, layers: &Layers) -> Option<Edit> {
             )
         });
         field.inner
-    };
-    let size = vec2(ui.available_width(), height::CONTROL);
-    ui.allocate_ui_with_layout(size, Layout::right_to_left(Align::Min), show)
-        .inner
+    })
 }

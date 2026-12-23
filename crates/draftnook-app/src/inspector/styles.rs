@@ -52,10 +52,7 @@ pub fn common(layers: &Layers, kind: StyleKind) -> Option<StyleId> {
 }
 
 fn use_style(editor: &Editor, kind: StyleKind, style: Option<StyleId>) -> Edit {
-    Edit {
-        ops: editor.use_style(kind, style),
-        done: true,
-    }
+    Edit::finished(editor.use_style(kind, style))
 }
 
 fn popup(look: &mut Look, layers: &Layers, kind: StyleKind, button: &Response) -> Option<Edit> {

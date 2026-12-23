@@ -3,7 +3,7 @@
 use draftnook_editor::CommandInfo;
 use draftnook_ui::tokens::space;
 use draftnook_ui::{ButtonKind, Theme, dialog_with, search_field};
-use eframe::egui::{Align, Context, Layout, RichText, ScrollArea};
+use eframe::egui::{Align, Context, Layout, ScrollArea};
 
 use crate::menus;
 
@@ -33,7 +33,7 @@ impl ShortcutsDialog {
                 .show(ui, |ui| {
                     let groups = groups(&self.filter);
                     if groups.is_empty() {
-                        ui.label(RichText::new("Nothing found").color(theme.text_muted));
+                        ui.weak("Nothing found");
                     }
                     for (name, commands) in groups {
                         ui.weak(name);
@@ -42,7 +42,7 @@ impl ShortcutsDialog {
                                 ui.label(info.name);
                                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                     let keys = info.shortcuts.join(" or ");
-                                    ui.label(RichText::new(keys).color(theme.text_muted));
+                                    ui.weak(keys);
                                 });
                             });
                         }

@@ -13,7 +13,7 @@ use draftnook_ui::{Theme, checkbox, dropdown, pair, section};
 use eframe::egui::{Ui, vec2};
 
 use super::appearance::{degrees, percent};
-use super::paints::{Look, color, eye, list};
+use super::paints::{Look, change_lists, color, eye, list};
 use super::{Number, styles};
 
 /// Soft and close, like a card that lies on the page.
@@ -67,15 +67,19 @@ pub fn show(ui: &mut Ui, look: &mut Look, layers: &Layers) -> Option<Edit> {
             edit
         },
     );
-    let Some((change, done)) = result else {
+    let Some(result) = result else {
         return numbers.or(chosen);
     };
     let new = Effect::new(EffectKind::DropShadow(NEW_SHADOW));
-    let ops = layers.change(|node| {
-        let old = shown.as_ref().map(|_| node.effects.clone());
-        vec![Prop::Effects(change.clone().apply(old, new))]
-    });
-    Some(Edit { ops, done })
+    let is_same = shown.is_some();
+    Some(change_lists(
+        layers,
+        result,
+        is_same,
+        |node| &node.effects,
+        new,
+        Prop::Effects,
+    ))
 }
 
 /// What a new effect of each kind looks like.

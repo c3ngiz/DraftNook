@@ -8,6 +8,7 @@ use eframe::egui::{Align, Label, Layout, Ui, vec2};
 
 use super::picker::Picker;
 use super::{properties, variants};
+use crate::menus::command_button;
 
 pub enum Request {
     /// Show this component instead.
@@ -79,11 +80,9 @@ fn commands(ui: &mut Ui, theme: &Theme, editor: &Editor) -> Option<Command> {
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = space::XS;
         for (command, icon) in buttons {
-            let info = command.info();
-            let shortcut = Some(info.shortcut()).filter(|text| !text.is_empty());
-            let button = |ui: &mut Ui| icon_button(ui, theme, icon, info.name, shortcut, false);
-            let response = ui.add_enabled_ui(editor.is_enabled(command), button);
-            if response.inner.clicked() {
+            let button = |ui: &mut Ui| command_button(ui, theme, command, icon);
+            let is_enabled = editor.is_enabled(command);
+            if ui.add_enabled_ui(is_enabled, button).inner {
                 clicked = Some(command);
             }
         }

@@ -24,9 +24,9 @@ use eframe::egui::{
     self, Align2, CentralPanel, Context, CursorIcon, Event, Frame, Id, Key, LayerId, Margin, Panel,
     Rect, Response, RichText, Stroke, StrokeKind, Ui, vec2,
 };
+use files::{Look, Order};
 
 use crate::thumbnails::Thumbnails;
-use files::{Look, Order};
 
 const SIDEBAR_WIDTH: f32 = 220.0;
 
@@ -426,7 +426,7 @@ fn welcome(ui: &mut Ui, theme: &Theme) -> Option<Request> {
     let suggested = crate::settings::suggested_library();
     let mut request = None;
     if let Some(path) = &suggested {
-        ui.label(RichText::new(path.display().to_string()).color(theme.text_muted));
+        ui.weak(path.display().to_string());
         ui.add_space(space::S);
     }
     ui.horizontal(|ui| {

@@ -4,7 +4,9 @@ use draftnook_doc::kurbo::{Affine, Rect as PageRect};
 use draftnook_doc::{Color, Document, Node, NodeKind, Parent, TextContent};
 use draftnook_text::Fonts;
 use draftnook_ui::{Theme, fonts};
-use eframe::egui::{self, ColorImage, Id, TextureHandle, Ui, pos2};
+use eframe::egui::{self, ColorImage, Id, TextureHandle, Ui};
+
+use crate::previews::{WHOLE, image};
 
 /// Draws the name into `area`. The picture is kept until the app is closed.
 pub fn draw(ui: &Ui, theme: &Theme, fonts: &Fonts, family: &str, area: egui::Rect) {
@@ -18,10 +20,9 @@ pub fn draw(ui: &Ui, theme: &Theme, fonts: &Fonts, family: &str, area: egui::Rec
         Some(texture)
     });
     if let Some(texture) = texture {
-        let whole = egui::Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
         // The picture is white, so it can take any color.
         ui.painter()
-            .image(texture.id(), area, whole, theme.text_primary);
+            .image(texture.id(), area, WHOLE, theme.text_primary);
     }
 }
 
@@ -43,6 +44,5 @@ fn picture(fonts: &Fonts, family: &str, size: egui::Vec2, scale: f32) -> Option<
     let [width, height] = [size.x as u32, size.y as u32];
     let view = Affine::scale(scale.into());
     let pixmap = draftnook_render::render(&scene, view, width, height)?;
-    let size = [width as usize, height as usize];
-    Some(ColorImage::from_rgba_premultiplied(size, pixmap.data()))
+    Some(image(&pixmap))
 }

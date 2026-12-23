@@ -3,11 +3,11 @@
 use egui::containers::menu::SubMenu;
 use egui::{
     Align2, Color32, Key, Popup, Response, Role, Sense, Separator, SetOpenCommand, Ui, Vec2,
-    WidgetInfo, vec2,
+    WidgetInfo,
 };
 
 use crate::fonts::{self, Icon};
-use crate::tokens::{Theme, height, space};
+use crate::tokens::{Theme, space};
 use crate::{list, paint};
 
 const MENU_WIDTH: f32 = 240.0;
@@ -39,14 +39,8 @@ pub fn menu_button<T: Copy>(
         .x;
     let width = space::S + text_width + space::XS + fonts::size::ICON + space::S;
     let width = width.min(ui.available_width());
-    let (rect, response) = ui.allocate_exact_size(vec2(width, height::CONTROL), Sense::click());
-    let enabled = ui.is_enabled();
-    response.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, format!("{name}: {label}")));
-    paint::control(ui, theme, &response, theme.surface_field);
-    let area = rect.shrink2(vec2(space::S, 0.0));
-    list::draw_text(ui, area, label, theme.text_primary);
-    list::draw_icon(ui, area, Icon::ChevronDown, theme.text_muted);
-
+    let label = (label, theme.text_primary);
+    let response = list::closed(ui, theme, Role::Button, width, name, label);
     open(ui, theme, &response, items)
 }
 
@@ -67,15 +61,7 @@ pub fn icon_menu<T: Copy>(
         Icon::ChevronDown => (fonts::size::BODY, theme.text_muted),
         _ => (fonts::size::ICON, theme.text_primary),
     };
-    let text = char::from(icon);
-    let center = rect.center();
-    ui.painter().text(
-        center,
-        Align2::CENTER_CENTER,
-        text,
-        fonts::icon_font(size),
-        color,
-    );
+    paint::icon(ui, rect.center(), icon, size, color);
     open(ui, theme, &response, items)
 }
 

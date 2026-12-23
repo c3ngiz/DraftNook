@@ -84,6 +84,16 @@ impl Limits {
     }
 }
 
+impl Gap {
+    /// An automatic gap can become as small as this.
+    pub fn length(self) -> f64 {
+        match self {
+            Self::Fixed(gap) => gap,
+            Self::Auto => 0.0,
+        }
+    }
+}
+
 impl AutoLayout {
     pub const fn new(direction: Direction) -> Self {
         Self {
@@ -101,12 +111,8 @@ impl AutoLayout {
     }
 
     pub(crate) fn is_valid(&self) -> bool {
-        let gap = match self.gap {
-            Gap::Fixed(gap) => gap,
-            Gap::Auto => 0.0,
-        };
         self.grid.as_ref().is_none_or(Grid::is_valid)
-            && is_length(gap)
+            && is_length(self.gap.length())
             && self.wrap.is_none_or(is_length)
             && self.padding.into_iter().all(is_length)
     }

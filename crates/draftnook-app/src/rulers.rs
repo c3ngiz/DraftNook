@@ -9,7 +9,7 @@ use draftnook_ui::tokens::{Theme, space};
 use eframe::egui::epaint::TextShape;
 use eframe::egui::{Pos2, Rect, Stroke, Ui, Vec2, pos2, vec2};
 
-use crate::overlay::position;
+use crate::overlay::{canvas_point, position};
 
 /// Closer numbers would touch each other, in screen pixels.
 const MIN_DISTANCE: f64 = 50.0;
@@ -61,9 +61,7 @@ fn ruler(ui: &Ui, theme: &Theme, editor: &Editor, axis: usize) {
 
     let step = step(editor.view.zoom());
     let corner = |at: Pos2| {
-        let point = at - area.min;
-        let page = Point::new(point.x.into(), point.y.into());
-        let page = editor.view.to_page(page);
+        let page = editor.view.to_page(canvas_point(ui, at));
         [page.x, page.y][axis]
     };
     let first = (corner(area.min) / step).floor() as i64;

@@ -59,7 +59,7 @@ impl VariablesScreen {
             ui.add_space(space::L);
             ui.label("No variables yet");
             let hint = "Variables give colors, numbers and texts a name that many layers can use.";
-            ui.label(RichText::new(hint).color(theme.text_muted));
+            ui.weak(hint);
             if button(ui, theme, "Create collection", ButtonKind::Primary).clicked() {
                 self.collection = Some(editor.add_collection());
             }
@@ -141,7 +141,7 @@ impl VariablesScreen {
                 true => "This collection is empty. Add a variable to start.",
                 false => "Nothing found",
             };
-            ui.label(RichText::new(text).color(theme.text_muted));
+            ui.weak(text);
         }
         let colors: Vec<Rgba> = {
             let colors = editor.document().colors(editor.page());

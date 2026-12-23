@@ -62,8 +62,7 @@ pub fn read(ui: &Ui, editor: &mut Editor) {
     });
     for event in ui.input(|input| input.events.clone()) {
         match event {
-            Event::Text(text) => editor.insert_text(&text),
-            Event::Paste(text) => editor.insert_text(&text),
+            Event::Text(text) | Event::Paste(text) => editor.insert_text(&text),
             Event::Ime(ImeEvent::Preedit { text, .. }) => editor.compose_text(&text),
             Event::Ime(ImeEvent::Commit(text)) => {
                 editor.compose_text("");

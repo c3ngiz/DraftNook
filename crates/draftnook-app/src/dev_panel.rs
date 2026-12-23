@@ -17,9 +17,9 @@ use eframe::egui::{
 };
 
 use crate::exporter::{Content, File};
-use crate::handoff;
 use crate::inspector::paints::rgba;
-use crate::layer_tree;
+use crate::overlay::number;
+use crate::{handoff, layer_tree};
 
 const BOX_HEIGHT: f32 = 112.0;
 
@@ -364,9 +364,4 @@ fn box_model(ui: &mut Ui, theme: &Theme, node: &Node, size: &str) {
         &bottom,
     );
     text(middle(outside.left_center(), inside.left_center()), &left);
-}
-
-/// At most two digits after the point.
-fn number(value: f64) -> String {
-    ((value * 100.0).round() / 100.0).to_string()
 }

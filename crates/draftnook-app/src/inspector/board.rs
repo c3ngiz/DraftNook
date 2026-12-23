@@ -6,15 +6,15 @@ use draftnook_doc::{
 use draftnook_editor::{Command, Edit, Editor, INK_COLORS, Ink, Layers, NOTE_COLORS, Stamp, Tool};
 use draftnook_ui::tokens::space;
 use draftnook_ui::{
-    Icon, Theme, color_swatches, dropdown, icon_button, section, segmented_control, toggle,
-    tool_button,
+    Icon, Theme, color_swatches, dropdown, section, segmented_control, toggle, tool_button,
 };
-use eframe::egui::{RichText, ScrollArea, Ui, vec2};
+use eframe::egui::{ScrollArea, Ui, vec2};
 
 use super::paints::{self, Look};
 use super::{Requests, align, export, header, typography};
 use crate::board::{STAMPS, stamp};
 use crate::layer_tree;
+use crate::menus::command_button;
 
 pub fn show(ui: &mut Ui, theme: &Theme, look: &mut Look) -> Requests {
     let editor = look.editor;
@@ -89,10 +89,9 @@ fn colors(ui: &mut Ui, theme: &Theme, layers: &Layers) -> Option<Edit> {
         let colors: Vec<_> = colors.into_iter().chain([white]).collect();
         let chosen = color_swatches(ui, theme, &colors, common.flatten().map(paints::rgba))?;
         let fills = vec![Fill::solid(Color::new(chosen))];
-        Some(Edit {
-            ops: layers.change(|_| vec![Prop::Fills(fills.clone())]),
-            done: true,
-        })
+        Some(Edit::finished(
+            layers.change(|_| vec![Prop::Fills(fills.clone())]),
+        ))
     })
     .1
 }
@@ -123,10 +122,7 @@ fn arrows(ui: &mut Ui, theme: &Theme, layers: &Layers) -> Option<Edit> {
                 }
                 vec![Prop::Kind(node.kind)]
             };
-            Some(Edit {
-                ops: layers.change(change),
-                done: true,
-            })
+            Some(Edit::finished(layers.change(change)))
         });
         edits.fold(None, Option::or)
     })
@@ -188,7 +184,7 @@ fn table(ui: &mut Ui, theme: &Theme, editor: &Editor, node: &Node) -> Option<Com
     section(ui, theme, "Table", None, |ui| {
         if !editor.is_typing() {
             let hint = "Double-click a cell to change its row or column.";
-            ui.label(RichText::new(hint).color(theme.text_muted));
+            ui.weak(hint);
             return None;
         }
         let mut chosen = None;
@@ -208,9 +204,8 @@ fn table(ui: &mut Ui, theme: &Theme, editor: &Editor, node: &Node) -> Option<Com
         ] {
             ui.horizontal(|ui| {
                 for (command, icon) in row {
-                    let name = command.info().name;
                     ui.add_enabled_ui(editor.is_enabled(command), |ui| {
-                        if icon_button(ui, theme, icon, name, None, false).clicked() {
+                        if command_button(ui, theme, command, icon) {
                             chosen = Some(command);
                         }
                     });
@@ -247,10 +242,7 @@ fn language(ui: &mut Ui, theme: &Theme, layers: &Layers) -> Option<Edit> {
             let kinds = code.map(|code| NodeKind::Board(BoardLayer::Code(code)));
             kinds.map(Prop::Kind).into_iter().collect()
         };
-        Some(Edit {
-            ops: layers.change(change),
-            done: true,
-        })
+        Some(Edit::finished(layers.change(change)))
     })
     .1
 }

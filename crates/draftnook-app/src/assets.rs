@@ -5,8 +5,8 @@ use draftnook_editor::{Command, Editor};
 use draftnook_ui::tokens::{radius, space};
 use draftnook_ui::{ButtonKind, MenuItem, Theme, button, context_menu, fonts, search_field};
 use eframe::egui::{
-    Align2, Color32, CursorIcon, Id, Key, LayerId, Order, Pos2, Rect, RichText, Role, ScrollArea,
-    Sense, Ui, WidgetInfo, pos2, vec2,
+    Align2, Color32, CursorIcon, Id, Key, LayerId, Order, Pos2, Rect, Role, ScrollArea, Sense, Ui,
+    WidgetInfo, pos2, vec2,
 };
 
 use crate::previews::{Previews, SIDE, WHOLE};
@@ -51,7 +51,7 @@ impl Assets {
                 ),
                 _ => "Nothing found".to_owned(),
             };
-            ui.label(RichText::new(name).color(theme.text_muted));
+            ui.weak(name);
         }
         previews.forget_deleted(editor);
         let area = ScrollArea::vertical().auto_shrink(false);

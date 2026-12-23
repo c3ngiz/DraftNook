@@ -16,7 +16,6 @@ pub mod size {
     pub const TITLE: f32 = 13.0;
     pub const DIALOG_TITLE: f32 = 16.0;
     pub const ICON: f32 = 16.0;
-    pub const TOOLBAR_ICON: f32 = 20.0;
 }
 
 /// Our fonts first, then egui's own as a fallback for characters Inter does not have.

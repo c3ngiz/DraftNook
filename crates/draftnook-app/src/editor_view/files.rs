@@ -89,6 +89,12 @@ impl Message {
     }
 }
 
+impl EditorApp {
+    pub(super) fn tell(&mut self, problem: impl Into<String>) {
+        self.message = Some(Message::new(problem.into()));
+    }
+}
+
 pub enum Question {
     Unsaved(Next),
     ChangedOnDisk,
@@ -164,16 +170,11 @@ impl EditorApp {
         {
             self.missing_fonts = None;
         }
-        if let Some(dialog) = &mut self.shortcuts_dialog
-            && dialog.show(ctx, &self.theme)
-        {
-            self.shortcuts_dialog = None;
-        }
-        if let Some(dialog) = &self.tokens_dialog
-            && dialog.show(ctx, &self.theme, &mut self.editor)
-        {
-            self.tokens_dialog = None;
-        }
+        let (theme, editor) = (&self.theme, &mut self.editor);
+        self.shortcuts_dialog
+            .take_if(|dialog| dialog.show(ctx, theme));
+        self.tokens_dialog
+            .take_if(|dialog| dialog.show(ctx, theme, editor));
         if let Some(deleting) = &self.deleting
             && let Some(answer) = deleting.ask(ctx, &self.theme, &mut self.editor)
         {
@@ -183,16 +184,11 @@ impl EditorApp {
             }
         }
         self.sharing(ctx, frame);
-        if let Some(dialog) = &mut self.renaming_dialog
-            && dialog.show(ctx, &self.theme, &mut self.editor)
-        {
-            self.renaming_dialog = None;
-        }
-        if let Some(dialog) = &mut self.simplify_dialog
-            && dialog.show(ctx, &self.theme, &mut self.editor)
-        {
-            self.simplify_dialog = None;
-        }
+        let (theme, editor) = (&self.theme, &mut self.editor);
+        self.renaming_dialog
+            .take_if(|dialog| dialog.show(ctx, theme, editor));
+        self.simplify_dialog
+            .take_if(|dialog| dialog.show(ctx, theme, editor));
         let document = self.editor.document();
         let exported = self
             .exporter
@@ -358,7 +354,7 @@ impl EditorApp {
             (Question::InUse(path), Answer::OpenCopy) => {
                 match draftnook_library::duplicate(&path) {
                     Ok(copy) => self.open(copy),
-                    Err(error) => self.message = Some(Message::new(error.to_string())),
+                    Err(error) => self.tell(error.to_string()),
                 }
             }
             (Question::Recover(leftover), Answer::Recover) => self.recover(leftover),
@@ -379,7 +375,7 @@ impl EditorApp {
             Ok(recovery) => self.recovery = Some(recovery),
             Err(error) => {
                 let text = format!("Unsaved work cannot be recovered after a crash. {error}");
-                self.message = Some(Message::new(text));
+                self.tell(text);
             }
         }
     }
@@ -389,7 +385,7 @@ impl EditorApp {
             Ok(document) => document,
             Err(error) => {
                 let text = format!("The copy could not be opened. {error}");
-                self.message = Some(Message::new(text));
+                self.tell(text);
                 return;
             }
         };
@@ -415,7 +411,7 @@ impl EditorApp {
     fn read_tokens(&mut self, paths: &[PathBuf]) {
         match TokensDialog::read(paths, &self.editor) {
             Ok(dialog) => self.tokens_dialog = Some(dialog),
-            Err(error) => self.message = Some(Message::new(error)),
+            Err(error) => self.tell(error),
         }
     }
 
@@ -469,7 +465,7 @@ impl EditorApp {
                     self.file.lock = lock;
                 }
                 let text = format!("{} could not be opened. {error}", path.display());
-                self.message = Some(Message::new(text));
+                self.tell(text);
             }
         }
     }
@@ -513,7 +509,7 @@ impl EditorApp {
         }
         let Ok(lock) = Lock::take(&path) else {
             let text = format!("{} is open in another window.", path.display());
-            self.message = Some(Message::new(text));
+            self.tell(text);
             return false;
         };
         let is_saved = self.write(path);
@@ -561,22 +557,20 @@ impl EditorApp {
                 }
                 None
             }
-            (Target::File(path), Err(error)) => {
-                self.save_copy();
-                let text = format!("{} could not be saved. {error}", path.display());
-                Some(Message {
-                    save_as: true,
-                    ..Message::new(text)
-                })
-            }
-            (Target::Recovery { .. }, Err(error)) => {
-                let text = format!("The recovery copy could not be saved. {error}");
-                Some(Message {
-                    save_as: true,
-                    ..Message::new(text)
-                })
-            }
             (Target::Recovery { .. }, Ok(_)) => return,
+            (target, Err(error)) => {
+                let what = match target {
+                    Target::File(path) => {
+                        self.save_copy();
+                        path.display().to_string()
+                    }
+                    Target::Recovery { .. } => "The recovery copy".to_owned(),
+                };
+                Some(Message {
+                    save_as: true,
+                    ..Message::new(format!("{what} could not be saved. {error}"))
+                })
+            }
         };
     }
 }

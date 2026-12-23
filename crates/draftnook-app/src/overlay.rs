@@ -66,12 +66,7 @@ pub fn show(ui: &Ui, theme: &Theme, editor: &Editor, pointer: Option<Point>) {
         let stroke = Stroke::new(3.0, theme.canvas_selection);
         ui.painter().line_segment(ends, stroke);
     }
-    let modifiers = ui.input(|input| Modifiers {
-        shift: input.modifiers.shift,
-        alt: input.modifiers.alt,
-        ctrl: input.modifiers.ctrl,
-    });
-    if let Some(drawing) = editor.drawing(pointer, modifiers) {
+    if let Some(drawing) = editor.drawing(pointer, modifiers(ui)) {
         let stroke = match editor.ink() {
             Some(ink) => Stroke::new((ink.width * editor.view.zoom()) as f32, color32(ink.color)),
             None => Stroke::new(1.0, theme.canvas_selection),
@@ -314,7 +309,6 @@ fn gradient(ui: &Ui, theme: &Theme, handles: &GradientHandles) {
     }
 }
 
-/// An outline around every selected layer.
 /// Where a connector ends or could end.
 fn dot(ui: &Ui, theme: &Theme, editor: &Editor, at: Point, is_active: bool) {
     let line = theme.canvas_selection;
@@ -327,6 +321,7 @@ fn dot(ui: &Ui, theme: &Theme, editor: &Editor, at: Point, is_active: bool) {
     ui.painter().circle(center, size / 2.0, fill, stroke);
 }
 
+/// An outline around every selected layer.
 fn selected(ui: &Ui, theme: &Theme, editor: &Editor) {
     for item in editor.selected_items() {
         let node = editor.document().node(item.node);
@@ -369,6 +364,20 @@ pub fn color(color: Color32) -> Color {
         alpha,
         variable: None,
     }
+}
+
+pub fn modifiers(ui: &Ui) -> Modifiers {
+    ui.input(|input| Modifiers {
+        shift: input.modifiers.shift,
+        alt: input.modifiers.alt,
+        ctrl: input.modifiers.ctrl,
+    })
+}
+
+/// The editor counts from the top left corner of the canvas.
+pub fn canvas_point(ui: &Ui, pointer: Pos2) -> Point {
+    let point = pointer - ui.max_rect().min;
+    Point::new(point.x.into(), point.y.into())
 }
 
 /// Converts a point of the page into a point of the window.
@@ -459,7 +468,7 @@ fn label(ui: &Ui, theme: &Theme, text: &str, place: Pos2, align: Align2, color: 
 }
 
 /// At most two digits after the point, and none if they are zero.
-fn number(value: f64) -> String {
+pub fn number(value: f64) -> String {
     ((value * 100.0).round() / 100.0).to_string()
 }
 
