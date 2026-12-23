@@ -14,6 +14,7 @@ pub const MAIN: &[(&str, Sections)] = &[
             &[
                 Command::NewFile,
                 Command::NewBoard,
+                Command::NewDeck,
                 Command::OpenFile,
                 Command::ShowLibrary,
                 Command::NewWindow,

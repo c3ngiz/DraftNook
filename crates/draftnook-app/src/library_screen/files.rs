@@ -114,6 +114,9 @@ impl LibraryScreen {
                 if button(ui, theme, "New board", ButtonKind::Secondary).clicked() {
                     action = Some(Action::Ask(Request::New(DocumentKind::Board)));
                 }
+                if button(ui, theme, "New deck", ButtonKind::Secondary).clicked() {
+                    action = Some(Action::Ask(Request::New(DocumentKind::Deck)));
+                }
                 if button(ui, theme, "Open other file…", ButtonKind::Secondary).clicked() {
                     action = Some(Action::Ask(Request::OpenOther));
                 }

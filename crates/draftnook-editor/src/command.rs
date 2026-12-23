@@ -13,6 +13,7 @@ pub enum Command {
     DevMode,
     NewFile,
     NewBoard,
+    NewDeck,
     ShowLibrary,
     NewWindow,
     Settings,
@@ -142,6 +143,7 @@ pub const COMMANDS: &[CommandInfo] = &[
     info(Command::Palette, "Actions", &["Ctrl+K"]),
     info(Command::NewFile, "New design", &["Ctrl+N"]),
     info(Command::NewBoard, "New board", &[]),
+    info(Command::NewDeck, "New deck", &[]),
     info(Command::OpenFile, "Open…", &["Ctrl+O"]),
     info(Command::ShowLibrary, "Back to library", &[]),
     info(Command::NewWindow, "New window", &["Ctrl+Shift+N"]),
@@ -426,6 +428,7 @@ impl Editor {
             | Command::Present
             | Command::NewFile
             | Command::NewBoard
+            | Command::NewDeck
             | Command::ShowLibrary
             | Command::NewWindow
             | Command::Settings
@@ -685,6 +688,7 @@ impl Editor {
             | Command::Variables
             | Command::NewFile
             | Command::NewBoard
+            | Command::NewDeck
             | Command::ShowLibrary
             | Command::NewWindow
             | Command::Settings

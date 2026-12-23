@@ -78,12 +78,13 @@ const FRAME_PRESETS: [(&str, f64, f64); 3] = [
 ];
 
 /// Commands that make sense while something else is in the place of the canvas.
-const WITHOUT_CANVAS: [Command; 13] = [
+const WITHOUT_CANVAS: [Command; 14] = [
     Command::Present,
     Command::Palette,
     Command::Variables,
     Command::NewFile,
     Command::NewBoard,
+    Command::NewDeck,
     Command::OpenFile,
     Command::ShowLibrary,
     Command::NewWindow,
@@ -283,6 +284,7 @@ impl EditorApp {
             }
             Command::NewFile
             | Command::NewBoard
+            | Command::NewDeck
             | Command::OpenFile
             | Command::ShowLibrary
             | Command::NewWindow
@@ -481,6 +483,7 @@ impl EditorApp {
             Command::ShowLibrary,
             Command::NewFile,
             Command::NewBoard,
+            Command::NewDeck,
             Command::OpenFile,
             Command::Save,
             Command::SaveAs,
@@ -538,7 +541,7 @@ impl EditorApp {
             .map(|pointer| canvas_point(ui, pointer));
         self.canvas_menu(ui, &response, pointer);
         let scene = self.shown_scene();
-        if self.is_board() && !self.editor.shows_outlines() {
+        if self.is(DocumentKind::Board) && !self.editor.shows_outlines() {
             board::dots(ui, &self.theme, self.editor.view);
         }
         self.canvas.show(ui, &scene, self.editor.view.to_affine());
@@ -567,7 +570,7 @@ impl EditorApp {
 
         let is_empty = self.editor.scene().items.is_empty();
         if is_empty && self.editor.tool == Tool::Move && !self.editor.is_dev_mode() {
-            let hint = match self.is_board() {
+            let hint = match self.is(DocumentKind::Board) {
                 true => "Press S and click to add a sticky note",
                 false => "Press F to draw a frame",
             };
@@ -575,7 +578,7 @@ impl EditorApp {
         }
 
         if !self.hides_interface {
-            match self.is_board() {
+            match self.is(DocumentKind::Board) {
                 true => self.board_toolbar(ui),
                 false => self.toolbar(ui),
             }
@@ -670,7 +673,9 @@ impl EditorApp {
         // Only there while it is of use, because the toolbar has little room.
         let can_combine = self.editor.is_enabled(Command::Union);
         let is_dev_mode = self.editor.is_dev_mode();
-        let buttons = left.len() + right.len() + usize::from(can_combine) + 1;
+        let has_dev_mode = self.is(DocumentKind::Design);
+        let extra = usize::from(can_combine) + usize::from(has_dev_mode);
+        let buttons = left.len() + right.len() + extra;
         let (buttons, arrow) = match is_dev_mode {
             true => (1, 0.0),
             false => (buttons, ARROW_WIDTH),
@@ -699,7 +704,9 @@ impl EditorApp {
                     self.run(ui.ctx(), command);
                 }
             }
-            self.dev_mode_button(ui);
+            if has_dev_mode {
+                self.dev_mode_button(ui);
+            }
         });
     }
 
@@ -756,8 +763,8 @@ impl EditorApp {
         ui
     }
 
-    fn is_board(&self) -> bool {
-        self.editor.document().kind() == DocumentKind::Board
+    fn is(&self, kind: DocumentKind) -> bool {
+        self.editor.document().kind() == kind
     }
 
     fn dev_mode_button(&mut self, ui: &mut Ui) {
@@ -790,7 +797,7 @@ impl EditorApp {
             if let Some(command) = menu_button(ui, &self.theme, "Zoom", &label, &items) {
                 self.run(ui.ctx(), command);
             }
-            if self.is_board() {
+            if !Command::Present.works_on(self.editor.document().kind()) {
                 return;
             }
             let info = Command::Present.info();
@@ -808,10 +815,10 @@ impl EditorApp {
         }
         let mut tab = Some(self.editor.is_prototyping);
         let tabs = [(false, "Design"), (true, "Prototype")];
-        if !self.is_board() && segmented_control(ui, &self.theme, &mut tab, &tabs) {
+        if self.is(DocumentKind::Design) && segmented_control(ui, &self.theme, &mut tab, &tabs) {
             self.editor.is_prototyping = tab.unwrap_or_default();
         }
-        if self.editor.tool == Tool::Frame {
+        if self.editor.tool == Tool::Frame && self.is(DocumentKind::Design) {
             self.frame_presets(ui);
             return;
         }
@@ -1129,8 +1136,15 @@ impl eframe::App for EditorApp {
                         LeftPanel::Tools => return tools::show(ui, &self.theme, &mut self.editor),
                         LeftPanel::File => {}
                     }
-                    let page = self.page_list.show(ui, &self.theme, &mut self.editor);
-                    ui.separator();
+                    let page = match self.is(DocumentKind::Deck) {
+                        // A deck has only one page.
+                        true => None,
+                        false => {
+                            let page = self.page_list.show(ui, &self.theme, &mut self.editor);
+                            ui.separator();
+                            page
+                        }
+                    };
                     let layer = self.layer_tree.show(ui, &self.theme, &mut self.editor);
                     if let Some(command) = page.or(layer) {
                         self.run(ui.ctx(), command);
