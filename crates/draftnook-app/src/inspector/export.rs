@@ -6,7 +6,7 @@ use draftnook_doc::kurbo::Affine;
 use draftnook_doc::{ExportFormat, ExportSetting, Node, NodeId, Prop};
 use draftnook_editor::{Edit, Editor, Layers};
 use draftnook_scene::Scene;
-use draftnook_ui::{ButtonKind, FieldResult, Theme, button, dropdown, pair, text_field};
+use draftnook_ui::{ButtonKind, FieldResult, Theme, button, checkbox, dropdown, pair, text_field};
 use eframe::egui::{self, ColorImage, Id, RichText, TextureHandle, Ui};
 
 use super::Number;
@@ -76,10 +76,11 @@ fn setting_row(ui: &mut Ui, theme: &Theme, old: &ExportSetting) -> Option<(Expor
     let formats = [
         (ExportFormat::Png, "PNG"),
         (ExportFormat::Jpg { quality: QUALITY }, "JPG"),
-        (ExportFormat::Svg, "SVG"),
+        (ExportFormat::Svg { text: false }, "SVG"),
     ];
     let mut format = Some(match old.format {
         ExportFormat::Jpg { .. } => ExportFormat::Jpg { quality: QUALITY },
+        ExportFormat::Svg { .. } => ExportFormat::Svg { text: false },
         format => format,
     });
     pair(
@@ -98,6 +99,12 @@ fn setting_row(ui: &mut Ui, theme: &Theme, old: &ExportSetting) -> Option<(Expor
         },
     );
     text_field(ui, theme, "Suffix", &mut new.suffix, None);
+    if let ExportFormat::Svg { text } = &mut new.format {
+        let mut keeps = Some(*text);
+        if checkbox(ui, theme, "Editable text", &mut keeps) {
+            *text = keeps.unwrap_or(*text);
+        }
+    }
     (new != *old).then_some((new, true))
 }
 
@@ -134,7 +141,7 @@ fn quality(
 fn info(ui: &mut Ui, theme: &Theme, preview: &Preview, file: &File) {
     let size = |factor: f64| match file.setting.format {
         // Has no pixels, so it also has no limit.
-        ExportFormat::Svg => {
+        ExportFormat::Svg { .. } => {
             let size = preview.layer.bounds().unwrap_or_default().size() * factor;
             Ok(format!("{} × {}", size.width.round(), size.height.round()))
         }

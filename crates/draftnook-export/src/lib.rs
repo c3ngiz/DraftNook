@@ -1,6 +1,7 @@
 //! Exports a scene as PNG, JPG, SVG, PDF or code.
 
 mod drawing;
+mod fallback;
 mod names;
 mod picture;
 mod svg;
@@ -60,7 +61,7 @@ pub fn file(scene: &Scene, setting: &ExportSetting) -> Result<Exported, ExportEr
     let bytes = match setting.format {
         ExportFormat::Png => png(scene, scale)?,
         ExportFormat::Jpg { quality } => jpg(scene, scale, quality)?,
-        ExportFormat::Svg => return svg(scene, scale),
+        ExportFormat::Svg { text } => return svg(scene, scale, text),
     };
     let notes = BTreeSet::new();
     Ok(Exported { bytes, notes })

@@ -2,16 +2,23 @@
 
 use std::fmt::{Display, Formatter, Result, Write};
 
-use draftnook_doc::kurbo::{BezPath, PathEl, Point, Rect};
-use draftnook_doc::{BlendMode, Color, FillRule, LineCap, LineJoin, MaskMode};
+use base64::Engine;
+use base64::prelude::BASE64_STANDARD as BASE64;
+use draftnook_doc::kurbo::{Affine, BezPath, PathEl, Point, Rect};
+use draftnook_doc::{BlendMode, Color, FillRule, ImageFormat, LineCap, LineJoin, MaskMode};
 use draftnook_scene::Scene;
 
-use crate::drawing::{Drawing, Group, Line, Mask, Part, Shape, Simple, drawing};
+use crate::drawing::{
+    Abilities, Drawing, Group, Ink, Line, Mask, Part, Shape, Simple, Text, drawing,
+};
+use crate::fallback::Picture;
 use crate::{ExportError, Exported};
 
 /// Everything in the scene. The scale only changes the size at which it is shown at first.
-pub fn svg(scene: &Scene, scale: f64) -> std::result::Result<Exported, ExportError> {
-    let Drawing { size, parts, notes } = drawing(scene).ok_or(ExportError::Empty)?;
+/// With `text`, letters stay text instead of becoming shapes.
+pub fn svg(scene: &Scene, scale: f64, text: bool) -> std::result::Result<Exported, ExportError> {
+    let Drawing { size, parts, notes } =
+        drawing(scene, Abilities { text }).ok_or(ExportError::Empty)?;
     let mut writer = Writer::default();
     writer.parts(&parts, 1);
     let (width, height) = (Number(size.width), Number(size.height));
@@ -89,6 +96,14 @@ impl Writer {
                     let element = self.shape(shape);
                     self.line(depth, &format!("<{element}/>"));
                 }
+                Part::Picture(picture) => {
+                    let element = image(picture);
+                    self.line(depth, &element);
+                }
+                Part::Text(text) => {
+                    let element = self.text(text, "");
+                    self.line(depth, &element);
+                }
             }
         }
     }
@@ -100,6 +115,10 @@ impl Writer {
             [Part::Shape(shape)] if shape.blend.is_normal() => {
                 let element = self.shape(shape);
                 self.line(depth, &format!("<{element}{attributes}/>"));
+            }
+            [Part::Text(text)] if group.clip.is_empty() && group.mask.is_none() => {
+                let element = self.text(text, &attributes);
+                self.line(depth, &element);
             }
             parts if attributes.is_empty() => self.parts(parts, depth),
             parts => {
@@ -181,23 +200,71 @@ impl Writer {
             }
             None => format!("path d=\"{}\"", Data(&shape.path)),
         };
-        let color = paint(shape.color);
-        match &shape.line {
-            Some(line) => text += &format!(" stroke={color}{}", line_attributes(line)),
-            None => text += &format!(" fill={color}"),
-        }
-        if shape.fill_rule == FillRule::EvenOdd && shape.line.is_none() {
-            text += " fill-rule=\"evenodd\"";
-        }
-        if shape.color.alpha < 1.0 {
-            let name = if shape.line.is_some() {
-                "stroke"
-            } else {
-                "fill"
-            };
-            text += &format!(" {name}-opacity=\"{}\"", Number(shape.color.alpha.into()));
+        if let Some(line) = &shape.line {
+            text += &self.ink("stroke", &shape.ink, Affine::IDENTITY);
+            text += &line_attributes(line);
+        } else {
+            text += &self.ink("fill", &shape.ink, Affine::IDENTITY);
+            if shape.fill_rule == FillRule::EvenOdd {
+                text += " fill-rule=\"evenodd\"";
+            }
         }
         text + &blend(shape.blend)
+    }
+
+    /// `attribute` is "fill" or "stroke". `place` leads from the element to the file.
+    fn ink(&mut self, attribute: &str, ink: &Ink, place: Affine) -> String {
+        let ramp = match ink {
+            Ink::Solid(color) => return painted(attribute, attribute, *color),
+            Ink::Gradient(ramp) => ramp,
+        };
+        let id = self.new_id("gradient");
+        let (kind, line) = match ramp.is_radial {
+            true => ("radialGradient", "cx=\"0\" cy=\"0\" r=\"1\""),
+            false => ("linearGradient", "x1=\"0\" y1=\"0\" x2=\"1\" y2=\"0\""),
+        };
+        let stops = ramp.stops.iter().map(|stop| {
+            let color = painted("stop-color", "stop", stop.color);
+            format!("<stop offset=\"{}\"{color}/>", Number(stop.offset))
+        });
+        let stops: String = stops.collect();
+        let place = matrix(place.inverse() * ramp.place);
+        self.definitions += &format!(
+            "    <{kind} id=\"{id}\" gradientUnits=\"userSpaceOnUse\" {line} \
+             gradientTransform=\"{place}\">{stops}</{kind}>\n"
+        );
+        format!(" {attribute}=\"url(#{id})\"")
+    }
+
+    /// Every line starts at its place on the canvas. Inside of it, the program that shows the
+    /// file decides.
+    fn text(&mut self, text: &Text, attributes: &str) -> String {
+        let ink = self.ink("fill", &text.ink, text.place);
+        let mut lines = String::new();
+        for run in &text.layout.runs {
+            let Some(first) = run.glyphs.first() else {
+                continue;
+            };
+            let [x, y] = [first.origin.x, first.origin.y].map(Number);
+            let (family, size) = (Escaped(&run.family), Number(run.size));
+            let mut style = String::new();
+            if run.italic {
+                style += " font-style=\"italic\"";
+            }
+            if run.letter_spacing != 0.0 {
+                style += &format!(" letter-spacing=\"{}\"", Number(run.letter_spacing));
+            }
+            lines += &format!(
+                "<tspan x=\"{x}\" y=\"{y}\" font-family=\"{family}\" font-size=\"{size}\" \
+                 font-weight=\"{}\"{style}>{}</tspan>",
+                run.font.weight,
+                Escaped(&run.text)
+            );
+        }
+        let place = matrix(text.place);
+        format!(
+            "<text transform=\"{place}\" xml:space=\"preserve\"{ink}{attributes}>{lines}</text>"
+        )
     }
 
     /// Two layers can have the same name, but not the same ID.
@@ -244,10 +311,38 @@ fn place(rect: Rect) -> String {
     format!("x=\"{x}\" y=\"{y}\" width=\"{width}\" height=\"{height}\"")
 }
 
-/// Without its alpha.
-fn paint(color: Color) -> String {
+/// A color and its alpha, which have attributes of their own.
+fn painted(attribute: &str, prefix: &str, color: Color) -> String {
     let [red, green, blue, _] = color.to_bytes();
-    format!("\"#{red:02X}{green:02X}{blue:02X}\"")
+    let mut text = format!(" {attribute}=\"#{red:02X}{green:02X}{blue:02X}\"");
+    if color.alpha < 1.0 {
+        text += &format!(" {prefix}-opacity=\"{}\"", Number(color.alpha.into()));
+    }
+    text
+}
+
+fn image(picture: &Picture) -> String {
+    let kind = match picture.format {
+        ImageFormat::Png => "png",
+        ImageFormat::Jpeg => "jpeg",
+        ImageFormat::WebP => "webp",
+    };
+    let [width, height] = [picture.size.width, picture.size.height].map(Number);
+    let place = matrix(picture.place);
+    let data = BASE64.encode(&picture.bytes);
+    format!(
+        "<image width=\"{width}\" height=\"{height}\" transform=\"{place}\" \
+         href=\"data:image/{kind};base64,{data}\"/>"
+    )
+}
+
+fn matrix(transform: Affine) -> String {
+    // Three decimals are not enough here, because these are multiplied with large numbers.
+    let numbers = transform.as_coeffs().map(|number| {
+        let rounded = (number * 1e6).round() / 1e6 + 0.0;
+        rounded.to_string()
+    });
+    format!("matrix({})", numbers.join(" "))
 }
 
 /// shortcut: modes that CSS does not know are left out. Draw them as a picture.

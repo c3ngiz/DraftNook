@@ -905,6 +905,7 @@ dependencies = [
 name = "draftnook-export"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "draftnook-doc",
  "draftnook-render",
  "draftnook-scene",

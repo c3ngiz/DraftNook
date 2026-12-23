@@ -2,15 +2,19 @@
 
 use draftnook_doc::kurbo::Rect;
 use draftnook_doc::{
-    BlendMode, Color, Dashes, Document, Fill, LineCap, LineEnd, LineJoin, MaskMode, Node, NodeKind,
-    Parent, Stroke, StrokePosition,
+    Asset, BlendMode, Color, Dashes, Document, Fill, Gradient, GradientKind, GradientStop,
+    ImageFormat, ImageMode, LineCap, LineEnd, LineJoin, MaskMode, Node, NodeKind, Paint, Parent,
+    Stroke, StrokePosition, TextContent,
 };
+use resvg::tiny_skia::{ColorU8, Pixmap};
 
 pub struct Case {
     pub name: &'static str,
     pub document: Document,
     /// How many pixels may differ visibly, because of another way to calculate.
     pub different: usize,
+    /// What cannot be written like on the canvas.
+    pub notes: Vec<&'static str>,
 }
 
 const VIOLET: Color = Color::hex(0x7C3AED);
@@ -44,12 +48,23 @@ impl Builder {
             name,
             document: self.document,
             different,
+            notes: vec![],
         }
     }
 }
 
 pub fn cases() -> Vec<Case> {
-    vec![shapes(), strokes(), groups(), masks(), blend_modes()]
+    vec![
+        shapes(),
+        strokes(),
+        groups(),
+        masks(),
+        blend_modes(),
+        text(),
+        gradients(),
+        pictured_gradients(),
+        images(),
+    ]
 }
 
 fn shapes() -> Case {
@@ -186,4 +201,103 @@ fn blend_modes() -> Case {
         builder.add(node);
     }
     builder.case("blend modes", 0)
+}
+
+fn text() -> Case {
+    let mut builder = Builder::new();
+    for (index, underline) in [false, true].into_iter().enumerate() {
+        let mut content = TextContent::new("Größe <b>\nab 🙂");
+        content.underline = underline;
+        content.letter_spacing = 5.0;
+        let place = Rect::new(0.0, 60.0 * index as f64, 120.0, 60.0 * index as f64 + 50.0);
+        let mut node = Node::shape(builder.page, "Text", place, VIOLET, NodeKind::Text(content));
+        if underline {
+            node.transform.rotation = 10.0;
+        }
+        builder.add(node);
+    }
+    builder.case("text", 0)
+}
+
+fn gradient(kind: GradientKind) -> Fill {
+    let stops = [(0.0, VIOLET), (0.6, ORANGE), (1.0, ORANGE.with_alpha(0.2))];
+    let stops = stops.map(|(offset, color)| GradientStop { offset, color });
+    Fill {
+        paint: Paint::Gradient(Gradient::new(kind, stops.to_vec())),
+        opacity: 0.8,
+        ..Fill::solid(VIOLET)
+    }
+}
+
+fn gradients() -> Case {
+    let mut builder = Builder::new();
+    for (index, kind) in [GradientKind::Linear, GradientKind::Radial]
+        .into_iter()
+        .enumerate()
+    {
+        let x = 50.0 * index as f64;
+        builder.shape(NodeKind::Rectangle, x, |node| {
+            node.fills = vec![gradient(kind)];
+            node.transform.rotation = 30.0;
+        });
+        builder.shape(NodeKind::Rectangle, x + 100.0, |node| {
+            node.fills.clear();
+            node.strokes = vec![Stroke {
+                fill: gradient(kind),
+                ..Stroke::solid(VIOLET, 6.0)
+            }];
+        });
+    }
+    builder.case("gradients", 0)
+}
+
+fn pictured_gradients() -> Case {
+    let mut builder = Builder::new();
+    for (index, kind) in [GradientKind::Angular, GradientKind::Diamond]
+        .into_iter()
+        .enumerate()
+    {
+        builder.shape(NodeKind::FULL_ELLIPSE, 50.0 * index as f64, |node| {
+            node.fills = vec![gradient(kind)];
+        });
+    }
+    let mut case = builder.case("pictured gradients", 0);
+    case.notes = vec![
+        "angular gradients are pictures",
+        "diamond gradients are pictures",
+    ];
+    case
+}
+
+fn images() -> Case {
+    let mut builder = Builder::new();
+    let mut picture = Pixmap::new(80, 40).unwrap();
+    let (width, height) = (picture.width(), picture.height());
+    for (index, pixel) in picture.pixels_mut().iter_mut().enumerate() {
+        let (x, y) = (index as u32 % width, index as u32 / width);
+        let color = [(255 * x / width) as u8, (255 * y / height) as u8, 128];
+        *pixel = ColorU8::from_rgba(color[0], color[1], color[2], 255).premultiply();
+    }
+    let asset = builder.document.add_asset(Asset {
+        format: ImageFormat::Png,
+        width,
+        height,
+        bytes: picture.encode_png().unwrap().into(),
+    });
+    let modes = [
+        ImageMode::Fill,
+        ImageMode::Fit,
+        ImageMode::Crop(Rect::new(0.2, 0.2, 0.8, 0.9)),
+        ImageMode::Tile { scale: 0.25 },
+    ];
+    for (index, mode) in modes.into_iter().enumerate() {
+        builder.shape(NodeKind::FULL_ELLIPSE, 50.0 * index as f64, |node| {
+            node.fills[0].paint = Paint::Image { asset, mode };
+            node.fills[0].opacity = 0.7;
+        });
+    }
+    // resvg smooths the edge of a clipped image once more.
+    let mut case = builder.case("images", 80);
+    case.notes = vec!["repeated images and images in strokes are one picture"];
+    case
 }
