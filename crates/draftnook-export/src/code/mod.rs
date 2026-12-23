@@ -2,9 +2,13 @@
 //! knows how to write that in one language.
 
 mod components;
+mod compose;
 mod css;
+mod flutter;
 mod markup;
 mod model;
+mod native;
+mod swiftui;
 mod tailwind;
 
 use std::fmt;
@@ -25,10 +29,13 @@ pub enum Language {
     ReactTailwind,
     Vue,
     VueTailwind,
+    SwiftUi,
+    Compose,
+    Flutter,
 }
 
 impl Language {
-    pub const ALL: [(Self, &str); 7] = [
+    pub const ALL: [(Self, &str); 10] = [
         (Self::Css, "CSS"),
         (Self::Html, "HTML"),
         (Self::Tailwind, "Tailwind"),
@@ -36,6 +43,9 @@ impl Language {
         (Self::ReactTailwind, "React with Tailwind"),
         (Self::Vue, "Vue"),
         (Self::VueTailwind, "Vue with Tailwind"),
+        (Self::SwiftUi, "SwiftUI"),
+        (Self::Compose, "Jetpack Compose"),
+        (Self::Flutter, "Flutter"),
     ];
 }
 
@@ -63,6 +73,9 @@ pub fn code(document: &Document, id: NodeId, fonts: &Fonts, language: Language) 
             let tailwind = language == Language::VueTailwind;
             markup::vue(&model, components(&model, document), tailwind)
         }
+        Language::SwiftUi => swiftui::swiftui(&model),
+        Language::Compose => compose::compose(&model),
+        Language::Flutter => flutter::flutter(&model),
     };
     Some(Code {
         text,

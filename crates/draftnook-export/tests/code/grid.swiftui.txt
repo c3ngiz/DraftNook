@@ -1,0 +1,27 @@
+// This is a starting point. It was never compiled.
+// Add the font and the pictures to the project.
+
+import SwiftUI
+
+struct GridView: View {
+  var body: some View {
+    // the layers in here have fixed places, because this layout has no counterpart
+    ZStack(alignment: .topLeading) {
+      Color.clear
+        .frame(width: 30, height: 20)
+        .background(Color(red: 124 / 255, green: 58 / 255, blue: 237 / 255), in: Rectangle())
+        .offset(x: 10, y: 10)
+      Color.clear
+        .frame(width: 192, height: 40)
+        .background(Color(red: 124 / 255, green: 58 / 255, blue: 237 / 255), in: Rectangle())
+        .offset(x: 98, y: 10)
+      Color.clear
+        .frame(width: 30, height: 20)
+        .background(Color(red: 124 / 255, green: 58 / 255, blue: 237 / 255), in: Rectangle())
+        .offset(x: 10, y: 54)
+    }
+    .frame(width: 300, height: 200, alignment: .topLeading)
+    .background(Color.white, in: Rectangle())
+    .clipShape(Rectangle())
+  }
+}

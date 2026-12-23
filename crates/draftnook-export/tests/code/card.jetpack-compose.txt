@@ -1,0 +1,91 @@
+// This is a starting point. It was never compiled.
+// Add the font and the pictures to the project.
+
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.*
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.*
+import androidx.compose.ui.draw.*
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.shadow.Shadow
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.*
+import androidx.compose.ui.text.style.*
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.*
+
+private val SurfaceCard = Color(0xFFFFFFFF)
+private val TextPrimary = Color(0xFF15172A)
+private val InterFont = FontFamily(Font(R.font.inter))
+
+@Preview
+@Composable
+fun Card() {
+  Row(
+    modifier = Modifier
+      .width(320.dp)
+      .dropShadow(RoundedCornerShape(14.dp), Shadow(24.dp, Color(0x1A15172A), 0.dp, DpOffset(0.dp, 8.dp)))
+      .clip(RoundedCornerShape(14.dp))
+      .background(SurfaceCard, RoundedCornerShape(14.dp))
+      .border(1.dp, Color(0xFFF2A33A), RoundedCornerShape(14.dp))
+      .padding(16.dp, 12.dp, 16.dp, 12.dp),
+    horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.Start),
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
+    Box(
+      modifier = Modifier
+        .width(40.dp)
+        .height(40.dp)
+        .background(Color(0xFF7C3AED), RoundedCornerShape(50)),
+    )
+    Column(
+      modifier = Modifier.weight(1f).clip(RectangleShape),
+      verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.Top),
+      horizontalAlignment = Alignment.Start,
+    ) {
+      Text(
+        "Corner Bakery",
+        style = TextStyle(
+          color = TextPrimary,
+          fontFamily = InterFont,
+          fontSize = 16.sp,
+          fontWeight = FontWeight(600),
+          lineHeight = 19.2.sp,
+        ),
+      )
+      Text(
+        "Today",
+        style = TextStyle(
+          color = TextPrimary,
+          fontFamily = InterFont,
+          fontSize = 16.sp,
+          fontWeight = FontWeight(400),
+          lineHeight = 19.2.sp,
+        ),
+      )
+    }
+    Row(
+      modifier = Modifier
+        .clip(RectangleShape)
+        .background(Color(0xFF15172A), RectangleShape)
+        .padding(13.dp, 4.dp, 13.dp, 4.dp),
+      horizontalArrangement = Arrangement.spacedBy(0.dp, Alignment.Start),
+      verticalAlignment = Alignment.Top,
+    ) {
+      Text(
+        "New",
+        style = TextStyle(
+          color = Color(0xFFF4F5FC),
+          fontFamily = InterFont,
+          fontSize = 13.sp,
+          fontWeight = FontWeight(400),
+          lineHeight = 15.6.sp,
+        ),
+      )
+    }
+  }
+}

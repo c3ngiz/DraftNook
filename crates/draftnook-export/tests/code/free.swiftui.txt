@@ -1,0 +1,40 @@
+// This is a starting point. It was never compiled.
+// Add the font and the pictures to the project.
+
+import SwiftUI
+
+struct FreeView: View {
+  var body: some View {
+    ZStack(alignment: .topLeading) {
+      Color.clear
+        .frame(width: 40, height: 20)
+        .background(Color(red: 124 / 255, green: 58 / 255, blue: 237 / 255), in: Rectangle())
+        .overlay(Rectangle().stroke(Color(red: 242 / 255, green: 163 / 255, blue: 58 / 255), style: StrokeStyle(lineWidth: 2, dash: [4, 2])))
+        .rotationEffect(.degrees(30))
+        .offset(x: 10, y: 10)
+      ZStack(alignment: .topLeading) {
+        Color.clear
+          .frame(width: 10, height: 40)
+          .background(Color(red: 124 / 255, green: 58 / 255, blue: 237 / 255), in: Rectangle())
+          .offset(x: 0, y: 0)
+        Color.clear
+          .frame(width: 15, height: 40)
+          .background(Color(red: 21 / 255, green: 23 / 255, blue: 42 / 255), in: Rectangle())
+          .offset(x: 15, y: 0)
+      }
+      .frame(width: 30, height: 40, alignment: .topLeading)
+      .offset(x: 80, y: 20)
+      Image("icon")
+        .resizable()
+        .frame(width: 28, height: 18)
+        .offset(x: 126, y: 16)
+      Image("icon")
+        .resizable()
+        .frame(width: 28, height: 18)
+        .offset(x: 156, y: 16)
+    }
+    .frame(width: 200, height: 120, alignment: .topLeading)
+    .background(Color.white, in: Rectangle())
+    .clipShape(Rectangle())
+  }
+}
