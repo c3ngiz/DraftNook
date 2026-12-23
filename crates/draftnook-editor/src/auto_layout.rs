@@ -175,22 +175,6 @@ impl Editor {
     }
 }
 
-/// How a layer gets its size in both directions, in the words of auto layout.
-pub fn sizing_of(node: &Node) -> [Sizing; 2] {
-    let NodeKind::Text(content) = &node.kind else {
-        return node.sizing;
-    };
-    let own = match content.sizing {
-        TextSizing::AutoWidth => [Sizing::Hug, Sizing::Hug],
-        TextSizing::AutoHeight => [Sizing::Fixed, Sizing::Hug],
-        TextSizing::Fixed => [Sizing::Fixed, Sizing::Fixed],
-    };
-    [0, 1].map(|axis| match node.sizing[axis] {
-        Sizing::Fill => Sizing::Fill,
-        _ => own[axis],
-    })
-}
-
 /// A text has one setting for both directions.
 fn text_with(content: &TextContent, axis: usize, new: Sizing) -> TextContent {
     let sizing = match (axis, new) {
@@ -349,6 +333,7 @@ mod tests {
     use crate::Command;
     use draftnook_doc::Color;
     use draftnook_doc::kurbo::{Point, Size};
+    use draftnook_doc::sizing_of;
 
     fn guessed(children: &[(f64, f64, f64, f64)], size: (f64, f64)) -> (AutoLayout, [Sizing; 2]) {
         let rects = children.iter().map(|(x, y, width, height)| {

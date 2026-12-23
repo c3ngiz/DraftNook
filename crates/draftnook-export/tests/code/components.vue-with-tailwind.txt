@@ -1,0 +1,30 @@
+<!-- List.vue -->
+<script setup>
+import Row from "./Row.vue";
+</script>
+
+<template>
+  <div class="w-50 h-50 flex flex-col items-start overflow-hidden bg-white">
+    <Row class="w-50 h-10 shrink-0" mainTitle="&lt;b&gt; {x} {{ x }} &quot;y&quot; \ $z" />
+    <Row class="w-50 h-10 shrink-0" :showDetail="false" />
+    <div class="w-50 h-10 shrink-0 flex items-start gap-2 p-2 overflow-hidden bg-[#F2A33A]">
+      <div class="text-[#15172A] font-['Inter',sans-serif] text-base font-normal leading-[1.2] whitespace-pre">Title</div>
+      <div class="text-[#15172A] font-['Inter',sans-serif] text-base font-normal leading-[1.2] whitespace-pre">Detail</div>
+    </div>
+  </div>
+</template>
+
+<!-- Row.vue -->
+<script setup>
+defineProps({
+  mainTitle: { type: String, default: "Title" },
+  showDetail: { type: Boolean, default: true },
+});
+</script>
+
+<template>
+  <div class="flex items-start gap-2 p-2 overflow-hidden bg-white">
+    <div class="text-[#15172A] font-['Inter',sans-serif] text-base font-normal leading-[1.2] whitespace-pre">{{ mainTitle }}</div>
+    <div class="text-[#15172A] font-['Inter',sans-serif] text-base font-normal leading-[1.2] whitespace-pre" v-if="showDetail">Detail</div>
+  </div>
+</template>

@@ -5,9 +5,9 @@ use std::collections::BTreeMap;
 use draftnook_doc::kurbo::Point;
 use draftnook_doc::{
     BindTarget, Collection, Component, Mode, Op, Prop, Sizing, Variable, VariableId, VariableKind,
-    VariableValue,
+    VariableValue, sizing_of,
 };
-use draftnook_editor::{keep_groups_together, sizing_of};
+use draftnook_editor::keep_groups_together;
 use rmcp::schemars::{self, JsonSchema};
 use serde::Deserialize;
 use serde_json::{Value, json};

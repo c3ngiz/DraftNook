@@ -1,0 +1,89 @@
+<!-- List.vue -->
+<script setup>
+import Row from "./Row.vue";
+</script>
+
+<template>
+  <div class="list">
+    <Row class="row" mainTitle="&lt;b&gt; {x} {{ x }} &quot;y&quot; \ $z" />
+    <Row class="row" :showDetail="false" />
+    <div class="row-2">
+      <div class="title">Title</div>
+      <div class="detail">Detail</div>
+    </div>
+  </div>
+</template>
+
+<style>
+  * { box-sizing: border-box; margin: 0; font-optical-sizing: none; }
+
+  .list {
+    width: 200px;
+    height: 200px;
+    display: flex;
+    flex-direction: column;
+    align-items: start;
+    overflow: hidden;
+    background: #FFFFFF;
+  }
+
+  .row {
+    width: 200px;
+    height: 40px;
+    flex-shrink: 0;
+  }
+
+  .row-2 {
+    width: 200px;
+    height: 40px;
+    flex-shrink: 0;
+    display: flex;
+    align-items: start;
+    gap: 8px;
+    padding: 8px;
+    overflow: hidden;
+    background: #F2A33A;
+  }
+
+  .title {
+    color: #15172A;
+    font-family: "Inter", sans-serif;
+    font-size: 16px;
+    font-weight: 400;
+    line-height: 1.2;
+    white-space: pre;
+  }
+
+  .detail {
+    color: #15172A;
+    font-family: "Inter", sans-serif;
+    font-size: 16px;
+    font-weight: 400;
+    line-height: 1.2;
+    white-space: pre;
+  }
+
+  .row-3 {
+    display: flex;
+    align-items: start;
+    gap: 8px;
+    padding: 8px;
+    overflow: hidden;
+    background: #FFFFFF;
+  }
+</style>
+
+<!-- Row.vue -->
+<script setup>
+defineProps({
+  mainTitle: { type: String, default: "Title" },
+  showDetail: { type: Boolean, default: true },
+});
+</script>
+
+<template>
+  <div class="row-3">
+    <div class="title">{{ mainTitle }}</div>
+    <div class="detail" v-if="showDetail">Detail</div>
+  </div>
+</template>

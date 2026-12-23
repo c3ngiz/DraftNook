@@ -2,9 +2,9 @@
 
 use draftnook_doc::{
     Align, AutoLayout, BindTarget, Direction, Gap, Grid, GridPlacement, Limits, MAX_LENGTH,
-    MAX_TRACKS, Node, NodeKind, Op, Prop, Sizing, Track,
+    MAX_TRACKS, Node, NodeKind, Op, Prop, Sizing, Track, sizing_of,
 };
-use draftnook_editor::{Command, Edit, Editor, Layers, sizing_of};
+use draftnook_editor::{Command, Edit, Editor, Layers};
 use draftnook_ui::tokens::{height, space};
 use draftnook_ui::{
     FieldResult, Icon, Theme, checkbox, dropdown, icon_button, nine_places, pair, section,

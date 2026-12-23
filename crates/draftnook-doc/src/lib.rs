@@ -14,6 +14,7 @@ mod gradient;
 mod grid;
 mod group;
 mod guide;
+mod handoff;
 mod history;
 mod home_screen;
 mod node;
@@ -30,7 +31,7 @@ mod variable;
 mod variant;
 
 pub use asset::{Asset, AssetId, ImageFormat, ImageMode, MAX_IMAGE_PIXELS};
-pub use auto_layout::{Align, Alignment, AutoLayout, Direction, Gap, Limits, Sizing};
+pub use auto_layout::{Align, Alignment, AutoLayout, Direction, Gap, Limits, Sizing, sizing_of};
 pub use bind::BindTarget;
 pub use blend::BlendMode;
 pub use color::{Color, InvalidColor};
@@ -42,6 +43,7 @@ pub use export::{ExportFormat, ExportScale, ExportSetting, InvalidScale};
 pub use gradient::{Gradient, GradientKind, GradientStop};
 pub use grid::{Grid, GridPlacement, InvalidTrack, MAX_TRACKS, Track};
 pub use guide::{GuideKind, GuideTracks, LayoutGuide, MAX_GUIDE_TRACKS};
+pub use handoff::{Annotation, Ready, Topic};
 pub use history::History;
 pub use home_screen::home_screens;
 pub use node::{

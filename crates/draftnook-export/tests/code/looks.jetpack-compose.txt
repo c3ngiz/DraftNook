@@ -1,0 +1,67 @@
+// This is a starting point. It was never compiled.
+// Add the font and the pictures to the project.
+
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.*
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.*
+import androidx.compose.ui.draw.*
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.shadow.Shadow
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.*
+import androidx.compose.ui.text.style.*
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.*
+
+@Preview
+@Composable
+fun Looks() {
+  Row(
+    modifier = Modifier
+      .width(300.dp)
+      .height(60.dp)
+      .clip(RectangleShape)
+      .background(Color(0xFFFFFFFF), RectangleShape),
+    horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.Start),
+    verticalAlignment = Alignment.Top,
+  ) {
+    Box(
+      modifier = Modifier
+        .width(60.dp)
+        .height(40.dp)
+        .alpha(0.8f)
+        .background(Color(0xFFFFFFFF), RectangleShape)
+        .background(Brush.verticalGradient(0f to Color(0x807C3AED), 1f to Color(0x80F2A33A)), RectangleShape),
+    )
+    Box(
+      modifier = Modifier
+        .width(60.dp)
+        .height(40.dp)
+        .alpha(0.8f)
+        .background(Color(0xFFFFFFFF), RectangleShape)
+        .background(Brush.radialGradient(0f to Color(0x807C3AED), 1f to Color(0x80F2A33A)), RectangleShape),
+    )
+    Box(
+      modifier = Modifier
+        .width(60.dp)
+        .height(40.dp)
+        .alpha(0.8f)
+        .background(Color(0xFFFFFFFF), RectangleShape)
+        .background(Brush.sweepGradient(0f to Color(0x807C3AED), 1f to Color(0x80F2A33A)), RectangleShape),
+    )
+    // the noise is missing
+    // the stroke is not on all sides, or not with the same width
+    Box(
+      modifier = Modifier
+        .width(60.dp)
+        .height(40.dp)
+        .background(Color(0xFFF2A33A), RoundedCornerShape(8.dp, 8.dp, 0.dp, 0.dp))
+        .border(1.dp, Color(0xFF15172A), RoundedCornerShape(8.dp, 8.dp, 0.dp, 0.dp)),
+    )
+  }
+}

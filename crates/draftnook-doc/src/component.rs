@@ -77,6 +77,8 @@ impl Prop {
                 | Self::Constraints(_)
                 | Self::Grid(_)
                 | Self::Exports(_)
+                | Self::Annotations(_)
+                | Self::Ready(_)
                 | Self::Swap(_)
                 | Self::Link(..)
                 | Self::Binding(BindTarget::Visible, _)

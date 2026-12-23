@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 
-use crate::Grid;
 use crate::node::is_length;
+use crate::{Grid, Node, NodeKind, TextSizing};
 
 /// A frame with this arranges its content by itself, like the flexbox of CSS. The positions
 /// of its children in the document are ignored then.
@@ -110,4 +110,20 @@ impl AutoLayout {
             && self.wrap.is_none_or(is_length)
             && self.padding.into_iter().all(is_length)
     }
+}
+
+/// How a layer gets its size in both directions, in the words of auto layout.
+pub fn sizing_of(node: &Node) -> [Sizing; 2] {
+    let NodeKind::Text(content) = &node.kind else {
+        return node.sizing;
+    };
+    let own = match content.sizing {
+        TextSizing::AutoWidth => [Sizing::Hug, Sizing::Hug],
+        TextSizing::AutoHeight => [Sizing::Fixed, Sizing::Hug],
+        TextSizing::Fixed => [Sizing::Fixed, Sizing::Fixed],
+    };
+    [0, 1].map(|axis| match node.sizing[axis] {
+        Sizing::Fill => Sizing::Fill,
+        _ => own[axis],
+    })
 }

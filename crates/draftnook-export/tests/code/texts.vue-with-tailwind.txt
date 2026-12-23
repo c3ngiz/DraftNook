@@ -1,0 +1,8 @@
+<!-- Texts.vue -->
+<template>
+  <div class="w-50 h-75 flex flex-col items-start overflow-hidden bg-white">
+    <div class="text-[#15172A] font-['Inter',sans-serif] text-base font-normal leading-[1.2] whitespace-pre">{{ "\u003Cb\u003E \u0026 \u007Bname\u007D \u007B\u007B name \u007D\u007D \"quotes\" \\ $x\nLine 2" }}</div>
+    <div class="w-30 h-10 shrink-0 text-[#15172A] font-['Georgia',sans-serif] text-base font-normal italic leading-6 tracking-[-0.02em] text-center uppercase underline whitespace-pre-wrap">Styled</div>
+    <div class="self-stretch text-[#15172A] font-['Inter',sans-serif] text-base font-normal leading-[1.2] whitespace-pre-wrap line-clamp-2 overflow-hidden">Two lines at most</div>
+  </div>
+</template>

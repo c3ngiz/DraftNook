@@ -1,0 +1,70 @@
+// This is a starting point. It was never compiled.
+// Add the font and the pictures to the project.
+
+import 'dart:math';
+import 'dart:ui';
+
+import 'package:flutter/material.dart';
+
+class TextsView extends StatelessWidget {
+  const TextsView({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 200,
+      height: 300,
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(color: Color(0xFFFFFFFF)),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            "<b> & {name} {{ name }} \"quotes\" \\ \$x\nLine 2",
+            style: TextStyle(
+              color: Color(0xFF15172A),
+              fontFamily: "Inter",
+              fontSize: 16,
+              fontWeight: FontWeight.w400,
+              height: 1.2,
+            ),
+          ),
+          SizedBox(
+            width: 120,
+            height: 40,
+            child: Text(
+              "STYLED",
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                color: Color(0xFF15172A),
+                fontFamily: "Georgia",
+                fontSize: 16,
+                fontWeight: FontWeight.w400,
+                fontStyle: FontStyle.italic,
+                letterSpacing: -0.32,
+                decoration: TextDecoration.underline,
+                height: 1.5,
+              ),
+            ),
+          ),
+          SizedBox(
+            width: double.infinity,
+            child: Text(
+              "Two lines at most",
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: Color(0xFF15172A),
+                fontFamily: "Inter",
+                fontSize: 16,
+                fontWeight: FontWeight.w400,
+                height: 1.2,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

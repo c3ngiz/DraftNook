@@ -2,10 +2,11 @@
 
 use draftnook_doc::{
     BindTarget, Color, Document, NodeKind, Op, OpError, Prop, Sizing, VariableId, VariableValue,
+    sizing_of,
 };
 use draftnook_scene::fitted;
 
-use crate::{Editor, sizing_of};
+use crate::Editor;
 
 impl Editor {
     /// Connects these properties of the selected layers to a variable, or separates them.
