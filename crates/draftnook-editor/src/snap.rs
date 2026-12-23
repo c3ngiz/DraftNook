@@ -23,6 +23,14 @@ pub struct Snap {
 }
 
 impl Moving {
+    pub fn point(point: Point) -> Self {
+        Self {
+            bounds: Rect::from_points(point, point),
+            x: vec![point.x],
+            y: vec![point.y],
+        }
+    }
+
     /// All edges and centers.
     pub fn all(bounds: Rect) -> Self {
         Self {

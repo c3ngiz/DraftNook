@@ -9,11 +9,8 @@ use draftnook_doc::{
 };
 
 use crate::Editor;
-use crate::arrange::in_page_order;
-use crate::gesture::NEW_FILL;
+use crate::gesture::{NEW_FILL, place_connector};
 use crate::resize::scaled;
-
-use crate::gesture::place_connector;
 
 impl Editor {
     /// Puts the selection into a new group or frame, which takes the place of the
@@ -36,7 +33,7 @@ impl Editor {
     }
 
     fn wrap(&mut self, kind: NodeKind, mask: Option<MaskMode>) {
-        let nodes = in_page_order(&self.document, self.page, &self.top_selection());
+        let nodes = self.ordered_selection();
         let Some((parent, index)) = nodes.last().and_then(|id| self.document.place(*id)) else {
             return;
         };
@@ -138,7 +135,7 @@ impl Editor {
         let (mut ops, mut children) = (vec![], vec![]);
         // Every step changes the places of the layers for the next one.
         let mut document = self.document.clone();
-        for id in in_page_order(&self.document, self.page, &self.top_selection()) {
+        for id in self.ordered_selection() {
             let Some(node) = self.document.node(id) else {
                 continue;
             };

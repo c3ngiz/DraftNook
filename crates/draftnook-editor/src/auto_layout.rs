@@ -20,8 +20,7 @@ impl Editor {
     pub(crate) fn add_auto_layout(&mut self) {
         let is_plain = |id: &NodeId| {
             let node = self.document.node(*id);
-            let is_plain =
-                |node: &Node| matches!(node.kind, NodeKind::Frame { .. }) && node.layout.is_none();
+            let is_plain = |node: &Node| node.is_frame() && node.layout.is_none();
             node.is_some_and(is_plain) && self.document.instance(*id).is_none()
         };
         let is_wrapped = !self.selection.iter().all(is_plain);
@@ -193,19 +192,14 @@ fn text_with(content: &TextContent, axis: usize, new: Sizing) -> TextContent {
 /// What the operations forget: the calculated place of a layer that leaves its auto
 /// layout. Without this, it would jump to where it was before it came in.
 pub(crate) fn keep_places(document: &Document, ops: &[Op]) -> Vec<Op> {
-    let layout_of = |parent| match parent {
-        Parent::Node(id) => document.node(id).and_then(Node::auto_layout),
-        Parent::Page(_) => None,
-    };
+    let layout_of = |parent: Parent| document.node(parent.node()?)?.auto_layout();
     let mut kept = vec![];
     for op in ops {
         let (leaving, stays_inside) = match op {
             Op::Move { node, parent, .. } => {
-                let old = document.node(*node).map(|node| node.parent);
-                let leaves = old != Some(*parent)
-                    && document
-                        .node(*node)
-                        .is_some_and(|node| document.layout_around(node).is_some());
+                let leaves = document.node(*node).is_some_and(|old| {
+                    old.parent != *parent && document.layout_around(old).is_some()
+                });
                 let leaving = if leaves { vec![*node] } else { vec![] };
                 (leaving, layout_of(*parent).is_some())
             }
@@ -331,9 +325,8 @@ fn guess(children: &[Rect], frame: &Node) -> (AutoLayout, [Sizing; 2]) {
 mod tests {
     use super::*;
     use crate::Command;
-    use draftnook_doc::Color;
     use draftnook_doc::kurbo::{Point, Size};
-    use draftnook_doc::sizing_of;
+    use draftnook_doc::{Color, sizing_of};
 
     fn guessed(children: &[(f64, f64, f64, f64)], size: (f64, f64)) -> (AutoLayout, [Sizing; 2]) {
         let rects = children.iter().map(|(x, y, width, height)| {

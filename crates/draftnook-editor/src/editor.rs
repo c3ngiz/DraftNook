@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use draftnook_doc::kurbo::{Rect, Size};
+use draftnook_doc::kurbo::{Point, Rect, Size};
 use draftnook_doc::{
     CollectionId, Color, Document, FileId, History, ModeId, Node, NodeId, Op, OpError, PageId,
     Parent, Prop, Stroke, VariableId,
@@ -232,6 +232,12 @@ impl Editor {
         self.canvas_size.unwrap_or_default()
     }
 
+    /// The part of the page that the canvas shows.
+    pub(crate) fn visible_area(&self) -> Rect {
+        let end = self.canvas_size().to_vec2().to_point();
+        Rect::from_points(self.view.to_page(Point::ZERO), self.view.to_page(end))
+    }
+
     /// The app calls this for every frame. The first time, everything is zoomed to fit.
     pub fn set_canvas_size(&mut self, size: Size) {
         self.check_crop();
@@ -339,6 +345,19 @@ impl Editor {
             .retain(|id| self.document.node(*id).is_some());
         self.leave_missing_text();
     }
+}
+
+/// The value, if all have the same one.
+pub(crate) fn common(mut all: impl Iterator<Item = Option<NodeId>>) -> Option<NodeId> {
+    let first = all.next()??;
+    all.all(|other| other == Some(first)).then_some(first)
+}
+
+/// This name, or the first one with a number that is free.
+pub(crate) fn free_name(name: &str, is_free: impl Fn(&str) -> bool) -> String {
+    let numbered = (2..).map(|number| format!("{name} {number}"));
+    let mut names = [name.to_owned()].into_iter().chain(numbered);
+    names.find(|name| is_free(name)).unwrap_or_default()
 }
 
 #[cfg(test)]

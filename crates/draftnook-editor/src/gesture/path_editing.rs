@@ -8,6 +8,8 @@ use draftnook_vector::{AnchorKind, Contour, Side, contours, join, path};
 
 use super::pen::{Continued, fitted, in_steps, on_other};
 use super::{Action, Gesture, HANDLE_REACH};
+use crate::gesture::placed;
+use crate::resize::turned;
 use crate::snap::Snap;
 use crate::{Editor, Modifiers};
 
@@ -59,9 +61,7 @@ impl ShownPath {
             anchors.map(move |(index, anchor)| ((contour, index), self.transform * anchor.point))
         })
     }
-}
 
-impl ShownPath {
     /// The handles of the selected points: which one it is, and the places on the page of
     /// the point and of the handle.
     pub fn handles(&self) -> impl Iterator<Item = (PointIndex, Side, Point, Point)> {
@@ -330,7 +330,7 @@ impl Editor {
         let mut shown = self.path_in(&self.document).filter(|_| gesture.moved)?;
         let to_layer = shown.transform.inverse();
         let distance = self.distance(gesture);
-        let distance = to_layer * distance.to_point() - to_layer * Point::ZERO;
+        let distance = turned(to_layer, distance);
         shown.contours.get_mut(contour)?.bend(index, t, distance);
         self.set_contours(&shown.contours)
     }
@@ -456,7 +456,7 @@ impl Editor {
             return None;
         }
         let to_layer = shown.transform.inverse();
-        let distance = to_layer * distance.to_point() - to_layer * Point::ZERO;
+        let distance = turned(to_layer, distance);
         for (contour, index) in &shown.selected {
             let contour = shown.contours.get_mut(*contour)?;
             contour.anchors.get_mut(*index)?.point += distance;
@@ -479,13 +479,11 @@ pub(crate) fn with_contours(node: &Node, contours: &[Contour]) -> Option<[Prop; 
         return None;
     };
     let (outline, area) = fitted(path(contours), old.fill_rule);
-    let size = area.size();
     let place = node.transform.to_affine(node.size);
-    let place = place * Affine::translate(area.origin().to_vec2());
     Some([
         Prop::Kind(NodeKind::Path(outline)),
-        Prop::Transform(node.transform.with_affine(place, size)),
-        Prop::Size(size),
+        Prop::Transform(placed(node.transform, place, area)),
+        Prop::Size(area.size()),
     ])
 }
 

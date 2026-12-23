@@ -1,6 +1,6 @@
 //! Putting imported files on the page.
 
-use draftnook_doc::kurbo::{Point, Rect, Size, Vec2};
+use draftnook_doc::kurbo::{Point, Size, Vec2};
 use draftnook_doc::{Document, Fill, Node, NodeId, Parent};
 
 use crate::clipboard::Copied;
@@ -71,7 +71,7 @@ impl Editor {
         let (parent, index) = match is_inside {
             true => {
                 let page = Parent::Page(self.page);
-                (page, self.document.children(page).map_or(0, <[_]>::len))
+                (page, self.front_of(page))
             }
             false => target,
         };
@@ -118,18 +118,8 @@ impl Editor {
 
     /// How large a new picture can be, so that it does not hide everything else.
     fn room(&self, parent: Parent) -> Size {
-        match parent {
-            Parent::Node(id) => self.document.node(id).map(|node| node.size),
-            Parent::Page(_) => None,
-        }
-        .unwrap_or_else(|| {
-            let canvas = self.canvas_size().to_rect();
-            let area = Rect::from_points(
-                self.view.to_page(Point::ORIGIN),
-                self.view.to_page(Point::new(canvas.x1, canvas.y1)),
-            );
-            area.size() * 0.8
-        })
+        let frame = parent.node().and_then(|id| self.document.node(id));
+        frame.map_or_else(|| self.visible_area().size() * 0.8, |node| node.size)
     }
 }
 
@@ -156,6 +146,7 @@ fn fit(size: Size, room: Size) -> Size {
 mod tests {
     use super::*;
     use crate::Command;
+    use draftnook_doc::kurbo::Rect;
     use draftnook_doc::{Asset, Color, ImageFormat, ImageMode, Paint};
 
     fn picture(width: u32, height: u32) -> Document {

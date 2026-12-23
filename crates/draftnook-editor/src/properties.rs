@@ -8,6 +8,7 @@ use draftnook_doc::{
 };
 
 use crate::Editor;
+use crate::editor::{common, free_name};
 use crate::instances::forget_same;
 
 /// A property of the component that the selected instances show.
@@ -85,7 +86,7 @@ impl Editor {
 
     /// The component or set whose properties the selected layers can use.
     pub fn owner_around(&self) -> Option<NodeId> {
-        let mut owners = self.selection.iter().map(|id| {
+        common(self.selection.iter().map(|id| {
             if self.document.is_inside_instance(*id) {
                 return None;
             }
@@ -98,9 +99,7 @@ impl Editor {
                 parent = node.parent;
             }
             None
-        });
-        let first = owners.next()??;
-        owners.all(|owner| owner == Some(first)).then_some(first)
+        }))
     }
 
     pub fn edit_properties(&mut self, edit: PropertyEdit) {
@@ -198,12 +197,8 @@ impl Editor {
             return;
         };
         let new = change_properties(node, owner, |properties| {
-            let is_free = |name: &String| properties.iter().all(|property| property.name != *name);
-            let mut names = (2..).map(|number| format!("{name} {number}"));
-            let name = match is_free(&name) {
-                true => name,
-                false => names.find(is_free).unwrap_or_default(),
-            };
+            let is_free = |name: &str| properties.iter().all(|property| property.name != name);
+            let name = free_name(&name, is_free);
             properties.push(Property {
                 id,
                 name,

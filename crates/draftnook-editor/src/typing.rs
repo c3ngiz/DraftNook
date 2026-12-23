@@ -131,8 +131,7 @@ impl Editor {
 
     /// A text that is being edited is shown completely, even if it is too long otherwise.
     pub(crate) fn build_scene(&self, document: &Document) -> Arc<Scene> {
-        let node = self.typing.as_ref().map(|typing| typing.node);
-        let node = node.filter(|node| self.is_truncated(*node));
+        let node = self.typing_node().filter(|node| self.is_truncated(*node));
         let full = node.and_then(|id| {
             let mut kind = document.node(id)?.kind.clone();
             if let NodeKind::Text(content) = &mut kind {
@@ -204,11 +203,11 @@ impl Editor {
         let Some((typing, content)) = self.typed() else {
             return;
         };
-        let mut text = content.text.clone();
         if new.is_empty() {
             self.refresh();
             return;
         }
+        let mut text = content.text.clone();
         text.replace_range(typing.selected(), new);
         let node = typing.node;
         let ops = self.written(text).map(|prop| Op::Set { node, prop });

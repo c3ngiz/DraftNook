@@ -12,15 +12,14 @@ use std::collections::BTreeMap;
 use std::mem;
 use std::sync::Arc;
 
+use changes::Changes;
 use draftnook_doc::kurbo::{Point, Rect, Size, Vec2};
 use draftnook_doc::{
-    Action, Branch, Document, NodeId, Overlay, OverlayPlace, PageId, Parent, Transition,
-    TransitionKind, Trigger, web_link,
+    Action, Branch, Document, NodeId, Overlay, OverlayPlace, PageId, Transition, TransitionKind,
+    Trigger, web_link,
 };
 use draftnook_scene::{Scene, SceneItem, build_layers, laid_out};
 use draftnook_text::Fonts;
-
-use changes::Changes;
 use scrolling::{Scrolling, raise_fixed};
 use transition::Moving;
 
@@ -262,8 +261,7 @@ impl Player {
         self.moving.take_if(|moving| moving.is_over());
         self.tick_scrolling(time);
         let mut due = vec![];
-        let overlays = self.state.overlays.iter_mut().map(|open| &mut open.sheet);
-        for sheet in [&mut self.state.screen].into_iter().chain(overlays) {
+        for sheet in self.state.sheets_mut() {
             let before = sheet.clock;
             sheet.clock += time;
             for item in &sheet.scene.items {
@@ -604,9 +602,8 @@ impl Player {
         self.scrolling = None;
         for index in (0..self.sheets().len()).rev() {
             let document = &self.document;
-            let sheet = match index.checked_sub(1) {
-                None => &mut self.state.screen,
-                Some(index) => &mut self.state.overlays[index].sheet,
+            let Some(sheet) = self.state.sheets_mut().nth(index) else {
+                continue;
             };
             for layer in path.iter().rev() {
                 if sheet.base.item(*layer).is_none() {
@@ -627,15 +624,7 @@ impl Player {
             return;
         };
         let to = scrolling.tick(time);
-        let sheet = match scrolling.sheet.checked_sub(1) {
-            None => Some(&mut self.state.screen),
-            Some(index) => self
-                .state
-                .overlays
-                .get_mut(index)
-                .map(|open| &mut open.sheet),
-        };
-        if let Some(sheet) = sheet {
+        if let Some(sheet) = self.state.sheets_mut().nth(scrolling.sheet) {
             sheet.scroll(&self.document, scrolling.frame, to);
         }
         self.scrolling.take_if(|scrolling| scrolling.is_over());
@@ -681,8 +670,7 @@ impl Player {
     }
 
     fn restart_delays(&mut self, instance: NodeId) {
-        let overlays = self.state.overlays.iter_mut().map(|open| &mut open.sheet);
-        for sheet in [&mut self.state.screen].into_iter().chain(overlays) {
+        for sheet in self.state.sheets_mut() {
             if sheet.scene.item(instance).is_some() {
                 sheet.changed.insert(instance, sheet.clock);
             }
@@ -702,6 +690,12 @@ impl Player {
 
 impl State {
     /// The screen and the overlays, and how far each of them is scrolled.
+    /// The screen, then the overlays from back to front.
+    fn sheets_mut(&mut self) -> impl Iterator<Item = &mut Sheet> {
+        let overlays = self.overlays.iter_mut().map(|open| &mut open.sheet);
+        [&mut self.screen].into_iter().chain(overlays)
+    }
+
     fn places(&self) -> Vec<(NodeId, &BTreeMap<NodeId, Vec2>)> {
         let overlays = self.overlays.iter().map(|open| &open.sheet);
         let sheets = [&self.screen].into_iter().chain(overlays);
@@ -716,10 +710,7 @@ impl Sheet {
         let mut next = Some(layer);
         while let Some(id) = next.filter(|_| !self.changed.is_empty()) {
             start = start.max(self.changed.get(&id).copied().unwrap_or_default());
-            next = document.node(id).and_then(|node| match node.parent {
-                Parent::Node(parent) => Some(parent),
-                Parent::Page(_) => None,
-            });
+            next = document.node(id).and_then(|node| node.parent.node());
         }
         start
     }
@@ -733,8 +724,7 @@ impl Opened {
 }
 
 fn on_stage(item: &SceneItem, sheet: &Sheet, at: Point) -> Rect {
-    let area = item.transform.transform_rect_bbox(item.size.to_rect());
-    area + (at - sheet.area.origin())
+    item.bounds() + (at - sheet.area.origin())
 }
 
 /// Where the top left corner of an overlay is. `from` is the area of the layer that opened it.
@@ -761,7 +751,7 @@ fn sheet(document: &Document, node: NodeId, device: Option<Size>, fonts: &Fonts)
     // Locked layers cannot be selected, but they can be clicked in an app.
     scene.items.iter_mut().for_each(|item| item.locked = false);
     let item = scene.items.first()?;
-    let mut area = item.transform.transform_rect_bbox(item.size.to_rect());
+    let mut area = item.bounds();
     if let Some(device) = device {
         area.x1 = area.x1.min(area.x0 + device.width);
         area.y1 = area.y1.min(area.y0 + device.height);
@@ -785,7 +775,7 @@ fn sheet(document: &Document, node: NodeId, device: Option<Size>, fonts: &Fonts)
 #[cfg(test)]
 mod tests {
     use super::*;
-    use draftnook_doc::{Interaction, Node, Op, PageProp, Prop, Scroll, WhenScrolled};
+    use draftnook_doc::{Interaction, Node, Op, PageProp, Parent, Prop, Scroll, WhenScrolled};
 
     fn on(trigger: Trigger, action: Action) -> Interaction {
         Interaction {

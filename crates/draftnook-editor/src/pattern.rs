@@ -3,13 +3,12 @@
 use draftnook_doc::{Color, Fill, NodeId, NodeKind, Op, Paint, Prop};
 
 use crate::Editor;
-use crate::arrange::in_page_order;
 
 impl Editor {
     /// The layer to fill and the layer to repeat, if exactly two are selected. A layer
     /// that contains the other one is refused, because the pattern would contain itself.
     pub(crate) fn pattern_pair(&self) -> Option<(NodeId, NodeId)> {
-        let nodes = in_page_order(&self.document, self.page, &self.top_selection());
+        let nodes = self.ordered_selection();
         let [back, front] = nodes[..] else {
             return None;
         };

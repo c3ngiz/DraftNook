@@ -4,6 +4,7 @@ use std::borrow::Cow;
 
 use draftnook_doc::{NodeId, Op, Prop, Style, StyleId, StyleKind};
 
+use crate::editor::free_name;
 use crate::{Edit, Editor, Layers};
 
 impl Editor {
@@ -53,15 +54,12 @@ impl Editor {
             "" => "Style",
             name => name,
         };
-        let is_free = |name: &String| {
+        free_name(name, |name| {
             let mut others = self.document.styles().iter();
             !others.any(|style| {
-                style.value.kind() == kind && Some(style.id) != own && style.name == *name
+                style.value.kind() == kind && Some(style.id) != own && style.name == name
             })
-        };
-        let numbered = (2..).map(|number| format!("{name} {number}"));
-        let mut names = [name.to_owned()].into_iter().chain(numbered);
-        names.find(is_free).unwrap_or_default()
+        })
     }
 
     /// A style as if it were a selected layer. So the controls for layers can show it, and
@@ -102,8 +100,9 @@ mod tests {
     use super::*;
     use crate::Command;
     use draftnook_doc::kurbo::Rect;
-    use draftnook_doc::{Color, Document, Fill, Node, Parent, StyleValue, VariableKind};
-    use draftnook_doc::{VariableId, VariableValue};
+    use draftnook_doc::{
+        Color, Document, Fill, Node, Parent, StyleValue, VariableId, VariableKind, VariableValue,
+    };
 
     const RED: Color = Color::hex(0xFF0000);
     const BLUE: Color = Color::hex(0x0000FF);

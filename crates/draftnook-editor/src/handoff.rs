@@ -51,7 +51,7 @@ impl Editor {
                 parent.is_some_and(|parent| parent.kind == NodeKind::Section)
             }
         };
-        is_outside && matches!(node.kind, NodeKind::Frame { .. })
+        is_outside && node.is_frame()
     }
 
     /// `since` is in seconds since 1970, and `None` takes the status away.

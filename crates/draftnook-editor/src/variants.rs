@@ -7,7 +7,7 @@ use draftnook_doc::{
 };
 
 use crate::Editor;
-use crate::arrange::in_page_order;
+use crate::editor::{common, free_name};
 use crate::instances::show;
 use crate::properties::set_default;
 
@@ -48,7 +48,7 @@ impl Editor {
 
     /// The selected components become variants of one set.
     pub(crate) fn combine_variants(&mut self) {
-        let nodes = in_page_order(&self.document, self.page, &self.top_selection());
+        let nodes = self.ordered_selection();
         let nodes: Vec<_> = nodes
             .into_iter()
             .filter_map(|id| Some((id, self.document.node(id)?.name.clone())))
@@ -109,12 +109,10 @@ impl Editor {
 
     /// The set that is selected itself, or through its variants.
     pub fn selected_set(&self) -> Option<NodeId> {
-        let mut sets = self.selection.iter().map(|id| {
+        common(self.selection.iter().map(|id| {
             let is_set = self.document.node(*id)?.component_set.is_some();
             is_set.then_some(*id).or_else(|| self.document.set_of(*id))
-        });
-        let first = sets.next()??;
-        sets.all(|set| set == Some(first)).then_some(first)
+        }))
     }
 
     /// Empty if the instances show different sets, or none.
@@ -253,14 +251,10 @@ impl Editor {
         root.transform.position.y = bottom + MARGIN;
         let mut pairs = pairs.clone();
         if let Some((name, value)) = pairs.first_mut() {
-            let is_free = |new: &String| {
+            *value = free_name(value, |new| {
                 let mut all = variants.iter().flat_map(|(_, pairs)| pairs);
                 !all.any(|(other, value)| other == name && value == new)
-            };
-            let new = (2..)
-                .map(|number| format!("{value} {number}"))
-                .find(is_free);
-            *value = new.unwrap_or_default();
+            });
         }
         root.name = variant_name(&pairs);
         let height = bottom

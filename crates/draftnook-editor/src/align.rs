@@ -2,7 +2,7 @@
 //! line up the way they look.
 
 use draftnook_doc::kurbo::{Point, Rect, Vec2};
-use draftnook_doc::{NodeId, Op, Parent};
+use draftnook_doc::{NodeId, Op};
 
 use crate::{Command, Editor};
 
@@ -15,9 +15,7 @@ impl Editor {
     fn align_target(&self) -> Option<Rect> {
         if let [id] = self.selection[..] {
             let node = self.document.node(id)?;
-            let Parent::Node(parent) = node.parent else {
-                return None;
-            };
+            let parent = node.parent.node()?;
             if self.document.layout_around(node).is_some() {
                 return None;
             }
@@ -175,7 +173,7 @@ fn rows(mut layers: Vec<(NodeId, Rect)>) -> Vec<Vec<(NodeId, Rect)>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use draftnook_doc::{Color, Document, Node};
+    use draftnook_doc::{Color, Document, Node, Parent};
 
     /// Layers directly on the page, all of them selected. The last one is rotated by 90
     /// degrees, but these are the bounds as they look.

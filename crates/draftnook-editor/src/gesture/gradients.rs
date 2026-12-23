@@ -109,10 +109,8 @@ impl Editor {
     }
 
     fn chosen(&self) -> Option<(StopPlace, NodeId, Gradient)> {
-        let place = self.stop_place()?;
-        let id = *self.selection.first()?;
-        let gradient = place.gradient(self.document.node(id)?)?;
-        Some((place, id, gradient.clone()))
+        self.stop_place()?;
+        self.chosen_before()
     }
 
     pub fn gradient_handles(&self) -> Option<GradientHandles> {

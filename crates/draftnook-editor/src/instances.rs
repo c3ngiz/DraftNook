@@ -9,6 +9,7 @@ use draftnook_doc::{
 
 use crate::Editor;
 use crate::deletion::hide_linked_colors;
+use crate::editor::common;
 use crate::properties::set_default;
 
 impl Editor {
@@ -16,7 +17,7 @@ impl Editor {
     pub(crate) fn create_component(&mut self) {
         let is_plain = |id: &NodeId| {
             let node = self.document.node(*id);
-            let is_frame = node.is_some_and(|node| matches!(node.kind, NodeKind::Frame { .. }));
+            let is_frame = node.is_some_and(Node::is_frame);
             is_frame && self.document.instance(*id).is_none()
         };
         let is_wrapped = !self.selection.iter().all(is_plain);
@@ -53,13 +54,10 @@ impl Editor {
 
     /// The component that all selected instances show.
     pub fn selected_component(&self) -> Option<NodeId> {
-        let mut components = self.selection.iter().map(|id| {
+        common(self.selection.iter().map(|id| {
             let instance = self.document.instance(*id);
             instance.map(|instance| instance.component)
-        });
-        let first = components.next()??;
-        let mut others = components;
-        others.all(|other| other == Some(first)).then_some(first)
+        }))
     }
 
     /// The components that the selected instances can show without containing themselves.
@@ -68,12 +66,8 @@ impl Editor {
             .selection
             .iter()
             .filter_map(|id| self.document.origin(*id));
-        let instances: BTreeSet<_> = origins.map(|origin| origin.instance).collect();
-        let is_allowed = |component: &NodeId| {
-            let mut instances = instances.iter();
-            !instances.any(|instance| self.source.contains(*component, *instance))
-        };
-        self.offered(self.selected_component(), is_allowed)
+        let instances = origins.map(|origin| origin.instance).collect();
+        self.offered(self.selected_component(), &instances)
     }
 
     /// The components to choose from for a property, the preferred ones first.
@@ -86,20 +80,17 @@ impl Editor {
         if let Some(owner) = self.selected_owner() {
             places.extend(self.source.layers_with(owner, property.id));
         }
-        let is_allowed = |component: &NodeId| {
-            let mut places = places.iter();
-            !places.any(|place| self.source.contains(*component, *place))
-        };
-        let mut options = self.offered(current, is_allowed);
+        let mut options = self.offered(current, &places);
         options.sort_by_key(|id| !property.preferred.contains(id));
         options
     }
 
-    fn offered(
-        &self,
-        current: Option<NodeId>,
-        is_allowed: impl Fn(&NodeId) -> bool,
-    ) -> Vec<NodeId> {
+    /// All components, except for those that contain one of these layers.
+    fn offered(&self, current: Option<NodeId>, places: &BTreeSet<NodeId>) -> Vec<NodeId> {
+        let is_allowed = |component: &NodeId| {
+            let mut places = places.iter();
+            !places.any(|place| self.source.contains(*component, *place))
+        };
         let components = self.source.components().map(|(_, component)| component);
         // One variant stands for its set. If the set is shown already, that is the one.
         let current_set = current.and_then(|id| self.source.set_of(id));
@@ -122,11 +113,7 @@ impl Editor {
 
     /// The selected instances show another component.
     pub fn swap_component(&mut self, new: NodeId) {
-        let document = self.source_with(new);
-        let ops = self.instance_ops(&document, &self.selection, |document, node, origin| {
-            show(document, node, origin, new);
-        });
-        self.commit(ops);
+        self.commit(self.swap_ops(&self.selection, new));
     }
 
     /// What this layer, as a part of an instance, shows differently than the component.
@@ -239,7 +226,7 @@ impl Editor {
             return;
         };
         let parent = Parent::Page(self.page);
-        let index = self.document.children(parent).map_or(0, <[_]>::len);
+        let index = self.front_of(parent);
         self.commit(vec![Op::Move {
             node,
             parent,
@@ -255,11 +242,11 @@ impl Editor {
         self.commit(ops);
     }
 
-    /// Lets an instance show another component. Changes stay where they fit.
-    pub fn swap_ops(&self, instance: NodeId, new: NodeId) -> Vec<Op> {
+    /// Lets instances show another component. Changes stay where they fit.
+    pub fn swap_ops(&self, instances: &[NodeId], new: NodeId) -> Vec<Op> {
         self.instance_ops(
             &self.source_with(new),
-            &[instance],
+            instances,
             |document, node, origin| {
                 show(document, node, origin, new);
             },

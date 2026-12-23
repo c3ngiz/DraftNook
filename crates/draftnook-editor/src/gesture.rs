@@ -25,6 +25,8 @@ use draftnook_doc::{
 use draftnook_scene::{Scene, SceneItem, Siblings};
 use draftnook_vector::Side;
 
+use crate::resize::{Handle, is_turned, line_between, resize, scaled, turned};
+
 pub use connecting::{Connection, DraggedConnection};
 pub use cropping::Crop;
 pub(crate) use cropping::add_hidden_part;
@@ -34,17 +36,16 @@ pub use ink::{INK_COLORS, Ink, Stamp};
 pub(crate) use path_editing::{PathEdit, with_contours};
 pub use path_editing::{PointIndex, SelectedPoints, ShownPath};
 pub use pen::Drawing;
-pub(crate) use pen::{Pen, fitted};
+pub(crate) use pen::{Pen, fitted, placed};
 pub use wiring::Dot;
 pub(crate) use wiring::place_connector;
 
 use crate::Editor;
-use crate::arrange::{Order, in_page_order};
+use crate::arrange::Order;
 use crate::board::{board_layer, click_size};
 use crate::clipboard::{Copied, copied_ids};
 use crate::group::{place, stretch};
 use crate::pick::{PickMode, pick};
-use crate::resize::{Handle, is_turned, line_between, resize, scaled};
 use crate::rulers::DraggedLine;
 use crate::scale::scale_by_handle;
 
@@ -220,6 +221,13 @@ pub struct SelectionBox {
     /// A line has only its two ends.
     pub is_line: bool,
     pub is_locked: bool,
+}
+
+impl SelectionBox {
+    /// The upright rectangle around it, on the page.
+    pub fn bounds(&self) -> Rect {
+        self.transform.transform_rect_bbox(self.size.to_rect())
+    }
 }
 
 impl Editor {
@@ -399,7 +407,7 @@ impl Editor {
     fn moving(&self, click: Option<Vec<NodeId>>) -> Action {
         Action::Move(Moving {
             click,
-            layers: in_page_order(&self.document, self.page, &self.top_selection()),
+            layers: self.ordered_selection(),
             from: self.selection_origin().unwrap_or_default(),
             copies: vec![],
         })
@@ -637,8 +645,8 @@ impl Editor {
                 }
                 continue;
             }
-            let is_frame = node.is_some_and(|node| matches!(node.kind, NodeKind::Frame { .. }))
-                && self.document.instance(item.node).is_none();
+            let is_frame =
+                node.is_some_and(Node::is_frame) && self.document.instance(item.node).is_none();
             if !is_frame {
                 found.extend(item.touches(area).then_some(item.node));
             } else if area.union(item.bounds()) == area {
@@ -781,8 +789,8 @@ impl Editor {
             _ => return None,
         };
         let transform = self.selection_box()?.transform;
-        let direction = Point::new(handle.x.into(), handle.y.into());
-        Some(transform * direction - transform * Point::ZERO)
+        let direction = Vec2::new(handle.x.into(), handle.y.into());
+        Some(turned(transform, direction))
     }
 
     fn resize(&self, gesture: &Gesture, handle: Handle) -> Option<Vec<Op>> {
@@ -823,7 +831,7 @@ impl Editor {
             )
         } else {
             let to_layer = item.transform.inverse();
-            let mut distance = to_layer * distance.to_point() - to_layer * Point::ZERO;
+            let mut distance = turned(to_layer, distance);
             if is_turned(item.transform) {
                 // A whole distance on the page is a fraction along the sides.
                 distance = distance.round();
@@ -867,10 +875,10 @@ impl Editor {
     fn drag_layers(&self, gesture: &Gesture, moving: &Moving, distance: Vec2) -> Vec<Op> {
         let target = match self.insertion(gesture, moving) {
             Some(insertion) => Some((insertion.parent, insertion.index)),
-            None => self.new_container(gesture, moving).map(|parent| {
-                let children = self.document.children(parent);
-                (parent, children.map_or(0, <[_]>::len))
-            }),
+            None => {
+                let parent = self.new_container(gesture, moving);
+                parent.map(|parent| (parent, self.front_of(parent)))
+            }
         };
         let ops = match target {
             _ if gesture.modifiers.alt => self.insert_copies(&moving.copies, target, distance),
@@ -926,10 +934,8 @@ impl Editor {
         if !gesture.moved {
             return None;
         }
-        match self.new_container(gesture, moving)? {
-            Parent::Page(_) => None,
-            Parent::Node(id) => self.scene().item(id),
-        }
+        self.scene()
+            .item(self.new_container(gesture, moving)?.node()?)
     }
 
     /// The selection without layers whose parent is selected too, because everything
@@ -972,7 +978,7 @@ impl Editor {
             let node = self.document.node(id)?;
             // Inside a rotated parent, "right on the page" is another direction.
             let to_parent = self.document.to_page(node.parent).inverse();
-            let distance = to_parent * distance.to_point() - to_parent * Point::ZERO;
+            let distance = turned(to_parent, distance);
             let transform = Transform {
                 position: node.transform.position + distance,
                 ..node.transform

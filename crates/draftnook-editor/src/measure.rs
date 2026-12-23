@@ -1,6 +1,5 @@
 //! The distances from the selection to another layer.
 
-use draftnook_doc::Parent;
 use draftnook_doc::kurbo::{Line, Point, Rect};
 
 use crate::pick::PickMode;
@@ -14,17 +13,12 @@ impl Editor {
         }
         let hit = self.pick(screen, PickMode::Click);
         let other = hit.filter(|id| !self.selection.contains(id)).or_else(|| {
-            match self.document.node(*self.selection.first()?)?.parent {
-                Parent::Node(parent) => Some(parent),
-                Parent::Page(_) => None,
-            }
+            let selected = self.document.node(*self.selection.first()?)?;
+            selected.parent.node()
         });
         let other = other.and_then(|id| self.scene().item(id));
         match (self.selection_box(), other) {
-            (Some(area), Some(other)) => {
-                let bounds = area.transform.transform_rect_bbox(area.size.to_rect());
-                distances(bounds, other.bounds())
-            }
+            (Some(area), Some(other)) => distances(area.bounds(), other.bounds()),
             _ => vec![],
         }
     }

@@ -4,7 +4,6 @@
 
 use draftnook_doc::kurbo::{Line, Point, Rect, Vec2};
 use draftnook_doc::{Document, NodeId, Op, PageProp, Parent, Prop, RulerLines};
-
 use draftnook_scene::SceneItem;
 
 use crate::{Editor, Tool};
@@ -60,16 +59,15 @@ impl Editor {
         if !self.shows_rulers {
             return vec![];
         }
-        let end = self.canvas_size().to_vec2().to_point();
-        let [start, end] = [Point::ZERO, end].map(|corner| self.view.to_page(corner));
+        let corners = |area: Rect| (area.origin(), Point::new(area.x1, area.y1));
+        let (start, end) = corners(self.visible_area());
         let document = self.shown();
         let mut owners = vec![(Parent::Page(self.page), start, end)];
         if let Some(page) = document.page(self.page) {
             let frames = page.children.iter().filter(|id| self.has_ruler_lines(**id));
             owners.extend(frames.filter_map(|id| {
-                let bounds = self.scene().item(*id)?.bounds();
-                let end = Point::new(bounds.x1, bounds.y1);
-                Some((Parent::Node(*id), bounds.origin(), end))
+                let (start, end) = corners(self.scene().item(*id)?.bounds());
+                Some((Parent::Node(*id), start, end))
             }));
         }
         let mut all = vec![];
@@ -206,15 +204,10 @@ fn set_lines(owner: Parent, lines: RulerLines) -> Op {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::gesture::tests::drag;
     use crate::{Command, Modifiers};
     use draftnook_doc::kurbo::Size;
     use draftnook_doc::{Color, Node};
-
-    fn drag(editor: &mut Editor, from: (f64, f64), to: (f64, f64)) {
-        editor.pointer_down(from.into(), Modifiers::NONE);
-        editor.pointer_move(to.into(), Modifiers::NONE);
-        editor.pointer_up();
-    }
 
     #[test]
     fn a_line_is_dragged_out_moved_and_put_back() {
@@ -231,25 +224,25 @@ mod tests {
         let before = editor.document.clone();
 
         // Without rulers, this is a normal drag.
-        drag(&mut editor, (5.0, 50.0), (350.0, 60.0));
+        drag(&mut editor, (5.0, 50.0), (350.0, 60.0), Modifiers::NONE);
         assert_eq!(editor.document, before);
         editor.run(Command::ToggleRulers);
-        drag(&mut editor, (5.0, 50.0), (350.0, 60.0));
+        drag(&mut editor, (5.0, 50.0), (350.0, 60.0), Modifiers::NONE);
         let lines = editor.ruler_lines();
         assert_eq!(lines.len(), 1);
         assert_eq!((lines[0].owner, lines[0].at), (page, 350.0));
 
         // A layer snaps to it.
-        drag(&mut editor, (420.0, 320.0), (367.0, 420.0));
+        drag(&mut editor, (420.0, 320.0), (367.0, 420.0), Modifiers::NONE);
         let bounds = editor.scene().item(layer).unwrap().bounds();
         assert_eq!(bounds.x0, 350.0);
 
         // Into the frame, which then owns it.
-        drag(&mut editor, (350.0, 20.5), (150.0, 150.0));
+        drag(&mut editor, (350.0, 20.5), (150.0, 150.0), Modifiers::NONE);
         let lines = editor.ruler_lines();
         assert_eq!((lines[0].owner, lines[0].at), (Parent::Node(frame), 50.0));
         assert_eq!(lines[0].line, Line::new((150.0, 100.0), (150.0, 200.0)));
-        drag(&mut editor, (150.0, 150.0), (10.0, 150.0));
+        drag(&mut editor, (150.0, 150.0), (10.0, 150.0), Modifiers::NONE);
         assert!(editor.ruler_lines().is_empty());
         for _ in 0..4 {
             editor.run(Command::Undo);

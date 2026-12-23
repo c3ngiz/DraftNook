@@ -86,7 +86,7 @@ impl Editor {
                 if ends[0] == ends[1] {
                     return vec![];
                 }
-                let index = self.document.children(parent).map_or(0, <[_]>::len);
+                let index = self.front_of(parent);
                 let layer = BoardLayer::Connector(Connector::new(ends));
                 let node = Node {
                     strokes: vec![Stroke::solid(INK, LINE_WIDTH)],
