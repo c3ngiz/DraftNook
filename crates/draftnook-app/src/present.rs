@@ -131,7 +131,7 @@ impl Stage {
         let fonts = Arc::clone(&self.fonts);
         self.player = self
             .start
-            .and_then(|start| Player::new(document.clone(), editor.page(), start, fonts));
+            .and_then(|start| Player::new(editor.source().clone(), editor.page(), start, fonts));
         self.pictures.clear();
         self.missed = None;
         self.link = None;

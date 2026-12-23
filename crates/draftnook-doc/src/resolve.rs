@@ -130,6 +130,17 @@ impl Document {
         Some(layers)
     }
 
+    /// The component of an instance, or of one inside of it.
+    pub fn component_in(&self, instance: &Node, path: &[NodeId]) -> Option<NodeId> {
+        let shown = instance.instance()?;
+        let Some((first, rest)) = path.split_first() else {
+            return Some(shown.component);
+        };
+        let root = NodeId::default();
+        let mut content = self.expanded(root, instance)?.nodes;
+        self.component_in(&content.remove(&root.inside(*first))?, rest)
+    }
+
     /// The value of a property for an instance, or for one inside of it.
     pub fn value_in(
         &self,
