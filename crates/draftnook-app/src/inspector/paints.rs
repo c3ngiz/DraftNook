@@ -2,21 +2,21 @@
 
 use draftnook_doc::kurbo::Size;
 use draftnook_doc::{
-    Color, Document, Fill, Gradient, GradientKind, GradientStop, ImageMode, MAX_LENGTH, Node, Op,
-    Page, PageProp, Paint, Prop, Stroke, StrokePosition,
+    Color, Document, Fill, Gradient, GradientKind, GradientStop, ImageMode, MAX_LENGTH, Op, Page,
+    PageProp, Paint, Prop, Stroke,
 };
 use draftnook_editor::{Edit, Editor, Layers, NEW_FILL, NEW_STROKE, StopPlace};
 use draftnook_ui::tokens::{height, space};
 use draftnook_ui::{
     ColorEdit, ColorStop, FieldResult, Icon, Rgba, Theme, arrow_keys, color_button, color_choice,
-    dropdown, fonts, gradient_bar, icon_button, number_field, paint_button, pair, parse_hex,
-    section, text_field, to_hex,
+    dropdown, fonts, gradient_bar, icon_button, number_field, paint_button, parse_hex, section,
+    text_field, to_hex,
 };
 use eframe::egui::{
     self, Align, CursorIcon, Id, Layout, Response, RichText, Sense, Ui, WidgetInfo, vec2,
 };
 
-use super::Number;
+use super::stroke;
 
 const GRIP_WIDTH: f32 = 14.0;
 
@@ -49,7 +49,7 @@ pub fn fills(ui: &mut Ui, look: &mut Look, layers: &Layers) -> Option<Edit> {
 pub fn strokes(ui: &mut Ui, look: &mut Look, layers: &Layers) -> Option<Edit> {
     let size = layers.first().map_or(Size::ZERO, |node| node.size);
     let shown = layers.common(|node| node.strokes.clone());
-    let mut width = None;
+    let mut settings = None;
     let theme = look.theme;
     let result = list(
         ui,
@@ -67,56 +67,20 @@ pub fn strokes(ui: &mut Ui, look: &mut Look, layers: &Layers) -> Option<Edit> {
                     done,
                 )
             });
-            let (new_width, position) = pair(
-                ui,
-                |ui| stroke_width(ui, theme, layers, index),
-                |ui| stroke_position(ui, theme, stroke),
-            );
-            width = width.take().or(new_width);
-            edit.or(position)
+            settings = settings
+                .take()
+                .or(stroke::show(ui, theme, layers, stroke, index));
+            edit
         },
     );
     let Some((change, done)) = result else {
-        return width;
+        return settings;
     };
     let ops = layers.change(|node| {
         let old = shown.as_ref().map(|_| node.strokes.clone());
         vec![Prop::Strokes(change.clone().apply(old, NEW_STROKE))]
     });
     Some(Edit { ops, done })
-}
-
-fn stroke_position(ui: &mut Ui, theme: &Theme, stroke: &Stroke) -> Option<(Stroke, bool)> {
-    let options = [
-        (StrokePosition::Inside, "Inside"),
-        (StrokePosition::Center, "Center"),
-        (StrokePosition::Outside, "Outside"),
-    ];
-    let mut chosen = Some(stroke.position);
-    dropdown(ui, theme, "Position", &mut chosen, &options).then(|| {
-        let position = chosen.unwrap_or(stroke.position);
-        let stroke = Stroke {
-            position,
-            ..stroke.clone()
-        };
-        (stroke, true)
-    })
-}
-
-fn stroke_width(ui: &mut Ui, theme: &Theme, layers: &Layers, index: usize) -> Option<Edit> {
-    let number = Number {
-        label: "Width",
-        range: 0.0..=MAX_LENGTH,
-        unit: "",
-    };
-    let get = |node: &Node| node.strokes.get(index).map_or(0.0, |stroke| stroke.width);
-    number.show(ui, theme, layers, get, |node, width| {
-        let mut strokes = node.strokes.clone();
-        if let Some(stroke) = strokes.get_mut(index) {
-            stroke.width = width;
-        }
-        vec![Prop::Strokes(strokes)]
-    })
 }
 
 #[derive(Debug, Clone, PartialEq)]

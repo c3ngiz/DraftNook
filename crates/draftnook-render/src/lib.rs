@@ -16,6 +16,9 @@ pub use tiny_skia::Pixmap;
 
 /// tiny-skia panics if an outline is much farther outside of the picture than this.
 const MAX_PIXELS: f64 = 1e8;
+/// The length of a dash and its gap, in pixels.
+const MIN_DASHES: f64 = 0.5;
+
 /// Larger strokes would take seconds, and this already covers every picture.
 const MAX_STROKE: f64 = 1e5;
 
@@ -109,7 +112,7 @@ fn draw_paint(pixmap: &mut Pixmap, scene: &Scene, item: &SceneItem, path: &Path,
     }
     for stroke in item.strokes.iter().filter(|stroke| stroke.fill.visible) {
         let shape = item.stroke_shape(stroke);
-        if shape.part == StrokePart::All {
+        if matches!(shape.part, StrokePart::All | StrokePart::Area) {
             draw_stroke(pixmap, scene, item, stroke, &shape, view);
             continue;
         }
@@ -139,7 +142,21 @@ fn draw_stroke(
     let Some(path) = outline(&shape.path, view * item.transform) else {
         return;
     };
-    let width = shape.width * view.determinant().abs().sqrt();
+    let place = Place::new(pixmap, item, view);
+    let transform = Transform::identity();
+    if shape.part == StrokePart::Area {
+        with_paint(scene, item, &stroke.fill, &place, |paint, _| {
+            pixmap.fill_path(&path, paint, FillRule::EvenOdd, transform, None);
+        });
+        return;
+    }
+    let scale = view.determinant().abs().sqrt();
+    let width = shape.width * scale;
+    // Nobody can see dashes this small, but there would be millions of them.
+    let dashes = stroke
+        .dashes
+        .map(|dashes| [dashes.length * scale, dashes.gap * scale]);
+    let dashes = dashes.filter(|[length, gap]| length + gap >= MIN_DASHES);
     let line = tiny_skia::Stroke {
         width: width.min(MAX_STROKE) as f32,
         line_cap: match stroke.cap {
@@ -152,11 +169,12 @@ fn draw_stroke(
             LineJoin::Round => tiny_skia::LineJoin::Round,
             LineJoin::Bevel => tiny_skia::LineJoin::Bevel,
         },
+        dash: dashes
+            .and_then(|dashes| tiny_skia::StrokeDash::new(dashes.map(|x| x as f32).to_vec(), 0.0)),
         ..Default::default()
     };
-    let place = Place::new(pixmap, item, view);
     with_paint(scene, item, &stroke.fill, &place, |paint, _| {
-        pixmap.stroke_path(&path, paint, &line, Transform::identity(), None);
+        pixmap.stroke_path(&path, paint, &line, transform, None);
     });
 }
 

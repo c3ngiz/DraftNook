@@ -268,6 +268,18 @@ pub struct Stroke {
     pub join: LineJoin,
     #[serde(default)]
     pub position: StrokePosition,
+    #[serde(default)]
+    pub dashes: Option<Dashes>,
+    /// The widths of the top, right, bottom and left side, if they differ from `width`.
+    /// Only rectangles and frames have sides.
+    #[serde(default)]
+    pub sides: Option<[f64; 4]>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Dashes {
+    pub length: f64,
+    pub gap: f64,
 }
 
 /// Where a stroke lies on a closed shape. Lines and other open shapes have no inside,
@@ -316,11 +328,19 @@ impl Stroke {
             cap: LineCap::Butt,
             join: LineJoin::Miter,
             position: StrokePosition::Center,
+            dashes: None,
+            sides: None,
         }
     }
 
     pub(crate) fn is_valid(&self) -> bool {
-        self.fill.is_valid() && is_length(self.width)
+        let is_dash = |dashes: Dashes| {
+            is_length(dashes.length) && is_length(dashes.gap) && dashes.length + dashes.gap > 0.0
+        };
+        self.fill.is_valid()
+            && is_length(self.width)
+            && self.dashes.is_none_or(is_dash)
+            && self.sides.into_iter().flatten().all(is_length)
     }
 }
 
