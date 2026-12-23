@@ -21,6 +21,7 @@ mod outline;
 mod property;
 mod resolve;
 pub mod sample;
+mod scale;
 mod style;
 mod text;
 mod validate;
@@ -33,7 +34,7 @@ pub use bind::BindTarget;
 pub use color::{Color, InvalidColor};
 pub use component::{Component, Instance, Override, web_link};
 pub use constraints::Constraint;
-pub use document::{Document, NodeId, Page, PageId};
+pub use document::{Document, NodeId, Page, PageId, RulerLines};
 pub use effect::{Effect, EffectKind, Shadow};
 pub use export::{ExportFormat, ExportScale, ExportSetting, InvalidScale};
 pub use gradient::{Gradient, GradientKind, GradientStop};
@@ -53,6 +54,7 @@ pub use outline::{FillRule, Outline};
 pub use resolve::Origin;
 pub use text::{TextAlign, TextCase, TextContent, TextList, TextSizing, VerticalAlign};
 
+pub use scale::Unscaled;
 pub use style::{Style, StyleId, StyleKind, StyleValue, TextStyle};
 pub use variable::{
     Collection, CollectionId, Mode, ModeId, Modes, Variable, VariableId, VariableKind,

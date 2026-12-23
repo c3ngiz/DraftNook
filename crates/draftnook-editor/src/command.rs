@@ -58,18 +58,30 @@ pub enum Command {
     DuplicatePage,
     RenamePage,
     DeletePage,
+    FlipHorizontal,
+    FlipVertical,
     Rename,
     ToggleVisible,
     ToggleLocked,
     SelectChildren,
     SelectParent,
+    SelectSameFill,
+    SelectSameStroke,
+    SelectSameStyle,
+    SelectSameComponent,
     ZoomActual,
     ZoomFit,
     ZoomSelection,
     ToggleGuides,
+    ToggleRulers,
+    TogglePixels,
+    ToggleOutlines,
+    ToggleInterface,
     PickColor,
     MoveTool,
+    ScaleTool,
     FrameTool,
+    SectionTool,
     RectangleTool,
     EllipseTool,
     LineTool,
@@ -189,6 +201,8 @@ pub const COMMANDS: &[CommandInfo] = &[
         &["Alt+Shift+V"],
     ),
     info(Command::TidyUp, "Tidy up", &["Ctrl+Alt+T"]),
+    info(Command::FlipHorizontal, "Flip horizontally", &["Shift+H"]),
+    info(Command::FlipVertical, "Flip vertically", &["Shift+V"]),
     info(Command::AddPage, "Add page", &[]),
     info(Command::DuplicatePage, "Duplicate page", &[]),
     info(Command::RenamePage, "Rename page", &[]),
@@ -198,13 +212,48 @@ pub const COMMANDS: &[CommandInfo] = &[
     info(Command::ToggleLocked, "Lock or unlock", &["Ctrl+Shift+L"]),
     info(Command::SelectChildren, "Select children", &["Enter"]),
     info(Command::SelectParent, "Select parent", &["Shift+Enter"]),
+    info(
+        Command::SelectSameFill,
+        "Select layers with the same fill",
+        &[],
+    ),
+    info(
+        Command::SelectSameStroke,
+        "Select layers with the same stroke",
+        &[],
+    ),
+    info(
+        Command::SelectSameStyle,
+        "Select layers with the same style",
+        &[],
+    ),
+    info(
+        Command::SelectSameComponent,
+        "Select layers of the same component",
+        &[],
+    ),
     info(Command::ZoomActual, "Zoom to 100%", &["Ctrl+0"]),
     info(Command::ZoomFit, "Fit all", &["Shift+1"]),
     info(Command::ZoomSelection, "Zoom to selection", &["Shift+2"]),
     info(Command::ToggleGuides, "Toggle layout guides", &["Shift+G"]),
+    info(Command::ToggleRulers, "Toggle rulers", &["Shift+R"]),
+    info(Command::TogglePixels, "Toggle snapping to pixels", &[]),
+    info(
+        Command::ToggleOutlines,
+        "Toggle outline view",
+        &["Ctrl+Shift+3"],
+    ),
+    // On a German keyboard, the backslash needs AltGr.
+    info(
+        Command::ToggleInterface,
+        "Show or hide the interface",
+        &["Ctrl+.", "Ctrl+\\"],
+    ),
     info(Command::PickColor, "Pick color", &["I"]),
     info(Command::MoveTool, "Move", &["V"]),
+    info(Command::ScaleTool, "Scale", &["K"]),
     info(Command::FrameTool, "Frame", &["F"]),
+    info(Command::SectionTool, "Section", &["Shift+S"]),
     info(Command::RectangleTool, "Rectangle", &["R"]),
     info(Command::EllipseTool, "Ellipse", &["O"]),
     info(Command::LineTool, "Line", &["L"]),
@@ -268,6 +317,8 @@ impl Command {
                 | Self::DistributeHorizontally
                 | Self::DistributeVertically
                 | Self::TidyUp
+                | Self::FlipHorizontal
+                | Self::FlipVertical
                 | Self::Rename
                 | Self::ToggleLocked
         )
@@ -302,9 +353,15 @@ impl Editor {
             | Command::ZoomActual
             | Command::ZoomFit
             | Command::ToggleGuides
+            | Command::ToggleRulers
+            | Command::TogglePixels
+            | Command::ToggleOutlines
+            | Command::ToggleInterface
             | Command::PickColor
             | Command::MoveTool
+            | Command::ScaleTool
             | Command::FrameTool
+            | Command::SectionTool
             | Command::RectangleTool
             | Command::EllipseTool
             | Command::LineTool
@@ -355,6 +412,10 @@ impl Editor {
                 self.has_auto_layout() && ids.all(|id| self.document.instance(*id).is_none())
             }
             Command::SelectParent => !self.selected_parents().is_empty(),
+            Command::SelectSameFill
+            | Command::SelectSameStroke
+            | Command::SelectSameStyle
+            | Command::SelectSameComponent => !self.similar(command).is_empty(),
             Command::Cut
             | Command::Copy
             | Command::CopyAsPng
@@ -369,6 +430,8 @@ impl Editor {
             | Command::BringForward
             | Command::SendBackward
             | Command::SendToBack
+            | Command::FlipHorizontal
+            | Command::FlipVertical
             | Command::Rename
             | Command::ToggleVisible
             | Command::ToggleLocked
@@ -432,6 +495,8 @@ impl Editor {
             Command::DistributeHorizontally => self.distribute(true),
             Command::DistributeVertically => self.distribute(false),
             Command::TidyUp => self.tidy_up(),
+            Command::FlipHorizontal => self.commit(self.flip(true)),
+            Command::FlipVertical => self.commit(self.flip(false)),
             Command::AddPage => self.add_page(),
             Command::DuplicatePage => self.duplicate_page(self.page),
             Command::DeletePage => self.delete_page(self.page),
@@ -455,6 +520,7 @@ impl Editor {
             | Command::PasteOver
             | Command::Rename
             | Command::RenamePage
+            | Command::ToggleInterface
             | Command::PickColor => {}
             Command::ToggleVisible => {
                 let all_hidden = self.selected_nodes().all(|node| !node.visible);
@@ -476,6 +542,10 @@ impl Editor {
                 _ => self.selection = self.selected_children(),
             },
             Command::SelectParent => self.selection = self.selected_parents(),
+            Command::SelectSameFill
+            | Command::SelectSameStroke
+            | Command::SelectSameStyle
+            | Command::SelectSameComponent => self.selection = self.similar(command),
             Command::ZoomActual => {
                 let center = self.canvas_size().to_rect().center();
                 self.view = self.view.zoom_at(center, 1.0 / self.view.zoom());
@@ -483,8 +553,13 @@ impl Editor {
             Command::ZoomFit => self.zoom_to_fit(),
             Command::ZoomSelection => self.zoom_to_selection(),
             Command::ToggleGuides => self.hides_guides = !self.hides_guides,
+            Command::ToggleRulers => self.shows_rulers = !self.shows_rulers,
+            Command::ToggleOutlines => self.shows_outlines = !self.shows_outlines,
+            Command::TogglePixels => self.snaps_to_pixels = !self.snaps_to_pixels,
             Command::MoveTool => self.tool = Tool::Move,
+            Command::ScaleTool => self.tool = Tool::Scale,
             Command::FrameTool => self.tool = Tool::Frame,
+            Command::SectionTool => self.tool = Tool::Section,
             Command::RectangleTool => self.tool = Tool::Rectangle,
             Command::EllipseTool => self.tool = Tool::Ellipse,
             Command::LineTool => self.tool = Tool::Line,

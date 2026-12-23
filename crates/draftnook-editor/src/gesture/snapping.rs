@@ -5,9 +5,9 @@ use draftnook_doc::{NodeId, Parent};
 use draftnook_scene::SceneItem;
 
 use super::{Action, Gesture, Moving};
-use crate::Editor;
-use crate::resize::Handle;
+use crate::resize::{Handle, is_turned};
 use crate::snap::{self, Snap, snap};
+use crate::{Editor, Tool};
 
 /// How close an edge must be to snap to another one, in screen pixels.
 const SNAP_REACH: f64 = 6.0;
@@ -23,14 +23,28 @@ impl Editor {
             Action::Move(moving) if self.insertion(gesture, moving).is_some() => Snap::default(),
             Action::Move(moving) => self.move_snap(gesture, moving),
             Action::Resize { handle } => self.resize_snap(gesture, *handle),
-            Action::Crop { .. } | Action::Gradient(_) | Action::Marquee { .. } => Snap::default(),
+            Action::Scale { .. }
+            | Action::Rotate
+            | Action::RulerLine(_)
+            | Action::Crop { .. }
+            | Action::Gradient(_)
+            | Action::Marquee { .. } => Snap::default(),
         }
     }
 
     /// How far the pointer has moved on the page.
     pub(super) fn distance(&self, gesture: &Gesture) -> Vec2 {
         let start = self.view.to_page(gesture.start);
-        (self.view.to_page(gesture.now) - start).round()
+        let distance = self.view.to_page(gesture.now) - start;
+        self.to_pixel(distance.to_point()).to_vec2()
+    }
+
+    /// Changes the distance so that the point ends at a pixel. It can start between two.
+    fn whole(&self, start: Point, distance: Vec2) -> Vec2 {
+        let whole = self.to_pixel(start + distance) - start;
+        // Nothing moves in a direction without a distance.
+        let axis = |whole: f64, old: f64| if old == 0.0 { 0.0 } else { whole };
+        Vec2::new(axis(whole.x, distance.x), axis(whole.y, distance.y))
     }
 
     /// How far the dragged layers move, and the guides that belong to it.
@@ -51,6 +65,7 @@ impl Editor {
                 false => distance.x = 0.0,
             }
         }
+        distance = self.whole(bounds.origin(), distance);
         let mut dragged = snap::Moving::all(bounds + distance);
         if gesture.modifiers.shift {
             match is_horizontal {
@@ -72,7 +87,7 @@ impl Editor {
 
     /// Like `move_snap`, for the corner or side that is being dragged.
     pub(super) fn resize_snap(&self, gesture: &Gesture, handle: Handle) -> Snap {
-        let distance = self.distance(gesture);
+        let mut distance = self.distance(gesture);
         let nothing = Snap {
             offset: distance,
             ..Snap::default()
@@ -82,9 +97,7 @@ impl Editor {
         };
         // The side of a turned layer is not in line with anything. And with Shift, the
         // corner does not follow the pointer.
-        let [a, b, ..] = area.transform.as_coeffs();
-        let is_turned = a.abs() > 1e-6 && b.abs() > 1e-6;
-        if gesture.modifiers.shift || (is_turned && !area.is_line) {
+        if gesture.modifiers.shift || (is_turned(area.transform) && !area.is_line) {
             return nothing;
         }
         let side = |handle: i8, length: f64| length * f64::from(handle + 1) / 2.0;
@@ -92,7 +105,11 @@ impl Editor {
             side(handle.x, area.size.width),
             side(handle.y, area.size.height),
         );
-        let point = area.transform * point + distance;
+        let point = area.transform * point;
+        if !area.is_line {
+            distance = self.whole(point, distance);
+        }
+        let point = point + distance;
         let mut dragged = snap::Moving {
             bounds: Rect::from_points(point, point),
             x: vec![point.x],
@@ -130,7 +147,14 @@ impl Editor {
             y: vec![point.y],
         };
         let start = self.page_point(gesture.start);
-        let parent = self.container_at(&gesture.before, start, &[]);
+        let is_section = matches!(
+            gesture.action,
+            Action::Draw {
+                tool: Tool::Section,
+                ..
+            }
+        );
+        let parent = self.container_at(&gesture.before, start, &[], is_section);
         let snap = self.snap(gesture, &dragged, Some(parent), &[]);
         (point + snap.offset, snap)
     }
@@ -165,7 +189,14 @@ impl Editor {
             .map(SceneItem::bounds)
             .filter(|bounds| bounds.overlaps(visible));
         let others: Vec<_> = others.collect();
-        let edges = frame.map_or_else(Default::default, |frame| self.guide_edges(frame));
+        let mut edges = self.ruler_edges(ignored);
+        if let Some(frame) = frame {
+            let guides = self.guide_edges(frame).into_iter();
+            edges
+                .iter_mut()
+                .zip(guides)
+                .for_each(|(all, new)| all.extend(new));
+        }
         snap(dragged, &others, &edges, SNAP_REACH / self.view.zoom())
     }
 }

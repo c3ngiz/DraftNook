@@ -153,6 +153,11 @@ impl EditorApp {
                 self.variables = None;
             }
         }
+        if let Some(dialog) = &mut self.renaming_dialog
+            && dialog.show(ctx, &self.theme, &mut self.editor)
+        {
+            self.renaming_dialog = None;
+        }
         let document = self.editor.document();
         let exported = self
             .exporter
@@ -439,6 +444,7 @@ impl EditorApp {
         self.fonts_checked = false;
         self.missing_fonts = None;
         self.deleting = None;
+        self.renaming_dialog = None;
         self.message = None;
         self.page_list = PageList::default();
         self.layer_tree = LayerTree::default();

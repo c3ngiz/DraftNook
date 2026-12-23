@@ -51,6 +51,6 @@ pub use pins::pins;
 pub use search_dropdown::search_dropdown;
 pub use section::{pair, section, section_with};
 pub use style::apply;
-pub use text_field::{FieldResult, rename_field, search_field, text_field};
+pub use text_field::{FieldResult, live_field, rename_field, search_field, text_field};
 pub use tokens::Theme;
 pub use tree::{INDENT, RowAction, TreeRow, TreeRowResponse, tree_row};

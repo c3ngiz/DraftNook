@@ -148,6 +148,8 @@ fn fit(fonts: &Fonts, old: Option<&Node>, node: &Node) -> Vec<Prop> {
     if let Some(old) = old
         && let NodeKind::Text(old_content) = &old.kind
         && old_content.sizing == content.sizing
+        // The scale tool changes both, and the layer still follows its text.
+        && old_content.size == content.size
         && old.size != node.size
     {
         // Someone else than the text has changed the size, so it no longer follows there.

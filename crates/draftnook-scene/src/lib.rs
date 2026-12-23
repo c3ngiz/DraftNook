@@ -9,8 +9,8 @@ use draftnook_doc::kurbo::{
     Size, Vec2,
 };
 use draftnook_doc::{
-    Asset, AssetId, Document, Effect, EffectKind, Fill, FillRule, LineEnd, Node, NodeId, NodeKind,
-    PageId, Stroke, kurbo,
+    Asset, AssetId, Document, Effect, EffectKind, Fill, FillRule, LineEnd, MAX_LENGTH, Node,
+    NodeId, NodeKind, PageId, Stroke, kurbo,
 };
 use draftnook_text::{Fonts, TextLayout};
 
@@ -270,9 +270,36 @@ pub fn build(document: &Document, page: PageId, fonts: &Fonts) -> Scene {
         document,
         fonts,
         cut: &[],
+        shows_hidden: false,
     };
     let page = (Affine::IDENTITY, nodes.unwrap_or_default());
     builder.scene(&[page], &mut vec![])
+}
+
+/// The shapes of all layers, even of hidden ones, as lines on nothing.
+pub fn outlines(document: &Document, page: PageId, fonts: &Fonts, line: &Stroke) -> Scene {
+    let nodes = document.page(page).map(|page| &page.children[..]);
+    let builder = Builder {
+        document,
+        fonts,
+        cut: &[],
+        shows_hidden: true,
+    };
+    let mut scene = Scene::default();
+    builder.add(&mut scene, nodes.unwrap_or_default(), Affine::IDENTITY);
+    for item in &mut scene.items {
+        let is_group = document
+            .node(item.node)
+            .is_some_and(|node| node.kind == NodeKind::Group);
+        item.fills.clear();
+        item.effects.clear();
+        item.strokes = if is_group { vec![] } else { vec![line.clone()] };
+        item.opacity = 1.0;
+        item.clip = false;
+        // What was cut off can lie anywhere.
+        item.extent = Rect::new(-MAX_LENGTH, -MAX_LENGTH, MAX_LENGTH, MAX_LENGTH);
+    }
+    scene
 }
 
 /// Only these layers and what is inside of them, at their places on the page. A frame is
@@ -282,6 +309,7 @@ pub fn build_layers(document: &Document, nodes: &[NodeId], fonts: &Fonts) -> Sce
         document,
         fonts,
         cut: nodes,
+        shows_hidden: false,
     };
     let places = nodes.iter().filter_map(|id| {
         let parent = document.node(*id)?.parent;
@@ -295,6 +323,7 @@ struct Builder<'a> {
     fonts: &'a Fonts,
     /// These frames hide what sticks out of them.
     cut: &'a [NodeId],
+    shows_hidden: bool,
 }
 
 impl Builder<'_> {
@@ -328,9 +357,11 @@ impl Builder<'_> {
             document,
             fonts,
             cut,
+            shows_hidden,
         } = self;
         for id in nodes {
-            let Some(node) = document.node(*id).filter(|node| node.visible) else {
+            let node = document.node(*id);
+            let Some(node) = node.filter(|node| node.visible || *shows_hidden) else {
                 continue;
             };
             let inside = parent * node.transform.to_affine(node.size);
@@ -445,10 +476,12 @@ fn path(node: &Node) -> BezPath {
         // Its component is missing. This way, it can still be found and removed.
         NodeKind::Instance(_) => Rect::from_origin_size(Point::ZERO, node.size).to_path(0.1),
         NodeKind::Text(_) => rect.to_path(TOLERANCE),
-        NodeKind::Frame { .. } | NodeKind::Rectangle if node.corner_radii == [0.0; 4] => {
+        NodeKind::Frame { .. } | NodeKind::Section | NodeKind::Rectangle
+            if node.corner_radii == [0.0; 4] =>
+        {
             rect.to_path(TOLERANCE)
         }
-        NodeKind::Frame { .. } | NodeKind::Rectangle => {
+        NodeKind::Frame { .. } | NodeKind::Section | NodeKind::Rectangle => {
             let [top_left, top_right, bottom_right, bottom_left] = node.corner_radii;
             let radii = RoundedRectRadii::new(top_left, top_right, bottom_right, bottom_left);
             // This also limits radii that are too large for the rectangle.
@@ -594,6 +627,22 @@ mod tests {
         let scene = build(&document, document.pages()[0].id, &Fonts::new());
         assert_eq!(scene.items[1].bounds(), Rect::new(110.0, 55.0, 130.0, 85.0));
         assert_eq!(scene.bounds(), Some(Rect::new(100.0, 50.0, 180.0, 130.0)));
+    }
+
+    #[test]
+    fn outlines_show_hidden_layers_without_their_colors() {
+        let mut document = Document::new();
+        let page = document.add_page("Page 1");
+        let rect = Rect::new(0.0, 0.0, 10.0, 10.0);
+        let mut node = Node::rectangle(Parent::Page(page), "Hidden", rect, Color::hex(0));
+        node.visible = false;
+        document.add_node(node).unwrap();
+        let line = Stroke::solid(Color::hex(0x123456), 1.0);
+        let scene = outlines(&document, page, &Fonts::new(), &line);
+        assert_eq!(build(&document, page, &Fonts::new()).items.len(), 0);
+        assert_eq!(scene.items.len(), 1);
+        assert!(scene.items[0].fills.is_empty());
+        assert_eq!(scene.items[0].strokes, [line]);
     }
 
     #[test]

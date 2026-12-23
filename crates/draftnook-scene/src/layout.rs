@@ -142,7 +142,12 @@ fn sizing(document: &Document, node: &Node) -> [Sizing; 2] {
                 Sizing::Hug
             }
         }
-        Sizing::Fill if !is_inside || node.kind == NodeKind::Group => Sizing::Fixed,
+        // For a turned layer, it is not clear which side should fill the frame.
+        Sizing::Fill
+            if !is_inside || node.kind == NodeKind::Group || !node.transform.is_upright() =>
+        {
+            Sizing::Fixed
+        }
         sizing => sizing,
     };
     [axis(0), axis(1)]
@@ -156,10 +161,13 @@ fn has_fixed_track(node: &Node, axis: usize) -> bool {
 }
 
 /// Layouts directly inside of each other are calculated together, because their sizes
-/// depend on each other.
+/// depend on each other. A turned one is only a box for the layout around it.
 fn is_root(document: &Document, id: NodeId) -> bool {
-    let node = document.node(id);
-    node.is_some_and(|node| node.auto_layout().is_some() && document.layout_around(node).is_none())
+    let is_root = |node: &Node| {
+        let is_alone = document.layout_around(node).is_none() || !node.transform.is_upright();
+        node.auto_layout().is_some() && is_alone
+    };
+    document.node(id).is_some_and(is_root)
 }
 
 /// What taffy calculates, and which layer each of its nodes stands for.
@@ -182,7 +190,7 @@ impl<'a> Tree<'a> {
     pub fn compute(&mut self, document: &Document, root: NodeId) -> TaffyResult<()> {
         // Fractions are fine, and a rounded text would break too early.
         self.taffy.disable_rounding();
-        let Some(top) = self.add(document, root)? else {
+        let Some(top) = self.add(document, root, true)? else {
             return Ok(());
         };
         let space = taffy::Size {
@@ -218,7 +226,10 @@ impl<'a> Tree<'a> {
                 continue;
             };
             let mut size = node.size;
-            let [horizontal, vertical] = sizing(document, &node);
+            let [horizontal, vertical] = match *id == root || node.transform.is_upright() {
+                true => sizing(document, &node),
+                false => [Sizing::Fixed; 2],
+            };
             if horizontal != Sizing::Fixed {
                 size.width = new.width;
             }
@@ -246,10 +257,24 @@ impl<'a> Tree<'a> {
     }
 
     /// `None` for hidden layers, which take no space.
-    fn add(&mut self, document: &Document, id: NodeId) -> TaffyResult<Option<taffy::NodeId>> {
+    fn add(
+        &mut self,
+        document: &Document,
+        id: NodeId,
+        is_root: bool,
+    ) -> TaffyResult<Option<taffy::NodeId>> {
         let Some(node) = document.measured(id).filter(|node| node.visible) else {
             return Ok(None);
         };
+        if !is_root && !node.transform.is_upright() {
+            let style = Style {
+                size: outer_size(&node),
+                ..placed(document, &node)
+            };
+            let item = self.taffy.new_leaf(style)?;
+            self.nodes.push((id, item));
+            return Ok(Some(item));
+        }
         let mut style = size(document, &node);
         let item = if let Some(layout) = node.auto_layout() {
             arrange(&mut style, layout);
@@ -257,7 +282,7 @@ impl<'a> Tree<'a> {
             for child in &node.children {
                 let is_absolute = document.node(*child).is_some_and(|child| child.absolute);
                 if !is_absolute {
-                    children.extend(self.add(document, *child)?);
+                    children.extend(self.add(document, *child, false)?);
                 }
             }
             self.taffy.new_with_children(style, &children)?
@@ -307,15 +332,13 @@ fn measure(
     }
 }
 
-/// How a layer gets its size.
-fn size(document: &Document, node: &Node) -> Style {
+/// The cells of a layer in a grid.
+fn placed(document: &Document, node: &Node) -> Style {
     let mut style = Style {
-        size: outer_size(node),
         flex_shrink: 0.0,
         ..Style::default()
     };
     let around = document.layout_around(node);
-    let is_in_grid = around.is_some_and(|layout| layout.grid.is_some());
     if let Some(grid) = around.and_then(|layout| layout.grid.as_ref())
         && let Some(place) = node.grid.map(|place| place.within(grid.columns.len()))
     {
@@ -326,6 +349,17 @@ fn size(document: &Document, node: &Node) -> Style {
         style.grid_column = cells(place.column, place.column_span);
         style.grid_row = cells(place.row, place.row_span);
     }
+    style
+}
+
+/// How a layer gets its size.
+fn size(document: &Document, node: &Node) -> Style {
+    let mut style = Style {
+        size: to_size(node.size),
+        ..placed(document, node)
+    };
+    let around = document.layout_around(node);
+    let is_in_grid = around.is_some_and(|layout| layout.grid.is_some());
     let main_axis = around.map(|layout| match layout.direction {
         Direction::Row => 0,
         Direction::Column => 1,
@@ -443,8 +477,10 @@ fn to_track(track: Track) -> GridTemplateComponent<String> {
 /// A turned layer needs the space of the box around it.
 fn outer_size(node: &Node) -> taffy::Size<taffy::Dimension> {
     let size = node.transform.to_affine(node.size);
-    let size = size.transform_rect_bbox(node.size.to_rect()).size();
-    let Size { width, height } = size;
+    to_size(size.transform_rect_bbox(node.size.to_rect()).size())
+}
+
+fn to_size(Size { width, height }: Size) -> taffy::Size<taffy::Dimension> {
     taffy::Size {
         width: length(width as f32),
         height: length(height as f32),
@@ -830,6 +866,28 @@ mod tests {
         let near = |a: Rect, b: Rect| (a.origin() - b.origin()).hypot() < 1e-3;
         assert!(near(place(turned), Rect::new(9.0, 7.0, 49.0, 17.0)));
         assert!(near(place(inside), Rect::new(57.0, 7.0, 87.0, 17.0)));
+    }
+
+    #[test]
+    fn a_turned_frame_still_hugs_its_content() {
+        let mut document = Document::new();
+        let page = Parent::Page(document.add_page("Page 1"));
+        let row = frame(&mut document, page, Direction::Row);
+        let turned = frame(&mut document, Parent::Node(row), Direction::Row);
+        item(&mut document, turned, 94.0, 26.0);
+        let next = item(&mut document, row, 10.0, 10.0);
+        let hugging = Prop::Sizing([Sizing::Hug; 2]);
+        set(&mut document, turned, hugging);
+        let transform = document.node(turned).unwrap().transform;
+        let transform = Prop::Transform(transform.with_rotation(90.0));
+        set(&mut document, turned, transform);
+
+        let result = laid_out(&document, &Fonts::new());
+        let node = result.node(turned).unwrap();
+        // 6 for the padding on both sides, and 4 above and below.
+        assert_eq!(node.size, Size::new(100.0, 30.0));
+        assert_eq!(node.transform.corner(node.size), (34.0, 1.0).into());
+        assert_eq!(origin(&result, next), (42.0, 1.0));
     }
 
     #[test]

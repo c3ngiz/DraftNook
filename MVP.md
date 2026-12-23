@@ -502,7 +502,9 @@ Boards and decks use the same document, renderer and file format as designs, wit
 | `Ctrl+Z` / `Ctrl+Shift+Z` | Undo / redo | `[` / `]` or `Ctrl+Shift+Down` / `Up` | Send to back / bring to front |
 | `Ctrl+K` | Actions | `Alt+A/D/W/S/H/V` | Align |
 | `Ctrl+S` | Save now | `Shift+D` | Dev mode |
-| `Ctrl+Shift+E` | Export | `Ctrl+\` | Hide interface |
+| `Ctrl+Shift+E` | Export | `Ctrl+\` or `Ctrl+.` | Hide interface |
+| `Shift+R` / `Shift+G` | Rulers / layout guides | `Ctrl+Shift+3` | Outline view |
+| `Shift+S` | Section | `Shift+H` / `Shift+V` | Flip |
 
 Single-letter shortcuts are off while typing. Matching follows the typed character, so German and other keyboard layouts work. Alternatives must exist for keys that need AltGr, such as `[`, `]` and `\`.
 

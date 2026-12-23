@@ -39,6 +39,12 @@ pub const MAIN: &[(&str, Sections)] = &[
             ],
             &[Command::CopyProperties, Command::PasteProperties],
             &[Command::SelectChildren, Command::SelectParent],
+            &[
+                Command::SelectSameFill,
+                Command::SelectSameStroke,
+                Command::SelectSameStyle,
+                Command::SelectSameComponent,
+            ],
         ],
     ),
     (
@@ -49,7 +55,12 @@ pub const MAIN: &[(&str, Sections)] = &[
                 Command::ZoomFit,
                 Command::ZoomSelection,
             ],
-            &[Command::ToggleGuides],
+            &[
+                Command::ToggleRulers,
+                Command::ToggleGuides,
+                Command::TogglePixels,
+            ],
+            &[Command::ToggleOutlines, Command::ToggleInterface],
             &[Command::Variables, Command::Palette],
         ],
     ),
@@ -72,13 +83,20 @@ pub const MAIN: &[(&str, Sections)] = &[
                 Command::DistributeVertically,
                 Command::TidyUp,
             ],
+            &[Command::FlipHorizontal, Command::FlipVertical],
         ],
     ),
     ("Page", PAGE),
     (
         "Tools",
         &[
-            &[Command::MoveTool, Command::FrameTool, Command::TextTool],
+            &[
+                Command::MoveTool,
+                Command::ScaleTool,
+                Command::FrameTool,
+                Command::SectionTool,
+                Command::TextTool,
+            ],
             &[
                 Command::RectangleTool,
                 Command::EllipseTool,

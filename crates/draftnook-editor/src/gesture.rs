@@ -4,6 +4,7 @@ mod cells;
 mod cropping;
 mod gradients;
 mod inserting;
+mod rotating;
 mod snapping;
 
 use std::cmp::Ordering;
@@ -14,7 +15,7 @@ use draftnook_doc::{
     Color, LineEnd, Node, NodeId, NodeKind, Op, Parent, Prop, Stroke, Subtree, TextContent,
     TextSizing, Transform,
 };
-use draftnook_scene::{Scene, SceneItem};
+use draftnook_scene::{Scene, SceneItem, Siblings};
 
 pub use cropping::Crop;
 pub(crate) use cropping::add_hidden_part;
@@ -25,7 +26,9 @@ use crate::arrange::{Order, in_page_order};
 use crate::clipboard::{Copied, copied_ids};
 use crate::group::{place, stretch};
 use crate::pick::{PickMode, pick};
-use crate::resize::{Handle, line_between, resize, scaled};
+use crate::resize::{Handle, is_turned, line_between, resize, scaled};
+use crate::rulers::DraggedLine;
+use crate::scale::scale_by_handle;
 
 /// A shorter movement still counts as a click, in screen pixels.
 const DRAG_DISTANCE: f64 = 3.0;
@@ -37,6 +40,7 @@ const HIT_REACH: f64 = 4.0;
 const CLICK_SIZE: Size = Size::new(100.0, 100.0);
 
 pub const NEW_FILL: Color = Color::hex(0xBDB8AE);
+const SECTION_FILL: Color = Color::hex(0xF1EFEA);
 /// For new text and lines.
 const INK: Color = Color::hex(0x1B1A18);
 pub const NEW_STROKE: Stroke = Stroke::border(INK, 1.0);
@@ -45,7 +49,10 @@ pub const NEW_STROKE: Stroke = Stroke::border(INK, 1.0);
 pub enum Tool {
     #[default]
     Move,
+    /// Like `Move`, but the handles scale everything inside too.
+    Scale,
     Frame,
+    Section,
     Rectangle,
     Ellipse,
     Line,
@@ -53,6 +60,13 @@ pub enum Tool {
     Polygon,
     Star,
     Text,
+}
+
+impl Tool {
+    /// Whether a click selects a layer. All others draw one.
+    pub fn selects(self) -> bool {
+        matches!(self, Self::Move | Self::Scale)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -95,6 +109,11 @@ enum Action {
     Resize {
         handle: Handle,
     },
+    Scale {
+        handle: Handle,
+    },
+    Rotate,
+    RulerLine(DraggedLine),
     /// Moves the picture behind its frame, or scales it at a corner.
     Crop {
         corner: Option<Handle>,
@@ -145,13 +164,19 @@ impl Editor {
             }
             self.stop_crop();
         }
+        if let Some(line) = self.ruler_line_at(now).filter(|_| self.is_on_ruler(now)) {
+            return self.start(Action::RulerLine(line), now, modifiers);
+        }
         if let Some(action) = self.press_gradient(now) {
             return self.start(action, now, modifiers);
         }
         let handle = self.handle_at(now);
         let action = match self.tool {
             Tool::Move if let Some(handle) = handle => Action::Resize { handle },
-            Tool::Move => {
+            Tool::Scale if let Some(handle) = handle => Action::Scale { handle },
+            Tool::Move if self.can_rotate_at(now) => Action::Rotate,
+            Tool::Move if let Some(line) = self.ruler_line_at(now) => Action::RulerLine(line),
+            Tool::Move | Tool::Scale => {
                 let mode = if modifiers.ctrl {
                     PickMode::Deepest
                 } else {
@@ -207,7 +232,7 @@ impl Editor {
             self.select_around(false);
             return;
         }
-        if self.tool != Tool::Move || self.is_dragging() || self.cropping.is_some() {
+        if !self.tool.selects() || self.is_dragging() || self.cropping.is_some() {
             return;
         }
         // On a text that is already selected, there is nothing deeper to select.
@@ -363,6 +388,9 @@ impl Editor {
             }) if !gesture.moved => self.selection = click,
             Action::Move(_)
             | Action::Resize { .. }
+            | Action::Scale { .. }
+            | Action::Rotate
+            | Action::RulerLine(_)
             | Action::Crop { .. }
             | Action::Gradient(_)
             | Action::Marquee { .. } => {}
@@ -415,8 +443,23 @@ impl Editor {
             return;
         };
         let mut found = vec![];
-        for (index, item) in self.scene().top_items().filter(|(_, item)| !item.locked) {
+        self.touched(self.scene().top_items(), area, &mut found);
+        self.selection = kept;
+        for id in found {
+            self.add_to_selection(id);
+        }
+    }
+
+    fn touched(&self, items: Siblings, area: Rect, found: &mut Vec<NodeId>) {
+        for (index, item) in items.filter(|(_, item)| !item.locked) {
             let node = self.document.node(item.node);
+            if node.is_some_and(|node| node.kind == NodeKind::Section) {
+                match area.union(item.bounds()) == area {
+                    true => found.push(item.node),
+                    false => self.touched(self.scene().children(index), area, found),
+                }
+                continue;
+            }
             let is_frame = node.is_some_and(|node| matches!(node.kind, NodeKind::Frame { .. }))
                 && self.document.instance(item.node).is_none();
             if !is_frame {
@@ -428,10 +471,6 @@ impl Editor {
                 let touched = children.filter(|child| !child.locked && child.touches(area));
                 found.extend(touched.map(|child| child.node));
             }
-        }
-        self.selection = kept;
-        for id in found {
-            self.add_to_selection(id);
         }
     }
 
@@ -459,6 +498,9 @@ impl Editor {
                 self.drag_layers(gesture, moving, distance)
             }
             Action::Resize { handle } => self.resize(gesture, *handle).unwrap_or_default(),
+            Action::Scale { handle } => self.drag_scale(gesture, *handle).unwrap_or_default(),
+            Action::RulerLine(line) => self.drag_ruler_line(*line, gesture.now),
+            Action::Rotate => self.rotate(gesture).unwrap_or_default(),
             Action::Crop { corner } => self.drag_crop(gesture, *corner).unwrap_or_default(),
         }
     }
@@ -513,9 +555,21 @@ impl Editor {
 
     /// The direction on the screen in which the pointer could resize the selection here.
     pub fn resize_direction(&self, screen: Point) -> Option<Vec2> {
+        let line = match &self.gesture {
+            Some(gesture) if let Action::RulerLine(line) = gesture.action => Some(line),
+            None if self.handle_at(screen).is_none() => self.ruler_line_at(screen),
+            _ => None,
+        };
+        if let Some(line) = line {
+            return Some(line.direction());
+        }
         let handle = match &self.gesture {
-            None if self.tool == Tool::Move => self.handle_at(screen)?,
-            Some(gesture) if let Action::Resize { handle } = gesture.action => handle,
+            None if self.tool.selects() => self.handle_at(screen)?,
+            Some(gesture)
+                if let Action::Resize { handle } | Action::Scale { handle } = gesture.action =>
+            {
+                handle
+            }
             _ => return None,
         };
         let transform = self.selection_box()?.transform;
@@ -561,13 +615,27 @@ impl Editor {
             )
         } else {
             let to_layer = item.transform.inverse();
-            let distance = to_layer * distance.to_point() - to_layer * Point::ZERO;
+            let mut distance = to_layer * distance.to_point() - to_layer * Point::ZERO;
+            if is_turned(item.transform) {
+                // A whole distance on the page is a fraction along the sides.
+                distance = distance.round();
+            }
             let old = (node.transform, node.size);
             resize(old, handle, distance, gesture.modifiers)
         };
         ops.extend(place(&self.document, id, transform, size));
         ops.extend(self.resize_crop(transform, size));
         Some(ops)
+    }
+
+    fn drag_scale(&self, gesture: &Gesture, handle: Handle) -> Option<Vec<Op>> {
+        let area = self.box_in(&gesture.before)?;
+        let to_box = area.transform.inverse();
+        let start = to_box * self.view.to_page(gesture.start);
+        let distance = to_box * self.view.to_page(gesture.now) - start;
+        let alt = gesture.modifiers.alt;
+        let (factor, fixed) = scale_by_handle(&area, handle, distance, alt);
+        Some(self.scale_around(factor, fixed))
     }
 
     /// Stretches several layers together with the box around them.
@@ -620,7 +688,12 @@ impl Editor {
 
     fn container(&self, gesture: &Gesture, moving: &Moving, screen: Point) -> Parent {
         let page = self.view.to_page(screen);
-        let target = self.container_at(&gesture.before, page, &moving.layers);
+        let mut layers = moving
+            .layers
+            .iter()
+            .filter_map(|id| self.document.node(*id));
+        let has_section = layers.any(|node| node.kind == NodeKind::Section);
+        let target = self.container_at(&gesture.before, page, &moving.layers, has_section);
         // Inside of an auto layout, a drag goes past the other layers and not into them.
         match (self.layout_of(moving), target) {
             (Some(Parent::Node(layout)), Parent::Node(id)) if self.is_inside(id, &[layout]) => {
@@ -703,7 +776,14 @@ impl Editor {
 
     /// Whole numbers, because edges between two pixels look blurred.
     pub(crate) fn page_point(&self, screen: Point) -> Point {
-        self.view.to_page(screen).round()
+        self.to_pixel(self.view.to_page(screen))
+    }
+
+    pub(crate) fn to_pixel(&self, point: Point) -> Point {
+        match self.snaps_to_pixels {
+            true => point.round(),
+            false => point,
+        }
     }
 
     fn draw(&self, gesture: &Gesture, tool: Tool, id: NodeId) -> Vec<Op> {
@@ -721,7 +801,8 @@ impl Editor {
         } else {
             Rect::from_origin_size(start, CLICK_SIZE)
         };
-        let parent = self.container_at(&gesture.before, start, &[]);
+        let is_section = tool == Tool::Section;
+        let parent = self.container_at(&gesture.before, start, &[], is_section);
         let mut node = new_layer(tool, parent, rect);
         if let NodeKind::Line { .. } = node.kind {
             let end = if gesture.moved {
@@ -731,18 +812,61 @@ impl Editor {
             };
             (node.transform, node.size) = line_between(start, end, gesture.modifiers);
         }
+        if is_section {
+            return self.draw_section(id, node, rect);
+        }
         Vec::from_iter(self.insert(id, node))
     }
 
-    /// The deepest frame at this point of the page, or else the page itself.
-    pub(crate) fn container_at(&self, scene: &Scene, page: Point, ignored: &[NodeId]) -> Parent {
+    /// The new section goes behind everything and takes in what it surrounds.
+    fn draw_section(&self, id: NodeId, section: Node, area: Rect) -> Vec<Op> {
+        let parent = section.parent;
+        let into_section = Affine::translate(-area.origin().to_vec2());
+        let mut ops = vec![self.insert_at(Subtree::single(id, section), parent, 0)];
+        let siblings = self.document.children(parent).unwrap_or_default();
+        let inside = siblings.iter().filter(|sibling| {
+            let item = self.scene().item(**sibling);
+            item.is_some_and(|item| !item.locked && area.union(item.bounds()) == area)
+        });
+        for (index, node) in inside.enumerate() {
+            ops.push(Op::Move {
+                node: *node,
+                parent: Parent::Node(id),
+                index,
+            });
+            ops.extend(self.moved_to(*node, into_section));
+        }
+        ops
+    }
+
+    /// Sections cannot lie in frames, so they go to the parent around them.
+    pub(crate) fn allowed_parent(&self, mut parent: Parent, is_section: bool) -> Parent {
+        while is_section
+            && let Parent::Node(id) = parent
+            && let Some(node) = self.document.node(id)
+            && node.kind != NodeKind::Section
+        {
+            parent = node.parent;
+        }
+        parent
+    }
+
+    /// The deepest frame or section at this point of the page, or else the page itself.
+    pub(crate) fn container_at(
+        &self,
+        scene: &Scene,
+        page: Point,
+        ignored: &[NodeId],
+        is_for_section: bool,
+    ) -> Parent {
         let path = scene.hit_path(page, 0.0, ignored);
         let frame = path.into_iter().rev().find(|id| {
             let node = self.document.node(*id);
-            node.is_some_and(|node| matches!(node.kind, NodeKind::Frame { .. }))
+            node.is_some_and(|node| matches!(node.kind, NodeKind::Frame { .. } | NodeKind::Section))
                 && self.document.origin(*id).is_none()
         });
-        frame.map_or(Parent::Page(self.page), Parent::Node)
+        let parent = frame.map_or(Parent::Page(self.page), Parent::Node);
+        self.allowed_parent(parent, is_for_section)
     }
 
     /// Inserts a layer in front of the others in its parent. Its transform is given for
@@ -769,7 +893,10 @@ impl Editor {
 fn new_layer(tool: Tool, parent: Parent, rect: Rect) -> Node {
     match tool {
         Tool::Frame => Node::frame(parent, "Frame", rect),
-        Tool::Move | Tool::Rectangle => Node::rectangle(parent, "Rectangle", rect, NEW_FILL),
+        Tool::Section => Node::shape(parent, "Section", rect, SECTION_FILL, NodeKind::Section),
+        Tool::Move | Tool::Scale | Tool::Rectangle => {
+            Node::rectangle(parent, "Rectangle", rect, NEW_FILL)
+        }
         Tool::Ellipse => Node::shape(parent, "Ellipse", rect, NEW_FILL, NodeKind::FULL_ELLIPSE),
         Tool::Polygon => {
             let kind = NodeKind::Polygon { points: 3 };
@@ -924,6 +1051,34 @@ mod tests {
     }
 
     #[test]
+    fn layers_end_at_whole_pixels_unless_that_is_off() {
+        let mut editor = one_layer(1.0);
+        let id = editor.scene().items[0].node;
+        let place = Prop::Transform(Transform::at((10.4, 20.6).into()));
+        editor.commit(vec![Op::Set {
+            node: id,
+            prop: place,
+        }]);
+        drag(&mut editor, (50.0, 50.0), (60.0, 60.0), NONE);
+        assert_eq!(bounds(&editor)[0].origin(), Point::new(20.0, 31.0));
+        // The other direction stays as it was.
+        editor.run(Command::Undo);
+        drag(&mut editor, (50.0, 50.0), (60.0, 52.0), SHIFT);
+        let origin = bounds(&editor)[0].origin();
+        assert!(origin.distance((20.0, 20.6).into()) < 1e-9);
+        editor.run(Command::Undo);
+        drag(&mut editor, (110.4, 120.6), (130.0, 130.0), NONE);
+        let Rect { x1, y1, .. } = bounds(&editor)[0];
+        assert_eq!((x1, y1), (130.0, 130.0));
+
+        editor.run(Command::TogglePixels);
+        editor.run(Command::Undo);
+        drag(&mut editor, (50.0, 50.0), (60.5, 60.0), NONE);
+        let origin = bounds(&editor)[0].origin();
+        assert!(origin.distance((20.9, 30.6).into()) < 1e-9);
+    }
+
+    #[test]
     fn shift_locks_the_axis_and_small_movements_are_clicks() {
         let mut editor = one_layer(1.0);
         drag(&mut editor, (20.0, 20.0), (60.0, 30.0), SHIFT);
@@ -989,6 +1144,41 @@ mod tests {
             let bounds = editor.scene().item(id).unwrap().bounds();
             assert_eq!(bounds, Rect::from_points(from, to));
         }
+    }
+
+    #[test]
+    fn a_new_section_takes_in_what_it_surrounds() {
+        let mut editor = one_layer(1.0);
+        let layer = editor.scene().items[0].node;
+        let old = bounds(&editor)[0];
+        let before = editor.document.clone();
+        editor.run(Command::SectionTool);
+        drag(&mut editor, (-20.0, -30.0), (300.0, 300.0), NONE);
+        let section = editor.selection[0];
+        let parent = |editor: &Editor, id| editor.document.node(id).unwrap().parent;
+        assert_eq!(parent(&editor, layer), Parent::Node(section));
+        assert_eq!(editor.scene().item(layer).unwrap().bounds(), old);
+
+        // Its content moves with it, and it never goes into a frame.
+        editor.commit(vec![Op::Set {
+            node: section,
+            prop: Prop::Transform(Transform::at((100.0, 100.0).into())),
+        }]);
+        let moved = editor.scene().item(layer).unwrap().bounds();
+        assert_eq!(moved, old + Vec2::new(120.0, 130.0));
+        let page = Parent::Page(editor.page);
+        let frame = Node::frame(page, "Frame", Rect::new(500.0, 0.0, 900.0, 400.0));
+        let frame = editor.source.add_node(frame).unwrap();
+        editor.refresh();
+        editor.run(Command::SectionTool);
+        drag(&mut editor, (600.0, 50.0), (700.0, 100.0), NONE);
+        assert_eq!(parent(&editor, editor.selection[0]), page);
+        assert_eq!(parent(&editor, frame), page);
+        editor.run(Command::Undo);
+        editor.source.apply(Op::Remove { node: frame }).unwrap();
+        editor.run(Command::Undo);
+        editor.run(Command::Undo);
+        assert_eq!(editor.document.node(layer), before.node(layer));
     }
 
     #[test]
