@@ -5,6 +5,8 @@
 
 mod cases;
 
+use std::collections::BTreeSet;
+
 use cases::{cases, difference};
 use draftnook_doc::{Color, ExportScale};
 use draftnook_text::Fonts;
@@ -124,4 +126,33 @@ fn text_can_be_found() {
     );
     interpret_page(&pdf.pages()[0], &mut context, &mut reader);
     assert!(reader.0.contains("Größe <b>"), "{}", reader.0);
+}
+
+#[test]
+fn everything_that_changes_is_named() {
+    let fonts = Fonts::new();
+    let soft = ["blurred layers are pictures", "some shadows are pictures"];
+    for case in cases() {
+        let scale = ExportScale::Factor(1.0);
+        let exported = draftnook_export::pdf(&[case.scene(&fonts)], scale, &fonts).unwrap();
+        // The same as in SVG. In addition, PDF knows no blur.
+        let mut expected = BTreeSet::from_iter(case.notes);
+        if case.name == "soft effects" {
+            expected.extend(soft);
+        }
+        assert_eq!(exported.notes, expected, "{}", case.name);
+    }
+}
+
+/// Another resolution would make the shadows blurry, or the file large.
+#[test]
+fn pictures_have_two_pixels_for_each_unit() {
+    let fonts = Fonts::new();
+    let cases = cases();
+    let case = cases.iter().find(|case| case.name == "glass").unwrap();
+    let scale = ExportScale::Factor(1.0);
+    let exported = draftnook_export::pdf(&[case.scene(&fonts)], scale, &fonts).unwrap();
+    let text = String::from_utf8_lossy(&exported.bytes);
+    // The glass is 40 x 30, and its blur reaches 9 units around it.
+    assert!(text.contains("/Width 116"), "no such picture");
 }
