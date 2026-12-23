@@ -416,7 +416,8 @@ impl Editor {
         let mut found = vec![];
         for (index, item) in self.scene().top_items().filter(|(_, item)| !item.locked) {
             let node = self.document.node(item.node);
-            let is_frame = node.is_some_and(|node| matches!(node.kind, NodeKind::Frame { .. }));
+            let is_frame = node.is_some_and(|node| matches!(node.kind, NodeKind::Frame { .. }))
+                && self.document.instance(item.node).is_none();
             if !is_frame {
                 found.extend(item.touches(area).then_some(item.node));
             } else if area.union(item.bounds()) == area {
@@ -728,6 +729,7 @@ impl Editor {
         let frame = path.into_iter().rev().find(|id| {
             let node = self.document.node(*id);
             node.is_some_and(|node| matches!(node.kind, NodeKind::Frame { .. }))
+                && self.document.origin(*id).is_none()
         });
         frame.map_or(Parent::Page(self.page), Parent::Node)
     }

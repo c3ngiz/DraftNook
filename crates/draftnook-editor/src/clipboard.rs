@@ -93,9 +93,10 @@ impl Editor {
         Some(text)
     }
 
-    /// A copy with new IDs.
+    /// A copy with new IDs. A copied component is an instance.
     pub(crate) fn copy_of(&mut self, id: NodeId) -> Option<Subtree> {
-        self.source.renumber(&self.document.subtree(id)?).ok()
+        let subtree = self.document.collapsed(id, true)?;
+        self.source.renumber(&subtree).ok()
     }
 
     /// A copy with new IDs, whose root lies directly on the page.
@@ -199,6 +200,7 @@ impl Editor {
         if let [id] = selected[..]
             && let Some(node) = self.document.node(id)
             && matches!(node.kind, NodeKind::Frame { .. })
+            && self.document.origin(id).is_none()
             && place != PastePlace::OverSelection
             // Someone who copies a frame wants a second one beside it, not inside.
             && self.copied != selected
@@ -207,7 +209,10 @@ impl Editor {
         }
         match selected.last() {
             Some(front) => {
-                let (parent, index) = self.document.place(*front)?;
+                // Not into an instance, but in front of it.
+                let origin = self.document.origin(*front);
+                let front = origin.map_or(*front, |origin| origin.instance);
+                let (parent, index) = self.document.place(front)?;
                 let index = match place {
                     PastePlace::OverSelection => index + 1,
                     _ => self.document.children(parent)?.len(),

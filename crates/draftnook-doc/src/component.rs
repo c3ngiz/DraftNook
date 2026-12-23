@@ -52,6 +52,13 @@ impl Prop {
 }
 
 impl Node {
+    /// Takes back a change of an instance.
+    pub fn reset(&mut self, path: &[NodeId], prop: &Prop) {
+        if let NodeKind::Instance(instance) = &mut self.kind {
+            instance.reset(path, prop);
+        }
+    }
+
     pub fn instance(&self) -> Option<&Instance> {
         match &self.kind {
             NodeKind::Instance(instance) => Some(instance),

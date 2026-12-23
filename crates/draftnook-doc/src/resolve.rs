@@ -3,6 +3,8 @@
 
 use std::collections::BTreeMap;
 
+use kurbo::Rect;
+
 use crate::validate::MAX_DEPTH;
 use crate::{Document, Instance, Node, NodeId, NodeKind, Parent, Subtree};
 
@@ -70,6 +72,81 @@ impl Document {
     pub fn is_inside_instance(&self, id: NodeId) -> bool {
         self.origin(id)
             .is_some_and(|origin| !origin.path.is_empty())
+    }
+
+    /// All layers that only exist because of an instance.
+    pub fn ids_inside_instances(&self) -> impl Iterator<Item = NodeId> {
+        let inside = self
+            .origins
+            .iter()
+            .filter(|(_, origin)| !origin.path.is_empty());
+        inside.map(|(id, _)| *id)
+    }
+
+    /// What an instance shows at this place, before auto layout.
+    pub fn shown_in(&self, instance: &Node, path: &[NodeId]) -> Option<Node> {
+        // Every ID is good enough to find the layers again.
+        let id = NodeId::default();
+        let Some((first, rest)) = path.split_first() else {
+            let mut content = self.expanded(id, instance)?;
+            let node = content.nodes.remove(&id);
+            // Another component can look the same.
+            return node.map(|node| Node {
+                children: vec![instance.instance().map_or(id, |shown| shown.component)],
+                ..node
+            });
+        };
+        let inner = self
+            .expanded(id, instance)?
+            .nodes
+            .remove(&id.inside(*first))?;
+        match inner.instance() {
+            Some(_) => self.shown_in(&inner, rest),
+            None => rest.is_empty().then_some(inner),
+        }
+    }
+
+    /// A layer for copying: instances have no content, but know their changes. With
+    /// `as_instances`, components become instances of themselves.
+    pub fn collapsed(&self, root: NodeId, as_instances: bool) -> Option<Subtree> {
+        self.node(root)?;
+        let shown = |id: NodeId| {
+            let is_component = self.node(id).is_some_and(|node| node.component.is_some());
+            match self.instance(id) {
+                None if as_instances && is_component => Some(Instance::new(id)),
+                instance => instance.cloned(),
+            }
+        };
+        // The component keeps its ID, so its instance needs another one.
+        let new_id = |id: NodeId| match shown(id) {
+            Some(instance) if instance.component == id => id.inside(id),
+            _ => id,
+        };
+        let mut nodes = BTreeMap::new();
+        let mut open = vec![root];
+        while let Some(id) = open.pop() {
+            let mut node = self.node(id)?.clone();
+            if let Some(instance) = shown(id) {
+                let rect = Rect::from_origin_size(node.transform.position, node.size);
+                node = Node {
+                    transform: node.transform,
+                    visible: node.visible,
+                    locked: node.locked,
+                    absolute: node.absolute,
+                    exports: node.exports,
+                    ..Node::new(node.parent, node.name, rect, NodeKind::Instance(instance))
+                };
+            }
+            open.extend(&node.children);
+            node.children
+                .iter_mut()
+                .for_each(|child| *child = new_id(*child));
+            nodes.insert(new_id(id), node);
+        }
+        Some(Subtree {
+            root: new_id(root),
+            nodes,
+        })
     }
 
     /// The ID that a resolved document uses for this layer of an instance.
@@ -170,7 +247,7 @@ fn levels(content: &Subtree) -> usize {
 mod tests {
     use super::*;
     use crate::{Color, Fill, Op, Prop, TextContent};
-    use kurbo::{Point, Rect, Size};
+    use kurbo::{Point, Size};
 
     struct Example {
         document: Document,

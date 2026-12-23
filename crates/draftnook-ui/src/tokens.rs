@@ -18,8 +18,8 @@ mod primitive {
     pub const SAND_50: Color32 = Color32::from_rgb(0xF2, 0xF0, 0xEC);
     pub const AMBER_300: Color32 = Color32::from_rgb(0xFF, 0xBD, 0x66);
     pub const AMBER_400: Color32 = Color32::from_rgb(0xF2, 0xA3, 0x3A);
-    pub const AMBER_700: Color32 = Color32::from_rgb(0xB4, 0x53, 0x09);
-    pub const VIOLET_600: Color32 = Color32::from_rgb(0x7C, 0x3A, 0xED);
+    pub const AMBER_700: Color32 = Color32::from_rgb(0xAD, 0x4F, 0x08);
+    pub const VIOLET_700: Color32 = Color32::from_rgb(0x6D, 0x28, 0xD9);
     pub const PINK_700: Color32 = Color32::from_rgb(0xBE, 0x18, 0x5D);
     pub const RED_400: Color32 = Color32::from_rgb(0xF4, 0x7C, 0x6C);
     pub const GREEN_400: Color32 = Color32::from_rgb(0x6C, 0xC0, 0x8B);
@@ -78,7 +78,7 @@ pub const DARK: Theme = Theme {
     canvas_background: primitive::SAND_200,
     canvas_selection: primitive::AMBER_700,
     canvas_text: primitive::GRAPHITE_600,
-    canvas_component: primitive::VIOLET_600,
+    canvas_component: primitive::VIOLET_700,
     canvas_guide: primitive::PINK_700,
     status_danger: primitive::RED_400,
     status_success: primitive::GREEN_400,
@@ -138,6 +138,13 @@ mod tests {
             ("on accent", DARK.text_on_accent, DARK.accent),
             ("on accent hover", DARK.text_on_accent, DARK.accent_hover),
             ("name on canvas", DARK.canvas_text, DARK.canvas_background),
+            (
+                "component on canvas",
+                DARK.canvas_component,
+                DARK.canvas_background,
+            ),
+            ("size", DARK.text_primary, DARK.canvas_selection),
+            ("component size", DARK.text_primary, DARK.canvas_component),
             ("danger on panel", DARK.status_danger, DARK.surface_panel),
             ("danger on field", DARK.status_danger, DARK.surface_field),
             ("success on panel", DARK.status_success, DARK.surface_panel),

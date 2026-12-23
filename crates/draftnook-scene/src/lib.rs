@@ -16,9 +16,11 @@ use draftnook_text::{Fonts, TextLayout};
 
 mod layout;
 mod stroke;
+mod text;
 
 pub use layout::laid_out;
 pub use stroke::{ShapeKind, StrokePart, StrokeShape};
+pub use text::fitted;
 
 /// How far curves may differ from the exact shape. At the largest zoom of 6400% this is
 /// a sixteenth of a pixel.

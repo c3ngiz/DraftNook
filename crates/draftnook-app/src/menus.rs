@@ -93,6 +93,7 @@ const GROUPING: &[Command] = &[
     Command::WrapInFrame,
     Command::AddAutoLayout,
     Command::RemoveAutoLayout,
+    Command::CreateComponent,
     Command::Ungroup,
     Command::FillWithPattern,
 ];

@@ -8,7 +8,9 @@ use crate::validate::check_tree;
 use crate::{Asset, AssetId, AutoLayout, Color, Fill, Node, Op, OpError, Origin, Parent, Subtree};
 
 /// Identifies a layer. Unique within a document and never used again after deleting.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
+)]
 pub struct NodeId(u64);
 
 impl NodeId {

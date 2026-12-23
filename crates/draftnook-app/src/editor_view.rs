@@ -291,7 +291,7 @@ impl EditorApp {
         self.canvas_menu(ui, &response, pointer);
         self.canvas
             .show(ui, self.editor.scene(), self.editor.view.to_affine());
-        frame_names::show(ui, &self.theme, &names);
+        frame_names::show(ui, &names);
         overlay::show(ui, &self.theme, &self.editor, pointer);
         typing::show(ui, &self.theme, &self.editor);
         self.rename_on_canvas(ui, &names);
