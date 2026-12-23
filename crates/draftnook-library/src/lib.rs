@@ -15,5 +15,5 @@ pub use actions::{LibraryError, create_folder, duplicate, move_into, rename};
 pub use index::{Index, matches};
 pub use names::free_path;
 pub use scan::{Entry, Listing, name, scan};
-pub use shared::{Change, differences, load, publish, snapshot};
+pub use shared::{Change, available, differences, load, publish, snapshot};
 pub use trash::{Trashed, delete_forever, discard, restore, trash};

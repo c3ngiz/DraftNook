@@ -1,7 +1,7 @@
 //! Choosing, creating and changing styles.
 
 use draftnook_doc::{Color, Style, StyleId, StyleKind, StyleValue};
-use draftnook_editor::{Edit, Editor, Layers};
+use draftnook_editor::{Edit, Editor, Layers, LoadedLibrary};
 use draftnook_ui::tokens::space;
 use draftnook_ui::{
     ButtonKind, FieldResult, Icon, Theme, ValueRow, button, chip, icon_button, section, text_field,
@@ -100,9 +100,8 @@ fn list(
     kind: StyleKind,
     selected: Option<StyleId>,
 ) -> Option<StyleId> {
-    let styles = editor.document().styles().iter();
-    let mut styles = styles.filter(|style| style.value.kind() == kind).peekable();
-    if styles.peek().is_none() {
+    let styles = editor.offered_styles(kind);
+    if styles.is_empty() {
         ui.weak("No styles yet");
         return None;
     }
@@ -110,7 +109,12 @@ fn list(
     let area = ScrollArea::vertical().max_height(LIST_HEIGHT);
     area.show(ui, |ui| {
         ui.spacing_mut().item_spacing.y = 0.0;
-        for style in styles {
+        let mut last = None;
+        for (library, style) in styles {
+            if let Some(library) = library.filter(|_| library != last) {
+                ui.weak(library);
+            }
+            last = library;
             let is_selected = selected == Some(style.id);
             if row(ui, theme, editor, style, is_selected) {
                 chosen = Some(style.id);
@@ -141,7 +145,9 @@ fn about(value: &StyleValue) -> String {
 
 /// The first color stands for the whole style.
 fn color(editor: &Editor, style: &Style) -> Option<Color> {
-    let sample = editor.shown().sample_of(style.id)?;
+    let others = editor.libraries().iter().map(LoadedLibrary::document);
+    let mut documents = [editor.shown()].into_iter().chain(others);
+    let sample = documents.find_map(|document| document.sample_of(style.id))?;
     match &style.value {
         StyleValue::Fills(_) => sample.colors().first().copied(),
         StyleValue::Text(_) | StyleValue::Effects(_) | StyleValue::Guides(_) => None,
@@ -156,7 +162,9 @@ pub fn all(ui: &mut Ui, look: &mut Look) -> Option<Edit> {
     let mut edit = None;
     for kind in StyleKind::ALL {
         let styles = editor.document().styles().iter();
-        let mut styles = styles.filter(|style| style.value.kind() == kind).peekable();
+        let styles = styles.filter(|style| style.value.kind() == kind);
+        // The others can only be changed in their library.
+        let mut styles = styles.filter(|style| !style.id.is_shared()).peekable();
         if styles.peek().is_none() {
             continue;
         }

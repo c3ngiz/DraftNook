@@ -29,6 +29,8 @@ pub struct Editor {
     pub(crate) page: PageId,
     pub(crate) fonts: Arc<Fonts>,
     pub(crate) libraries: Vec<LoadedLibrary>,
+    /// The ones that the app has tried to load.
+    pub(crate) asked_libraries: Vec<FileId>,
     pub(crate) other_pages: OtherPages,
     /// The current state of the document, or during a gesture its preview.
     scene: Arc<Scene>,
@@ -95,6 +97,7 @@ impl Editor {
             page,
             fonts,
             libraries: vec![],
+            asked_libraries: vec![],
             other_pages: OtherPages::default(),
             scene: Arc::default(),
             preview: None,

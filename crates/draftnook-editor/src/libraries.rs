@@ -2,7 +2,10 @@
 
 use std::borrow::Cow;
 
-use draftnook_doc::{Document, Library, NodeId, Op, OpError, Prop};
+use draftnook_doc::{
+    Collection, Document, EnabledLibrary, FileId, Library, NodeId, Op, OpError, Prop, Style,
+    StyleKind,
+};
 use draftnook_scene::laid_out;
 
 use crate::Editor;
@@ -26,6 +29,14 @@ impl LoadedLibrary {
 }
 
 impl Editor {
+    /// The enabled libraries, if they were not loaded yet. Undo can change them as well.
+    pub fn libraries_to_load(&self) -> Option<Vec<FileId>> {
+        let enabled = self.source.libraries().enabled.iter();
+        let enabled: Vec<_> = enabled.map(|library| library.id).collect();
+        (enabled != self.asked_libraries).then_some(enabled)
+    }
+
+    /// Call this with what was found of `libraries_to_load`.
     pub fn set_libraries(&mut self, libraries: Vec<Library>) {
         let load = |library: Library| {
             // Images are stored once, and only those that something uses are saved.
@@ -36,6 +47,100 @@ impl Editor {
             }
         };
         self.libraries = libraries.into_iter().map(load).collect();
+        let enabled = self.source.libraries().enabled.iter();
+        self.asked_libraries = enabled.map(|library| library.id).collect();
+        // Previews are renewed together with the scene.
+        self.refresh();
+    }
+
+    pub fn enable_library(&mut self, library: &Library) {
+        let mut libraries = self.source.libraries().clone();
+        libraries.enabled.push(EnabledLibrary {
+            id: library.id,
+            name: library.name.clone(),
+            reviewed: library.version,
+        });
+        self.commit(vec![Op::SetLibraries(libraries)]);
+    }
+
+    /// What the file uses from it stays.
+    pub fn disable_library(&mut self, id: FileId) {
+        let mut libraries = self.source.libraries().clone();
+        libraries.enabled.retain(|library| library.id != id);
+        self.commit(vec![Op::SetLibraries(libraries)]);
+    }
+
+    /// The components of all enabled libraries, each with the name of its library and the
+    /// document that shows it. Of a missing library, these are the copied ones.
+    pub fn library_components(&self) -> Vec<(&str, &Document, Vec<NodeId>)> {
+        let enabled = self.source.libraries().enabled.iter();
+        let components = enabled.map(|library| {
+            let mut loaded = self.libraries.iter();
+            let found = loaded.find(|loaded| loaded.library.id == library.id);
+            let (document, ids) = match found {
+                Some(found) => {
+                    let all = found.shown.components().map(|(_, id)| id);
+                    let is_first = |id: &NodeId| found.shown.default_variant(*id) == *id;
+                    (&found.shown, all.filter(is_first).collect())
+                }
+                None => {
+                    let ids = self.source.copied_components(library.id);
+                    (&self.document, ids)
+                }
+            };
+            (library.name.as_str(), document, ids)
+        });
+        components.collect()
+    }
+
+    /// The variables to choose from: those of the file, then those of its libraries with
+    /// their names. A copied collection is only listed once.
+    pub fn offered_collections(&self) -> Vec<(Option<&str>, &Collection)> {
+        let library_of = |id| {
+            self.library_name(|document| document.collections().iter().any(|all| all.id == id))
+        };
+        let own = self.document.collections();
+        let others = self
+            .libraries
+            .iter()
+            .flat_map(|loaded| loaded.shown.collections());
+        let others = others.filter(|other| own.iter().all(|all| all.id != other.id));
+        let all = own.iter().chain(others);
+        all.map(|all| (library_of(all.id).filter(|_| all.id.is_shared()), all))
+            .collect()
+    }
+
+    /// The same for styles.
+    pub fn offered_styles(&self, kind: StyleKind) -> Vec<(Option<&str>, &Style)> {
+        let library_of = |id| self.library_name(|document| document.style(id).is_some());
+        let own = self.document.styles();
+        let others = self
+            .libraries
+            .iter()
+            .flat_map(|loaded| loaded.shown.styles());
+        let others = others.filter(|other| own.iter().all(|all| all.id != other.id));
+        let all = own
+            .iter()
+            .chain(others)
+            .filter(|all| all.value.kind() == kind);
+        let mut all: Vec<_> = all
+            .map(|all| (library_of(all.id).filter(|_| all.id.is_shared()), all))
+            .collect();
+        // Copied styles belong to the others of their library.
+        all.sort_by_key(|(library, _)| *library);
+        all
+    }
+
+    /// The library that this component comes from.
+    pub fn library_of(&self, component: NodeId) -> Option<&str> {
+        self.library_name(|document| document.node(component).is_some())
+            .filter(|_| component.is_shared())
+    }
+
+    fn library_name(&self, contains: impl Fn(&Document) -> bool) -> Option<&str> {
+        let mut loaded = self.libraries.iter();
+        let found = loaded.find(|loaded| contains(&loaded.shown))?;
+        Some(&found.library.name)
     }
 
     pub(crate) fn lay_out_libraries(&mut self) {
@@ -135,8 +240,8 @@ mod tests {
     use crate::Command;
     use draftnook_doc::kurbo::Rect;
     use draftnook_doc::{
-        BindTarget, Collection, Color, Component, Fill, Node, NodeKind, Parent, StyleId, StyleKind,
-        TextContent, VariableId, VariableKind,
+        BindTarget, Color, Component, Fill, Item, Node, NodeKind, Parent, StyleId, TextContent,
+        VariableId, VariableKind,
     };
 
     const RECT: Rect = Rect::new(0.0, 0.0, 60.0, 30.0);
@@ -170,6 +275,13 @@ mod tests {
         editor.selection = vec![editor.source.components().next().unwrap().1];
         editor.create_style(StyleKind::Fills, "Card");
         let file = editor.file_id();
+        let items = editor.source.own_items().into_iter();
+        let items = items.map(|(id, kind, name)| Item {
+            id: file.item(id),
+            kind,
+            name: name.to_owned(),
+            hash: "1".to_owned(),
+        });
         let document = editor.source.with_shared_ids(file);
         let components: Vec<_> = document.components().map(|(_, id)| id).collect();
         Example {
@@ -181,7 +293,7 @@ mod tests {
                 id: file,
                 name: "Design".to_owned(),
                 version: 1,
-                items: vec![],
+                items: items.collect(),
                 document,
             },
         }
@@ -277,5 +389,38 @@ mod tests {
         // Without the library, the file still knows everything.
         editor.set_libraries(vec![]);
         assert!(editor.document.variable(gap).is_some());
+    }
+
+    #[test]
+    fn a_missing_library_leaves_what_was_copied() {
+        let example = example();
+        let mut editor = Editor::new(Document::new());
+        editor.enable_library(&example.library);
+        assert_eq!(editor.libraries_to_load(), Some(vec![example.library.id]));
+        editor.set_libraries(vec![example.library.clone()]);
+        assert_eq!(editor.libraries_to_load(), None);
+        let offered = |editor: &Editor| {
+            let mut all = editor.library_components();
+            let (name, _, components) = all.pop().unwrap();
+            assert_eq!(name, "Design");
+            components
+        };
+        assert_eq!(offered(&editor), [example.small, example.large]);
+        let [(library, _)] = editor.offered_collections()[..] else {
+            panic!("there is one collection");
+        };
+        assert_eq!(library, Some("Design"));
+        editor.place_component(example.small, None);
+
+        // Now the library is gone.
+        editor.set_libraries(vec![]);
+        assert_eq!(editor.libraries_to_load(), None);
+        assert_eq!(offered(&editor), [example.small]);
+        editor.place_component(example.small, None);
+        assert_eq!(editor.scene().items.len(), 4);
+        for _ in 0..3 {
+            editor.run(Command::Undo);
+        }
+        assert_eq!(editor.libraries_to_load(), Some(vec![]));
     }
 }

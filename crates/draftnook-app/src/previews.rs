@@ -76,7 +76,8 @@ impl Previews {
     }
 
     pub fn forget_deleted(&mut self, editor: &Editor) {
-        self.0.retain(|id, _| editor.document().node(*id).is_some());
+        self.0
+            .retain(|id, _| editor.document_with(*id).node(*id).is_some());
     }
 }
 
@@ -87,7 +88,11 @@ impl Preview {
         if seen.is_some_and(|seen| Arc::ptr_eq(&seen, editor.scene())) {
             return false;
         }
-        let scene = draftnook_scene::build_layers(editor.shown(), &[id], editor.fonts());
+        let document = match editor.shown().node(id) {
+            Some(_) => editor.shown(),
+            None => editor.document_with(id),
+        };
+        let scene = draftnook_scene::build_layers(document, &[id], editor.fonts());
         let is_new = self.scene != scene;
         self.scene = scene;
         is_new

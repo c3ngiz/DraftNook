@@ -6,6 +6,7 @@ use eframe::egui::Context;
 
 use super::EditorApp;
 use super::files::Message;
+use crate::libraries_dialog::LibrariesDialog;
 use crate::publish_dialog::{Answer, PublishDialog};
 
 const NO_FOLDER: &str = "Choose a folder for your library in the settings first.";
@@ -18,6 +19,31 @@ impl EditorApp {
             self.message = Some(Message::new(NO_FOLDER.to_owned()));
         }
         folder
+    }
+
+    pub(super) fn show_libraries(&mut self) {
+        if let Some(folder) = self.shared_folder() {
+            let available = draftnook_library::available(&folder);
+            self.libraries_dialog = Some(LibrariesDialog::new(available, &self.editor));
+        }
+    }
+
+    /// Reads the libraries that the document has enabled, whenever that changes.
+    pub(super) fn load_libraries(&mut self) {
+        let Some(ids) = self.editor.libraries_to_load() else {
+            return;
+        };
+        let mut found = vec![];
+        for id in ids {
+            let folder = self.settings.library.as_deref();
+            match folder.map(|folder| draftnook_library::load(folder, id)) {
+                Some(Ok(library)) => found.extend(library),
+                // Missing ones show up in the dialog, and the file works without them.
+                None => {}
+                Some(Err(error)) => self.message = Some(Message::new(error.to_string())),
+            }
+        }
+        self.editor.set_libraries(found);
     }
 
     /// The name of the library is that of the file, so the file needs one.
@@ -35,7 +61,17 @@ impl EditorApp {
         }
     }
 
-    pub(super) fn publishing(&mut self, ctx: &Context, frame: &eframe::Frame) {
+    pub(super) fn sharing(&mut self, ctx: &Context, frame: &eframe::Frame) {
+        if let Some(dialog) = &self.libraries_dialog
+            && dialog.show(ctx, &self.theme, &mut self.editor)
+        {
+            self.libraries_dialog = None;
+        }
+        self.load_libraries();
+        self.publishing(ctx, frame);
+    }
+
+    fn publishing(&mut self, ctx: &Context, frame: &eframe::Frame) {
         let Some(dialog) = &self.publish_dialog else {
             return;
         };
