@@ -1,3 +1,5 @@
+//! Checks names, and finds free ones.
+
 use std::path::{Path, PathBuf};
 
 use crate::LibraryError;
@@ -48,15 +50,11 @@ pub fn free_path(folder: &Path, name: &str) -> PathBuf {
         _ => (name, ""),
     };
     let numbered = (2..).map(|number| format!("{stem} {number}{ending}"));
-    let mut names = [name.to_owned()].into_iter().chain(numbered);
+    let names = [name.to_owned()].into_iter().chain(numbered);
     // Without an answer, the path counts as taken, so nothing is ever overwritten.
     let is_free = |path: &PathBuf| path.try_exists().is_ok_and(|exists| !exists);
-    let path = names
-        .by_ref()
-        .take(10_000)
-        .map(|name| folder.join(name))
-        .find(is_free);
-    path.unwrap_or_else(|| folder.join(name))
+    let mut paths = names.take(10_000).map(|name| folder.join(name));
+    paths.find(is_free).unwrap_or_else(|| folder.join(name))
 }
 
 #[cfg(test)]
