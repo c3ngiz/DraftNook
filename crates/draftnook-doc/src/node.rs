@@ -72,6 +72,11 @@ impl Node {
         }
     }
 
+    /// Whether the corners can be round.
+    pub fn has_corners(&self) -> bool {
+        matches!(self.kind, NodeKind::Frame { .. } | NodeKind::Rectangle)
+    }
+
     /// A white frame that hides what sticks out of it.
     pub fn frame(parent: Parent, name: impl Into<String>, rect: Rect) -> Self {
         Self {
