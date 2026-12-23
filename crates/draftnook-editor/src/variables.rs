@@ -1,8 +1,7 @@
 //! Values that come from variables.
 
 use draftnook_doc::{
-    BindTarget, Color, Document, Modes, NodeKind, Op, OpError, Prop, Sizing, VariableId,
-    VariableValue,
+    BindTarget, Color, Document, NodeKind, Op, OpError, Prop, Sizing, VariableId, VariableValue,
 };
 use draftnook_scene::fitted;
 
@@ -102,7 +101,9 @@ impl Editor {
 
     /// What a variable is worth for the selected layers.
     pub fn variable_value(&self, id: VariableId) -> Option<&VariableValue> {
-        self.document.variable_value(id, &Modes::new())
+        let first = self.selection.first();
+        let modes = first.map(|id| self.document.modes_at(*id));
+        self.document.variable_value(id, &modes.unwrap_or_default())
     }
 
     /// The color of a variable, which stays connected to it.

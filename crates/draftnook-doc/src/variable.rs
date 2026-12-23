@@ -2,10 +2,11 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::mem;
+use std::rc::Rc;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Color, Document, Node, NodeId, NodeKind, OpError};
+use crate::{Color, Document, NodeId, NodeKind, OpError, Parent};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct CollectionId(pub(crate) u64);
@@ -131,33 +132,71 @@ impl<'a> Variables<'a> {
     }
 }
 
+/// Gives a color the current value of its variable.
+fn color_of(color: &mut Color, variables: &Variables, modes: &Modes) {
+    if let Some(id) = color.variable
+        && let Some(VariableValue::Color(value)) = variables.resolve(id, modes)
+    {
+        *color = Color {
+            variable: color.variable,
+            ..*value
+        };
+    }
+}
+
 impl Document {
     /// Gives every layer the current values of its variables.
     pub(crate) fn apply_variables(&mut self) {
         let collections = mem::take(&mut self.collections);
         let variables = Variables::new(&collections);
-        let modes = Modes::new();
-        for node in self.nodes.values_mut() {
-            for (target, id) in node.bindings.clone() {
-                let value = variables.resolve(id, &modes);
-                if let Some(prop) = value.and_then(|value| target.prop(node, value)) {
-                    prop.swap(node);
-                }
-            }
-        }
-        let nodes = self.nodes.values_mut().flat_map(Node::colors_mut);
-        let pages = self.pages.iter_mut().map(|page| &mut page.background);
-        for color in nodes.chain(pages) {
-            if let Some(id) = color.variable
-                && let Some(VariableValue::Color(value)) = variables.resolve(id, &modes)
-            {
-                *color = Color {
-                    variable: color.variable,
-                    ..*value
+        for page in &mut self.pages {
+            let modes = Rc::new(page.modes.clone());
+            color_of(&mut page.background, &variables, &modes);
+            let tops = page.children.iter();
+            let mut open: Vec<_> = tops.map(|id| (*id, Rc::clone(&modes))).collect();
+            while let Some((id, mut modes)) = open.pop() {
+                let Some(node) = self.nodes.get_mut(&id) else {
+                    continue;
                 };
+                if !node.modes.is_empty() {
+                    // The nearest choice wins.
+                    Rc::make_mut(&mut modes).extend(&node.modes);
+                }
+                for (target, id) in node.bindings.clone() {
+                    let value = variables.resolve(id, &modes);
+                    if let Some(prop) = value.and_then(|value| target.prop(node, value)) {
+                        prop.swap(node);
+                    }
+                }
+                for color in node.colors_mut() {
+                    color_of(color, &variables, &modes);
+                }
+                open.extend(node.children.iter().map(|id| (*id, Rc::clone(&modes))));
             }
         }
         self.collections = collections;
+    }
+
+    /// The modes that count for a layer.
+    pub fn modes_at(&self, id: NodeId) -> Modes {
+        let mut modes = Modes::new();
+        let mut parent = Parent::Node(id);
+        while let Parent::Node(id) = parent
+            && let Some(node) = self.node(id)
+        {
+            for (collection, mode) in &node.modes {
+                modes.entry(*collection).or_insert(*mode);
+            }
+            parent = node.parent;
+        }
+        if let Parent::Page(page) = parent
+            && let Some(page) = self.page(page)
+        {
+            for (collection, mode) in &page.modes {
+                modes.entry(*collection).or_insert(*mode);
+            }
+        }
+        modes
     }
 
     /// Texts whose size or content can depend on a variable. Those of instances only exist
@@ -294,7 +333,8 @@ fn check_aliases(collections: &[Collection]) -> Result<(), OpError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::Op;
+    use crate::{Fill, Instance, Node, Op, Prop, Stroke};
+    use kurbo::Rect;
 
     /// Light and Dark, with a variable for each list of values.
     fn collection(
@@ -354,6 +394,60 @@ mod tests {
         assert!(document.can_alias(button, black));
         document.apply(undo).unwrap();
         assert!(document.collections().is_empty());
+    }
+
+    #[test]
+    fn the_nearest_mode_wins() {
+        let mut document = Document::new();
+        let page = Parent::Page(document.add_page("Page 1"));
+        let kind = VariableKind::Color;
+        let all = collection(
+            &mut document,
+            &[("card", kind, [color(0xFFFFFF), color(0)])],
+        );
+        let [light, dark] = [0, 1].map(|index| all.modes[index].id);
+        let (id, card) = (all.id, all.variables[0].id);
+        document.apply(Op::SetCollections(vec![all])).unwrap();
+        let bound = Color {
+            variable: Some(card),
+            ..Color::hex(0xFF0000)
+        };
+        let frame = |parent| {
+            let mut node = Node::frame(parent, "Frame", Rect::new(0.0, 0.0, 9.0, 9.0));
+            node.fills = vec![Fill::solid(bound)];
+            node.strokes = vec![Stroke::solid(bound, 1.0)];
+            node
+        };
+        let mut add = |node| document.add_node(node).unwrap();
+        let outer = add(frame(page));
+        let middle = add(frame(Parent::Node(outer)));
+        let inner = add(frame(Parent::Node(middle)));
+        let component = add(frame(page));
+        let part = add(frame(Parent::Node(component)));
+        let kind = NodeKind::Instance(Instance::new(component));
+        let instance = add(Node::new(Parent::Node(middle), "Copy", Rect::ZERO, kind));
+        let mut set = |node, mode| {
+            let prop = Prop::Mode(id, mode);
+            document.apply(Op::Set { node, prop }).unwrap();
+            let shown = document.resolved();
+            let part = shown.id_inside(instance, &[part]);
+            let look = [outer, middle, inner, instance, part, component].map(|id| {
+                let node = shown.node(id).unwrap();
+                assert_eq!(node.fills[0].color(), node.strokes[0].fill.color());
+                node.fills[0].color().unwrap().red == 0.0
+            });
+            assert_eq!(document.modes_at(inner), shown.modes_at(inner));
+            look
+        };
+        assert_eq!(set(middle, None), [false; 6]);
+        let expected = [false, true, true, true, true, false];
+        assert_eq!(set(middle, Some(dark)), expected);
+        let expected = [false, true, false, true, true, false];
+        assert_eq!(set(inner, Some(light)), expected);
+        // Saving keeps the choices.
+        let text = serde_json::to_string(&document).unwrap();
+        let loaded: Document = serde_json::from_str(&text).unwrap();
+        assert_eq!(loaded, document);
     }
 
     #[test]

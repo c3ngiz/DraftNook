@@ -43,6 +43,7 @@ impl Editor {
         let mut ops = vec![Op::InsertPage {
             page: Page {
                 background: original.background,
+                modes: original.modes,
                 ..Page::new(id, format!("{} copy", original.name))
             },
             index: self.page_index(page) + 1,

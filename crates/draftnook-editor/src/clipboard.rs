@@ -409,6 +409,7 @@ fn remove_foreign_links(subtree: &mut Subtree) {
         // The same number is another variable here.
         node.colors_mut().for_each(|color| *color = color.plain());
         node.bindings.clear();
+        node.modes.clear();
     }
 }
 

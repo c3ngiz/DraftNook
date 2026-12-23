@@ -143,5 +143,6 @@ fn name(prop: &Prop) -> &'static str {
         Prop::Visible(_) => "visibility",
         Prop::Locked(_) => "lock",
         Prop::Binding(..) => "variable",
+        Prop::Mode(..) => "mode",
     }
 }

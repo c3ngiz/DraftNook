@@ -6,7 +6,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::validate::check_tree;
 use crate::{
-    Asset, AssetId, AutoLayout, Collection, Color, Fill, Node, Op, OpError, Origin, Parent, Subtree,
+    Asset, AssetId, AutoLayout, Collection, Color, Fill, Modes, Node, Op, OpError, Origin, Parent,
+    Subtree,
 };
 
 /// Identifies a layer. Unique within a document and never used again after deleting.
@@ -46,6 +47,9 @@ pub struct Page {
     pub name: String,
     /// Shown behind the layers. It is not part of exported pictures.
     pub background: Color,
+    /// For everything on the page, unless a frame chooses another one.
+    #[serde(default, skip_serializing_if = "Modes::is_empty")]
+    pub modes: Modes,
     /// The layers directly on the page, from back to front.
     pub children: Vec<NodeId>,
 }
@@ -56,6 +60,7 @@ impl Page {
             id,
             name: name.into(),
             background: Color::hex(0xE4E2DD),
+            modes: Modes::new(),
             children: vec![],
         }
     }
