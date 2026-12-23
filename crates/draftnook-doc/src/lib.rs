@@ -18,6 +18,7 @@ mod resolve;
 pub mod sample;
 mod text;
 mod validate;
+mod variable;
 
 pub use asset::{Asset, AssetId, ImageFormat, ImageMode, MAX_IMAGE_PIXELS};
 pub use auto_layout::{Align, Alignment, AutoLayout, Direction, Gap, Limits, Sizing};
@@ -38,6 +39,11 @@ pub use op::{Op, OpError, PageProp, Prop, Subtree};
 pub use outline::{FillRule, Outline};
 pub use resolve::Origin;
 pub use text::{TextAlign, TextCase, TextContent, TextList, TextSizing, VerticalAlign};
+
+pub use variable::{
+    Collection, CollectionId, Mode, ModeId, Modes, Variable, VariableId, VariableKind,
+    VariableValue,
+};
 
 /// Positions, sizes and transforms, so that other crates use the same version.
 pub use kurbo;

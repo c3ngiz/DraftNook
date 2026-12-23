@@ -674,13 +674,8 @@ fn with_color(fill: &Fill, [red, green, blue, alpha]: Rgba) -> Fill {
     }
 }
 
-pub fn to_color([red, green, blue, alpha]: Rgba) -> Color {
-    Color {
-        red,
-        green,
-        blue,
-        alpha,
-    }
+pub fn to_color(color: Rgba) -> Color {
+    Color::new(color)
 }
 
 #[cfg(test)]

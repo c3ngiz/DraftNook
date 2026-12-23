@@ -23,6 +23,7 @@ impl Document {
             return Err(OpError::InvalidId);
         }
         self.check_assets(self.used_assets().into_iter())?;
+        self.check_collections(&self.collections)?;
         let mut roots = vec![];
         for page in &self.pages {
             for id in &page.children {
