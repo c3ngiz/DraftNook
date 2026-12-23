@@ -69,10 +69,10 @@ A local, open-source interface design tool written in Rust. This file defines ev
 
 | Crate | Responsibility | May depend on |
 |---|---|---|
-| `draftnook-doc` | Nodes, pages, styles, variables, operations, undo | none of ours |
+| `draftnook-doc` | Nodes, pages, styles, variables, operations, undo, resolving instances | none of ours |
 | `draftnook-text` | Loading fonts, shaping, measuring, glyph outlines | doc |
 | `draftnook-vector` | Path editing, boolean operations, corner smoothing | doc |
-| `draftnook-scene` | Resolving, auto layout, constraints, hit testing | doc, text, vector |
+| `draftnook-scene` | Auto layout, constraints, hit testing | doc, text, vector |
 | `draftnook-render` | Scene to pixels | doc, text, scene |
 | `draftnook-file` | Reading and writing `.dnk`, upgrades, recovery | doc |
 | `draftnook-import` | SVG and images into nodes | doc |
@@ -126,16 +126,17 @@ Node
 ├─ transform (position + rotation + flip), size, constraints, sizing
 ├─ fills, strokes, effects, corner radii            (always lists)
 ├─ bindings: property → variable or style
+├─ component: makes a frame a component
 ├─ interactions, export settings, dev annotations
 └─ kind: Frame | Group | Section | Rectangle | Ellipse | Line | Polygon | Star
-         | Path | Boolean | Text | Component | ComponentSet | Instance
+         | Path | Boolean | Text | ComponentSet | Instance
          | Sticky | Connector | Stamp | Table | CodeBlock
 ```
 
 - `NodeId` is a number unique within a file and is never reused.
 - The transform can hold rotation from the first commit, although the interface for it comes in M18. Adding it later would mean rewriting the geometry code.
 - Fills, strokes and effects are lists from the start for the same reason.
-- An **instance** stores a reference to its component, property values and overrides. Its layers are never copied into the file. An override is addressed by the path of node IDs inside the component.
+- An **instance** stores a reference to its component, property values and overrides. Its layers are never copied into the file. An override is addressed by the path of node IDs inside the component. Before layout, `Document::resolved` turns instances into ordinary layers with IDs that are never saved, so layout, drawing and selection need no special cases. A component is a frame with a mark, so it keeps its ID.
 - A **path** is one or more bezier outlines, saved like in SVG (`M0,0 L10,0`). It keeps the size for which it was drawn, and a layer of another size stretches it. Figma's branching vector networks are not reproduced.
 - An image is a fill and not a kind of layer, so every shape can show one. It is named by a hash of its content, so the same image is stored once.
 - A **pattern** is a fill that names another layer of the document. The scene stops patterns that contain themselves.
