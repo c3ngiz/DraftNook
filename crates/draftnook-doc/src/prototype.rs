@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use kurbo::{CubicBez, ParamCurve, Size};
 
-use crate::{Document, NodeId, NodeKind, PageId, Parent};
+use crate::{CollectionId, Document, ModeId, NodeId, NodeKind, PageId, Parent, VariableId};
 
 /// The longest delay or transition, in milliseconds.
 const MAX_TIME: f64 = 60_000.0;
@@ -92,6 +92,16 @@ pub enum Action {
     ChangeTo {
         target: Option<NodeId>,
         transition: Transition,
+    },
+    /// Only while playing. The file keeps its own values.
+    SetVariable {
+        variable: Option<VariableId>,
+        /// A formula, as `Document::stored_formula` returns it.
+        to: String,
+    },
+    /// Like Dark, for the entire page.
+    SetMode {
+        mode: Option<(CollectionId, ModeId)>,
     },
 }
 
@@ -308,7 +318,11 @@ impl Action {
             | Self::OpenOverlay { target, .. }
             | Self::SwapOverlay { target, .. }
             | Self::ChangeTo { target, .. } => Some(*target),
-            Self::Back | Self::OpenLink { .. } | Self::CloseOverlay => None,
+            Self::Back
+            | Self::OpenLink { .. }
+            | Self::CloseOverlay
+            | Self::SetVariable { .. }
+            | Self::SetMode { .. } => None,
         }
     }
 
@@ -319,7 +333,11 @@ impl Action {
             | Self::OpenOverlay { target, .. }
             | Self::SwapOverlay { target, .. }
             | Self::ChangeTo { target, .. } => Some(target),
-            Self::Back | Self::OpenLink { .. } | Self::CloseOverlay => None,
+            Self::Back
+            | Self::OpenLink { .. }
+            | Self::CloseOverlay
+            | Self::SetVariable { .. }
+            | Self::SetMode { .. } => None,
         }
     }
 
@@ -330,7 +348,11 @@ impl Action {
             | Self::OpenOverlay { transition, .. }
             | Self::SwapOverlay { transition, .. }
             | Self::ChangeTo { transition, .. } => Some(transition),
-            Self::Back | Self::OpenLink { .. } | Self::CloseOverlay => None,
+            Self::Back
+            | Self::OpenLink { .. }
+            | Self::CloseOverlay
+            | Self::SetVariable { .. }
+            | Self::SetMode { .. } => None,
         }
     }
 
@@ -341,7 +363,11 @@ impl Action {
             | Self::OpenOverlay { transition, .. }
             | Self::SwapOverlay { transition, .. }
             | Self::ChangeTo { transition, .. } => Some(transition),
-            Self::Back | Self::OpenLink { .. } | Self::CloseOverlay => None,
+            Self::Back
+            | Self::OpenLink { .. }
+            | Self::CloseOverlay
+            | Self::SetVariable { .. }
+            | Self::SetMode { .. } => None,
         }
     }
 }

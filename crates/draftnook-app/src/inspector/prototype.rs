@@ -3,9 +3,9 @@
 use std::mem;
 
 use draftnook_doc::{
-    Action, Device, Easing, Flow, Interaction, Node, NodeId, Op, Overlay, OverlayPlace, Page,
-    PageProp, Parent, Prop, Scroll, Side, Transition, TransitionKind, Trigger, WhenScrolled,
-    web_link,
+    Action, Collection, CollectionId, Device, Easing, ExpressionError, Flow, Interaction, Mode,
+    ModeId, Node, NodeId, Op, Overlay, OverlayPlace, Page, PageProp, Parent, Prop, Scroll, Side,
+    Transition, TransitionKind, Trigger, WhenScrolled, web_link,
 };
 use draftnook_editor::{Edit, Editor, Layers};
 use draftnook_ui::tokens::{radius, space};
@@ -354,6 +354,21 @@ fn action_rows(ui: &mut Ui, theme: &Theme, editor: &Editor, action: &mut Action)
     if has_variants || matches!(old, Action::ChangeTo { .. }) {
         actions.push((change, "Change to"));
     }
+    let collections = editor.document().collections();
+    let variables = collections.iter().flat_map(|all| &all.variables);
+    let variables = variables.map(|variable| (Some(variable.id), variable.name.as_str()));
+    let variables: Vec<_> = variables.collect();
+    let set = Action::SetVariable {
+        variable: None,
+        to: String::new(),
+    };
+    if !variables.is_empty() || matches!(old, Action::SetVariable { .. }) {
+        actions.push((set, "Set variable"));
+    }
+    let modes = mode_names(collections);
+    if !modes.is_empty() || matches!(old, Action::SetMode { .. }) {
+        actions.push((Action::SetMode { mode: None }, "Set mode"));
+    }
     kind(ui, theme, "Action", action, &actions);
     if let Action::OpenLink { url } = action {
         let error = web_link(url)
@@ -364,6 +379,29 @@ fn action_rows(ui: &mut Ui, theme: &Theme, editor: &Editor, action: &mut Action)
     let Some(layer) = layer else {
         return;
     };
+    match action {
+        Action::SetVariable { variable, to } => {
+            chosen(ui, theme, "Variable", variable, variables);
+            if let Some(variable) = *variable {
+                let modes = editor.document().modes_at(*layer);
+                formula(
+                    ui,
+                    theme,
+                    editor,
+                    "New value, like count + 1",
+                    to,
+                    |typed| editor.document().new_value(variable, typed, &modes).err(),
+                );
+            }
+        }
+        Action::SetMode { mode } => {
+            let modes = modes
+                .iter()
+                .map(|(mode, name)| (Some(*mode), name.as_str()));
+            chosen(ui, theme, "Mode", mode, modes.collect());
+        }
+        _ => {}
+    }
     let targets = editor.targets(*layer, action);
     let is_possible = editor.document().is_possible(editor.page(), action);
     if let Some(target) = action.target_mut() {
@@ -396,6 +434,54 @@ fn action_rows(ui: &mut Ui, theme: &Theme, editor: &Editor, action: &mut Action)
                 *value = state.unwrap_or(*value);
             }
         }
+    }
+}
+
+/// Like "Colors: Dark". A collection with a single mode has nothing to choose.
+fn mode_names(collections: &[Collection]) -> Vec<((CollectionId, ModeId), String)> {
+    let choices = collections.iter().filter(|all| all.modes.len() > 1);
+    let modes = choices.flat_map(|all| {
+        let name = |mode: &Mode| format!("{}: {}", all.name, mode.name);
+        all.modes
+            .iter()
+            .map(move |mode| ((all.id, mode.id), name(mode)))
+    });
+    modes.collect()
+}
+
+/// A dropdown for something that is not decided at first, and that can be deleted later.
+fn chosen<T: Copy + PartialEq>(
+    ui: &mut Ui,
+    theme: &Theme,
+    name: &str,
+    value: &mut Option<T>,
+    mut options: Vec<(Option<T>, &str)>,
+) {
+    options.insert(0, (None, "Choose…"));
+    if !options.iter().any(|(option, _)| option == value) {
+        options.push((*value, "Deleted"));
+    }
+    let mut now = Some(*value);
+    if dropdown(ui, theme, name, &mut now, &options) {
+        *value = now.flatten();
+    }
+}
+
+fn formula(
+    ui: &mut Ui,
+    theme: &Theme,
+    editor: &Editor,
+    name: &str,
+    stored: &mut String,
+    check: impl Fn(&str) -> Option<ExpressionError>,
+) {
+    let old = editor.document().typed_formula(stored);
+    let mut typed = old.clone();
+    // An error says at which character of the shown text it is.
+    let error = check(&typed).map(|error| error.to_string());
+    text_field(ui, theme, name, &mut typed, error.as_deref());
+    if typed != old {
+        *stored = editor.document().stored_formula(&typed);
     }
 }
 
