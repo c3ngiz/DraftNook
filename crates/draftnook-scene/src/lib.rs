@@ -17,6 +17,7 @@ use draftnook_vector::{closed, combine};
 
 mod between;
 mod board;
+mod code;
 mod connector;
 mod grid;
 mod layout;
@@ -533,7 +534,11 @@ impl Builder<'_> {
     fn part(&self, whole: &SceneItem, part: Part, index: usize) -> SceneItem {
         let transform = whole.transform * Affine::translate(part.area.origin().to_vec2());
         let size = part.area.size();
-        let text = self.fonts.layout(&part.content, size);
+        let mut text = self.fonts.layout(&part.content, size);
+        if let Some(shown) = &part.only {
+            let is_shown = |index| shown.iter().any(|range| range.contains(&index));
+            text = Arc::new(text.only(is_shown));
+        }
         SceneItem {
             part: Some(part.index),
             transform,

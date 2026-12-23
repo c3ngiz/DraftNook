@@ -5,6 +5,7 @@ mod auto_layout;
 mod bind;
 mod blend;
 mod board;
+mod code_block;
 mod color;
 mod component;
 mod connector;
@@ -41,6 +42,7 @@ pub use auto_layout::{Align, Alignment, AutoLayout, Direction, Gap, Limits, Sizi
 pub use bind::BindTarget;
 pub use blend::BlendMode;
 pub use board::{BoardLayer, BoardShape, DocumentKind};
+pub use code_block::{CodeBlock, CodeLanguage};
 pub use color::{Color, InvalidColor};
 pub use component::{Component, Instance, Override, web_link};
 pub use connector::{Anchor, Connector};

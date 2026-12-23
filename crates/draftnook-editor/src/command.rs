@@ -117,6 +117,7 @@ pub enum Command {
     EraserTool,
     StampTool,
     TableTool,
+    CodeTool,
     // These work while someone types into a cell.
     AddRow,
     AddColumn,
@@ -326,6 +327,7 @@ pub const COMMANDS: &[CommandInfo] = &[
     info(Command::EraserTool, "Eraser", &["Shift+E"]),
     info(Command::StampTool, "Stamp", &["E"]),
     info(Command::TableTool, "Table", &["Shift+T"]),
+    info(Command::CodeTool, "Code", &["C"]),
     info(Command::AddRow, "Add row", &[]),
     info(Command::AddColumn, "Add column", &[]),
     info(Command::MoveRowUp, "Move row up", &[]),
@@ -468,6 +470,7 @@ impl Editor {
             | Command::EraserTool
             | Command::StampTool
             | Command::TableTool
+            | Command::CodeTool
             | Command::StarTool => true,
             Command::SelectChildren if self.pen.is_some() => true,
             Command::SelectChildren if self.dev_mode => !self.selected_children().is_empty(),
@@ -764,6 +767,7 @@ impl Editor {
             Command::EraserTool => self.tool = Tool::Eraser,
             Command::StampTool => self.tool = Tool::Stamp,
             Command::TableTool => self.tool = Tool::Table,
+            Command::CodeTool => self.tool = Tool::Code,
             Command::StarTool => self.tool = Tool::Star,
         }
     }

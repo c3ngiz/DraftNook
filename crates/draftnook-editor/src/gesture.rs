@@ -91,6 +91,7 @@ pub enum Tool {
     Highlighter,
     Stamp,
     Table,
+    Code,
     /// Removes lines that were drawn by hand.
     Eraser,
 }
@@ -519,7 +520,7 @@ impl Editor {
             Action::Draw { id, tool } => {
                 self.selection = vec![id];
                 self.tool = Tool::Move;
-                if matches!(tool, Tool::Text | Tool::Sticky | Tool::Table) {
+                if matches!(tool, Tool::Text | Tool::Sticky | Tool::Table | Tool::Code) {
                     self.type_into(id, true);
                 }
             }

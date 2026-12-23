@@ -5,8 +5,8 @@ use std::slice;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    Connector, Document, Node, NodeKind, OpError, Prop, Subtree, Table, TextAlign, TextContent,
-    TextSizing, VerticalAlign,
+    CodeBlock, Connector, Document, Node, NodeKind, OpError, Prop, Subtree, Table, TextAlign,
+    TextContent, TextSizing, VerticalAlign,
 };
 
 /// What a document is for. Everything else about it is the same, so all kinds share the
@@ -36,6 +36,8 @@ pub enum BoardLayer {
     Connector(Connector),
     /// Its height follows from the texts.
     Table(Table),
+    /// Its size follows from the text.
+    Code(CodeBlock),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -78,6 +80,7 @@ impl BoardLayer {
             Self::Sticky { .. } => "Sticky note",
             Self::Connector(_) => "Connector",
             Self::Table(_) => "Table",
+            Self::Code(_) => "Code",
             Self::Shape { shape, .. } => match shape {
                 BoardShape::Rectangle => "Rectangle",
                 BoardShape::Rounded => "Rounded rectangle",
@@ -93,6 +96,7 @@ impl BoardLayer {
             Self::Sticky { text, .. } | Self::Shape { text, .. } => slice::from_ref(text),
             Self::Connector(connector) => slice::from_ref(&connector.text),
             Self::Table(table) => table.cells(),
+            Self::Code(code) => slice::from_ref(&code.text),
         }
     }
 
@@ -101,6 +105,7 @@ impl BoardLayer {
             Self::Sticky { text, .. } | Self::Shape { text, .. } => slice::from_mut(text),
             Self::Connector(connector) => slice::from_mut(&mut connector.text),
             Self::Table(table) => table.cells_mut(),
+            Self::Code(code) => slice::from_mut(&mut code.text),
         }
     }
 

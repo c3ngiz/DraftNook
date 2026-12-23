@@ -2,19 +2,23 @@
 //! one for every text in it, so drawing and export know nothing about them.
 
 use std::f64::consts::FRAC_1_SQRT_2;
+use std::ops::Range;
 
-use draftnook_doc::kurbo::{BezPath, Ellipse, Point, Rect, Shape, Size};
+use draftnook_doc::kurbo::{BezPath, Ellipse, Point, Rect, Shape, Size, Vec2};
 use draftnook_doc::{
     BoardLayer, BoardShape, Color, Document, Fill, Node, NodeId, NodeKind, TextContent, TextSizing,
 };
 use draftnook_text::Fonts;
 
+use crate::code::{self, Token};
 use crate::{TOLERANCE, connector, table};
 
 /// The room between the edge of a note and its text.
 const NOTE_PADDING: f64 = 16.0;
 /// The same for a shape.
 const SHAPE_PADDING: f64 = 8.0;
+/// The same for code.
+const CODE_PADDING: f64 = 16.0;
 /// How round the corners of a rounded rectangle are.
 const SHAPE_RADIUS: f64 = 16.0;
 /// How much the text of a note shrinks in one step.
@@ -30,6 +34,8 @@ pub(crate) struct Part {
     pub area: Rect,
     pub content: TextContent,
     pub fills: Vec<Fill>,
+    /// Only these characters. `None` shows all.
+    pub only: Option<Vec<Range<usize>>>,
 }
 
 /// How a layer looks.
@@ -50,6 +56,7 @@ pub(crate) fn look(document: &Document, id: NodeId, node: &Node, fonts: &Fonts) 
         area,
         content,
         fills: vec![Fill::solid(ink)],
+        only: None,
     };
     Some(match layer {
         BoardLayer::Sticky { text, .. } => {
@@ -85,7 +92,40 @@ pub(crate) fn look(document: &Document, id: NodeId, node: &Node, fonts: &Fonts) 
                 parts: parts.collect(),
             }
         }
+        BoardLayer::Code(code) => {
+            let area = node.size.to_rect().inset(-CODE_PADDING);
+            let tokens = code::tokens(code.language, &code.text.text);
+            // One part for each color. They lie on top of each other.
+            let colored = Token::ALL.map(|token| {
+                let ranges = tokens.iter().filter(|(_, other)| *other == token);
+                let ranges = ranges.map(|(range, _)| range.clone()).collect();
+                (token.color(ink == LIGHT_INK), ranges)
+            });
+            let length = code.text.text.len();
+            let parts = [(ink, between(&tokens, length))].into_iter().chain(colored);
+            // The first one is needed for the caret.
+            let parts = parts.enumerate();
+            let parts = parts.filter(|(index, (_, ranges))| *index == 0 || !ranges.is_empty());
+            let parts = parts.map(|(_, (color, ranges))| Part {
+                only: Some(ranges),
+                ..part(0, area, code.text.clone(), color)
+            });
+            Look {
+                path: node.size.to_rect().to_path(TOLERANCE),
+                parts: parts.collect(),
+            }
+        }
     })
+}
+
+/// What lies between the tokens.
+fn between(tokens: &[(Range<usize>, Token)], length: usize) -> Vec<Range<usize>> {
+    let starts = [0]
+        .into_iter()
+        .chain(tokens.iter().map(|(token, _)| token.end));
+    let ends = tokens.iter().map(|(token, _)| token.start).chain([length]);
+    let rest = starts.zip(ends).map(|(start, end)| start..end);
+    rest.filter(|range| !range.is_empty()).collect()
 }
 
 fn outline(shape: BoardShape, size: Size) -> BezPath {
@@ -153,6 +193,11 @@ pub fn board_size(fonts: &Fonts, size: Size, layer: &BoardLayer) -> Size {
         BoardLayer::Table(table) => {
             let heights = table::row_heights(table, size.width, fonts);
             Size::new(size.width, heights.iter().sum())
+        }
+        BoardLayer::Code(code) => {
+            let needed = fonts.layout(&code.text, Size::ZERO).size;
+            let needed = needed.to_vec2().ceil() + 2.0 * Vec2::splat(CODE_PADDING);
+            Size::new(size.width.max(needed.x), needed.y)
         }
     }
 }
