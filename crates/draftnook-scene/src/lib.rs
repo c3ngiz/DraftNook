@@ -13,7 +13,7 @@ use draftnook_doc::{
     MAX_LENGTH, Node, NodeId, NodeKind, PageId, Stroke, kurbo,
 };
 use draftnook_text::{Fonts, TextLayout};
-use draftnook_vector::combine;
+use draftnook_vector::{closed, combine};
 
 mod grid;
 mod layout;
@@ -483,25 +483,8 @@ impl Builder<'_> {
             NodeKind::Path(outline) => (path(node), outline.fill_rule),
             _ => (path(node), FillRule::NonZero),
         };
-        Some((place * closed(&path), fill_rule))
+        Some((place * path, fill_rule))
     }
-}
-
-/// Connects the end of every part with its start, as filling does it.
-fn closed(path: &BezPath) -> BezPath {
-    let mut closed = BezPath::new();
-    let mut is_open = false;
-    for element in path {
-        if is_open && matches!(element, PathEl::MoveTo(_)) {
-            closed.close_path();
-        }
-        is_open = element != PathEl::ClosePath;
-        closed.push(element);
-    }
-    if is_open {
-        closed.close_path();
-    }
-    closed
 }
 
 fn path(node: &Node) -> BezPath {

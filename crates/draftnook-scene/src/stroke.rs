@@ -1,7 +1,10 @@
 use std::borrow::Cow;
 
 use draftnook_doc::kurbo::{BezPath, Ellipse, Rect, RoundedRectRadii, Shape, Size};
-use draftnook_doc::{LineJoin, Node, NodeKind, Stroke, StrokePosition};
+use draftnook_doc::{
+    BooleanOperation, FillRule, LineCap, LineJoin, Node, NodeKind, Stroke, StrokePosition, kurbo,
+};
+use draftnook_vector::combine;
 
 use crate::{SceneItem, TOLERANCE, closed};
 
@@ -98,6 +101,43 @@ impl SceneItem {
             width: 2.0 * width,
             part,
         }
+    }
+
+    /// The area that a stroke covers, for the non-zero fill rule. `None` if a part of it
+    /// cannot be cut away.
+    pub fn stroke_area(&self, stroke: &Stroke) -> Option<BezPath> {
+        let shape = self.stroke_shape(stroke);
+        if shape.part == StrokePart::Area {
+            let ring = (shape.path.into_owned(), FillRule::EvenOdd);
+            return combine(BooleanOperation::Union, &[ring]);
+        }
+        let mut style = kurbo::Stroke::new(shape.width)
+            .with_caps(match stroke.cap {
+                LineCap::Butt => kurbo::Cap::Butt,
+                LineCap::Round => kurbo::Cap::Round,
+                LineCap::Square => kurbo::Cap::Square,
+            })
+            .with_join(match stroke.join {
+                LineJoin::Miter => kurbo::Join::Miter,
+                LineJoin::Round => kurbo::Join::Round,
+                LineJoin::Bevel => kurbo::Join::Bevel,
+            });
+        if let Some(dashes) = stroke.dashes {
+            style = style.with_dashes(0.0, [dashes.length, dashes.gap]);
+        }
+        let options = kurbo::StrokeOpts::default();
+        let area = kurbo::stroke(shape.path.iter(), &style, &options, TOLERANCE);
+        let area = (closed(&area), FillRule::NonZero);
+        let cut = match shape.part {
+            StrokePart::Inside => BooleanOperation::Intersect,
+            StrokePart::Outside => BooleanOperation::Subtract,
+            // Without overlapping parts, the points are easier to edit.
+            StrokePart::All | StrokePart::Area => {
+                let single = combine(BooleanOperation::Union, std::slice::from_ref(&area));
+                return Some(single.unwrap_or(area.0));
+            }
+        };
+        combine(cut, &[area, (closed(self.painted()), self.fill_rule)])
     }
 
     /// The shape with an equal distance to the real one on all sides, if that is easy to

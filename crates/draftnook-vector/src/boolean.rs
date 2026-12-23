@@ -15,7 +15,7 @@ thread_local! {
     static RESULTS: RefCell<HashMap<u64, Option<BezPath>>> = RefCell::default();
 }
 
-/// Combines closed shapes into one, for the non-zero fill rule. The first one is at the back.
+/// Combines shapes into one, for the non-zero fill rule. The first one is at the back.
 /// Returns `None` if this fails.
 pub fn combine(operation: BooleanOperation, parts: &[(BezPath, FillRule)]) -> Option<BezPath> {
     let key = key(operation, parts);
@@ -88,9 +88,27 @@ fn pair(
         FillRule::EvenOdd => linesweeper::FillRule::EvenOdd,
     };
     // The crate is young, and a rare shape must not end the app.
-    let result = catch_unwind(|| linesweeper::binary_op(first, second, fill_rule, operation));
+    let (first, second) = (closed(first), closed(second));
+    let result = catch_unwind(|| linesweeper::binary_op(&first, &second, fill_rule, operation));
     let contours = result.ok()?.ok()?.into_contours();
     Some(contours.flat_map(|contour| contour.path).collect())
+}
+
+/// Connects the end of every part with its start, as filling does it.
+pub fn closed(path: &BezPath) -> BezPath {
+    let mut closed = BezPath::new();
+    let mut is_open = false;
+    for element in path {
+        if is_open && matches!(element, PathEl::MoveTo(_)) {
+            closed.close_path();
+        }
+        is_open = element != PathEl::ClosePath;
+        closed.push(element);
+    }
+    if is_open {
+        closed.close_path();
+    }
+    closed
 }
 
 #[cfg(test)]
@@ -138,7 +156,8 @@ mod tests {
                 assert!((result.area().abs() - area).abs() < 1e-3);
             }
         }
-        let broken = BezPath::from_svg("M0 0L10 0L10 10").unwrap();
+        let mut broken = path;
+        broken.line_to((0.0, f64::NAN));
         let parts = [(broken, FillRule::NonZero)];
         assert_eq!(combine(BooleanOperation::Union, &parts), None);
     }

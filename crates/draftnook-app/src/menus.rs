@@ -129,7 +129,12 @@ pub const SHAPES: [Command; 4] = [
     Command::Intersect,
     Command::Exclude,
 ];
-const PATHS: &[Command] = &[Command::Flatten, Command::Simplify, Command::JoinPoints];
+const PATHS: &[Command] = &[
+    Command::Flatten,
+    Command::OutlineStrokes,
+    Command::Simplify,
+    Command::JoinPoints,
+];
 const COMPONENT: &[Command] = &[
     Command::CreateComponent,
     Command::CombineVariants,
