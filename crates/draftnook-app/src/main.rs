@@ -41,6 +41,7 @@ mod simplify_dialog;
 mod slide_list;
 mod slideshow;
 mod thumbnails;
+mod tokens_dialog;
 mod tools;
 mod typing;
 mod updates_dialog;

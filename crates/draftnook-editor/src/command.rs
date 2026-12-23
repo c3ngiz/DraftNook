@@ -11,6 +11,7 @@ pub enum Command {
     PublishLibrary,
     Libraries,
     ExportVariables,
+    ImportVariables,
     /// Plays the prototype.
     Present,
     DevMode,
@@ -169,6 +170,7 @@ pub const COMMANDS: &[CommandInfo] = &[
     info(Command::PublishLibrary, "Publish as library…", &[]),
     info(Command::Libraries, "Libraries…", &[]),
     info(Command::ExportVariables, "Export variables…", &[]),
+    info(Command::ImportVariables, "Import variables…", &[]),
     info(Command::Present, "Present", &["Ctrl+Alt+Enter", "F5"]),
     info(Command::DevMode, "Dev mode", &["Shift+D"]),
     info(Command::Undo, "Undo", &["Ctrl+Z"]),
@@ -442,6 +444,7 @@ impl Editor {
             | Command::Variables
             | Command::PublishLibrary
             | Command::Libraries
+            | Command::ImportVariables
             | Command::DevMode
             | Command::Present
             | Command::NewFile
@@ -711,6 +714,7 @@ impl Editor {
             | Command::PublishLibrary
             | Command::Libraries
             | Command::ExportVariables
+            | Command::ImportVariables
             | Command::NewFile
             | Command::NewBoard
             | Command::NewDeck

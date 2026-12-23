@@ -23,7 +23,7 @@ pub use disk::{
 pub use error::FileError;
 pub use lock::{InUse, Lock, is_in_use};
 pub use recovery::{Leftover, Recovery};
-pub use tokens::{TokenFile, export_tokens};
+pub use tokens::{TokenError, TokenFile, TokenImport, export_tokens, import_tokens};
 
 /// Increase this when old versions of DraftNook could misunderstand new files, and add a
 /// step to `UPGRADES`.

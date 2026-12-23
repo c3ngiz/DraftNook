@@ -24,6 +24,7 @@ impl Command {
                 | Self::SaveAs
                 | Self::Export
                 | Self::ExportPdf
+                | Self::ExportVariables
                 | Self::Copy
                 | Self::CopyAsPng
                 | Self::CopyAsSvg

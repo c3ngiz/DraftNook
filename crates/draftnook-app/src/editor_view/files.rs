@@ -21,6 +21,7 @@ use crate::ago::ago;
 use crate::layer_tree::LayerTree;
 use crate::page_list::PageList;
 use crate::saver::{Saved, Target, Timer};
+use crate::tokens_dialog::TokensDialog;
 
 /// Where the document of the editor belongs on the disk.
 #[derive(Default)]
@@ -135,6 +136,13 @@ impl EditorApp {
             Some(Command::Save) => _ = self.save(frame),
             Some(Command::SaveAs) => _ = self.save_as(frame),
             Some(Command::PublishLibrary) => self.start_publishing(frame),
+            Some(Command::ImportVariables) => {
+                let dialog = FileDialog::new().set_parent(frame);
+                let dialog = dialog.add_filter("Design tokens", &["json", "tokens"]);
+                if let Some(paths) = dialog.pick_files() {
+                    self.read_tokens(&paths);
+                }
+            }
             Some(Command::PlaceImage) => {
                 let dialog = FileDialog::new().set_parent(frame);
                 let dialog = dialog.add_filter("Images and SVG", FILE_ENDINGS);
@@ -155,6 +163,11 @@ impl EditorApp {
             && fonts.ask(ctx, &self.theme, &mut self.editor)
         {
             self.missing_fonts = None;
+        }
+        if let Some(dialog) = &self.tokens_dialog
+            && dialog.show(ctx, &self.theme, &mut self.editor)
+        {
+            self.tokens_dialog = None;
         }
         if let Some(deleting) = &self.deleting
             && let Some(answer) = deleting.ask(ctx, &self.theme, &mut self.editor)
@@ -391,6 +404,13 @@ impl EditorApp {
         // The copy must stay until the work is saved, so this app takes it over.
         if let Some(unused) = self.recovery.replace(leftover.recovery) {
             unused.remove();
+        }
+    }
+
+    fn read_tokens(&mut self, paths: &[PathBuf]) {
+        match TokensDialog::read(paths, &self.editor) {
+            Ok(dialog) => self.tokens_dialog = Some(dialog),
+            Err(error) => self.message = Some(Message::new(error)),
         }
     }
 
