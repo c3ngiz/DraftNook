@@ -1,5 +1,7 @@
 //! What happens between pressing and releasing the mouse button.
 
+mod snapping;
+
 use std::sync::Arc;
 
 use draftnook_doc::kurbo::{Affine, Point, Rect, Size, Vec2};
@@ -394,15 +396,7 @@ impl Editor {
             _ if !gesture.moved => vec![],
             Action::Marquee { .. } => vec![],
             Action::Move(moving) => {
-                let start = self.view.to_page(gesture.start);
-                let distance = (self.view.to_page(gesture.now) - start).round();
-                let distance = if !gesture.modifiers.shift {
-                    distance
-                } else if distance.x.abs() >= distance.y.abs() {
-                    Vec2::new(distance.x, 0.0)
-                } else {
-                    Vec2::new(0.0, distance.y)
-                };
+                let distance = self.move_snap(gesture, moving).0;
                 self.drag_layers(gesture, moving, distance)
             }
             Action::Resize { handle } => self.resize(gesture, *handle).unwrap_or_default(),
@@ -475,8 +469,7 @@ impl Editor {
         };
         let node = self.document.measured(id)?;
         let item = gesture.before.item(id)?;
-        let start = self.view.to_page(gesture.start);
-        let distance = (self.view.to_page(gesture.now) - start).round();
+        let distance = self.resize_snap(gesture, handle).0;
         let (transform, size) = if self.is_line(id) {
             // The other end stays, and the line may turn in any direction.
             let mut start = item.transform * Point::ZERO;
@@ -509,8 +502,7 @@ impl Editor {
     /// Stretches several layers together with the box around them.
     fn resize_all(&self, gesture: &Gesture, handle: Handle) -> Option<Vec<Op>> {
         let area = self.box_in(&gesture.before)?;
-        let start = self.view.to_page(gesture.start);
-        let distance = (self.view.to_page(gesture.now) - start).round();
+        let distance = self.resize_snap(gesture, handle).0;
         let origin = area.transform.translation();
         let old = Transform::at(origin.to_point());
         let (new, size) = resize((old, area.size), handle, distance, gesture.modifiers);
@@ -606,9 +598,13 @@ impl Editor {
     }
 
     fn draw(&self, gesture: &Gesture, tool: Tool, id: NodeId) -> Vec<Op> {
-        let start = self.page_point(gesture.start);
+        let start = match gesture.moved {
+            true => self.snap_point(gesture, gesture.start).0,
+            false => self.page_point(gesture.start),
+        };
+        let end = self.draw_snap(gesture).0;
         let rect = if gesture.moved {
-            let distance = self.page_point(gesture.now) - start;
+            let distance = end - start;
             drawn_rect(start, distance, gesture.modifiers)
         } else if tool == Tool::Text {
             // The first line is centered on the pointer.
@@ -620,7 +616,7 @@ impl Editor {
         let mut node = new_layer(tool, parent, rect);
         if let NodeKind::Line { .. } = node.kind {
             let end = if gesture.moved {
-                self.page_point(gesture.now)
+                end
             } else {
                 start + Vec2::new(CLICK_SIZE.width, 0.0)
             };

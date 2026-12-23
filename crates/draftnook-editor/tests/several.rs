@@ -36,7 +36,7 @@ fn test() -> Test {
 }
 
 impl Test {
-    /// Points are on the page.
+    /// Points are on the page. Ctrl keeps layers from snapping to each other.
     fn drag(&mut self, from: (f64, f64), to: (f64, f64), modifiers: Modifiers) {
         let screen = |point: (f64, f64)| self.editor.view.to_screen(Point::from(point));
         let (from, to) = (screen(from), screen(to));
@@ -188,4 +188,22 @@ fn alt_drags_a_copy() {
     test.editor.run(Command::Undo);
     test.editor.run(Command::Undo);
     assert_eq!(test.editor.document().pages(), before.pages());
+}
+
+#[test]
+fn moving_and_resizing_snap_unless_ctrl_is_held() {
+    let ctrl = Modifiers {
+        ctrl: true,
+        ..Modifiers::NONE
+    };
+    let mut test = test();
+    test.click((50.0, 50.0), Modifiers::NONE);
+    // The frame starts at (180, 80). One pixel of the screen is less than one here.
+    test.drag((50.0, 50.0), (52.0, 128.0), Modifiers::NONE);
+    assert_eq!(test.bounds(test.a), Rect::new(2.0, 80.0, 102.0, 180.0));
+    test.drag((102.0, 130.0), (178.0, 130.0), Modifiers::NONE);
+    assert_eq!(test.bounds(test.a), Rect::new(2.0, 80.0, 180.0, 180.0));
+    test.drag((50.0, 100.0), (50.0, 102.0), ctrl);
+    assert_eq!(test.bounds(test.a).y0, 82.0);
+    test.drag((50.0, 100.0), (50.0, 101.0), Modifiers::NONE);
 }

@@ -1,0 +1,161 @@
+//! Which layers a gesture can snap to, and how far it gets.
+
+use draftnook_doc::kurbo::{Line, Point, Rect, Vec2};
+use draftnook_doc::{NodeId, Parent};
+use draftnook_scene::SceneItem;
+
+use super::{Action, Gesture, Moving};
+use crate::Editor;
+use crate::resize::Handle;
+use crate::snap::{self, Snap, snap};
+
+/// How close an edge must be to snap to another one, in screen pixels.
+const SNAP_REACH: f64 = 6.0;
+
+impl Editor {
+    /// The lines on the page where the dragged layer meets others.
+    pub fn guides(&self) -> Vec<Line> {
+        let Some(gesture) = self.gesture.as_ref().filter(|gesture| gesture.moved) else {
+            return vec![];
+        };
+        match &gesture.action {
+            Action::Draw { .. } => self.draw_snap(gesture).1,
+            Action::Move(moving) => self.move_snap(gesture, moving).1,
+            Action::Resize { handle } => self.resize_snap(gesture, *handle).1,
+            Action::Marquee { .. } => vec![],
+        }
+    }
+
+    /// How far the pointer has moved on the page.
+    fn distance(&self, gesture: &Gesture) -> Vec2 {
+        let start = self.view.to_page(gesture.start);
+        (self.view.to_page(gesture.now) - start).round()
+    }
+
+    /// How far the dragged layers move, and the guides that belong to it.
+    pub(super) fn move_snap(&self, gesture: &Gesture, moving: &Moving) -> (Vec2, Vec<Line>) {
+        let mut distance = self.distance(gesture);
+        let items = moving.layers.iter();
+        let bounds = items.filter_map(|id| Some(gesture.before.item(*id)?.bounds()));
+        let Some(bounds) = bounds.reduce(|all, item| all.union(item)) else {
+            return (distance, vec![]);
+        };
+        let is_horizontal = distance.x.abs() >= distance.y.abs();
+        if gesture.modifiers.shift {
+            match is_horizontal {
+                true => distance.y = 0.0,
+                false => distance.x = 0.0,
+            }
+        }
+        let mut dragged = snap::Moving::all(bounds + distance);
+        if gesture.modifiers.shift {
+            match is_horizontal {
+                true => dragged.y.clear(),
+                false => dragged.x.clear(),
+            }
+        }
+        let parent = moving
+            .layers
+            .first()
+            .and_then(|id| self.document.place(*id));
+        let parent = self
+            .new_container(gesture, moving)
+            .or(parent.map(|(parent, _)| parent));
+        let snap = self.snap(gesture, &dragged, parent, &moving.layers);
+        (distance + snap.offset, snap.guides)
+    }
+
+    /// Like `move_snap`, for the corner or side that is being dragged.
+    pub(super) fn resize_snap(&self, gesture: &Gesture, handle: Handle) -> (Vec2, Vec<Line>) {
+        let distance = self.distance(gesture);
+        let nothing = (distance, vec![]);
+        let Some(area) = self.box_in(&gesture.before) else {
+            return nothing;
+        };
+        // The side of a turned layer is not in line with anything. And with Shift, the
+        // corner does not follow the pointer.
+        let [a, b, ..] = area.transform.as_coeffs();
+        let is_turned = a.abs() > 1e-6 && b.abs() > 1e-6;
+        if gesture.modifiers.shift || (is_turned && !area.is_line) {
+            return nothing;
+        }
+        let side = |handle: i8, length: f64| length * f64::from(handle + 1) / 2.0;
+        let point = Point::new(
+            side(handle.x, area.size.width),
+            side(handle.y, area.size.height),
+        );
+        let point = area.transform * point + distance;
+        let mut dragged = snap::Moving {
+            bounds: Rect::from_points(point, point),
+            x: vec![point.x],
+            y: vec![point.y],
+        };
+        if !area.is_line {
+            let direction = Point::new(handle.x.into(), handle.y.into());
+            let direction = area.transform * direction - area.transform * Point::ZERO;
+            dragged.x.retain(|_| direction.x.abs() > 1e-6);
+            dragged.y.retain(|_| direction.y.abs() > 1e-6);
+        }
+        let parent = self
+            .selection
+            .first()
+            .and_then(|id| self.document.place(*id));
+        let parent = parent.map(|(parent, _)| parent);
+        let snap = self.snap(gesture, &dragged, parent, &self.selection);
+        (distance + snap.offset, snap.guides)
+    }
+
+    /// Where the drawn layer ends, and the guides that belong to it.
+    pub(super) fn draw_snap(&self, gesture: &Gesture) -> (Point, Vec<Line>) {
+        if gesture.modifiers.shift {
+            return (self.page_point(gesture.now), vec![]);
+        }
+        self.snap_point(gesture, gesture.now)
+    }
+
+    pub(super) fn snap_point(&self, gesture: &Gesture, screen: Point) -> (Point, Vec<Line>) {
+        let point = self.page_point(screen);
+        let dragged = snap::Moving {
+            bounds: Rect::from_points(point, point),
+            x: vec![point.x],
+            y: vec![point.y],
+        };
+        let start = self.page_point(gesture.start);
+        let parent = self.container_at(&gesture.before, start, &[]);
+        let snap = self.snap(gesture, &dragged, Some(parent), &[]);
+        (point + snap.offset, snap.guides)
+    }
+
+    /// Snaps to the visible layers inside `parent` and to its own edges. Ctrl turns this
+    /// off.
+    fn snap(
+        &self,
+        gesture: &Gesture,
+        dragged: &snap::Moving,
+        parent: Option<Parent>,
+        ignored: &[NodeId],
+    ) -> Snap {
+        let scene = &gesture.before;
+        if gesture.modifiers.ctrl {
+            return Snap::default();
+        }
+        let index = match parent {
+            Some(Parent::Node(id)) => scene.items.iter().position(|item| item.node == id),
+            _ => None,
+        };
+        let (frame, siblings) = match index {
+            Some(index) => (scene.items.get(index), scene.children(index)),
+            None => (None, scene.top_items()),
+        };
+        let items = siblings.map(|(_, item)| item).chain(frame);
+        let corner = |point| self.view.to_page(point);
+        let end = self.canvas_size().to_vec2().to_point();
+        let visible = Rect::from_points(corner(Point::ZERO), corner(end));
+        let others = items
+            .filter(|item| !ignored.contains(&item.node))
+            .map(SceneItem::bounds)
+            .filter(|bounds| bounds.overlaps(visible));
+        let others: Vec<_> = others.collect();
+        snap(dragged, &others, SNAP_REACH / self.view.zoom())
+    }
+}
