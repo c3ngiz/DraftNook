@@ -3,6 +3,7 @@ use std::sync::Arc;
 use draftnook_doc::kurbo::{Rect, Size};
 use draftnook_doc::{Document, History, NodeId, Op, PageId, Prop};
 use draftnook_scene::{Scene, SceneItem};
+use draftnook_text::Fonts;
 
 use crate::gesture::{Gesture, Tool};
 use crate::pages::OtherPages;
@@ -14,6 +15,7 @@ pub struct Editor {
     pub(crate) document: Document,
     pub(crate) history: History,
     pub(crate) page: PageId,
+    pub(crate) fonts: Arc<Fonts>,
     pub(crate) other_pages: OtherPages,
     /// The current state of the document, or during a gesture its preview.
     scene: Arc<Scene>,
@@ -30,14 +32,20 @@ pub struct Editor {
 }
 
 impl Editor {
+    /// With Inter as the only font.
+    pub fn new(document: Document) -> Self {
+        Self::with_fonts(document, Arc::default())
+    }
+
     /// Shows the first page. A document without pages gets one.
-    pub fn new(mut document: Document) -> Self {
+    pub fn with_fonts(mut document: Document, fonts: Arc<Fonts>) -> Self {
         let first = document.pages().first().map(|page| page.id);
         let page = first.unwrap_or_else(|| document.add_page("Page 1"));
         let mut editor = Self {
             document,
             history: History::default(),
             page,
+            fonts,
             other_pages: OtherPages::default(),
             scene: Arc::default(),
             preview: None,
@@ -141,7 +149,7 @@ impl Editor {
                 debug_assert!(error.is_limit(), "impossible preview: {error}");
             }
         }
-        self.scene = Arc::new(draftnook_scene::build(&copy, self.page));
+        self.scene = Arc::new(draftnook_scene::build(&copy, self.page, &self.fonts));
         self.preview = Some(copy);
     }
 
@@ -149,7 +157,11 @@ impl Editor {
     pub(crate) fn refresh(&mut self) {
         self.leave_missing_page();
         self.preview = None;
-        self.scene = Arc::new(draftnook_scene::build(&self.document, self.page));
+        self.scene = Arc::new(draftnook_scene::build(
+            &self.document,
+            self.page,
+            &self.fonts,
+        ));
         // Undo, for example, can remove a selected layer.
         self.selection
             .retain(|id| self.document.node(*id).is_some());
