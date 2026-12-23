@@ -13,6 +13,7 @@ mod eyedropper;
 mod font_preview;
 mod frame_names;
 mod gallery;
+mod grid_handles;
 mod importer;
 mod inspector;
 mod layer_tree;
