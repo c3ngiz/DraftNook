@@ -147,6 +147,8 @@ pub enum OpError {
     MoveIntoItself,
     /// A component would show itself, over and over.
     ContainsItself,
+    /// Sections lie on a page or in another section.
+    MisplacedSection,
     /// The image was not added to the document, or its content does not fit its name.
     MissingAsset,
     /// Another variable in the collection has this name, or it is empty.
@@ -163,7 +165,11 @@ impl OpError {
     pub fn is_limit(self) -> bool {
         matches!(
             self,
-            Self::TooDeep | Self::ContainsItself | Self::NameTaken | Self::InvalidNumber
+            Self::TooDeep
+                | Self::ContainsItself
+                | Self::MisplacedSection
+                | Self::NameTaken
+                | Self::InvalidNumber
         )
     }
 }
@@ -182,6 +188,7 @@ impl fmt::Display for OpError {
             Self::TooDeep => "too many layers are nested inside each other",
             Self::MoveIntoItself => "a layer cannot be moved into itself",
             Self::ContainsItself => "a component cannot contain itself",
+            Self::MisplacedSection => "a section must lie on the page or in another section",
             Self::MissingAsset => "an image is missing",
             Self::NameTaken => "the name of a variable is taken or empty",
             Self::InvalidVariable => "a value of a variable is not usable",
@@ -211,6 +218,9 @@ impl Document {
             Op::Set { node, prop } => {
                 prop.check()?;
                 self.check_assets(prop.assets().into_iter())?;
+                if let Prop::Kind(kind) = &prop {
+                    self.check_new_kind(node, kind)?;
+                }
                 let target = self.nodes.get_mut(&node).ok_or(OpError::MissingNode)?;
                 let is_instance = matches!(
                     prop,
@@ -289,6 +299,29 @@ impl Document {
         }
     }
 
+    fn check_new_kind(&self, id: NodeId, kind: &NodeKind) -> Result<(), OpError> {
+        let node = self.nodes.get(&id).ok_or(OpError::MissingNode)?;
+        self.check_section(kind, node.parent)?;
+        let mut children = node.children.iter().filter_map(|id| self.nodes.get(id));
+        let has_section = children.any(|child| child.kind == NodeKind::Section);
+        match has_section && *kind != NodeKind::Section {
+            true => Err(OpError::MisplacedSection),
+            false => Ok(()),
+        }
+    }
+
+    /// Whether a layer of this kind may lie in this parent.
+    fn check_section(&self, kind: &NodeKind, parent: Parent) -> Result<(), OpError> {
+        if let Parent::Node(parent) = parent
+            && *kind == NodeKind::Section
+            && let Some(parent) = self.nodes.get(&parent)
+            && parent.kind != NodeKind::Section
+        {
+            return Err(OpError::MisplacedSection);
+        }
+        Ok(())
+    }
+
     /// How many layers are around the content of this parent, itself included.
     pub(crate) fn depth(&self, mut parent: Parent) -> usize {
         let mut depth = 0;
@@ -334,6 +367,9 @@ impl Document {
             return Err(OpError::InvalidId);
         }
         self.check_assets(subtree.nodes.values().flat_map(Node::assets))?;
+        if let Some(root) = subtree.nodes.get(&subtree.root) {
+            self.check_section(&root.kind, parent)?;
+        }
         check_tree(&subtree.nodes, vec![subtree.root], self.depth(parent))
     }
 
@@ -368,6 +404,9 @@ impl Document {
         let levels = deepest.unwrap_or(0) - self.depth(old_parent);
         if self.depth(parent) + levels > MAX_DEPTH {
             return Err(OpError::TooDeep);
+        }
+        if let Some(node) = self.nodes.get(&node) {
+            self.check_section(&node.kind, parent)?;
         }
         let siblings = self.children(parent).ok_or(OpError::MissingParent)?;
         let others = siblings.len() - usize::from(parent == old_parent);
@@ -586,6 +625,41 @@ mod tests {
     fn rectangle(parent: Parent, name: &str) -> Node {
         let rect = Rect::new(0.0, 0.0, 10.0, 10.0);
         Node::rectangle(parent, name, rect, Color::hex(0))
+    }
+
+    #[test]
+    fn a_section_inside_a_frame_is_refused() {
+        let mut document = Document::new();
+        let page = Parent::Page(document.add_page("Page 1"));
+        let rect = kurbo::Rect::new(0.0, 0.0, 10.0, 10.0);
+        let section = |parent| Node::new(parent, "Section", rect, NodeKind::Section);
+        let frame = document.add_node(Node::frame(page, "Frame", rect)).unwrap();
+        let outer = document.add_node(section(page)).unwrap();
+        let inner = document.add_node(section(Parent::Node(outer))).unwrap();
+        let before = document.clone();
+        let refused = Err(OpError::MisplacedSection);
+
+        let id = document.reserve_id();
+        let insert = Op::Insert {
+            subtree: Subtree::single(id, section(page)),
+            parent: Parent::Node(frame),
+            index: 0,
+        };
+        assert_eq!(document.apply(insert), refused);
+        for node in [outer, inner] {
+            let parent = Parent::Node(frame);
+            let op = Op::Move {
+                node,
+                parent,
+                index: 0,
+            };
+            assert_eq!(document.apply(op), refused);
+        }
+        // The outer section cannot become a frame around the inner one either.
+        let prop = Prop::Kind(NodeKind::Frame { clip: true });
+        assert_eq!(document.apply(Op::Set { node: outer, prop }), refused);
+        assert_eq!(document.pages(), before.pages());
+        assert!(document.node(outer) == before.node(outer));
     }
 
     #[test]

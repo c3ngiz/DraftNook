@@ -5,9 +5,9 @@ use draftnook_doc::{NodeId, Parent};
 use draftnook_scene::SceneItem;
 
 use super::{Action, Gesture, Moving};
-use crate::Editor;
 use crate::resize::{Handle, is_turned};
 use crate::snap::{self, Snap, snap};
+use crate::{Editor, Tool};
 
 /// How close an edge must be to snap to another one, in screen pixels.
 const SNAP_REACH: f64 = 6.0;
@@ -147,7 +147,14 @@ impl Editor {
             y: vec![point.y],
         };
         let start = self.page_point(gesture.start);
-        let parent = self.container_at(&gesture.before, start, &[]);
+        let is_section = matches!(
+            gesture.action,
+            Action::Draw {
+                tool: Tool::Section,
+                ..
+            }
+        );
+        let parent = self.container_at(&gesture.before, start, &[], is_section);
         let snap = self.snap(gesture, &dragged, Some(parent), &[]);
         (point + snap.offset, snap)
     }

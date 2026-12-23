@@ -476,10 +476,12 @@ fn path(node: &Node) -> BezPath {
         // Its component is missing. This way, it can still be found and removed.
         NodeKind::Instance(_) => Rect::from_origin_size(Point::ZERO, node.size).to_path(0.1),
         NodeKind::Text(_) => rect.to_path(TOLERANCE),
-        NodeKind::Frame { .. } | NodeKind::Rectangle if node.corner_radii == [0.0; 4] => {
+        NodeKind::Frame { .. } | NodeKind::Section | NodeKind::Rectangle
+            if node.corner_radii == [0.0; 4] =>
+        {
             rect.to_path(TOLERANCE)
         }
-        NodeKind::Frame { .. } | NodeKind::Rectangle => {
+        NodeKind::Frame { .. } | NodeKind::Section | NodeKind::Rectangle => {
             let [top_left, top_right, bottom_right, bottom_left] = node.corner_radii;
             let radii = RoundedRectRadii::new(top_left, top_right, bottom_right, bottom_left);
             // This also limits radii that are too large for the rectangle.
