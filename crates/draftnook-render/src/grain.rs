@@ -7,7 +7,7 @@ use draftnook_doc::kurbo::{Affine, Point, Rect};
 use draftnook_doc::{Noise, Texture};
 use tiny_skia::{Pixmap, PixmapPaint, PremultipliedColorU8, Transform};
 
-use crate::{color, visible};
+use crate::{color, visible, zoom};
 
 /// A number from 0 to 1 that always belongs to this cell of a grid.
 fn random(x: i64, y: i64) -> f64 {
@@ -42,7 +42,7 @@ pub fn noise(picture: &mut Pixmap, noise: &Noise, to_pixels: Affine) {
     };
     let color = color.premultiply().to_color_u8();
     // Dots that are smaller than a pixel would flicker while zooming.
-    let pixels = noise.size * to_pixels.determinant().abs().sqrt();
+    let pixels = noise.size * zoom(to_pixels);
     let size = noise.size * (-pixels.log2()).ceil().max(0.0).exp2();
     let to_cells = Affine::scale(1.0 / size) * to_pixels.inverse();
     let width = picture.width() as usize;
@@ -65,7 +65,7 @@ pub fn draw_rough(
     draw: impl FnOnce(&mut Pixmap, Affine),
 ) {
     let to_pixels = view * layer;
-    let depth = texture.depth * to_pixels.determinant().abs().sqrt();
+    let depth = texture.depth * zoom(to_pixels);
     // Pixels beside the visible part can move into it.
     let area = extent.intersect(visible(pixmap).inflate(depth, depth));
     let area = area.expand();

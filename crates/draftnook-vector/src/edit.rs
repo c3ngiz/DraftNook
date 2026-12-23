@@ -2,7 +2,7 @@
 
 use draftnook_doc::kurbo::{CubicBez, Line, ParamCurveNearest, PathSeg, Point, Vec2};
 
-use crate::contour::NEAR;
+use crate::contour::{NEAR, is_line};
 use crate::{Anchor, AnchorKind, Contour};
 
 /// How exact the nearest point on a curve is found.
@@ -67,7 +67,7 @@ impl Contour {
     pub fn segment(&self, index: usize) -> Option<PathSeg> {
         let from = self.anchors.get(index)?;
         let to = self.anchors.get(self.next(index)?)?;
-        if from.after == Vec2::ZERO && to.before == Vec2::ZERO {
+        if is_line(from, to) {
             return Some(PathSeg::Line(Line::new(from.point, to.point)));
         }
         Some(PathSeg::Cubic(CubicBez::new(
