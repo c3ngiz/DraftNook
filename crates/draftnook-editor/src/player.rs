@@ -4,11 +4,14 @@
 //! out. It knows nothing about windows, so tests can play a prototype, too. It works on a copy
 //! of the document and cannot change the design.
 
+use std::mem;
 use std::sync::Arc;
 
 use draftnook_doc::kurbo::{Point, Rect, Size};
-use draftnook_doc::{Action, Document, Interaction, NodeId, PageId, Trigger};
-use draftnook_scene::{Scene, build_layers};
+use draftnook_doc::{
+    Action, Document, Interaction, NodeId, Overlay, OverlayPlace, PageId, Trigger,
+};
+use draftnook_scene::{Scene, SceneItem, build_layers};
 use draftnook_text::Fonts;
 
 pub struct Player {
@@ -19,13 +22,15 @@ pub struct Player {
     device: Option<Size>,
     state: State,
     /// The layers under the pointer when the button was pressed, as long as it is down.
-    pressed: Option<Vec<NodeId>>,
+    pressed: Option<(Point, Vec<NodeId>)>,
 }
 
 /// Everything that an action changes.
 #[derive(Debug, Clone)]
 struct State {
     screen: Sheet,
+    /// From back to front.
+    overlays: Vec<Opened>,
     /// The screens before, the last one at the end.
     history: Vec<Sheet>,
 }
@@ -39,6 +44,15 @@ struct Sheet {
     area: Rect,
 }
 
+/// An overlay that is open.
+#[derive(Debug, Clone)]
+struct Opened {
+    sheet: Sheet,
+    overlay: Overlay,
+    /// Where its top left corner is on the stage.
+    at: Point,
+}
+
 /// Something to draw on the stage.
 #[derive(Debug, Clone)]
 pub struct Shown {
@@ -47,6 +61,8 @@ pub struct Shown {
     pub area: Rect,
     /// Where the top left corner of that part is on the stage.
     pub at: Point,
+    /// Everything behind it is darker.
+    pub dims: bool,
 }
 
 /// All points count from the top left corner of the stage.
@@ -79,6 +95,7 @@ impl Player {
             device,
             state: State {
                 screen,
+                overlays: vec![],
                 history: vec![],
             },
             pressed: None,
@@ -96,24 +113,44 @@ impl Player {
 
     /// From back to front.
     pub fn view(&self) -> Vec<Shown> {
+        let shown = |(sheet, at, dims): (&Sheet, Point, bool)| Shown {
+            scene: Arc::clone(&sheet.scene),
+            area: sheet.area,
+            at,
+            dims,
+        };
+        self.sheets().into_iter().map(shown).collect()
+    }
+
+    /// The screen and the overlays from back to front, with their places on the stage and
+    /// whether they make everything behind them darker.
+    fn sheets(&self) -> Vec<(&Sheet, Point, bool)> {
         let screen = &self.state.screen;
-        vec![Shown {
-            scene: Arc::clone(&screen.scene),
-            area: screen.area,
-            at: self.place(screen),
-        }]
+        // A screen that is narrower than the device is in the middle of it.
+        let left = (self.stage().width - screen.area.width()) / 2.0;
+        let mut sheets = vec![(screen, Point::new(left, 0.0), false)];
+        let overlays = self.state.overlays.iter();
+        sheets.extend(overlays.map(|open| (&open.sheet, open.at, open.overlay.dims)));
+        sheets
     }
 
     pub fn handle(&mut self, event: PlayerEvent) -> Reaction {
         match event {
             PlayerEvent::Press(at) => {
-                self.pressed = Some(self.path(at));
+                self.pressed = Some((at, self.path(at)));
                 Reaction::None
             }
             PlayerEvent::Release(at) => {
-                let Some(pressed) = self.pressed.take() else {
+                let Some((from, pressed)) = self.pressed.take() else {
                     return Reaction::None;
                 };
+                if let Some(top) = self.state.overlays.last()
+                    && top.overlay.closes_outside
+                    && ![from, at].iter().any(|at| top.area().contains(*at))
+                {
+                    self.state.overlays.pop();
+                    return Reaction::None;
+                }
                 let mut path = self.path(at);
                 // What the pointer left meanwhile was not clicked.
                 path.retain(|layer| pressed.contains(layer));
@@ -127,25 +164,41 @@ impl Player {
 
     /// The areas that react to the pointer, on the stage.
     pub fn hotspots(&self) -> Vec<Rect> {
-        let sheet = &self.state.screen;
-        let offset = self.place(sheet) - sheet.area.origin();
-        let items = sheet.scene.items.iter();
-        let hotspots = items.filter(|item| !self.interactions(item.node).is_empty());
-        hotspots
-            .map(|item| item.transform.transform_rect_bbox(item.size.to_rect()) + offset)
-            .collect()
-    }
-
-    /// A screen that is narrower than the device is in the middle of it.
-    fn place(&self, sheet: &Sheet) -> Point {
-        Point::new((self.stage().width - sheet.area.width()) / 2.0, 0.0)
+        let mut found = vec![];
+        for (sheet, at, dims) in self.sheets() {
+            if dims {
+                // What is behind it cannot be clicked.
+                found.clear();
+            }
+            let items = sheet.scene.items.iter();
+            let hotspots = items.filter(|item| !self.interactions(item.node).is_empty());
+            found.extend(hotspots.map(|item| on_stage(item, sheet, at)));
+        }
+        found
     }
 
     /// The layers at this point of the stage, from the outermost to the deepest.
     fn path(&self, at: Point) -> Vec<NodeId> {
-        let sheet = &self.state.screen;
-        let page = sheet.area.origin() + (at - self.place(sheet));
-        sheet.scene.hit_path(page, 0.0, &[])
+        for (sheet, place, dims) in self.sheets().into_iter().rev() {
+            if sheet.area.size().to_rect().contains(at - place.to_vec2()) {
+                let page = sheet.area.origin() + (at - place);
+                return sheet.scene.hit_path(page, 0.0, &[]);
+            }
+            if dims {
+                break;
+            }
+        }
+        vec![]
+    }
+
+    /// Where a layer is on the stage.
+    fn area_of(&self, layer: NodeId) -> Option<Rect> {
+        let sheets = self.sheets().into_iter().rev();
+        let mut found = sheets.filter_map(|(sheet, at, _)| {
+            let item = sheet.scene.item(layer)?;
+            Some(on_stage(item, sheet, at))
+        });
+        found.next()
     }
 
     fn interactions(&self, layer: NodeId) -> &[Interaction] {
@@ -158,40 +211,92 @@ impl Player {
     fn fire(&mut self, path: &[NodeId], is_wanted: impl Fn(&Trigger) -> bool) -> bool {
         let found = path.iter().rev().find_map(|layer| {
             let mut interactions = self.interactions(*layer).iter();
-            interactions.find(|interaction| is_wanted(&interaction.trigger))
+            let wanted = interactions.find(|interaction| is_wanted(&interaction.trigger))?;
+            Some((*layer, wanted.actions.clone()))
         });
-        let Some(actions) = found.map(|interaction| interaction.actions.clone()) else {
+        let Some((layer, actions)) = found else {
             return false;
         };
+        // The first action can already remove the layer.
+        let from = self.area_of(layer).unwrap_or_default();
         for action in actions {
-            self.run(&action);
+            self.run(&action, from);
         }
         true
     }
 
-    fn run(&mut self, action: &Action) {
+    /// `from` is the area of the layer that the action belongs to.
+    fn run(&mut self, action: &Action, from: Rect) {
         if !self.document.is_possible(self.page, action) {
             return;
         }
-        match action {
-            Action::Navigate {
-                target: Some(target),
-                ..
-            } => {
-                let new = sheet(&self.document, *target, self.device, &self.fonts);
-                if let Some(new) = new.filter(|new| new.node != self.state.screen.node) {
-                    let old = std::mem::replace(&mut self.state.screen, new);
+        let target = action.target().flatten();
+        // Links, scrolling and what closes something have no new screen.
+        let new = target.and_then(|id| sheet(&self.document, id, self.device, &self.fonts));
+        match (action, new) {
+            (Action::Navigate { .. }, Some(new)) => {
+                self.state.overlays.clear();
+                if new.node != self.state.screen.node {
+                    let old = mem::replace(&mut self.state.screen, new);
                     self.state.history.push(old);
                 }
             }
-            Action::Back => {
-                if let Some(last) = self.state.history.pop() {
+            (Action::Back, _) => {
+                if self.state.overlays.pop().is_none()
+                    && let Some(last) = self.state.history.pop()
+                {
                     self.state.screen = last;
                 }
             }
+            (Action::OpenOverlay { overlay, .. }, Some(sheet)) => {
+                let at = place(overlay.place, sheet.area.size(), self.stage(), from);
+                let overlay = *overlay;
+                self.state.overlays.push(Opened { sheet, overlay, at });
+            }
+            (Action::SwapOverlay { .. }, Some(sheet)) => {
+                let stage = self.stage();
+                if let Some(top) = self.state.overlays.last_mut() {
+                    // Where the layer was that opened the first one.
+                    let from = Rect::from_points(top.at, top.at);
+                    top.at = place(top.overlay.place, sheet.area.size(), stage, from);
+                    top.sheet = sheet;
+                }
+            }
+            (Action::CloseOverlay, _) => _ = self.state.overlays.pop(),
             _ => {}
         }
     }
+}
+
+impl Opened {
+    /// On the stage.
+    fn area(&self) -> Rect {
+        Rect::from_origin_size(self.at, self.sheet.area.size())
+    }
+}
+
+fn on_stage(item: &SceneItem, sheet: &Sheet, at: Point) -> Rect {
+    let area = item.transform.transform_rect_bbox(item.size.to_rect());
+    area + (at - sheet.area.origin())
+}
+
+/// Where the top left corner of an overlay is. `from` is the area of the layer that opened it.
+fn place(place: OverlayPlace, size: Size, stage: Size, from: Rect) -> Point {
+    let end = stage - size;
+    let middle = end / 2.0;
+    let (x, y) = match place {
+        OverlayPlace::Center => (middle.width, middle.height),
+        OverlayPlace::Top => (middle.width, 0.0),
+        OverlayPlace::Bottom => (middle.width, end.height),
+        OverlayPlace::Left => (0.0, middle.height),
+        OverlayPlace::Right => (end.width, middle.height),
+        // As far as it fits on the stage.
+        OverlayPlace::Below => (
+            from.x0.min(end.width).max(0.0),
+            from.y1.min(end.height).max(0.0),
+        ),
+    };
+    Point::new(x, y)
 }
 
 fn sheet(document: &Document, node: NodeId, device: Option<Size>, fonts: &Fonts) -> Option<Sheet> {
@@ -287,6 +392,55 @@ mod tests {
         player.handle(PlayerEvent::Press((20.0, 20.0).into()));
         player.handle(PlayerEvent::Release((80.0, 80.0).into()));
         assert_eq!(player.screen(), first);
+    }
+
+    #[test]
+    fn overlays_lie_on_the_screen_until_they_are_closed() {
+        let (mut document, page, [first, second, button]) = example();
+        let rect = Rect::new(900.0, 0.0, 940.0, 60.0);
+        let menu = Node::frame(Parent::Page(page), "Menu", rect);
+        let menu = document.add_node(menu).unwrap();
+        let mut open = |overlay| {
+            let action = Action::OpenOverlay {
+                target: Some(menu),
+                overlay,
+                transition: Transition::default(),
+            };
+            let prop = Prop::Interactions(vec![on(Trigger::Click, action)]);
+            let set = Op::Set { node: button, prop };
+            document.apply(set).unwrap();
+            let mut player = play(&document, page, first);
+            click(&mut player, (20.0, 20.0));
+            player
+        };
+        let mut player = open(Overlay::default());
+        assert_eq!(player.view()[1].at, Point::new(30.0, 70.0));
+        assert!(player.view()[1].dims && player.hotspots().is_empty());
+        click(&mut player, (50.0, 100.0));
+        assert_eq!(player.view().len(), 2);
+        click(&mut player, (5.0, 5.0));
+        assert_eq!(player.view().len(), 1);
+
+        // Like a menu: below the button, and the button can be clicked again.
+        let mut player = open(Overlay {
+            place: OverlayPlace::Below,
+            dims: false,
+            closes_outside: false,
+        });
+        assert_eq!(player.view()[1].at, Point::new(10.0, 30.0));
+        click(&mut player, (20.0, 20.0));
+        assert_eq!(player.view().len(), 3);
+
+        // Back closes overlays before it leaves the screen.
+        let from = Rect::ZERO;
+        let transition = Transition::default();
+        let target = Some(second);
+        let swap = Action::SwapOverlay { target, transition };
+        player.run(&swap, from);
+        assert_eq!(player.view()[2].area.width(), 100.0);
+        player.run(&Action::Back, from);
+        player.run(&Action::Back, from);
+        assert_eq!((player.view().len(), player.screen()), (1, first));
     }
 
     #[test]
