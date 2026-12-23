@@ -26,7 +26,7 @@ use crate::arrange::{Order, in_page_order};
 use crate::clipboard::{Copied, copied_ids};
 use crate::group::{place, stretch};
 use crate::pick::{PickMode, pick};
-use crate::resize::{Handle, line_between, resize, scaled};
+use crate::resize::{Handle, is_turned, line_between, resize, scaled};
 
 /// A shorter movement still counts as a click, in screen pixels.
 const DRAG_DISTANCE: f64 = 3.0;
@@ -566,7 +566,11 @@ impl Editor {
             )
         } else {
             let to_layer = item.transform.inverse();
-            let distance = to_layer * distance.to_point() - to_layer * Point::ZERO;
+            let mut distance = to_layer * distance.to_point() - to_layer * Point::ZERO;
+            if is_turned(item.transform) {
+                // A whole distance on the page is a fraction along the sides.
+                distance = distance.round();
+            }
             let old = (node.transform, node.size);
             resize(old, handle, distance, gesture.modifiers)
         };
