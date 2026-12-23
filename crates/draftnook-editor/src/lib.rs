@@ -8,6 +8,7 @@ mod edit;
 mod editor;
 mod gesture;
 mod group;
+mod measure;
 mod pages;
 mod pick;
 mod resize;

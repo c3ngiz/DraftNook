@@ -207,7 +207,7 @@ impl Editor {
         self.select_around(true);
     }
 
-    fn pick(&self, screen: Point, mode: PickMode) -> Option<NodeId> {
+    pub(crate) fn pick(&self, screen: Point, mode: PickMode) -> Option<NodeId> {
         let path =
             self.scene()
                 .hit_path(self.view.to_page(screen), HIT_REACH / self.view.zoom(), &[]);

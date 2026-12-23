@@ -11,7 +11,8 @@ use eframe::egui::{
 
 const HANDLE_SIZE: f32 = 8.0;
 
-pub fn show(ui: &Ui, theme: &Theme, editor: &Editor) {
+/// `pointer` is where the pointer is while it is over the canvas.
+pub fn show(ui: &Ui, theme: &Theme, editor: &Editor, pointer: Option<Point>) {
     if let Some(area) = editor.marquee() {
         let corners = [(area.x0, area.y0), (area.x1, area.y1)];
         let [min, max] = corners.map(|corner| position(ui, editor, corner.into()));
@@ -24,6 +25,11 @@ pub fn show(ui: &Ui, theme: &Theme, editor: &Editor) {
             StrokeKind::Inside,
         );
         return selected(ui, theme, editor);
+    }
+    if let Some(pointer) = pointer.filter(|_| ui.input(|input| input.modifiers.alt)) {
+        for distance in editor.distances(pointer) {
+            measure(ui, theme, editor, distance);
+        }
     }
     let snap = editor.guides();
     for line in &snap.guides {

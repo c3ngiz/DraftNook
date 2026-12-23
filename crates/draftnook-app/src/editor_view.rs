@@ -201,11 +201,14 @@ impl EditorApp {
         typing::read(ui, &mut self.editor);
         self.read_keys(ui);
         let names = frame_names::layout(ui, &self.theme, &self.editor);
-        self.read_pointer(ui, &names, escape_is_taken);
+        let response = self.read_pointer(ui, &names, escape_is_taken);
+        let pointer = response
+            .hover_pos()
+            .map(|pointer| canvas_point(ui, pointer));
         self.canvas
             .show(ui, self.editor.scene(), self.editor.view.to_affine());
         frame_names::show(ui, &self.theme, &names);
-        overlay::show(ui, &self.theme, &self.editor);
+        overlay::show(ui, &self.theme, &self.editor, pointer);
         typing::show(ui, &self.theme, &self.editor);
         self.rename_on_canvas(ui, &names);
 
@@ -344,7 +347,7 @@ impl EditorApp {
         }
     }
 
-    fn read_pointer(&mut self, ui: &Ui, names: &[FrameName], escape_is_taken: bool) {
+    fn read_pointer(&mut self, ui: &Ui, names: &[FrameName], escape_is_taken: bool) -> Response {
         // DRAG alone, so that Tab does not stop at the canvas.
         let response = ui.interact(ui.max_rect(), ui.scope_id().with("canvas"), Sense::DRAG);
         self.navigate(ui, &response);
@@ -379,7 +382,7 @@ impl EditorApp {
             if response.hovered() && self.editor.tool != Tool::Move && !space_down {
                 ui.ctx().set_cursor_icon(CursorIcon::Crosshair);
             }
-            return;
+            return response;
         };
         let name = frame_names::at(names, pointer).filter(|_| self.editor.tool == Tool::Move);
         let double_click =
@@ -413,6 +416,7 @@ impl EditorApp {
         if ui.input(|input| input.pointer.button_triple_clicked(PointerButton::Primary)) {
             self.editor.triple_click();
         }
+        response
     }
 
     /// Pans with the scroll wheel, the middle mouse button, or Space and dragging.
