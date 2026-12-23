@@ -1,11 +1,13 @@
 //! Lines and labels on top of the canvas. They keep their size at every zoom level.
 
 use draftnook_doc::Color;
-use draftnook_doc::kurbo::{Affine, Point, Rect as PageRect, Size};
+use draftnook_doc::kurbo::{Affine, Line, Point, Rect as PageRect, Size};
 use draftnook_editor::{Editor, SelectionBox};
 use draftnook_ui::fonts;
 use draftnook_ui::tokens::{Theme, radius, space};
-use eframe::egui::{Color32, CornerRadius, Pos2, Rect, Stroke, StrokeKind, Ui, Vec2, pos2, vec2};
+use eframe::egui::{
+    Align2, Color32, CornerRadius, Pos2, Rect, Stroke, StrokeKind, Ui, Vec2, pos2, vec2,
+};
 
 const HANDLE_SIZE: f32 = 8.0;
 
@@ -23,10 +25,12 @@ pub fn show(ui: &Ui, theme: &Theme, editor: &Editor) {
         );
         return selected(ui, theme, editor);
     }
-    for guide in editor.guides() {
-        let ends = [guide.p0, guide.p1].map(|end: Point| position(ui, editor, end));
-        ui.painter()
-            .line_segment(ends, Stroke::new(1.0, theme.canvas_guide));
+    let snap = editor.guides();
+    for line in &snap.guides {
+        guide(ui, theme, editor, *line);
+    }
+    for gap in &snap.gaps {
+        measure(ui, theme, editor, *gap);
     }
     if let Some(frame) = editor.drop_target() {
         outline(ui, theme, editor, frame.transform, frame.size, 3.0);
@@ -95,20 +99,56 @@ fn handles(ui: &Ui, theme: &Theme, editor: &Editor, area: &SelectionBox) {
     }
 }
 
+fn guide(ui: &Ui, theme: &Theme, editor: &Editor, line: Line) -> [Pos2; 2] {
+    let ends = [line.p0, line.p1].map(|end| position(ui, editor, end));
+    let stroke = Stroke::new(1.0, theme.canvas_guide);
+    ui.painter().line_segment(ends, stroke);
+    ends
+}
+
+/// A line with its length beside it, either horizontal or vertical.
+fn measure(ui: &Ui, theme: &Theme, editor: &Editor, line: Line) {
+    let ends = guide(ui, theme, editor, line);
+    let is_horizontal = line.p0.y == line.p1.y;
+    let (cap, beside) = match is_horizontal {
+        true => (vec2(0.0, 3.0), Align2::CENTER_TOP),
+        false => (vec2(3.0, 0.0), Align2::LEFT_CENTER),
+    };
+    let stroke = Stroke::new(1.0, theme.canvas_guide);
+    for end in ends {
+        ui.painter().line_segment([end - cap, end + cap], stroke);
+    }
+    let place = ends[0].lerp(ends[1], 0.5) + cap * 2.0;
+    let text = number(line.length());
+    label(ui, theme, &text, place, beside, theme.canvas_guide);
+}
+
 fn size_label(ui: &Ui, theme: &Theme, editor: &Editor, area: &SelectionBox) {
     let mut text = number(area.size.width);
     if !area.is_line {
         text = format!("{text} × {}", number(area.size.height));
     }
-    let font = fonts::semibold(fonts::size::LABEL);
-    let text = ui.painter().layout_no_wrap(text, font, theme.text_primary);
     let bounds = area.transform.transform_rect_bbox(area.size.to_rect());
     let below = position(ui, editor, Point::new(bounds.center().x, bounds.y1));
-    let size = text.size() + 2.0 * vec2(space::XS, space::XXS);
-    let top_left = below + vec2(-size.x / 2.0, space::S);
-    let rect = Rect::from_min_size(top_left, size);
-    ui.painter()
-        .rect_filled(rect, radius::CONTROL, theme.canvas_selection);
+    let place = below + vec2(0.0, space::S);
+    label(
+        ui,
+        theme,
+        &text,
+        place,
+        Align2::CENTER_TOP,
+        theme.canvas_selection,
+    );
+}
+
+/// Light text on a colored background. `align` says which part of it is at `place`.
+fn label(ui: &Ui, theme: &Theme, text: &str, place: Pos2, align: Align2, color: Color32) {
+    let font = fonts::semibold(fonts::size::LABEL);
+    let text = ui
+        .painter()
+        .layout_no_wrap(text.to_owned(), font, theme.text_primary);
+    let rect = align.anchor_size(place, text.size() + 2.0 * vec2(space::XS, space::XXS));
+    ui.painter().rect_filled(rect, radius::CONTROL, color);
     let place = pos2(rect.left() + space::XS, rect.top() + space::XXS);
     ui.painter().galley(place, text, theme.text_primary);
 }

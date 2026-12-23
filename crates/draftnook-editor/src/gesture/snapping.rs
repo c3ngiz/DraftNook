@@ -1,6 +1,6 @@
 //! Which layers a gesture can snap to, and how far it gets.
 
-use draftnook_doc::kurbo::{Line, Point, Rect, Vec2};
+use draftnook_doc::kurbo::{Point, Rect, Vec2};
 use draftnook_doc::{NodeId, Parent};
 use draftnook_scene::SceneItem;
 
@@ -13,16 +13,16 @@ use crate::snap::{self, Snap, snap};
 const SNAP_REACH: f64 = 6.0;
 
 impl Editor {
-    /// The lines on the page where the dragged layer meets others.
-    pub fn guides(&self) -> Vec<Line> {
+    /// Where the dragged layer meets others.
+    pub fn guides(&self) -> Snap {
         let Some(gesture) = self.gesture.as_ref().filter(|gesture| gesture.moved) else {
-            return vec![];
+            return Snap::default();
         };
         match &gesture.action {
             Action::Draw { .. } => self.draw_snap(gesture).1,
-            Action::Move(moving) => self.move_snap(gesture, moving).1,
-            Action::Resize { handle } => self.resize_snap(gesture, *handle).1,
-            Action::Marquee { .. } => vec![],
+            Action::Move(moving) => self.move_snap(gesture, moving),
+            Action::Resize { handle } => self.resize_snap(gesture, *handle),
+            Action::Marquee { .. } => Snap::default(),
         }
     }
 
@@ -33,12 +33,15 @@ impl Editor {
     }
 
     /// How far the dragged layers move, and the guides that belong to it.
-    pub(super) fn move_snap(&self, gesture: &Gesture, moving: &Moving) -> (Vec2, Vec<Line>) {
+    pub(super) fn move_snap(&self, gesture: &Gesture, moving: &Moving) -> Snap {
         let mut distance = self.distance(gesture);
         let items = moving.layers.iter();
         let bounds = items.filter_map(|id| Some(gesture.before.item(*id)?.bounds()));
         let Some(bounds) = bounds.reduce(|all, item| all.union(item)) else {
-            return (distance, vec![]);
+            return Snap {
+                offset: distance,
+                ..Snap::default()
+            };
         };
         let is_horizontal = distance.x.abs() >= distance.y.abs();
         if gesture.modifiers.shift {
@@ -61,14 +64,18 @@ impl Editor {
         let parent = self
             .new_container(gesture, moving)
             .or(parent.map(|(parent, _)| parent));
-        let snap = self.snap(gesture, &dragged, parent, &moving.layers);
-        (distance + snap.offset, snap.guides)
+        let mut snap = self.snap(gesture, &dragged, parent, &moving.layers);
+        snap.offset += distance;
+        snap
     }
 
     /// Like `move_snap`, for the corner or side that is being dragged.
-    pub(super) fn resize_snap(&self, gesture: &Gesture, handle: Handle) -> (Vec2, Vec<Line>) {
+    pub(super) fn resize_snap(&self, gesture: &Gesture, handle: Handle) -> Snap {
         let distance = self.distance(gesture);
-        let nothing = (distance, vec![]);
+        let nothing = Snap {
+            offset: distance,
+            ..Snap::default()
+        };
         let Some(area) = self.box_in(&gesture.before) else {
             return nothing;
         };
@@ -101,19 +108,20 @@ impl Editor {
             .first()
             .and_then(|id| self.document.place(*id));
         let parent = parent.map(|(parent, _)| parent);
-        let snap = self.snap(gesture, &dragged, parent, &self.selection);
-        (distance + snap.offset, snap.guides)
+        let mut snap = self.snap(gesture, &dragged, parent, &self.selection);
+        snap.offset += distance;
+        snap
     }
 
     /// Where the drawn layer ends, and the guides that belong to it.
-    pub(super) fn draw_snap(&self, gesture: &Gesture) -> (Point, Vec<Line>) {
+    pub(super) fn draw_snap(&self, gesture: &Gesture) -> (Point, Snap) {
         if gesture.modifiers.shift {
-            return (self.page_point(gesture.now), vec![]);
+            return (self.page_point(gesture.now), Snap::default());
         }
         self.snap_point(gesture, gesture.now)
     }
 
-    pub(super) fn snap_point(&self, gesture: &Gesture, screen: Point) -> (Point, Vec<Line>) {
+    pub(super) fn snap_point(&self, gesture: &Gesture, screen: Point) -> (Point, Snap) {
         let point = self.page_point(screen);
         let dragged = snap::Moving {
             bounds: Rect::from_points(point, point),
@@ -123,7 +131,7 @@ impl Editor {
         let start = self.page_point(gesture.start);
         let parent = self.container_at(&gesture.before, start, &[]);
         let snap = self.snap(gesture, &dragged, Some(parent), &[]);
-        (point + snap.offset, snap.guides)
+        (point + snap.offset, snap)
     }
 
     /// Snaps to the visible layers inside `parent` and to its own edges. Ctrl turns this

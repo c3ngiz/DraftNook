@@ -396,7 +396,7 @@ impl Editor {
             _ if !gesture.moved => vec![],
             Action::Marquee { .. } => vec![],
             Action::Move(moving) => {
-                let distance = self.move_snap(gesture, moving).0;
+                let distance = self.move_snap(gesture, moving).offset;
                 self.drag_layers(gesture, moving, distance)
             }
             Action::Resize { handle } => self.resize(gesture, *handle).unwrap_or_default(),
@@ -469,7 +469,7 @@ impl Editor {
         };
         let node = self.document.measured(id)?;
         let item = gesture.before.item(id)?;
-        let distance = self.resize_snap(gesture, handle).0;
+        let distance = self.resize_snap(gesture, handle).offset;
         let (transform, size) = if self.is_line(id) {
             // The other end stays, and the line may turn in any direction.
             let mut start = item.transform * Point::ZERO;
@@ -502,7 +502,7 @@ impl Editor {
     /// Stretches several layers together with the box around them.
     fn resize_all(&self, gesture: &Gesture, handle: Handle) -> Option<Vec<Op>> {
         let area = self.box_in(&gesture.before)?;
-        let distance = self.resize_snap(gesture, handle).0;
+        let distance = self.resize_snap(gesture, handle).offset;
         let origin = area.transform.translation();
         let old = Transform::at(origin.to_point());
         let (new, size) = resize((old, area.size), handle, distance, gesture.modifiers);

@@ -21,5 +21,6 @@ pub use command::{COMMANDS, Command, CommandInfo};
 pub use edit::{Edit, Layers};
 pub use editor::Editor;
 pub use gesture::{Modifiers, NEW_FILL, NEW_STROKE, SelectionBox, Tool};
+pub use snap::Snap;
 pub use typing::{Motion, TextCursor};
 pub use view::View;
