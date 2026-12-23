@@ -189,6 +189,12 @@ impl Fill {
         }
     }
 
+    /// With the opacity of both the color and the fill.
+    pub fn color(&self) -> Color {
+        let Paint::Solid(color) = self.paint;
+        color.with_alpha(color.alpha * self.opacity as f32)
+    }
+
     pub(crate) fn is_valid(&self) -> bool {
         let Paint::Solid(color) = &self.paint;
         (0.0..=1.0).contains(&self.opacity) && color.is_finite()

@@ -5,6 +5,7 @@
 
 mod canvas;
 mod editor_view;
+mod eyedropper;
 mod frame_names;
 mod gallery;
 mod inspector;

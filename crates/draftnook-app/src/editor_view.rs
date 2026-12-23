@@ -17,6 +17,7 @@ use eframe::egui::{
 };
 
 use crate::canvas::Canvas;
+use crate::eyedropper;
 use crate::frame_names::{self, FrameName};
 use crate::layer_tree::LayerTree;
 use crate::page_list::PageList;
@@ -134,13 +135,13 @@ impl EditorApp {
         }
     }
 
-    fn canvas(&mut self, ui: &mut Ui, had_popup: bool) {
+    fn canvas(&mut self, ui: &mut Ui, escape_is_taken: bool) {
         let area = ui.max_rect();
         let size = Size::new(area.width().into(), area.height().into());
         self.editor.set_canvas_size(size);
         self.read_keys(ui);
         let names = frame_names::layout(ui, &self.theme, &self.editor);
-        self.read_pointer(ui, &names, had_popup);
+        self.read_pointer(ui, &names, escape_is_taken);
         self.canvas
             .show(ui, self.editor.scene(), self.editor.view.to_affine());
         frame_names::show(ui, &self.theme, &names);
@@ -152,11 +153,16 @@ impl EditorApp {
         }
 
         self.toolbar(ui);
+        eyedropper::show(ui, &self.theme, &self.editor);
     }
 
     fn read_keys(&mut self, ui: &Ui) {
         for command in shortcuts::pressed(ui) {
-            self.run(command);
+            if command == Command::PickColor {
+                draftnook_ui::eyedropper::start(ui.ctx());
+            } else {
+                self.run(command);
+            }
         }
         let distance = shortcuts::nudge(ui);
         if distance != Vec2::ZERO {
@@ -256,7 +262,7 @@ impl EditorApp {
         }
     }
 
-    fn read_pointer(&mut self, ui: &Ui, names: &[FrameName], had_popup: bool) {
+    fn read_pointer(&mut self, ui: &Ui, names: &[FrameName], escape_is_taken: bool) {
         // DRAG alone, so that Tab does not stop at the canvas.
         let response = ui.interact(ui.max_rect(), ui.scope_id().with("canvas"), Sense::DRAG);
         self.navigate(ui, &response);
@@ -269,7 +275,7 @@ impl EditorApp {
             let escape = input.key_pressed(Key::Escape);
             (input.key_down(Key::Space), escape, modifiers)
         });
-        if escape && !had_popup && !shortcuts::are_blocked(ui) {
+        if escape && !escape_is_taken && !shortcuts::are_blocked(ui) {
             self.editor.cancel();
         }
         if let Some(pointer) = response.hover_pos()
@@ -419,8 +425,10 @@ impl eframe::App for EditorApp {
     // canvas gets the rest.
     fn ui(&mut self, ui: &mut Ui, frame: &mut eframe::Frame) {
         leave_text_field(ui);
-        // Esc closes an open menu. The same key press must not reach the canvas.
-        let had_popup = Popup::is_any_open(ui.ctx());
+        // Esc closes an open menu or stops picking a color. The same key press must not
+        // clear the selection as well.
+        let escape_is_taken =
+            Popup::is_any_open(ui.ctx()) || draftnook_ui::eyedropper::is_picking(ui.ctx());
         let panel = Frame::new()
             .fill(self.theme.surface_panel)
             .inner_margin(Margin::same(space::S as i8));
@@ -460,7 +468,7 @@ impl eframe::App for EditorApp {
         }
         CentralPanel::no_frame()
             .frame(Frame::new().fill(background))
-            .show(ui, |ui| self.canvas(ui, had_popup));
+            .show(ui, |ui| self.canvas(ui, escape_is_taken));
         self.handle_files(ui.ctx(), frame);
     }
 

@@ -1,3 +1,4 @@
+use std::cmp::Reverse;
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
@@ -102,6 +103,23 @@ impl Document {
         found
     }
 
+    /// The colors of all fills and strokes on a page, the most frequent one first.
+    pub fn colors(&self, page: PageId) -> Vec<Color> {
+        let mut counts: BTreeMap<_, (usize, Color)> = BTreeMap::new();
+        let top = self.children(Parent::Page(page)).unwrap_or_default();
+        let nodes = top.iter().flat_map(|id| self.with_descendants(*id));
+        for node in nodes.filter_map(|id| self.node(id)) {
+            let strokes = node.strokes.iter().map(|stroke| &stroke.fill);
+            for fill in node.fills.iter().chain(strokes) {
+                let color = fill.color();
+                counts.entry(color.to_bytes()).or_insert((0, color)).0 += 1;
+            }
+        }
+        let mut counts: Vec<_> = counts.into_values().collect();
+        counts.sort_by_key(|(count, _)| Reverse(*count));
+        counts.into_iter().map(|(_, color)| color).collect()
+    }
+
     /// Returns an ID for a new layer. This is not a change that can be undone, so an ID
     /// is never used twice, not even after undo.
     pub fn reserve_id(&mut self) -> NodeId {
@@ -170,7 +188,7 @@ impl Document {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::Color;
+    use crate::{Color, Fill, Stroke};
     use kurbo::Rect;
 
     fn rectangle(parent: Parent) -> Node {
@@ -187,6 +205,27 @@ mod tests {
         let inside = document.add_node(rectangle(Parent::Node(back))).unwrap();
         assert_eq!(document.page(page).unwrap().children, [back, front]);
         assert_eq!(document.node(back).unwrap().children, [inside]);
+    }
+
+    #[test]
+    fn colors_are_counted_inside_frames_and_only_on_one_page() {
+        let mut document = Document::new();
+        let [first, second] = ["Page 1", "Page 2"].map(|name| document.add_page(name));
+        let [black, red, green] = [0, 0xFF0000, 0x00FF00].map(Color::hex);
+        let mut add = |parent, fills: &[Color], stroke: Option<Color>| {
+            let mut node = rectangle(parent);
+            node.fills = fills.iter().map(|color| Fill::solid(*color)).collect();
+            node.strokes = Vec::from_iter(stroke.map(|color| Stroke {
+                fill: Fill::solid(color),
+                width: 1.0,
+            }));
+            document.add_node(node).unwrap()
+        };
+        let outer = add(Parent::Page(first), &[black], Some(red));
+        let inner = add(Parent::Node(outer), &[red, green], None);
+        add(Parent::Node(inner), &[green, red], None);
+        add(Parent::Page(second), &[black; 5], None);
+        assert_eq!(document.colors(first), [red, green, black]);
     }
 
     #[test]
