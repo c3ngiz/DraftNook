@@ -1,10 +1,28 @@
 # Milestone 21: advanced effects
 
-**Status:** planned  
+**Status:** built  
 **Branch:** `m21-advanced-effects`  
 **Based on:** [MVP.md](../../MVP.md), section 9, M21  
 **Features:** APP-7, APP-8, APP-9, APP-10  
 **Needs:** M20 merged
+
+## Result
+
+Built as planned, with one more commit: SVG files bring their blurs and drop shadows with them, which milestone 9 had left for later.
+
+- Backgrounds of blurs and glass are kept until a pixel behind the layer changes. Without that, the budget of 33 ms was missed.
+- The edges of a progressive blur are moved on the canvas, like those of a gradient. This also works for glass.
+- Corner smoothing gives each corner at most half of the shorter side.
+
+**Benchmark** (`cargo run --release -p draftnook-render --example bench`), pictures with 2560x1440 pixels:
+
+| Page | First picture | Every other |
+|---|---|---|
+| 1,000 layers | 7.7 ms | 7.4 ms |
+| 200 cards with shadows | 90 ms | 19 ms |
+| 1,000 layers, 50 blurred and 20 glass layers | 53 ms | 12 ms |
+
+Known limits: what lies outside of a clipped frame does not shine into a blur at its edge. A shadow does not follow the rough edge of a texture. A fill with a blend mode sees nothing behind its layer if the layer has a texture. The first picture after a zoom with many glass layers is above the budget, while the moved old image is shown. The filter region of SVG files is ignored.
 
 ## Goal
 
@@ -121,10 +139,10 @@ Code and names in this plan are a design, not finished code. Compare them with t
 
 ## Done when
 
-- [ ] All 8 commits exist, and the app runs at each one
-- [ ] A frosted navigation bar over a photo looks right on the canvas and in the PNG
-- [ ] The benchmark with effects is written into this file
-- [ ] MVP.md section 11 is fulfilled: old files open, gallery and command list are up to date, MVP.md matches the result
+- [x] All 8 commits exist, and the app runs at each one
+- [x] A frosted navigation bar over a photo looks right on the canvas and in the PNG
+- [x] The benchmark with effects is written into this file
+- [x] MVP.md section 11 is fulfilled: old files open, gallery and command list are up to date, MVP.md matches the result
 - [ ] You have read the commits, tried the app and agreed to merge
 - [ ] `m21-advanced-effects` is merged into `main` with `git merge --no-ff`
 
