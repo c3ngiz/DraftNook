@@ -202,6 +202,9 @@ impl Stage {
         let painter = ui.painter().with_clip_rect(area);
         let view = player.view();
         for shown in &view {
+            if shown.dims {
+                painter.rect_filled(area, 0.0, theme.surface_app.gamma_multiply(0.5));
+            }
             let at = area.min + vec2(shown.at.x as f32, shown.at.y as f32) * zoom;
             let size = vec2(shown.area.width() as f32, shown.area.height() as f32) * zoom;
             let rect = Rect::from_min_size(at.round_to_pixels(scale), size);
