@@ -1,6 +1,6 @@
 # Milestone 8: comfortable editing
 
-**Status:** built  
+**Status:** done, merged on 2026-12-23  
 **Branch:** `m08-comfortable-editing`  
 **Based on:** [MVP.md](../../MVP.md), section 9, M8  
 **Features:** SEL-2, SEL-5, SEL-6, SEL-7, SEL-8, SEL-9, SEL-10, CMD-2, CMD-3, S-9  
@@ -188,8 +188,8 @@ Code and names in this plan are a design, not finished code. Compare them with t
 - [ ] All shortcuts of this milestone work on a German keyboard
 - [x] Part A is complete: a simple screen can be drawn quickly, using shortcuts for the common actions
 - [x] MVP.md section 11 is fulfilled: old files open, gallery and command list are up to date, MVP.md matches the result
-- [ ] You have read the commits, tried the app and agreed to merge
-- [ ] `m08-comfortable-editing` is merged into `main` with `git merge --no-ff`
+- [ ] You have read the commits and tried the app (merged before that, as you asked)
+- [x] `m08-comfortable-editing` is merged into `main` with `git merge --no-ff`
 
 ## Questions to check your understanding
 
