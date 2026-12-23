@@ -22,6 +22,8 @@ mod guide;
 mod handoff;
 mod history;
 mod home_screen;
+mod id;
+mod library;
 mod node;
 mod op;
 mod outline;
@@ -59,6 +61,8 @@ pub use guide::{GuideKind, GuideTracks, LayoutGuide, MAX_GUIDE_TRACKS};
 pub use handoff::{Annotation, Ready, Topic};
 pub use history::History;
 pub use home_screen::home_screens;
+pub use id::FileId;
+pub use library::{Item, ItemContent, ItemId, ItemKind, Library};
 pub use node::{
     BooleanOperation, Dashes, Fill, LineCap, LineEnd, LineJoin, MAX_LENGTH, MaskMode, Node,
     NodeKind, Paint, Parent, Stroke, StrokePosition, Transform,

@@ -47,6 +47,10 @@ impl CurrentFile {
         now.is_some() && now != self.stamp
     }
 
+    pub fn has_path(&self) -> bool {
+        self.path.is_some()
+    }
+
     pub fn name(&self) -> String {
         let name = self.path.as_deref().and_then(Path::file_stem);
         name.map_or("Untitled".to_owned(), |name| {
@@ -130,6 +134,7 @@ impl EditorApp {
             Some(Command::NewWindow) => self.open_window(None),
             Some(Command::Save) => _ = self.save(frame),
             Some(Command::SaveAs) => _ = self.save_as(frame),
+            Some(Command::PublishLibrary) => self.start_publishing(frame),
             Some(Command::PlaceImage) => {
                 let dialog = FileDialog::new().set_parent(frame);
                 let dialog = dialog.add_filter("Images and SVG", FILE_ENDINGS);
@@ -159,6 +164,7 @@ impl EditorApp {
                 self.variables = None;
             }
         }
+        self.publishing(ctx, frame);
         if let Some(dialog) = &mut self.renaming_dialog
             && dialog.show(ctx, &self.theme, &mut self.editor)
         {
@@ -465,7 +471,7 @@ impl EditorApp {
     }
 
     /// Returns whether the document is saved now.
-    fn save(&mut self, frame: &eframe::Frame) -> bool {
+    pub(super) fn save(&mut self, frame: &eframe::Frame) -> bool {
         match self.file.path.clone() {
             Some(path) => self.save_to(path),
             None => self.save_as(frame),

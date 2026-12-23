@@ -8,14 +8,17 @@ mod recovery;
 use std::io::{Read, Seek, Write};
 use std::path::{Path, PathBuf};
 
-use draftnook_doc::{AssetId, Document};
+use draftnook_doc::{AssetId, Document, Library};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use zip::CompressionMethod::Stored;
 use zip::write::SimpleFileOptions;
 use zip::{ZipArchive, ZipWriter};
 
-pub use disk::{Stamp, open, save, save_copy, save_json, stamp, thumbnail};
+pub use disk::{
+    Stamp, library_info, open, open_library, save, save_copy, save_json, save_library, stamp,
+    thumbnail,
+};
 pub use error::FileError;
 pub use lock::{InUse, Lock, is_in_use};
 pub use recovery::{Leftover, Recovery};
@@ -34,6 +37,8 @@ const MAX_ENTRY_BYTES: u64 = 200_000_000;
 const MANIFEST: &str = "manifest.json";
 const DOCUMENT: &str = "document.json";
 const THUMBNAIL: &str = "thumbnail.png";
+/// Only in published libraries.
+const LIBRARY: &str = "library.json";
 
 #[derive(Serialize, Deserialize)]
 struct Manifest {
@@ -46,26 +51,37 @@ struct Manifest {
 
 /// Writes a zip archive with JSON files inside.
 pub fn write(document: &Document, target: impl Write + Seek) -> Result<(), FileError> {
-    write_copy(document, None, None, target)
+    write_with(document, &Extras::default(), target)
 }
 
-fn write_copy(
+/// What a file can contain besides its document.
+#[derive(Default)]
+struct Extras<'a> {
+    thumbnail: Option<&'a [u8]>,
+    /// See `Manifest::original`.
+    original: Option<&'a Path>,
+    library: Option<&'a Library>,
+}
+
+fn write_with(
     document: &Document,
-    thumbnail: Option<&[u8]>,
-    original: Option<&Path>,
+    extras: &Extras,
     target: impl Write + Seek,
 ) -> Result<(), FileError> {
     let manifest = Manifest {
         format_version: FORMAT_VERSION,
         app_version: env!("CARGO_PKG_VERSION").to_owned(),
-        original: original.map(Path::to_owned),
+        original: extras.original.map(Path::to_owned),
     };
     let mut zip = ZipWriter::new(target);
     write_json(&mut zip, MANIFEST, &manifest)?;
     // Before the document, so it is found without reading far.
-    if let Some(png) = thumbnail {
+    if let Some(png) = extras.thumbnail {
         zip.start_file(THUMBNAIL, compressed_already())?;
         zip.write_all(png)?;
+    }
+    if let Some(library) = extras.library {
+        write_json(&mut zip, LIBRARY, library)?;
     }
     let mut document = document.clone();
     document.remove_unused_components();

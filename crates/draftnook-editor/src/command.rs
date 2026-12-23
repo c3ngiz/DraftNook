@@ -8,6 +8,7 @@ use crate::{Editor, Tool};
 pub enum Command {
     Palette,
     Variables,
+    PublishLibrary,
     /// Plays the prototype.
     Present,
     DevMode,
@@ -163,6 +164,7 @@ pub const COMMANDS: &[CommandInfo] = &[
     info(Command::ExportSlides, "Export slides as PDF…", &[]),
     info(Command::ExportSlide, "Export this slide as PDF…", &[]),
     info(Command::Variables, "Variables", &[]),
+    info(Command::PublishLibrary, "Publish as library…", &[]),
     info(Command::Present, "Present", &["Ctrl+Alt+Enter", "F5"]),
     info(Command::DevMode, "Dev mode", &["Shift+D"]),
     info(Command::Undo, "Undo", &["Ctrl+Z"]),
@@ -430,6 +432,7 @@ impl Editor {
             Command::Redo => self.history.can_redo(),
             Command::Palette
             | Command::Variables
+            | Command::PublishLibrary
             | Command::DevMode
             | Command::Present
             | Command::NewFile
@@ -696,6 +699,7 @@ impl Editor {
             // For a new name, it opens a text field and then calls `Editor::rename`.
             Command::Palette
             | Command::Variables
+            | Command::PublishLibrary
             | Command::NewFile
             | Command::NewBoard
             | Command::NewDeck

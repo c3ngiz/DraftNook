@@ -2,6 +2,7 @@
 
 mod files;
 mod library;
+mod shared;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -41,6 +42,7 @@ use crate::missing_fonts::MissingFonts;
 use crate::page_list::PageList;
 use crate::present::Present;
 use crate::previews::Previews;
+use crate::publish_dialog::PublishDialog;
 use crate::renaming_dialog::RenamingDialog;
 use crate::saver::{Saver, Timer};
 use crate::settings::Settings;
@@ -84,10 +86,11 @@ const FRAME_PRESETS: [(&str, f64, f64); 3] = [
 ];
 
 /// Commands that make sense while something else is in the place of the canvas.
-const WITHOUT_CANVAS: [Command; 14] = [
+const WITHOUT_CANVAS: [Command; 15] = [
     Command::Present,
     Command::Palette,
     Command::Variables,
+    Command::PublishLibrary,
     Command::NewFile,
     Command::NewBoard,
     Command::NewDeck,
@@ -120,6 +123,7 @@ pub struct EditorApp {
     deleting: Option<Deleting>,
     renaming_dialog: Option<RenamingDialog>,
     simplify_dialog: Option<SimplifyDialog>,
+    publish_dialog: Option<PublishDialog>,
     importer: Importer,
     exporter: Exporter,
     saver: Saver,
@@ -204,6 +208,7 @@ impl EditorApp {
             deleting: None,
             renaming_dialog: None,
             simplify_dialog: None,
+            publish_dialog: None,
             importer: Importer::new(),
             exporter: Exporter::default(),
             saver: Saver::new(ctx, Arc::clone(&fonts)),
@@ -304,7 +309,8 @@ impl EditorApp {
             | Command::NewWindow
             | Command::Save
             | Command::SaveAs
-            | Command::PlaceImage => {
+            | Command::PlaceImage
+            | Command::PublishLibrary => {
                 self.file_command = Some(command);
             }
             Command::Export => {

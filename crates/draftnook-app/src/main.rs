@@ -28,6 +28,7 @@ mod overlay;
 mod page_list;
 mod present;
 mod previews;
+mod publish_dialog;
 mod renaming_dialog;
 mod renderer;
 mod rulers;
