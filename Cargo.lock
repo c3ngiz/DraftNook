@@ -1090,8 +1090,10 @@ dependencies = [
  "axum",
  "draftnook-doc",
  "draftnook-editor",
+ "draftnook-file",
  "getrandom",
  "rmcp",
+ "serde",
  "serde_json",
  "tokio",
 ]

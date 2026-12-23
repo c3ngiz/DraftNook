@@ -3,7 +3,10 @@
 //! It runs in its own thread, but never touches the document. Each tool puts its work into
 //! a queue, and the app does it between two frames.
 
+mod ids;
+mod props;
 mod queue;
+mod read;
 mod server;
 mod tools;
 
