@@ -46,6 +46,7 @@ pub use command::{COMMANDS, Command, CommandInfo};
 pub use deletion::{Deletion, Uses};
 pub use edit::{Edit, Layers};
 pub use editor::Editor;
+pub use flatten::Simplified;
 pub use gesture::{
     Crop, Drawing, GradientHandles, Modifiers, NEW_FILL, NEW_STROKE, PointIndex, SelectedPoints,
     SelectionBox, ShownPath, StopPlace, Tool,
