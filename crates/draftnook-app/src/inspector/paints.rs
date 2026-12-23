@@ -98,7 +98,7 @@ pub fn strokes(ui: &mut Ui, look: &mut Look, layers: &Layers) -> Option<Edit> {
 }
 
 #[derive(Debug, Clone, PartialEq)]
-enum Change<T> {
+pub enum Change<T> {
     Add,
     Set(usize, T),
     Remove(usize),
@@ -107,7 +107,7 @@ enum Change<T> {
 
 impl<T: Clone> Change<T> {
     /// `None` stands for lists that differ. Then adding replaces all of them.
-    fn apply(self, old: Option<Vec<T>>, new: T) -> Vec<T> {
+    pub fn apply(self, old: Option<Vec<T>>, new: T) -> Vec<T> {
         let mut list = old.unwrap_or_default();
         match self {
             Self::Add => list.push(new),
@@ -126,7 +126,7 @@ impl<T: Clone> Change<T> {
 
 /// Shows a list and returns what should change, and whether that is final. `show` draws
 /// one entry and returns its new value.
-fn list<T: Clone>(
+pub fn list<T: Clone>(
     ui: &mut Ui,
     theme: &Theme,
     title: &str,
@@ -267,7 +267,13 @@ pub fn background(ui: &mut Ui, theme: &Theme, page: &Page, colors: &[Rgba]) -> O
 }
 
 /// A color as a button for the picker, and as a text field.
-fn color(ui: &mut Ui, theme: &Theme, old: Rgba, width: f32, colors: &[Rgba]) -> Option<ColorEdit> {
+pub fn color(
+    ui: &mut Ui,
+    theme: &Theme,
+    old: Rgba,
+    width: f32,
+    colors: &[Rgba],
+) -> Option<ColorEdit> {
     let start = ui.cursor().left();
     let picked = color_button(ui, theme, "Color", Some(old), colors);
     let size = vec2(start + width - ui.cursor().left(), height::CONTROL);
@@ -278,6 +284,14 @@ fn color(ui: &mut Ui, theme: &Theme, old: Rgba, width: f32, colors: &[Rgba]) -> 
         .flatten();
     let typed = typed.map(|color| ColorEdit { color, done: true });
     picked.or(typed)
+}
+
+pub fn eye(ui: &mut Ui, theme: &Theme, visible: bool) -> bool {
+    let (icon, name) = match visible {
+        true => (Icon::Eye, "Hide"),
+        false => (Icon::EyeOff, "Show"),
+    };
+    icon_button(ui, theme, icon, name, None, false).clicked()
 }
 
 /// Color, hex text and visibility of one fill. `place` says whether it belongs to a
@@ -315,11 +329,7 @@ fn row(
             Paint::Pattern { .. } => pattern(ui, theme, look.editor.shown(), (fill, &saved)),
         });
         result = edit.inner;
-        let (icon, name) = match fill.visible {
-            true => (Icon::Eye, "Hide"),
-            false => (Icon::EyeOff, "Show"),
-        };
-        if icon_button(ui, theme, icon, name, None, false).clicked() {
+        if eye(ui, theme, fill.visible) {
             let mut fill = fill.clone();
             fill.visible = !fill.visible;
             result = Some((fill, true));
@@ -627,7 +637,7 @@ fn with_color(fill: &Fill, [red, green, blue, alpha]: Rgba) -> Fill {
     }
 }
 
-fn to_color([red, green, blue, alpha]: Rgba) -> Color {
+pub fn to_color([red, green, blue, alpha]: Rgba) -> Color {
     Color {
         red,
         green,

@@ -121,7 +121,10 @@ impl Editor {
 
 /// The properties of `source` that suit another layer.
 fn look(source: &Node, target: &Node) -> Vec<Prop> {
-    let mut props = vec![Prop::Opacity(source.opacity)];
+    let mut props = vec![
+        Prop::Opacity(source.opacity),
+        Prop::Effects(source.effects.clone()),
+    ];
     if source.kind == NodeKind::Group || target.kind == NodeKind::Group {
         return props;
     }

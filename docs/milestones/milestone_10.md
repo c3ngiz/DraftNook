@@ -113,7 +113,7 @@ Every commit message follows MVP.md section 8 with What, Why, Rust, Read and Try
 - tiny-skia 0.12 offers linear, radial and sweep gradients.
 - Three box blurs with radius 16 took 0.6 ms for 400 x 300 pixels, and 85 ms for 2560 x 1440. This is why the area is limited and the result cached.
 
-Not tested: rendering many shadows at once.
+Measured after commit 6, at 2560 x 1440 with all layers visible (`cargo run --release -p draftnook-render --example bench`): 200 cards with a blur of 24 take 162 ms the first time and 31 ms from the cache. 1,000 layers without shadows take 13 ms.
 
 Code and names in this plan are a design, not finished code. Compare them with the real code of the milestones before it when you start.
 
