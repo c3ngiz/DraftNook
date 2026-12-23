@@ -130,6 +130,7 @@ Node
 ├─ fills, strokes, effects, corner radii            (always lists), corner smoothing
 ├─ bindings: property → variable, styles, and modes for everything inside
 ├─ component: makes a frame a component
+├─ notes: what to say while this slide is shown
 ├─ interactions, scrolling, export settings, dev annotations, ready status
 └─ kind: Frame | Group | Section | Rectangle | Ellipse | Line | Polygon | Star
          | Path | Boolean | Text | ComponentSet | Instance
@@ -504,13 +505,13 @@ Boards and decks use the same document, renderer and file format as designs, wit
 | `I` | Eyedropper | `Ctrl+Shift+H` / `Ctrl+Shift+L` | Hide / lock |
 | `Ctrl+Z` / `Ctrl+Shift+Z` | Undo / redo | `[` / `]` or `Ctrl+Shift+Down` / `Up` | Send to back / bring to front |
 | `Ctrl+K` | Actions | `Alt+A/D/W/S/H/V` | Align |
-| `Ctrl+S` | Save now | `Shift+D` / `Ctrl+Alt+Enter` | Dev mode / present |
+| `Ctrl+S` | Save now | `Shift+D` / `Ctrl+Alt+Enter` or `F5` | Dev mode / present |
 | `Ctrl+Shift+E` | Export | `Ctrl+\` or `Ctrl+.` | Hide interface |
 | `Shift+R` / `Shift+G` | Rulers / layout guides | `Ctrl+Shift+3` | Outline view |
 | `Shift+S` | Section | `Shift+H` / `Shift+V` | Flip |
 | `Ctrl+J` / `Ctrl+E` / `Ctrl+Alt+O` | Join points / flatten / outline strokes | `Alt+Shift+U/S/I/E` / `Ctrl+Alt+M` | Union, subtract, intersect, exclude / use as mask |
 
-On a board, some keys choose other tools: `S` sticky note, `X` connector, `M` / `Shift+M` marker / highlighter, `Shift+E` eraser, `E` stamp, `Shift+T` table, `C` code. In a text, `Tab` creates the next sticky note or goes to the next cell.
+On a board, some keys choose other tools: `S` sticky note, `X` connector, `M` / `Shift+M` marker / highlighter, `Shift+E` eraser, `E` stamp, `Shift+T` table, `C` code. In a text, `Tab` creates the next sticky note or goes to the next cell. In a deck, `Ctrl+M` adds a slide.
 
 Single-letter shortcuts are off while typing. Matching follows the typed character, so German and other keyboard layouts work. Alternatives must exist for keys that need AltGr, such as `[`, `]` and `\`.
 

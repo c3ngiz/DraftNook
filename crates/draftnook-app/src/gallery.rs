@@ -7,10 +7,10 @@ use draftnook_ui::{
     ButtonKind, Card, ColorStop, Icon, MenuItem, MessageKind, MessageResult, PaletteResult, Rgba,
     Theme, ValueRow, button, card, checkbox, chip, color_button, color_swatches, dialog, dropdown,
     fonts, gradient_bar, icon_button, live_field, menu_button, message, nine_places, number_field,
-    palette, pins, search_dropdown, segmented_control, table_row, tabs, text_field, toggle,
-    value_row,
+    palette, pins, search_dropdown, segmented_control, table_row, tabs, text_area, text_field,
+    toggle, value_row,
 };
-use eframe::egui::{self, RichText, ScrollArea, Ui};
+use eframe::egui::{self, RichText, ScrollArea, Ui, vec2};
 
 const FIELD_WIDTH: f32 = 200.0;
 const COUNTRIES: [&str; 4] = ["Austria", "Germany", "Switzerland", "Türkiye"];
@@ -142,6 +142,9 @@ impl GalleryApp {
         text_field(ui, &self.theme, "Name", &mut self.text, error);
         ui.label(format!("Value: {}", self.text));
         live_field(ui, &self.theme, "Live", &mut self.text);
+        ui.allocate_ui(vec2(ui.available_width(), 72.0), |ui| {
+            text_area(ui, &self.theme, "Long text", &mut self.text);
+        });
 
         text_field(
             ui,

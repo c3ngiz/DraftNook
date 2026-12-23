@@ -242,6 +242,11 @@ impl Document {
         counts.into_iter().map(|(_, color)| color).collect()
     }
 
+    /// Allows the IDs that a changed copy of this document has reserved.
+    pub fn reserve_ids_of(&mut self, copy: &Self) {
+        self.next_id = self.next_id.max(copy.next_id);
+    }
+
     /// Returns an ID for a new layer. This is not a change that can be undone, so an ID
     /// is never used twice, not even after undo.
     pub fn reserve_id(&mut self) -> NodeId {

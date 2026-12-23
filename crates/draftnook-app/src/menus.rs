@@ -14,13 +14,20 @@ pub const MAIN: &[(&str, Sections)] = &[
             &[
                 Command::NewFile,
                 Command::NewBoard,
+                Command::NewDeck,
                 Command::OpenFile,
                 Command::ShowLibrary,
                 Command::NewWindow,
                 Command::Save,
                 Command::SaveAs,
             ],
-            &[Command::PlaceImage, Command::Export, Command::ExportPdf],
+            &[
+                Command::PlaceImage,
+                Command::Export,
+                Command::ExportPdf,
+                Command::ExportSlides,
+                Command::ExportSlide,
+            ],
             &[Command::Settings],
         ],
     ),
@@ -217,7 +224,10 @@ pub const CANVAS: Sections = &[
     &[Command::ZoomActual, Command::ZoomFit],
 ];
 
+pub const SLIDE: Sections = &[&[Command::AddSlide, Command::Duplicate, Command::Delete]];
+
 pub const PAGE: Sections = &[
+    &[Command::AddSlide],
     &[Command::AddPage, Command::DuplicatePage],
     &[Command::RenamePage, Command::DeletePage],
 ];

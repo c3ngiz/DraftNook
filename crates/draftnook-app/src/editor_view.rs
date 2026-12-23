@@ -46,6 +46,8 @@ use crate::saver::{Saver, Timer};
 use crate::settings::Settings;
 use crate::settings_dialog::SettingsDialog;
 use crate::simplify_dialog::SimplifyDialog;
+use crate::slide_list::{self, SlideList};
+use crate::slideshow::Slideshow;
 use crate::variables_screen::VariablesScreen;
 use crate::{
     assets, board, grid_handles, handoff, inspector, menus, overlay, rulers, shortcuts, tools,
@@ -60,6 +62,10 @@ const RAIL_WIDTH: f32 = 56.0;
 const PANEL_WIDTH: f32 = 240.0;
 /// At the smallest window size the canvas keeps a usable width between both panels.
 const PANEL_WIDTHS: std::ops::RangeInclusive<f32> = 200.0..=320.0;
+
+const ALL_HIDDEN: &str = "All slides are hidden.";
+const NOTES_HEIGHT: f32 = 96.0;
+const NOTES_HEIGHTS: std::ops::RangeInclusive<f32> = 48.0..=320.0;
 
 /// The shapes share one place in the toolbar, which shows the one that was used last.
 const SHAPES: [(Command, Tool, Icon); 6] = [
@@ -78,12 +84,13 @@ const FRAME_PRESETS: [(&str, f64, f64); 3] = [
 ];
 
 /// Commands that make sense while something else is in the place of the canvas.
-const WITHOUT_CANVAS: [Command; 13] = [
+const WITHOUT_CANVAS: [Command; 14] = [
     Command::Present,
     Command::Palette,
     Command::Variables,
     Command::NewFile,
     Command::NewBoard,
+    Command::NewDeck,
     Command::OpenFile,
     Command::ShowLibrary,
     Command::NewWindow,
@@ -122,6 +129,7 @@ pub struct EditorApp {
     settings: Settings,
     agents: Agents,
     present: Option<Present>,
+    slideshow: Option<Slideshow>,
     settings_dialog: Option<SettingsDialog>,
     /// Tests and tools run without one, so they do not change the real settings.
     settings_path: Option<PathBuf>,
@@ -147,6 +155,9 @@ pub struct EditorApp {
     /// A component that was dropped, and where.
     dropped: Option<(NodeId, Pos2)>,
     page_list: PageList,
+    slide_list: SlideList,
+    /// Whether a deck shows its layers in the place of its slides.
+    shows_layers: bool,
     layer_tree: LayerTree,
     dev_panel: DevPanel,
     renaming: Option<Renaming>,
@@ -202,6 +213,7 @@ impl EditorApp {
             settings: Settings::default(),
             agents: Agents::default(),
             present: None,
+            slideshow: None,
             settings_dialog: None,
             settings_path: None,
             library: None,
@@ -219,6 +231,8 @@ impl EditorApp {
             variables: None,
             dropped: None,
             page_list: PageList::default(),
+            slide_list: SlideList::default(),
+            shows_layers: false,
             layer_tree: LayerTree::default(),
             dev_panel: DevPanel::default(),
             renaming: None,
@@ -275,6 +289,7 @@ impl EditorApp {
             Command::Simplify => self.simplify_dialog = Some(SimplifyDialog::new(&self.editor)),
             Command::Rename => {
                 self.show_file_panel();
+                self.shows_layers = true;
                 self.layer_tree.rename_selected(&self.editor);
             }
             Command::RenamePage => {
@@ -283,6 +298,7 @@ impl EditorApp {
             }
             Command::NewFile
             | Command::NewBoard
+            | Command::NewDeck
             | Command::OpenFile
             | Command::ShowLibrary
             | Command::NewWindow
@@ -302,6 +318,24 @@ impl EditorApp {
                     None => {
                         self.message = Some(Message::new("This page has no frames.".to_owned()))
                     }
+                }
+            }
+            Command::ExportSlides => {
+                match exporter::slides(self.editor.document(), &self.file.name()) {
+                    Some(file) => self.exporter.start(vec![file]),
+                    None => self.message = Some(Message::new(ALL_HIDDEN.to_owned())),
+                }
+            }
+            Command::ExportSlide => {
+                let slide = self.editor.current_slide();
+                let file = slide.and_then(|id| exporter::slide(self.editor.document(), id));
+                self.exporter.start(Vec::from_iter(file));
+            }
+            Command::Present if self.is(DocumentKind::Deck) => {
+                let fonts = Arc::clone(&self.fonts);
+                self.slideshow = Slideshow::new(&self.editor, fonts, self.file.name());
+                if self.slideshow.is_none() {
+                    self.message = Some(Message::new(ALL_HIDDEN.to_owned()));
                 }
             }
             Command::Present => {
@@ -476,11 +510,34 @@ impl EditorApp {
         }
     }
 
+    /// The pages and layers, or for a deck its slides or its layers.
+    fn file_panel(&mut self, ui: &mut Ui) -> Option<Command> {
+        let (theme, editor) = (&self.theme, &mut self.editor);
+        if editor.document().kind() != DocumentKind::Deck {
+            let page = self.page_list.show(ui, theme, editor);
+            ui.separator();
+            return page.or(self.layer_tree.show(ui, theme, editor));
+        }
+        let mut shown = Some(self.shows_layers);
+        segmented_control(
+            ui,
+            theme,
+            &mut shown,
+            &[(false, "Slides"), (true, "Layers")],
+        );
+        self.shows_layers = shown.unwrap_or_default();
+        match self.shows_layers {
+            true => self.layer_tree.show(ui, theme, editor),
+            false => self.slide_list.show(ui, theme, editor, &mut self.previews),
+        }
+    }
+
     fn file_menu(&mut self, ui: &mut Ui) {
         let items = [
             Command::ShowLibrary,
             Command::NewFile,
             Command::NewBoard,
+            Command::NewDeck,
             Command::OpenFile,
             Command::Save,
             Command::SaveAs,
@@ -538,7 +595,7 @@ impl EditorApp {
             .map(|pointer| canvas_point(ui, pointer));
         self.canvas_menu(ui, &response, pointer);
         let scene = self.shown_scene();
-        if self.is_board() && !self.editor.shows_outlines() {
+        if self.is(DocumentKind::Board) && !self.editor.shows_outlines() {
             board::dots(ui, &self.theme, self.editor.view);
         }
         self.canvas.show(ui, &scene, self.editor.view.to_affine());
@@ -567,7 +624,7 @@ impl EditorApp {
 
         let is_empty = self.editor.scene().items.is_empty();
         if is_empty && self.editor.tool == Tool::Move && !self.editor.is_dev_mode() {
-            let hint = match self.is_board() {
+            let hint = match self.is(DocumentKind::Board) {
                 true => "Press S and click to add a sticky note",
                 false => "Press F to draw a frame",
             };
@@ -575,7 +632,7 @@ impl EditorApp {
         }
 
         if !self.hides_interface {
-            match self.is_board() {
+            match self.is(DocumentKind::Board) {
                 true => self.board_toolbar(ui),
                 false => self.toolbar(ui),
             }
@@ -670,7 +727,9 @@ impl EditorApp {
         // Only there while it is of use, because the toolbar has little room.
         let can_combine = self.editor.is_enabled(Command::Union);
         let is_dev_mode = self.editor.is_dev_mode();
-        let buttons = left.len() + right.len() + usize::from(can_combine) + 1;
+        let has_dev_mode = self.is(DocumentKind::Design);
+        let extra = usize::from(can_combine) + usize::from(has_dev_mode);
+        let buttons = left.len() + right.len() + extra;
         let (buttons, arrow) = match is_dev_mode {
             true => (1, 0.0),
             false => (buttons, ARROW_WIDTH),
@@ -699,7 +758,9 @@ impl EditorApp {
                     self.run(ui.ctx(), command);
                 }
             }
-            self.dev_mode_button(ui);
+            if has_dev_mode {
+                self.dev_mode_button(ui);
+            }
         });
     }
 
@@ -756,8 +817,8 @@ impl EditorApp {
         ui
     }
 
-    fn is_board(&self) -> bool {
-        self.editor.document().kind() == DocumentKind::Board
+    fn is(&self, kind: DocumentKind) -> bool {
+        self.editor.document().kind() == kind
     }
 
     fn dev_mode_button(&mut self, ui: &mut Ui) {
@@ -790,7 +851,7 @@ impl EditorApp {
             if let Some(command) = menu_button(ui, &self.theme, "Zoom", &label, &items) {
                 self.run(ui.ctx(), command);
             }
-            if self.is_board() {
+            if !Command::Present.works_on(self.editor.document().kind()) {
                 return;
             }
             let info = Command::Present.info();
@@ -808,10 +869,10 @@ impl EditorApp {
         }
         let mut tab = Some(self.editor.is_prototyping);
         let tabs = [(false, "Design"), (true, "Prototype")];
-        if !self.is_board() && segmented_control(ui, &self.theme, &mut tab, &tabs) {
+        if self.is(DocumentKind::Design) && segmented_control(ui, &self.theme, &mut tab, &tabs) {
             self.editor.is_prototyping = tab.unwrap_or_default();
         }
-        if self.editor.tool == Tool::Frame {
+        if self.editor.tool == Tool::Frame && self.is(DocumentKind::Design) {
             self.frame_presets(ui);
             return;
         }
@@ -1055,6 +1116,7 @@ impl eframe::App for EditorApp {
         self.agents.update(ctx, &mut self.settings);
         let editor = &self.editor;
         self.present.take_if(|present| !present.show(ctx, editor));
+        self.slideshow.take_if(|slideshow| !slideshow.show(ctx));
         // Somebody who types in another program has left this text.
         let is_here = ctx.input(|input| input.viewport().focused) != Some(false);
         let is_typing = self.editor.is_typing() && is_here;
@@ -1129,12 +1191,19 @@ impl eframe::App for EditorApp {
                         LeftPanel::Tools => return tools::show(ui, &self.theme, &mut self.editor),
                         LeftPanel::File => {}
                     }
-                    let page = self.page_list.show(ui, &self.theme, &mut self.editor);
-                    ui.separator();
-                    let layer = self.layer_tree.show(ui, &self.theme, &mut self.editor);
-                    if let Some(command) = page.or(layer) {
+                    if let Some(command) = self.file_panel(ui) {
                         self.run(ui.ctx(), command);
                     }
+                });
+        }
+        if self.is(DocumentKind::Deck) && !self.hides_interface {
+            Panel::bottom("notes")
+                .default_size(NOTES_HEIGHT)
+                .size_range(NOTES_HEIGHTS)
+                .resizable(true)
+                .frame(panel)
+                .show(ui, |ui| {
+                    slide_list::notes(ui, &self.theme, &mut self.editor)
                 });
         }
         let page = self.editor.shown().page(self.editor.page());

@@ -1012,7 +1012,8 @@ impl Editor {
             drawn_rect(start, distance, gesture.modifiers)
         } else if tool == Tool::Text {
             // The first line is centered on the pointer.
-            Rect::from_origin_size(start - Vec2::new(0.0, 10.0), Size::ZERO)
+            let half = 0.6 * self.new_text_size();
+            Rect::from_origin_size(start - Vec2::new(0.0, half.round()), Size::ZERO)
         } else if let Some(size) = click_size(tool).filter(|_| is_board) {
             Rect::from_center_size(start, size)
         } else {
@@ -1022,6 +1023,9 @@ impl Editor {
         let parent = self.container_at(&gesture.before, start, &[], is_section);
         let node = is_board.then(|| board_layer(tool, parent, rect)).flatten();
         let mut node = node.unwrap_or_else(|| new_layer(tool, parent, rect));
+        if let NodeKind::Text(content) = &mut node.kind {
+            content.size = self.new_text_size();
+        }
         if let NodeKind::Line { .. } = node.kind {
             let end = if gesture.moved {
                 end

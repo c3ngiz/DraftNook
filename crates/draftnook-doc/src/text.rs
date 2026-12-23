@@ -91,6 +91,7 @@ pub enum TextSizing {
 impl TextContent {
     /// The font that is part of the app.
     pub const DEFAULT_FAMILY: &str = "Inter";
+    pub const DEFAULT_SIZE: f64 = 16.0;
     pub const SIZES: RangeInclusive<f64> = 1.0..=10_000.0;
     /// Of `letter_spacing`. Below that, letters would lie on top of each other.
     pub const LETTER_SPACINGS: RangeInclusive<f64> = -50.0..=1000.0;
@@ -105,7 +106,7 @@ impl TextContent {
             text: text.into(),
             family: Self::DEFAULT_FAMILY.to_owned(),
             weight: 400,
-            size: 16.0,
+            size: Self::DEFAULT_SIZE,
             italic: false,
             line_height: None,
             letter_spacing: 0.0,
