@@ -30,6 +30,20 @@ pub struct Look<'a> {
     pub stop: Option<StopPlace>,
 }
 
+impl Look<'_> {
+    /// The fill before the current drag. Numbers are dragged by a distance from there.
+    fn saved(&self, is_stroke: bool, index: usize) -> Option<&Fill> {
+        let node = self
+            .editor
+            .document()
+            .node(*self.editor.selection().first()?)?;
+        match is_stroke {
+            true => node.strokes.get(index).map(|stroke| &stroke.fill),
+            false => node.fills.get(index),
+        }
+    }
+}
+
 pub fn fills(ui: &mut Ui, look: &mut Look, layers: &Layers) -> Option<Edit> {
     let size = layers.first().map_or(Size::ZERO, |node| node.size);
     let shown = layers.common(|node| node.fills.clone());
@@ -276,6 +290,7 @@ fn row(
     (is_stroke, index): (bool, usize),
 ) -> Option<(Fill, bool)> {
     let theme = look.theme;
+    let saved = look.saved(is_stroke, index).unwrap_or(fill).clone();
     let mut result = None;
     // Images and patterns take several lines. The button belongs to the first one.
     ui.horizontal_top(|ui| {
@@ -287,7 +302,7 @@ fn row(
                 let place =
                     place.filter(|place| (place.is_stroke, place.index) == (is_stroke, index));
                 let mut stop = place.map_or(0, |place| place.stop);
-                let (edit, is_open) = paint(ui, look, fill, &mut stop);
+                let (edit, is_open) = paint(ui, look, (fill, &saved), &mut stop);
                 // While the colors are open, the canvas shows the gradient.
                 look.stop = look.stop.or(is_open.then_some(StopPlace {
                     is_stroke,
@@ -296,8 +311,8 @@ fn row(
                 }));
                 edit
             }
-            Paint::Image { .. } => image(ui, theme, look.editor.shown(), layer, fill),
-            Paint::Pattern { .. } => pattern(ui, theme, look.editor.shown(), fill),
+            Paint::Image { .. } => image(ui, theme, look.editor.shown(), layer, (fill, &saved)),
+            Paint::Pattern { .. } => pattern(ui, theme, look.editor.shown(), (fill, &saved)),
         });
         result = edit.inner;
         let (icon, name) = match fill.visible {
@@ -315,7 +330,12 @@ fn row(
 
 /// The button that opens everything about a color or a gradient, and beside it the most
 /// important value as text. Also returns whether the popup is open.
-fn paint(ui: &mut Ui, look: &Look, fill: &Fill, stop: &mut usize) -> (Option<(Fill, bool)>, bool) {
+fn paint(
+    ui: &mut Ui,
+    look: &Look,
+    (fill, saved): (&Fill, &Fill),
+    stop: &mut usize,
+) -> (Option<(Fill, bool)>, bool) {
     let mut is_open = false;
     let theme = look.theme;
     let stops = stops(fill);
@@ -338,10 +358,10 @@ fn paint(ui: &mut Ui, look: &Look, fill: &Fill, stop: &mut usize) -> (Option<(Fi
         None => {
             let value = Some(fill.opacity * 100.0);
             let edit = number_field(ui, theme, "Opacity", value, "%")?;
-            let opacity = edit.change.apply(fill.opacity * 100.0, &(0.0..=100.0)) / 100.0;
+            let opacity = edit.change.apply(saved.opacity * 100.0, &(0.0..=100.0)) / 100.0;
             let fill = Fill {
                 opacity,
-                ..fill.clone()
+                ..saved.clone()
             };
             Some((fill, edit.done))
         }
@@ -483,7 +503,7 @@ fn image(
     theme: &Theme,
     document: &Document,
     layer: Size,
-    fill: &Fill,
+    (fill, saved): (&Fill, &Fill),
 ) -> Option<(Fill, bool)> {
     let Paint::Image { asset, mode } = fill.paint else {
         return None;
@@ -523,6 +543,13 @@ fn image(
         if let ImageMode::Tile { scale } = &mut mode
             && let Some(edit) = number_field(ui, theme, "Scale", Some(*scale * 100.0), "%")
         {
+            if let Paint::Image {
+                mode: ImageMode::Tile { scale: saved },
+                ..
+            } = saved.paint
+            {
+                *scale = saved;
+            }
             *scale = edit.change.apply(*scale * 100.0, &(1.0..=10_000.0)) / 100.0;
             (is_changed, done) = (true, edit.done);
         }
@@ -548,25 +575,33 @@ fn line(ui: &mut Ui, text: &str) {
     });
 }
 
-fn pattern(ui: &mut Ui, theme: &Theme, document: &Document, fill: &Fill) -> Option<(Fill, bool)> {
-    let mut fill = fill.clone();
+fn pattern(
+    ui: &mut Ui,
+    theme: &Theme,
+    document: &Document,
+    (shown, saved): (&Fill, &Fill),
+) -> Option<(Fill, bool)> {
+    let mut fill = saved.clone();
     let Paint::Pattern {
         source,
-        spacing,
-        scale,
-    } = &mut fill.paint
+        spacing: shown_spacing,
+        scale: shown_scale,
+    } = shown.paint
     else {
         return None;
     };
-    let name = document.node(*source).map(|node| node.name.as_str());
+    let Paint::Pattern { spacing, scale, .. } = &mut fill.paint else {
+        return None;
+    };
+    let name = document.node(source).map(|node| node.name.as_str());
     ui.vertical(|ui| {
         let text = format!("Pattern: {}", name.unwrap_or("deleted layer"));
         line(ui, &text);
-        let gap = number_field(ui, theme, "Spacing", Some(*spacing), "");
+        let gap = number_field(ui, theme, "Spacing", Some(shown_spacing), "");
         if let Some(edit) = &gap {
             *spacing = edit.change.apply(*spacing, &(0.0..=MAX_LENGTH));
         }
-        let size = number_field(ui, theme, "Scale", Some(*scale * 100.0), "%");
+        let size = number_field(ui, theme, "Scale", Some(shown_scale * 100.0), "%");
         if let Some(edit) = &size {
             let range = Fill::PATTERN_SCALE;
             let percent = range.start() * 100.0..=range.end() * 100.0;
