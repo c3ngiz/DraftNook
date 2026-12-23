@@ -135,7 +135,7 @@ Node
 - The transform can hold rotation from the first commit, although the interface for it comes in M18. Adding it later would mean rewriting the geometry code.
 - Fills, strokes and effects are lists from the start for the same reason.
 - An **instance** stores a reference to its component, property values and overrides. Its layers are never copied into the file. An override is addressed by the path of node IDs inside the component.
-- A **path** is one or more bezier outlines. Figma's branching vector networks are not reproduced.
+- A **path** is one or more bezier outlines, saved like in SVG (`M0,0 L10,0`). It keeps the size for which it was drawn, and a layer of another size stretches it. Figma's branching vector networks are not reproduced.
 - Images are named by a hash of their content, so the same image is stored once.
 
 ### 3.5 Operations and undo

@@ -6,7 +6,9 @@ use draftnook_doc::kurbo::{
     Affine, BezPath, Ellipse, ParamCurveNearest, PathEl, Point, Rect, RoundedRectRadii, Shape,
     Size, Vec2,
 };
-use draftnook_doc::{Document, Fill, LineEnd, Node, NodeId, NodeKind, PageId, Stroke, kurbo};
+use draftnook_doc::{
+    Document, Fill, FillRule, LineEnd, Node, NodeId, NodeKind, PageId, Stroke, kurbo,
+};
 use draftnook_text::{Fonts, TextLayout};
 
 /// How far curves may differ from the exact shape. At the largest zoom of 6400% this is
@@ -30,6 +32,7 @@ pub struct SceneItem {
     pub size: Size,
     /// The shape of the layer. For text, this is its box.
     pub path: BezPath,
+    pub fill_rule: FillRule,
     pub text: Option<Arc<TextLayout>>,
     pub fills: Vec<Fill>,
     pub strokes: Vec<Stroke>,
@@ -83,12 +86,24 @@ impl SceneItem {
         self.bounds().overlaps(area) && self.size.to_rect().overlaps(in_layer)
     }
 
+    /// `point` is in the coordinates of the layer.
+    fn is_inside(&self, point: Point) -> bool {
+        if !self.path.bounding_box().contains(point) {
+            return false;
+        }
+        let winding = closed(&self.path).winding(point);
+        match self.fill_rule {
+            FillRule::NonZero => winding != 0,
+            FillRule::EvenOdd => winding % 2 != 0,
+        }
+    }
+
     /// Moving the point into the layer is easier than rotating the shape.
     /// `reach` is how far beside a line the pointer still finds it.
     fn contains(&self, page: Point, reach: f64) -> bool {
         let point = self.transform.inverse() * page;
         let is_line = self.size.height == 0.0;
-        if !is_line && self.path.contains(point) {
+        if !is_line && self.is_inside(point) {
             return true;
         }
         let width = widest(&self.strokes);
@@ -258,6 +273,10 @@ fn add(scene: &mut Scene, document: &Document, fonts: &Fonts, nodes: &[NodeId], 
             transform,
             size: node.size,
             path,
+            fill_rule: match &node.kind {
+                NodeKind::Path(outline) => outline.fill_rule,
+                _ => FillRule::NonZero,
+            },
             text,
             fills: node.fills.clone(),
             strokes: node.strokes.clone(),
@@ -281,6 +300,23 @@ fn add(scene: &mut Scene, document: &Document, fonts: &Fonts, nodes: &[NodeId], 
     }
 }
 
+/// Connects the end of every part with its start, as filling does it.
+fn closed(path: &BezPath) -> BezPath {
+    let mut closed = BezPath::new();
+    let mut is_open = false;
+    for element in path {
+        if is_open && matches!(element, PathEl::MoveTo(_)) {
+            closed.close_path();
+        }
+        is_open = element != PathEl::ClosePath;
+        closed.push(element);
+    }
+    if is_open {
+        closed.close_path();
+    }
+    closed
+}
+
 fn path(node: &Node) -> BezPath {
     let rect = node.size.to_rect();
     match &node.kind {
@@ -302,6 +338,7 @@ fn path(node: &Node) -> BezPath {
         NodeKind::Line { start, end } => line(node, *start, *end),
         // Clicks between the layers of a group do not hit it.
         NodeKind::Group => BezPath::new(),
+        NodeKind::Path(outline) => outline.stretched(node.size),
         NodeKind::Text(_) => rect.to_path(TOLERANCE),
         NodeKind::Frame { .. } | NodeKind::Rectangle if node.corner_radii == [0.0; 4] => {
             rect.to_path(TOLERANCE)
@@ -394,12 +431,34 @@ fn ellipse(size: Size, start: f64, sweep: f64, inner_radius: f64) -> BezPath {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use draftnook_doc::{Color, Node, Op, Parent, Prop};
+    use draftnook_doc::{Color, Node, Op, Outline, Parent, Prop};
 
     fn rectangle(parent: Parent, rect: (f64, f64, f64, f64)) -> Node {
         let (x, y, width, height) = rect;
         let rect = Rect::from_origin_size((x, y), (width, height));
         Node::rectangle(parent, "Rectangle", rect, Color::hex(0))
+    }
+
+    #[test]
+    fn the_fill_rule_decides_about_holes() {
+        for (fill_rule, is_hit) in [(FillRule::NonZero, true), (FillRule::EvenOdd, false)] {
+            let mut document = Document::new();
+            let page = document.add_page("Page 1");
+            // The outer square is not closed, but clicks see it as it is filled.
+            let path = BezPath::from_svg("M0 0H30V30H0M10 10H20V20H10Z").unwrap();
+            let size = Size::new(30.0, 30.0);
+            let mut node = rectangle(Parent::Page(page), (0.0, 0.0, 60.0, 60.0));
+            node.kind = NodeKind::Path(Outline {
+                path,
+                size,
+                fill_rule,
+            });
+            let node = document.add_node(node).unwrap();
+            let scene = build(&document, page, &Fonts::new());
+            let hit = |x, y| scene.hit_test(Point::new(x, y)) == Some(node);
+            assert!(hit(2.0, 30.0) && hit(50.0, 30.0));
+            assert_eq!(hit(30.0, 30.0), is_hit);
+        }
     }
 
     #[test]

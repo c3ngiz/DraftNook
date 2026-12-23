@@ -80,8 +80,12 @@ fn draw_item(pixmap: &mut Pixmap, scene: &Scene, index: usize, item: &SceneItem,
 fn draw_paint(pixmap: &mut Pixmap, item: &SceneItem, path: &Path, view: Affine) {
     // The points are already in pixels, so nothing is left to transform.
     let transform = Transform::identity();
+    let rule = match item.fill_rule {
+        draftnook_doc::FillRule::NonZero => FillRule::Winding,
+        draftnook_doc::FillRule::EvenOdd => FillRule::EvenOdd,
+    };
     for paint in item.fills.iter().filter_map(paint) {
-        pixmap.fill_path(path, &paint, FillRule::Winding, transform, None);
+        pixmap.fill_path(path, &paint, rule, transform, None);
     }
     for stroke in &item.strokes {
         if let Some(paint) = paint(&stroke.fill) {
