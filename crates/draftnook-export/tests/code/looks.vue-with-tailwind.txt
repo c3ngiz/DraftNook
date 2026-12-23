@@ -1,0 +1,10 @@
+<!-- Looks.vue -->
+<template>
+  <div class="w-75 h-15 flex items-start gap-1 overflow-hidden bg-white">
+    <div class="w-15 shrink-0 h-10 [background:linear-gradient(180deg,#7C3AED80_0%,#F2A33A80_100%),#FFFFFF] opacity-80"></div>
+    <div class="w-15 shrink-0 h-10 [background:radial-gradient(30px_20px_at_30px_20px,#7C3AED80_0%,#F2A33A80_100%),#FFFFFF] opacity-80"></div>
+    <div class="w-15 shrink-0 h-10 [background:conic-gradient(from_90deg_at_30px_20px,#7C3AED80_0%,#F2A33A80_100%),#FFFFFF] opacity-80"></div>
+    <!-- the noise is missing -->
+    <div class="w-15 shrink-0 h-10 bg-[#F2A33A] rounded-[8px_8px_0_0] shadow-[inset_0_-2px_0_#15172A]"></div>
+  </div>
+</template>

@@ -1,0 +1,51 @@
+.list {
+  width: 200px;
+  height: 200px;
+  display: flex;
+  flex-direction: column;
+  align-items: start;
+  overflow: hidden;
+  background: #FFFFFF;
+}
+
+.row {
+  width: 200px;
+  height: 40px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: start;
+  gap: 8px;
+  padding: 8px;
+  overflow: hidden;
+  background: #FFFFFF;
+}
+
+.title {
+  color: #15172A;
+  font-family: "Inter", sans-serif;
+  font-size: 16px;
+  font-weight: 400;
+  line-height: 1.2;
+  white-space: pre;
+}
+
+.detail {
+  color: #15172A;
+  font-family: "Inter", sans-serif;
+  font-size: 16px;
+  font-weight: 400;
+  line-height: 1.2;
+  white-space: pre;
+}
+
+.row-2 {
+  width: 200px;
+  height: 40px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: start;
+  gap: 8px;
+  padding: 8px;
+  overflow: hidden;
+  background: #F2A33A;
+}

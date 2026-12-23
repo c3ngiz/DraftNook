@@ -14,6 +14,8 @@ use crate::names::FileNames;
 
 pub(crate) struct Model {
     pub root: Element,
+    /// The components of all instances. Languages without components do not need them.
+    pub definitions: BTreeMap<NodeId, Element>,
     /// See `Code::pictures`.
     pub pictures: Vec<(String, NodeId)>,
     /// The name of every variable that is used, and its value around the root.
@@ -26,6 +28,10 @@ pub(crate) struct Element {
     pub node: Node,
     /// Whether the parent arranges it.
     pub in_flow: bool,
+    /// Then there is no content.
+    pub hidden: bool,
+    /// If this is an instance.
+    pub component: Option<NodeId>,
     pub sizing: [Sizing; 2],
     pub content: Content,
     /// Variables that have another value from here on, because a mode was chosen.
@@ -57,7 +63,17 @@ impl Model {
             pictures: vec![],
             contents: vec![],
         };
-        let mut root = builder.element(id, None)?;
+        let mut root = builder.element(id, None).filter(|root| !root.hidden)?;
+        let mut definitions = BTreeMap::new();
+        let mut open = components_in(&root);
+        while let Some(id) = open.pop() {
+            if !definitions.contains_key(&id)
+                && let Some(element) = builder.element(id, None)
+            {
+                open.extend(components_in(&element));
+                definitions.insert(id, element);
+            }
+        }
         let mut used = vec![];
         collect_variables(&root, &mut used);
         let modes = document.modes_at(id);
@@ -73,6 +89,7 @@ impl Model {
         change_variables(document, &mut root.content, &values.collect());
         Some(Self {
             root,
+            definitions,
             pictures: builder.pictures,
             variables,
         })
@@ -106,20 +123,23 @@ struct Builder<'a> {
 
 impl Builder<'_> {
     fn element(&mut self, id: NodeId, parent: Option<&Node>) -> Option<Element> {
-        let own = self.document.node(id).filter(|node| node.visible)?;
+        let own = self.document.node(id)?;
         let mut node = self.document.measured(id)?.into_owned();
         let place = self.document.to_page(own.parent).inverse();
         let bounds = |node: &Node| {
             let place = node.transform.to_affine(node.size);
             place.transform_rect_bbox(node.size.to_rect())
         };
-        let picture = self.picture(id, &node).map(|(index, area)| {
-            // From the page to the coordinates of the parent, and then to the layer.
-            // shortcut: a parent that is turned itself turns the picture twice, change it when
-            // the export can ignore the layers around.
-            let area = place.transform_rect_bbox(area) - bounds(&node).origin().to_vec2();
-            Content::Picture(index, area)
-        });
+        let picture = self
+            .picture(id, &node)
+            .filter(|_| own.visible)
+            .map(|(index, area)| {
+                // From the page to the coordinates of the parent, and then to the layer.
+                // shortcut: a parent that is turned itself turns the picture twice, change it when
+                // the export can ignore the layers around.
+                let area = place.transform_rect_bbox(area) - bounds(&node).origin().to_vec2();
+                Content::Picture(index, area)
+            });
         if let Some(parent) = parent.filter(|parent| parent.kind.is_group()) {
             // The box of a group starts somewhere else than its coordinates.
             let Parent::Node(group) = own.parent else {
@@ -148,6 +168,7 @@ impl Builder<'_> {
         let mut notes = vec![];
         let content = match picture {
             Some(picture) => picture,
+            None if !own.visible => Content::Children(vec![]),
             None => {
                 notes = missing(&node);
                 match &node.kind {
@@ -166,6 +187,11 @@ impl Builder<'_> {
             id,
             node,
             in_flow,
+            hidden: !own.visible,
+            component: self
+                .document
+                .instance(id)
+                .map(|instance| instance.component),
             sizing,
             content,
             variables: BTreeMap::new(),
@@ -260,7 +286,18 @@ fn missing(node: &Node) -> Vec<&'static str> {
 }
 
 impl Element {
-    pub fn children(&self) -> &[Self] {
+    /// Those that can be seen.
+    pub fn children(&self) -> impl Iterator<Item = &Self> {
+        self.all_children().iter().filter(|child| !child.hidden)
+    }
+
+    /// Every step of the path is the index of a child.
+    pub fn at(&self, path: &[usize]) -> Option<&Self> {
+        let mut steps = path.iter();
+        steps.try_fold(self, |element, index| element.all_children().get(*index))
+    }
+
+    pub fn all_children(&self) -> &[Self] {
         match &self.content {
             Content::Children(children) => children,
             Content::Text(_) | Content::Picture(..) => &[],
@@ -286,6 +323,11 @@ impl Element {
             Some((stroke, color))
         })
     }
+}
+
+fn components_in(element: &Element) -> Vec<NodeId> {
+    let inside = element.children().flat_map(components_in);
+    element.component.into_iter().chain(inside).collect()
 }
 
 fn own_variables(node: &Node) -> impl Iterator<Item = VariableId> {
