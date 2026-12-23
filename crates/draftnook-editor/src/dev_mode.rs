@@ -24,6 +24,7 @@ impl Command {
                 | Self::Copy
                 | Self::CopyAsPng
                 | Self::CopyAsSvg
+                | Self::CopyAsCss
                 | Self::GoToComponent
                 | Self::SelectChildren
                 | Self::SelectParent

@@ -1,5 +1,6 @@
 //! Exports a scene as PNG, JPG, SVG, PDF or code.
 
+mod code;
 mod drawing;
 mod fallback;
 mod names;
@@ -15,6 +16,7 @@ use draftnook_doc::{ExportFormat, ExportScale, ExportSetting};
 use draftnook_scene::Scene;
 use draftnook_text::Fonts;
 
+pub use code::{Code, Language, code};
 pub use names::FileNames;
 pub use pdf::pdf;
 pub use picture::{jpg, picture, pixels, png};

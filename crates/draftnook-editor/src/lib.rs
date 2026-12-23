@@ -40,7 +40,6 @@ mod variables;
 mod variants;
 mod view;
 
-pub use auto_layout::sizing_of;
 pub use clipboard::PastePlace;
 pub use collections::{group_of, keep_groups_together};
 pub use colors::UsedColor;

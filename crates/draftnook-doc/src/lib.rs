@@ -30,7 +30,7 @@ mod variable;
 mod variant;
 
 pub use asset::{Asset, AssetId, ImageFormat, ImageMode, MAX_IMAGE_PIXELS};
-pub use auto_layout::{Align, Alignment, AutoLayout, Direction, Gap, Limits, Sizing};
+pub use auto_layout::{Align, Alignment, AutoLayout, Direction, Gap, Limits, Sizing, sizing_of};
 pub use bind::BindTarget;
 pub use blend::BlendMode;
 pub use color::{Color, InvalidColor};

@@ -2,33 +2,119 @@
 //! copies its value.
 
 use draftnook_doc::{
-    BindTarget, Color, Direction, Document, Gap, Node, NodeKind, Sizing, StyleKind, TextContent,
-    VariableId,
+    BindTarget, Color, Direction, Document, ExportFormat, ExportSetting, Gap, Node, NodeId,
+    NodeKind, Sizing, StyleKind, TextContent, VariableId, sizing_of,
 };
-use draftnook_editor::{Editor, sizing_of};
+use draftnook_editor::Editor;
+use draftnook_export::{Code, Language, code};
 use draftnook_ui::tokens::{height, radius, space};
-use draftnook_ui::{Theme, ValueRow, fonts, icon, section, to_hex, value_row};
+use draftnook_ui::{
+    ButtonKind, Theme, ValueRow, button, dropdown, fonts, icon, section, to_hex, value_row,
+};
 use eframe::egui::{
     Align2, Color32, Label, Pos2, Rect, RichText, Role, ScrollArea, Sense, Stroke, StrokeKind, Ui,
     WidgetInfo, vec2,
 };
 
+use crate::exporter::File;
 use crate::inspector::paints::rgba;
 use crate::layer_tree;
 
 const BOX_HEIGHT: f32 = 112.0;
 
-pub fn show(ui: &mut Ui, theme: &Theme, editor: &Editor) {
+#[derive(Default)]
+pub struct DevPanel {
+    language: Option<Language>,
+    shown: Option<Shown>,
+}
+
+/// Code is only written again if something has changed.
+struct Shown {
+    layer: NodeId,
+    language: Language,
+    position: u64,
+    code: Option<Code>,
+}
+
+impl DevPanel {
+    /// Returns the files that should be exported.
+    pub fn show(&mut self, ui: &mut Ui, theme: &Theme, editor: &Editor) -> Option<Vec<File>> {
+        let [id] = *editor.selection() else {
+            ui.weak("Select a layer to inspect it.");
+            return None;
+        };
+        title(ui, theme, editor, id);
+        let area = ScrollArea::vertical().id_salt(id);
+        let files = area.show(ui, |ui| {
+            properties(ui, theme, editor, id);
+            section(ui, theme, "Code", None, |ui| {
+                self.code(ui, theme, editor, id)
+            })
+            .1
+        });
+        files.inner
+    }
+
+    fn code(
+        &mut self,
+        ui: &mut Ui,
+        theme: &Theme,
+        editor: &Editor,
+        layer: NodeId,
+    ) -> Option<Vec<File>> {
+        let mut chosen = Some(self.language.unwrap_or(Language::Css));
+        dropdown(ui, theme, "Language", &mut chosen, &Language::ALL);
+        self.language = chosen;
+        let language = chosen?;
+        let position = editor.position();
+        let is_current = |shown: &&Shown| {
+            shown.layer == layer && shown.language == language && shown.position == position
+        };
+        if self.shown.as_ref().filter(is_current).is_none() {
+            self.shown = Some(Shown {
+                layer,
+                language,
+                position,
+                code: code(editor.document(), layer, editor.fonts(), language),
+            });
+        }
+        let Some(code) = self.shown.as_ref()?.code.as_ref() else {
+            ui.weak("This layer is hidden.");
+            return None;
+        };
+        if button(ui, theme, "Copy code", ButtonKind::Secondary).clicked() {
+            ui.ctx().copy_text(code.text.clone());
+        }
+        let mut files = None;
+        if !code.pictures.is_empty()
+            && button(ui, theme, "Export its pictures…", ButtonKind::Secondary).clicked()
+        {
+            files = Some(pictures(code));
+        }
+        let text = RichText::new(&code.text)
+            .monospace()
+            .size(fonts::size::LABEL);
+        // Lines keep their length, because a break has a meaning in some languages.
+        ScrollArea::horizontal().show(ui, |ui| ui.add(Label::new(text).extend()));
+        files
+    }
+}
+
+fn pictures(code: &Code) -> Vec<File> {
+    let files = code.pictures.iter().map(|(name, id)| File {
+        nodes: vec![*id],
+        name: name.clone(),
+        setting: ExportSetting {
+            format: ExportFormat::Svg { text: false },
+            ..ExportSetting::new(1.0)
+        },
+    });
+    files.collect()
+}
+
+fn title(ui: &mut Ui, theme: &Theme, editor: &Editor, id: NodeId) {
     let document = editor.document();
-    let [id] = *editor.selection() else {
-        ui.weak("Select a layer to inspect it.");
-        return;
-    };
-    // With the size that a group gets from its layers.
-    let (Some(node), Some(size)) = (
-        document.node(id),
-        editor.scene().item(id).map(|item| item.size),
-    ) else {
+    let Some(node) = document.node(id) else {
         return;
     };
     ui.horizontal(|ui| {
@@ -37,7 +123,18 @@ pub fn show(ui: &mut Ui, theme: &Theme, editor: &Editor) {
         let name = RichText::new(&node.name).font(fonts::semibold(fonts::size::TITLE));
         ui.add(Label::new(name).truncate());
     });
-    ScrollArea::vertical().id_salt(id).show(ui, |ui| {
+}
+
+fn properties(ui: &mut Ui, theme: &Theme, editor: &Editor, id: NodeId) {
+    let document = editor.document();
+    // With the size that a group gets from its layers.
+    let (Some(node), Some(size)) = (
+        document.node(id),
+        editor.scene().item(id).map(|item| item.size),
+    ) else {
+        return;
+    };
+    ui.scope(|ui| {
         ui.spacing_mut().item_spacing.y = 0.0;
         let mut rows = Rows {
             ui,
