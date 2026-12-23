@@ -1,10 +1,11 @@
 use std::sync::Arc;
 
 use draftnook_doc::kurbo::{Rect, Size};
-use draftnook_doc::{Document, History, NodeId, Op, PageId, Prop};
+use draftnook_doc::{Document, History, Node, NodeId, Op, PageId, Parent, Prop};
 use draftnook_scene::{Scene, SceneItem};
 use draftnook_text::Fonts;
 
+use crate::clipboard::Duplicated;
 use crate::gesture::{Gesture, Tool};
 use crate::pages::OtherPages;
 use crate::typing::Typing;
@@ -29,6 +30,10 @@ pub struct Editor {
     pub tool: Tool,
     pub(crate) gesture: Option<Gesture>,
     pub(crate) typing: Option<Typing>,
+    /// The layers that were copied last.
+    pub(crate) copied: Vec<NodeId>,
+    pub(crate) duplicated: Option<Duplicated>,
+    pub(crate) copied_look: Option<Node>,
     /// Unknown until the canvas was shown once.
     canvas_size: Option<Size>,
 }
@@ -57,6 +62,9 @@ impl Editor {
             tool: Tool::default(),
             gesture: None,
             typing: None,
+            copied: vec![],
+            duplicated: None,
+            copied_look: None,
             canvas_size: None,
         };
         editor.refresh();
@@ -85,14 +93,36 @@ impl Editor {
         self.selection = vec![node];
     }
 
-    /// Adds a layer to the selection, or removes it.
+    /// Adds a layer to the selection, or removes it. A layer and its parent are never
+    /// selected together, because everything that happens to the parent includes it.
     pub fn toggle(&mut self, node: NodeId) {
         self.finish_typing();
         if let Some(index) = self.selection.iter().position(|id| *id == node) {
             self.selection.remove(index);
         } else {
-            self.selection.push(node);
+            self.add_to_selection(node);
         }
+    }
+
+    pub(crate) fn add_to_selection(&mut self, node: NodeId) {
+        let mut selection = std::mem::take(&mut self.selection);
+        selection.retain(|id| {
+            *id != node && !self.is_inside(*id, &[node]) && !self.is_inside(node, &[*id])
+        });
+        selection.push(node);
+        self.selection = selection;
+    }
+
+    /// Whether one of the layers around this one is in `parents`.
+    pub(crate) fn is_inside(&self, node: NodeId, parents: &[NodeId]) -> bool {
+        let mut node = self.document.node(node);
+        while let Some(Parent::Node(parent)) = node.map(|node| node.parent) {
+            if parents.contains(&parent) {
+                return true;
+            }
+            node = self.document.node(parent);
+        }
+        false
     }
 
     /// An empty name changes nothing.

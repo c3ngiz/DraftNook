@@ -1,6 +1,9 @@
-use draftnook_doc::{Document, Node, NodeId, Op, Prop};
+use std::borrow::Cow;
+
+use draftnook_doc::{Document, Node, NodeId, NodeKind, Op, Prop, TextContent};
 
 use crate::Editor;
+use crate::group::place;
 
 /// What a control of the inspector wants to change. Only the editor carries it out.
 #[derive(Debug, Clone, PartialEq)]
@@ -13,19 +16,20 @@ pub struct Edit {
 /// The selected layers, for controls that show and change all of them at once.
 pub struct Layers<'a> {
     /// Before the current drag. Changes start from here.
-    saved: Vec<(NodeId, &'a Node)>,
+    saved: Vec<(NodeId, Cow<'a, Node>)>,
     /// As they are visible now.
-    shown: Vec<&'a Node>,
+    shown: Vec<Cow<'a, Node>>,
+    document: &'a Document,
 }
 
-impl<'a> Layers<'a> {
+impl Layers<'_> {
     pub fn count(&self) -> usize {
         self.shown.len()
     }
 
     /// The first one that was selected.
-    pub fn first(&self) -> Option<&'a Node> {
-        self.shown.first().copied()
+    pub fn first(&self) -> Option<&Node> {
+        self.shown.first().map(Cow::as_ref)
     }
 
     /// The value that all layers share, or `None` if they differ.
@@ -39,17 +43,39 @@ impl<'a> Layers<'a> {
         self.shown.iter().all(|node| test(node))
     }
 
-    /// One operation for each new property that `change` returns.
+    /// One operation for each new property that `change` returns. For groups, a new
+    /// size means one for every layer inside.
     pub fn change(&self, change: impl Fn(&Node) -> Vec<Prop>) -> Vec<Op> {
-        let ops = self.saved.iter().flat_map(|(id, node)| {
-            let props = change(node).into_iter();
-            props.map(|prop| Op::Set { node: *id, prop })
-        });
-        ops.collect()
+        let mut ops = vec![];
+        for (id, node) in &self.saved {
+            let (mut transform, mut size) = (node.transform, node.size);
+            for prop in change(node) {
+                match prop {
+                    Prop::Transform(new) if node.kind == NodeKind::Group => transform = new,
+                    Prop::Size(new) if node.kind == NodeKind::Group => size = new,
+                    prop => ops.push(Op::Set { node: *id, prop }),
+                }
+            }
+            if (transform, size) != (node.transform, node.size) {
+                ops.extend(place(self.document, *id, transform, size));
+            }
+        }
+        ops
     }
 }
 
 impl Editor {
+    /// Keeps the look of the first selected layer for `paste_properties`.
+    pub(crate) fn copy_properties(&mut self) {
+        self.copied_look = self.layers().first().cloned();
+    }
+
+    pub(crate) fn paste_properties(&mut self) {
+        if let Some(source) = &self.copied_look {
+            self.commit(self.layers().change(|node| look(source, node)));
+        }
+    }
+
     /// The document as it is visible now, including a change that is not finished.
     pub fn shown(&self) -> &Document {
         self.preview.as_ref().unwrap_or(&self.document)
@@ -57,15 +83,16 @@ impl Editor {
 
     pub fn layers(&self) -> Layers<'_> {
         let nodes = self.selection.iter();
-        let saved = nodes.filter_map(|id| Some((*id, self.document.node(*id)?)));
+        let saved = nodes.filter_map(|id| Some((*id, self.document.measured(*id)?)));
         let shown = self.shown();
         Layers {
             saved: saved.collect(),
             shown: self
                 .selection
                 .iter()
-                .filter_map(|id| shown.node(*id))
+                .filter_map(|id| shown.measured(*id))
                 .collect(),
+            document: &self.document,
         }
     }
 
@@ -92,11 +119,37 @@ impl Editor {
     }
 }
 
+/// The properties of `source` that suit another layer.
+fn look(source: &Node, target: &Node) -> Vec<Prop> {
+    let mut props = vec![Prop::Opacity(source.opacity)];
+    if source.kind == NodeKind::Group || target.kind == NodeKind::Group {
+        return props;
+    }
+    props.push(Prop::Strokes(source.strokes.clone()));
+    let is_line = |node: &Node| matches!(node.kind, NodeKind::Line { .. });
+    if !is_line(source) && !is_line(target) {
+        props.push(Prop::Fills(source.fills.clone()));
+    }
+    if source.has_corners() && target.has_corners() {
+        props.push(Prop::CornerRadii(source.corner_radii));
+    }
+    if let (NodeKind::Text(from), NodeKind::Text(to)) = (&source.kind, &target.kind) {
+        let content = TextContent {
+            text: to.text.clone(),
+            sizing: to.sizing,
+            ..from.clone()
+        };
+        props.push(Prop::Kind(NodeKind::Text(content)));
+    }
+    props
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::Command;
-    use draftnook_doc::sample;
+    use draftnook_doc::kurbo::Rect;
+    use draftnook_doc::{Color, Fill, Parent, sample};
 
     fn names(editor: &Editor) -> Option<String> {
         editor.layers().common(|node| node.name.clone())
@@ -125,6 +178,41 @@ mod tests {
         assert_eq!(names(&editor), None);
         editor.toggle(ids[1]);
         assert_eq!(editor.selection(), [ids[0], ids[5]]);
+    }
+
+    #[test]
+    fn pasted_properties_suit_the_target() {
+        let mut document = Document::new();
+        let page = Parent::Page(document.add_page("Page 1"));
+        let rect = Rect::new(0.0, 0.0, 50.0, 50.0);
+        let mut source = Node::rectangle(page, "Rectangle", rect, Color::hex(0xFF0000));
+        source.corner_radii = [8.0; 4];
+        source.opacity = 0.5;
+        let mut text = |text: &str, size| {
+            let content = TextContent {
+                size,
+                ..TextContent::new(text)
+            };
+            let node = Node::new(page, "Text", rect, NodeKind::Text(content));
+            document.add_node(node).unwrap()
+        };
+        let (small, large) = (text("small", 10.0), text("large", 40.0));
+        let source = document.add_node(source).unwrap();
+        let mut editor = Editor::new(document);
+        editor.select(source);
+        editor.run(Command::CopyProperties);
+        editor.select(small);
+        editor.run(Command::PasteProperties);
+        let node = editor.document.node(small).unwrap();
+        assert_eq!(node.fills, [Fill::solid(Color::hex(0xFF0000))]);
+        assert_eq!((node.opacity, node.corner_radii), (0.5, [0.0; 4]));
+
+        editor.select(large);
+        editor.run(Command::CopyProperties);
+        editor.select(small);
+        editor.run(Command::PasteProperties);
+        let content = editor.text(small).unwrap();
+        assert_eq!((content.text.as_str(), content.size), ("small", 40.0));
     }
 
     #[test]

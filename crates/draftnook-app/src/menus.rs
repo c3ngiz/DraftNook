@@ -1,0 +1,159 @@
+//! What is in the main menu and in the context menus. Names, shortcuts and whether a
+//! command is possible all come from the command table.
+
+use draftnook_editor::{Command, Editor};
+use draftnook_ui::MenuItem;
+
+/// Commands that belong together, and a line between them and the next ones.
+type Sections = &'static [&'static [Command]];
+
+pub const MAIN: &[(&str, Sections)] = &[
+    (
+        "File",
+        &[&[
+            Command::NewFile,
+            Command::OpenFile,
+            Command::Save,
+            Command::SaveAs,
+        ]],
+    ),
+    (
+        "Edit",
+        &[
+            &[Command::Undo, Command::Redo],
+            &[
+                Command::Cut,
+                Command::Copy,
+                Command::Paste,
+                Command::PasteInPlace,
+                Command::PasteOver,
+                Command::Duplicate,
+                Command::Delete,
+            ],
+            &[Command::CopyProperties, Command::PasteProperties],
+            &[Command::SelectChildren, Command::SelectParent],
+        ],
+    ),
+    (
+        "View",
+        &[
+            &[
+                Command::ZoomActual,
+                Command::ZoomFit,
+                Command::ZoomSelection,
+            ],
+            &[Command::Palette],
+        ],
+    ),
+    ("Object", &[GROUPING, ORDER, STATE]),
+    (
+        "Arrange",
+        &[
+            &[
+                Command::AlignLeft,
+                Command::AlignCenters,
+                Command::AlignRight,
+            ],
+            &[
+                Command::AlignTop,
+                Command::AlignMiddles,
+                Command::AlignBottom,
+            ],
+            &[
+                Command::DistributeHorizontally,
+                Command::DistributeVertically,
+                Command::TidyUp,
+            ],
+        ],
+    ),
+    ("Page", PAGE),
+    (
+        "Tools",
+        &[
+            &[Command::MoveTool, Command::FrameTool, Command::TextTool],
+            &[
+                Command::RectangleTool,
+                Command::EllipseTool,
+                Command::LineTool,
+                Command::ArrowTool,
+                Command::PolygonTool,
+                Command::StarTool,
+            ],
+            &[Command::PickColor],
+        ],
+    ),
+];
+
+const GROUPING: &[Command] = &[Command::Group, Command::WrapInFrame, Command::Ungroup];
+const ORDER: &[Command] = &[
+    Command::BringToFront,
+    Command::BringForward,
+    Command::SendBackward,
+    Command::SendToBack,
+];
+const STATE: &[Command] = &[
+    Command::Rename,
+    Command::ToggleVisible,
+    Command::ToggleLocked,
+];
+
+/// For selected layers, on the canvas and in the list.
+pub const LAYERS: Sections = &[
+    &[
+        Command::Cut,
+        Command::Copy,
+        Command::Paste,
+        Command::PasteOver,
+        Command::Duplicate,
+        Command::Delete,
+    ],
+    &[Command::CopyProperties, Command::PasteProperties],
+    ORDER,
+    GROUPING,
+    STATE,
+];
+
+/// For the canvas where nothing is selected.
+pub const CANVAS: Sections = &[
+    &[Command::Paste, Command::PasteInPlace],
+    &[Command::ZoomActual, Command::ZoomFit],
+];
+
+pub const PAGE: Sections = &[
+    &[Command::AddPage, Command::DuplicatePage],
+    &[Command::RenamePage, Command::DeletePage],
+];
+
+pub fn item(editor: &Editor, command: Command) -> MenuItem<'static, Command> {
+    let info = command.info();
+    MenuItem {
+        action: command,
+        label: info.name,
+        shortcut: info.shortcut(),
+        enabled: editor.is_enabled(command),
+    }
+}
+
+pub fn sections(editor: &Editor, sections: Sections) -> Vec<Vec<MenuItem<'static, Command>>> {
+    let items = |commands: &&[Command]| {
+        let items = commands.iter().map(|command| item(editor, *command));
+        items.collect()
+    };
+    sections.iter().map(items).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use draftnook_editor::COMMANDS;
+
+    #[test]
+    fn every_command_is_in_the_main_menu_once() {
+        let sections = MAIN.iter().flat_map(|(_, sections)| *sections);
+        let all: Vec<_> = sections.flat_map(|commands| *commands).collect();
+        for info in COMMANDS {
+            let count = all.iter().filter(|other| ***other == info.command).count();
+            assert_eq!(count, 1, "{}", info.name);
+        }
+    }
+}

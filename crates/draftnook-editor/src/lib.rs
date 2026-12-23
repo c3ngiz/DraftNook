@@ -1,20 +1,28 @@
 //! Editing without a user interface: tools, selection, snapping, commands and prototype playback.
 
+mod align;
 mod arrange;
+mod clipboard;
 mod command;
 mod edit;
 mod editor;
+mod find;
 mod gesture;
+mod group;
+mod measure;
 mod pages;
 mod pick;
 mod resize;
+mod snap;
 mod text;
 mod typing;
 mod view;
 
+pub use clipboard::PastePlace;
 pub use command::{COMMANDS, Command, CommandInfo};
 pub use edit::{Edit, Layers};
 pub use editor::Editor;
-pub use gesture::{Modifiers, NEW_FILL, NEW_STROKE, Tool};
+pub use gesture::{Modifiers, NEW_FILL, NEW_STROKE, SelectionBox, Tool};
+pub use snap::Snap;
 pub use typing::{Motion, TextCursor};
 pub use view::View;

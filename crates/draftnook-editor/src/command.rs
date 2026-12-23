@@ -1,17 +1,47 @@
 use draftnook_doc::{Node, NodeId, NodeKind, Op, Parent};
 
+use crate::arrange::Order;
 use crate::{Editor, Tool};
 
 /// Everything that can be started with a shortcut or from a menu.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Command {
+    Palette,
     NewFile,
     OpenFile,
     Save,
     SaveAs,
     Undo,
     Redo,
+    Cut,
+    Copy,
+    Paste,
+    PasteInPlace,
+    PasteOver,
+    Duplicate,
+    CopyProperties,
+    PasteProperties,
     Delete,
+    Group,
+    WrapInFrame,
+    Ungroup,
+    BringToFront,
+    BringForward,
+    SendBackward,
+    SendToBack,
+    AlignLeft,
+    AlignCenters,
+    AlignRight,
+    AlignTop,
+    AlignMiddles,
+    AlignBottom,
+    DistributeHorizontally,
+    DistributeVertically,
+    TidyUp,
+    AddPage,
+    DuplicatePage,
+    RenamePage,
+    DeletePage,
     Rename,
     ToggleVisible,
     ToggleLocked,
@@ -41,13 +71,79 @@ pub struct CommandInfo {
 
 /// The only place where names and shortcuts are written down.
 pub const COMMANDS: &[CommandInfo] = &[
+    info(Command::Palette, "Actions", &["Ctrl+K"]),
     info(Command::NewFile, "New", &["Ctrl+N"]),
     info(Command::OpenFile, "Open…", &["Ctrl+O"]),
     info(Command::Save, "Save", &["Ctrl+S"]),
     info(Command::SaveAs, "Save as…", &["Ctrl+Shift+S"]),
     info(Command::Undo, "Undo", &["Ctrl+Z"]),
     info(Command::Redo, "Redo", &["Ctrl+Shift+Z", "Ctrl+Y"]),
+    info(Command::Cut, "Cut", &["Ctrl+X"]),
+    info(Command::Copy, "Copy", &["Ctrl+C"]),
+    info(Command::Paste, "Paste", &["Ctrl+V"]),
+    info(
+        Command::PasteInPlace,
+        "Paste in the same place",
+        &["Ctrl+Shift+V"],
+    ),
+    info(Command::PasteOver, "Paste over selection", &[]),
+    info(Command::Duplicate, "Duplicate", &["Ctrl+D"]),
+    info(Command::CopyProperties, "Copy properties", &["Ctrl+Alt+C"]),
+    info(
+        Command::PasteProperties,
+        "Paste properties",
+        &["Ctrl+Alt+V"],
+    ),
     info(Command::Delete, "Delete", &["Delete", "Backspace"]),
+    info(Command::Group, "Group", &["Ctrl+G"]),
+    info(Command::WrapInFrame, "Wrap in frame", &["Ctrl+Alt+G"]),
+    info(Command::Ungroup, "Ungroup", &["Ctrl+Shift+G"]),
+    // On many keyboards, the brackets need AltGr. So the arrows come first.
+    info(
+        Command::BringToFront,
+        "Bring to front",
+        &["Ctrl+Shift+Up", "]"],
+    ),
+    info(
+        Command::BringForward,
+        "Bring forward",
+        &["Ctrl+Alt+Up", "Ctrl+]"],
+    ),
+    info(
+        Command::SendBackward,
+        "Send backward",
+        &["Ctrl+Alt+Down", "Ctrl+["],
+    ),
+    info(
+        Command::SendToBack,
+        "Send to back",
+        &["Ctrl+Shift+Down", "["],
+    ),
+    info(Command::AlignLeft, "Align left", &["Alt+A"]),
+    info(
+        Command::AlignCenters,
+        "Align horizontal centers",
+        &["Alt+H"],
+    ),
+    info(Command::AlignRight, "Align right", &["Alt+D"]),
+    info(Command::AlignTop, "Align top", &["Alt+W"]),
+    info(Command::AlignMiddles, "Align vertical centers", &["Alt+V"]),
+    info(Command::AlignBottom, "Align bottom", &["Alt+S"]),
+    info(
+        Command::DistributeHorizontally,
+        "Distribute horizontally",
+        &["Alt+Shift+H"],
+    ),
+    info(
+        Command::DistributeVertically,
+        "Distribute vertically",
+        &["Alt+Shift+V"],
+    ),
+    info(Command::TidyUp, "Tidy up", &["Ctrl+Alt+T"]),
+    info(Command::AddPage, "Add page", &[]),
+    info(Command::DuplicatePage, "Duplicate page", &[]),
+    info(Command::RenamePage, "Rename page", &[]),
+    info(Command::DeletePage, "Delete page", &[]),
     info(Command::Rename, "Rename", &["Ctrl+R"]),
     info(Command::ToggleVisible, "Show or hide", &["Ctrl+Shift+H"]),
     info(Command::ToggleLocked, "Lock or unlock", &["Ctrl+Shift+L"]),
@@ -103,10 +199,16 @@ impl Editor {
             }
             Command::Undo => self.history.can_undo(),
             Command::Redo => self.history.can_redo(),
-            Command::NewFile
+            Command::Palette
+            | Command::NewFile
             | Command::OpenFile
             | Command::Save
             | Command::SaveAs
+            | Command::Paste
+            | Command::PasteInPlace
+            | Command::AddPage
+            | Command::DuplicatePage
+            | Command::RenamePage
             | Command::ZoomActual
             | Command::ZoomFit
             | Command::PickColor
@@ -123,8 +225,32 @@ impl Editor {
                 let is_text = |node: &Node| matches!(node.kind, NodeKind::Text(_));
                 self.selected_nodes().any(is_text) || !self.selected_children().is_empty()
             }
+            Command::PasteProperties => self.copied_look.is_some() && !self.selection.is_empty(),
+            Command::AlignLeft
+            | Command::AlignCenters
+            | Command::AlignRight
+            | Command::AlignTop
+            | Command::AlignMiddles
+            | Command::AlignBottom => self.can_align(),
+            Command::DistributeHorizontally | Command::DistributeVertically => {
+                self.selection.len() > 2
+            }
+            Command::TidyUp => self.selection.len() > 1,
+            Command::DeletePage => self.document.pages().len() > 1,
+            Command::Ungroup => self.can_ungroup(),
             Command::SelectParent => !self.selected_parents().is_empty(),
-            Command::Delete
+            Command::Cut
+            | Command::Copy
+            | Command::PasteOver
+            | Command::Duplicate
+            | Command::CopyProperties
+            | Command::Delete
+            | Command::Group
+            | Command::WrapInFrame
+            | Command::BringToFront
+            | Command::BringForward
+            | Command::SendBackward
+            | Command::SendToBack
             | Command::Rename
             | Command::ToggleVisible
             | Command::ToggleLocked
@@ -155,17 +281,45 @@ impl Editor {
                 self.history.redo(&mut self.document);
                 self.refresh();
             }
-            Command::Delete => {
+            Command::Duplicate => self.duplicate(),
+            Command::CopyProperties => self.copy_properties(),
+            Command::PasteProperties => self.paste_properties(),
+            Command::Cut | Command::Delete => {
                 let ids = self.top_selection().into_iter();
                 self.commit(ids.map(|node| Op::Remove { node }).collect());
             }
-            // The app handles files and picks colors. For a new name, it opens a text
+            Command::Group => self.wrap_selection(NodeKind::Group),
+            Command::WrapInFrame => self.wrap_selection(NodeKind::Frame { clip: false }),
+            Command::Ungroup => self.ungroup(),
+            Command::BringToFront => self.reorder(Order::Front),
+            Command::BringForward => self.reorder(Order::Forward),
+            Command::SendBackward => self.reorder(Order::Backward),
+            Command::SendToBack => self.reorder(Order::Back),
+            Command::AlignLeft
+            | Command::AlignCenters
+            | Command::AlignRight
+            | Command::AlignTop
+            | Command::AlignMiddles
+            | Command::AlignBottom => self.align(command),
+            Command::DistributeHorizontally => self.distribute(true),
+            Command::DistributeVertically => self.distribute(false),
+            Command::TidyUp => self.tidy_up(),
+            Command::AddPage => self.add_page(),
+            Command::DuplicatePage => self.duplicate_page(self.page),
+            Command::DeletePage => self.delete_page(self.page),
+            // The app handles files and the clipboard, shows the palette and picks colors. For a new name, it opens a text
             // field and then calls `Editor::rename`.
-            Command::NewFile
+            Command::Palette
+            | Command::NewFile
             | Command::OpenFile
             | Command::Save
             | Command::SaveAs
+            | Command::Copy
+            | Command::Paste
+            | Command::PasteInPlace
+            | Command::PasteOver
             | Command::Rename
+            | Command::RenamePage
             | Command::PickColor => {}
             Command::ToggleVisible => {
                 let all_hidden = self.selected_nodes().all(|node| !node.visible);

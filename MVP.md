@@ -100,7 +100,7 @@ Versions checked on crates.io on 2026-12-22. Each is added in the first commit t
 | `taffy` | 0.17 | Flexbox and grid calculation for auto layout |
 | `resvg` / `usvg` | 0.51 | Parsing SVG files |
 | `image` | choose at use | Decoding PNG, JPG and WebP |
-| `serde`, `serde_json`, `zip` | 1, 1, 9 | File format |
+| `serde`, `serde_json`, `zip` | 1, 1, 9 | File format, and layers on the clipboard |
 | `rfd` | 0.18 | Windows file dialogs |
 | `krilla` | 0.8 | PDF export |
 | `linesweeper` or `i_overlay` | 0.5 / 9.4 | Boolean operations. Compare in M20: the first is for curves, the second for polygons |
@@ -252,6 +252,7 @@ Primitive tokens name raw values. Semantic tokens name a purpose and point to a 
 | `canvas.background` | `#E4E2DD` | Default page background |
 | `canvas.selection` | `#B45309` | Selection, handles, size label |
 | `canvas.component` | `#7C3AED` | Components and instances |
+| `canvas.guide` | `#BE185D` | Smart guides, gaps and distances |
 | `status.danger` / `status.success` | `#F47C6C` / `#6CC08B` | Messages, always with text or an icon |
 
 Measured contrast: primary text on panels 13.8:1, muted text on panels 6.3:1 and on fields 5.5:1, text on the accent 8.3:1. The selection color has at least 3.6:1 on white, on `#141414` and on the default canvas.
@@ -493,7 +494,7 @@ Boards and decks use the same document, renderer and file format as designs, wit
 | `T` | Text | `Ctrl+D` | Duplicate |
 | `Ctrl+Shift+K` | Place image | `Ctrl+R` | Rename |
 | `I` | Eyedropper | `Ctrl+Shift+H` / `Ctrl+Shift+L` | Hide / lock |
-| `Ctrl+Z` / `Ctrl+Shift+Z` | Undo / redo | `[` / `]` | Send to back / bring to front |
+| `Ctrl+Z` / `Ctrl+Shift+Z` | Undo / redo | `[` / `]` or `Ctrl+Shift+Down` / `Up` | Send to back / bring to front |
 | `Ctrl+K` | Actions | `Alt+A/D/W/S/H/V` | Align |
 | `Ctrl+S` | Save now | `Shift+D` | Dev mode |
 | `Ctrl+Shift+E` | Export | `Ctrl+\` | Hide interface |
