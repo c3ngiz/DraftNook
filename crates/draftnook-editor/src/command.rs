@@ -112,6 +112,9 @@ pub enum Command {
     RoundedTool,
     DiamondTool,
     ConnectorTool,
+    MarkerTool,
+    HighlighterTool,
+    EraserTool,
     StarTool,
 }
 
@@ -307,6 +310,9 @@ pub const COMMANDS: &[CommandInfo] = &[
     info(Command::RoundedTool, "Rounded rectangle", &[]),
     info(Command::DiamondTool, "Diamond", &[]),
     info(Command::ConnectorTool, "Connector", &["X"]),
+    info(Command::MarkerTool, "Marker", &["M"]),
+    info(Command::HighlighterTool, "Highlighter", &["Shift+M"]),
+    info(Command::EraserTool, "Eraser", &["Shift+E"]),
     info(Command::StarTool, "Star", &[]),
 ];
 
@@ -436,6 +442,9 @@ impl Editor {
             | Command::RoundedTool
             | Command::DiamondTool
             | Command::ConnectorTool
+            | Command::MarkerTool
+            | Command::HighlighterTool
+            | Command::EraserTool
             | Command::StarTool => true,
             Command::SelectChildren if self.pen.is_some() => true,
             Command::SelectChildren if self.dev_mode => !self.selected_children().is_empty(),
@@ -703,6 +712,9 @@ impl Editor {
             Command::RoundedTool => self.tool = Tool::Rounded,
             Command::DiamondTool => self.tool = Tool::Diamond,
             Command::ConnectorTool => self.tool = Tool::Connector,
+            Command::MarkerTool => self.tool = Tool::Marker,
+            Command::HighlighterTool => self.tool = Tool::Highlighter,
+            Command::EraserTool => self.tool = Tool::Eraser,
             Command::StarTool => self.tool = Tool::Star,
         }
     }

@@ -839,6 +839,9 @@ impl EditorApp {
         if let Some(smoothness) = requests.smoothness {
             self.editor.smoothness = smoothness;
         }
+        if let Some(ink) = requests.ink {
+            self.editor.set_ink(ink);
+        }
         if let Some(color) = requests.color {
             self.editor.select_color(color);
         }

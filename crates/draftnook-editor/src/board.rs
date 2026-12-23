@@ -68,7 +68,13 @@ impl Command {
         );
         let is_for_board = matches!(
             self,
-            Self::StickyTool | Self::RoundedTool | Self::DiamondTool | Self::ConnectorTool
+            Self::StickyTool
+                | Self::RoundedTool
+                | Self::DiamondTool
+                | Self::ConnectorTool
+                | Self::MarkerTool
+                | Self::HighlighterTool
+                | Self::EraserTool
         );
         match kind {
             DocumentKind::Design => !is_for_board,
