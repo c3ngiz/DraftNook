@@ -1,9 +1,12 @@
 //! The settings (S-11).
 
 use draftnook_ui::tokens::space;
-use draftnook_ui::{ButtonKind, Theme, button, color_button, dialog_with, dropdown, number_field};
+use draftnook_ui::{
+    ButtonKind, Theme, button, checkbox, color_button, dialog_with, dropdown, number_field,
+};
 use eframe::egui::{Context, Ui};
 
+use crate::agents::Agents;
 use crate::inspector::paints::{rgba, to_color};
 use crate::settings::{SCALES, STEPS, Settings};
 
@@ -25,7 +28,13 @@ impl SettingsDialog {
         }
     }
 
-    pub fn ask(&mut self, ctx: &Context, theme: &Theme, settings: &mut Settings) -> Option<Answer> {
+    pub fn ask(
+        &mut self,
+        ctx: &Context,
+        theme: &Theme,
+        settings: &mut Settings,
+        agents: &Agents,
+    ) -> Option<Answer> {
         let mut answer = None;
         let choices = [(Answer::Close, "Done", ButtonKind::Primary)];
         let closed = dialog_with(
@@ -45,6 +54,8 @@ impl SettingsDialog {
                 }
                 ui.add_space(space::M);
                 self.fields(ui, theme, settings);
+                ui.add_space(space::M);
+                connection(ui, theme, settings, agents);
                 ui.add_space(space::L);
             },
         );
@@ -89,5 +100,29 @@ impl SettingsDialog {
         if dropdown(ui, theme, "Size of the interface", &mut scale, &options) {
             settings.scale = scale.unwrap_or(settings.scale);
         }
+    }
+}
+
+/// Whether agents may work on the open design, and how they find it.
+fn connection(ui: &mut Ui, theme: &Theme, settings: &mut Settings, agents: &Agents) {
+    ui.weak("AI agents and scripts");
+    let mut is_on = Some(settings.agents);
+    if checkbox(ui, theme, "Let them work on the open design", &mut is_on) {
+        settings.agents = is_on == Some(true);
+    }
+    if !settings.agents {
+        return;
+    }
+    ui.label(agents.status());
+    if let Some(setup) = agents.setup(settings)
+        && button(
+            ui,
+            theme,
+            "Copy setup for Claude Code",
+            ButtonKind::Secondary,
+        )
+        .clicked()
+    {
+        ui.ctx().copy_text(setup);
     }
 }

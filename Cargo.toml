@@ -13,15 +13,19 @@ publish = false
 [workspace.dependencies]
 eframe = "0.38"
 egui = "0.38"
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
 base64 = "0.22"
 cosmic-text = { version = "0.19", default-features = false, features = ["std", "swash"] }
 kurbo = { version = "0.13", features = ["serde"] }
 tiny-skia = "0.12"
+tokio = { version = "1", features = ["net", "rt", "sync", "time"] }
+getrandom = "0.4"
 hayro = "0.10"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 krilla = { version = "0.8", default-features = false, features = ["raster-images"] }
 linesweeper = "0.5"
 lucide-icons = "1.95"
+rmcp = { version = "3.17", default-features = false, features = ["macros", "schemars", "server", "transport-streamable-http-server"] }
 rfd = { version = "0.18", default-features = false }
 sha2 = "0.11"
 serde = { version = "1", features = ["derive"] }
@@ -40,6 +44,7 @@ draftnook-export = { path = "crates/draftnook-export" }
 draftnook-file = { path = "crates/draftnook-file" }
 draftnook-library = { path = "crates/draftnook-library" }
 draftnook-import = { path = "crates/draftnook-import" }
+draftnook-mcp = { path = "crates/draftnook-mcp" }
 draftnook-render = { path = "crates/draftnook-render" }
 draftnook-scene = { path = "crates/draftnook-scene" }
 draftnook-text = { path = "crates/draftnook-text" }
