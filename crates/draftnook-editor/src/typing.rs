@@ -31,6 +31,9 @@ pub(crate) struct Typing {
     last: Option<Kind>,
     /// Whether the mouse button is held to select.
     selecting: bool,
+    /// Unfinished characters of an input method, like an accent that waits for its
+    /// letter. They are shown, but not part of the document yet.
+    composition: String,
 }
 
 #[derive(Debug, Clone)]
@@ -68,6 +71,8 @@ pub struct TextCursor {
     pub transform: Affine,
     pub caret: Rect,
     pub selection: Vec<Rect>,
+    /// Where to underline text that is not finished yet.
+    pub composition: Vec<Rect>,
 }
 
 impl Editor {
@@ -94,6 +99,7 @@ impl Editor {
             redo: vec![],
             last: None,
             selecting: false,
+            composition: String::new(),
         });
         self.selection = vec![node];
     }
@@ -106,12 +112,15 @@ impl Editor {
         let Some(text) = self.text(typing.node).map(|content| &content.text) else {
             return;
         };
+        let is_composing = !typing.composition.is_empty();
         let is_own_step = typing.step == Some(self.position());
         if is_own_step && *text == typing.original {
             self.history.revert(&mut self.document);
             self.refresh();
         } else if text.is_empty() {
             self.commit(vec![Op::Remove { node: typing.node }]);
+        } else if is_composing {
+            self.refresh();
         }
     }
 
@@ -126,6 +135,30 @@ impl Editor {
             typing.anchor = limit(typing.anchor);
             self.typing = Some(typing);
         }
+    }
+
+    /// Shows characters that are not finished yet in place of the selected part. An empty
+    /// text ends that.
+    pub fn compose_text(&mut self, new: &str) {
+        let Some(typing) = &mut self.typing else {
+            return;
+        };
+        if new.is_empty() && typing.composition.is_empty() {
+            return;
+        }
+        typing.composition = new.to_owned();
+        let Some((typing, content)) = self.typed() else {
+            return;
+        };
+        let mut content = content.clone();
+        if new.is_empty() {
+            self.refresh();
+            return;
+        }
+        content.text.replace_range(typing.selected(), new);
+        let prop = Prop::Kind(NodeKind::Text(content));
+        let node = typing.node;
+        self.preview(vec![Op::Set { node, prop }]);
     }
 
     /// Replaces the selected part.
@@ -198,12 +231,23 @@ impl Editor {
     }
 
     pub fn text_cursor(&self) -> Option<TextCursor> {
-        let (typing, content) = self.typed()?;
+        let typing = self.typing.as_ref()?;
+        let NodeKind::Text(content) = &self.shown().node(typing.node)?.kind else {
+            return None;
+        };
+        let text = &content.text;
         let (item, layout) = self.layout()?;
+        let start = typing.selected().start;
+        let composed = start..start + typing.composition.len();
+        let (caret, selected) = match composed.is_empty() {
+            true => (typing.caret, typing.selected()),
+            false => (composed.end, 0..0),
+        };
         Some(TextCursor {
             transform: item.transform,
-            caret: layout.caret(&content.text, typing.caret),
-            selection: layout.selection(&content.text, typing.selected()),
+            caret: layout.caret(text, caret),
+            selection: layout.selection(text, selected),
+            composition: layout.selection(text, composed),
         })
     }
 
@@ -368,6 +412,9 @@ impl Editor {
     }
 
     fn write_text(&mut self, text: String) {
+        if let Some(typing) = &mut self.typing {
+            typing.composition.clear();
+        }
         let Some((typing, content)) = self.typed() else {
             return;
         };
@@ -545,6 +592,23 @@ mod tests {
         assert_eq!(editor.selected_text(), None);
         editor.move_caret(Motion::WordRight, true);
         assert_eq!(editor.selected_text(), Some("first"));
+    }
+
+    #[test]
+    fn unfinished_characters_are_shown_but_not_saved() {
+        let mut editor = typing("caf");
+        editor.compose_text("´");
+        assert_eq!(text(&editor), "caf");
+        let cursor = editor.text_cursor().unwrap();
+        assert_eq!(cursor.composition.len(), 1);
+        assert_eq!(cursor.caret.x0, cursor.composition[0].x1);
+        editor.insert_text("é");
+        assert_eq!(text(&editor), "café");
+        assert_eq!(editor.text_cursor().unwrap().composition, []);
+
+        editor.compose_text("´");
+        editor.compose_text("");
+        assert_eq!(editor.shown(), editor.document());
     }
 
     #[test]

@@ -4,7 +4,10 @@
 use draftnook_doc::kurbo::{Point, Rect as PageRect};
 use draftnook_editor::{Editor, Motion, TextCursor};
 use draftnook_ui::Theme;
-use eframe::egui::{Event, EventFilter, Id, Key, Modifiers, Shape, Stroke, Ui};
+use eframe::egui::output::IMEOutput;
+use eframe::egui::{
+    Event, EventFilter, IMEPurpose, Id, ImeEvent, Key, Modifiers, Rect, Shape, Stroke, Ui,
+};
 
 use crate::overlay;
 
@@ -54,6 +57,14 @@ pub fn read(ui: &Ui, editor: &mut Editor) {
         match event {
             Event::Text(text) => editor.insert_text(&text),
             Event::Paste(text) => editor.insert_text(&text),
+            Event::Ime(ImeEvent::Preedit { text, .. }) => editor.compose_text(&text),
+            Event::Ime(ImeEvent::Commit(text)) => {
+                editor.compose_text("");
+                // Empty if the input was cancelled. Then a selected part must stay.
+                if !text.is_empty() {
+                    editor.insert_text(&text);
+                }
+            }
             Event::Copy | Event::Cut => {
                 if let Some(text) = editor.selected_text() {
                     ui.ctx().copy_text(text.to_owned());
@@ -103,6 +114,7 @@ pub fn show(ui: &Ui, theme: &Theme, editor: &Editor) {
         transform,
         caret,
         selection,
+        composition,
     }) = editor.text_cursor()
     else {
         return;
@@ -115,6 +127,23 @@ pub fn show(ui: &Ui, theme: &Theme, editor: &Editor) {
         ui.painter()
             .add(Shape::convex_polygon(corners, color, Stroke::NONE));
     }
+    for PageRect { x0, y1, x1, .. } in composition {
+        let ends = [place(Point::new(x0, y1)), place(Point::new(x1, y1))];
+        ui.painter()
+            .line_segment(ends, Stroke::new(1.0, theme.canvas_selection));
+    }
+    let ends = [(caret.x0, caret.y0), (caret.x0, caret.y1)].map(|end| place(end.into()));
+    if has_focus(ui) {
+        // This turns input methods on. Windows opens their window next to the caret.
+        ui.output_mut(|output| {
+            output.ime = Some(IMEOutput {
+                purpose: IMEPurpose::Normal,
+                rect: ui.max_rect(),
+                cursor_rect: Rect::from_two_pos(ends[0], ends[1]),
+                should_interrupt_composition: false,
+            });
+        });
+    }
     // Moving the caret starts the blinking again, so it is visible where it arrives.
     let now = ui.input(|input| input.time);
     let last = ui.data_mut(|data| {
@@ -126,8 +155,6 @@ pub fn show(ui: &Ui, theme: &Theme, editor: &Editor) {
     });
     let phase = (now - last) % (2.0 * BLINK);
     if phase < BLINK {
-        let ends = [(caret.x0, caret.y0), (caret.x0, caret.y1)];
-        let ends = ends.map(|end| place(end.into()));
         ui.painter()
             .line_segment(ends, Stroke::new(1.5, theme.canvas_selection));
     }
