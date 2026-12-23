@@ -109,6 +109,22 @@ impl Node {
         }
     }
 
+    /// The colors as they are stored. That of a fill does not include its opacity.
+    pub fn colors_mut(&mut self) -> impl Iterator<Item = &mut Color> {
+        let strokes = self.strokes.iter_mut().map(|stroke| &mut stroke.fill);
+        let paints = self.fills.iter_mut().chain(strokes);
+        let paints = paints.flat_map(|fill| match &mut fill.paint {
+            Paint::Solid(color) => vec![color],
+            Paint::Gradient(gradient) => {
+                let stops = gradient.stops.iter_mut();
+                stops.map(|stop| &mut stop.color).collect()
+            }
+            Paint::Image { .. } | Paint::Pattern { .. } => vec![],
+        });
+        let effects = self.effects.iter_mut();
+        paints.chain(effects.map(|effect| &mut effect.kind.shadow_mut().color))
+    }
+
     pub fn new(parent: Parent, name: impl Into<String>, rect: Rect, kind: NodeKind) -> Self {
         Self {
             name: name.into(),

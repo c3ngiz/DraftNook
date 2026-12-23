@@ -21,6 +21,7 @@ mod resize;
 mod snap;
 mod text;
 mod typing;
+mod variables;
 mod view;
 
 pub use auto_layout::sizing_of;

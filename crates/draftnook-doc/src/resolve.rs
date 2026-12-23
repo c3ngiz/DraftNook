@@ -24,8 +24,9 @@ pub struct Origin {
 }
 
 impl Document {
-    /// The same document with the content of every instance. The layers there have IDs that
-    /// only depend on the instance and the original, so they are the same every time.
+    /// The same document with the content of every instance and the values of variables.
+    /// The new layers have IDs that only depend on the instance and the original, so they
+    /// are the same every time.
     pub fn resolved(&self) -> Self {
         let mut result = self.clone();
         let nodes = self.nodes.iter();
@@ -54,6 +55,7 @@ impl Document {
             open.extend(instances.map(|(id, _)| *id));
             result.nodes.extend(content.nodes);
         }
+        result.apply_variables();
         result
     }
 

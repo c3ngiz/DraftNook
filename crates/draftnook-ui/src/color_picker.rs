@@ -113,7 +113,7 @@ fn used_colors(ui: &mut Ui, theme: &Theme, used: &[Rgba]) -> Option<ColorEdit> {
 }
 
 /// Shows a color or a gradient, on a pattern that makes transparency visible.
-fn swatch(ui: &Ui, theme: &Theme, rect: Rect, stops: &[ColorStop]) {
+pub(crate) fn swatch(ui: &Ui, theme: &Theme, rect: Rect, stops: &[ColorStop]) {
     if stops.is_empty() {
         let font = fonts::icon_font(fonts::size::BODY);
         let icon = char::from(Icon::Minus);

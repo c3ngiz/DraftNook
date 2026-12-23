@@ -3,8 +3,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use draftnook_doc::{
-    Component, Document, Node, NodeId, NodeKind, Op, Origin, Override, Page, PageId, Parent, Prop,
-    Sizing, TextContent,
+    Color, Component, Document, Node, NodeId, NodeKind, Op, Origin, Override, Page, PageId, Parent,
+    Prop, Sizing, TextContent,
 };
 
 use crate::Editor;
@@ -278,7 +278,18 @@ impl Editor {
 fn forget_same(document: &Document, node: &mut Node, path: &[NodeId], prop: &Prop) {
     let mut plain = node.clone();
     plain.reset(path, prop);
-    if document.shown_in(node, path) == document.shown_in(&plain, path) {
+    // The value of a variable is only a rest from before.
+    let shown = |node: &Node| {
+        let mut shown = document.shown_in(node, path)?;
+        for color in shown.colors_mut().filter(|color| color.variable.is_some()) {
+            *color = Color {
+                variable: color.variable,
+                ..Color::hex(0)
+            };
+        }
+        Some(shown)
+    };
+    if shown(node) == shown(&plain) {
         *node = plain;
     }
 }
@@ -371,7 +382,7 @@ mod tests {
     use super::*;
     use crate::Command;
     use draftnook_doc::kurbo::{Rect, Size};
-    use draftnook_doc::{AutoLayout, Color, Direction, Fill};
+    use draftnook_doc::{AutoLayout, Direction, Fill};
 
     /// A button with a label, and two instances of it.
     fn example() -> (Editor, NodeId, NodeId, [NodeId; 2]) {

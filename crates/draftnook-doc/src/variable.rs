@@ -1,10 +1,11 @@
 //! Named values, like `surface/card`, that layers can use instead of their own.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::mem;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Color, Document, OpError};
+use crate::{Color, Document, Node, OpError};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct CollectionId(pub(crate) u64);
@@ -131,6 +132,26 @@ impl<'a> Variables<'a> {
 }
 
 impl Document {
+    /// Gives every layer the current values of its variables.
+    pub(crate) fn apply_variables(&mut self) {
+        let collections = mem::take(&mut self.collections);
+        let variables = Variables::new(&collections);
+        let modes = Modes::new();
+        let nodes = self.nodes.values_mut().flat_map(Node::colors_mut);
+        let pages = self.pages.iter_mut().map(|page| &mut page.background);
+        for color in nodes.chain(pages) {
+            if let Some(id) = color.variable
+                && let Some(VariableValue::Color(value)) = variables.resolve(id, &modes)
+            {
+                *color = Color {
+                    variable: color.variable,
+                    ..*value
+                };
+            }
+        }
+        self.collections = collections;
+    }
+
     pub fn collections(&self) -> &[Collection] {
         &self.collections
     }

@@ -1,0 +1,95 @@
+//! Named values: a row in a list of them, and a chip in place of a field.
+
+use egui::{Align2, Rect, Response, Role, Sense, Ui, WidgetInfo, pos2, vec2};
+
+use crate::color::Rgba;
+use crate::color_picker::swatch;
+use crate::fonts::{self, Icon};
+use crate::gradient_bar::ColorStop;
+use crate::tokens::{Theme, height, space};
+use crate::{list, paint};
+
+const SWATCH: f32 = 16.0;
+
+/// A name with its value on the right, or with a color on the left.
+pub struct ValueRow<'a> {
+    pub name: &'a str,
+    pub color: Option<Rgba>,
+    pub value: &'a str,
+    pub selected: bool,
+}
+
+pub fn value_row(ui: &mut Ui, theme: &Theme, row: &ValueRow) -> Response {
+    let size = vec2(ui.available_width(), height::CONTROL);
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+    response
+        .widget_info(|| WidgetInfo::selected(Role::ListBoxOption, true, row.selected, row.name));
+    list::background(ui, theme, rect, response.hovered() || row.selected);
+    paint::ring(ui, theme, rect.shrink(3.0), response.has_focus());
+    let mut area = rect.shrink2(vec2(space::S, 0.0));
+    if let Some(color) = row.color {
+        let center = pos2(area.left() + SWATCH / 2.0, area.center().y);
+        let place = Rect::from_center_size(center, vec2(SWATCH, SWATCH));
+        swatch(ui, theme, place, &[ColorStop { offset: 0.0, color }]);
+        area.min.x += SWATCH + space::S;
+    }
+    if !row.value.is_empty() {
+        let value = ui.painter().text(
+            area.right_center(),
+            Align2::RIGHT_CENTER,
+            row.value,
+            fonts::regular(fonts::size::LABEL),
+            theme.text_muted,
+        );
+        area.max.x = (value.left() - space::S).max(area.left());
+    }
+    list::draw_text_in(ui, area, row.name, theme.text_primary);
+    response
+}
+
+pub struct ChipResponse {
+    pub response: Response,
+    /// Whether the small button on the right was clicked.
+    pub removed: bool,
+}
+
+/// Stands for a field whose value has a name. `label` says what the value is for and may
+/// be empty. `action` is the name of the button that brings the field back.
+pub fn chip(ui: &mut Ui, theme: &Theme, label: &str, name: &str, action: &str) -> ChipResponse {
+    let size = vec2(ui.available_width(), height::CONTROL);
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+    let enabled = ui.is_enabled();
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, format!("{label} {name}")));
+    paint::control(ui, theme, &response, theme.border_subtle);
+    let mut area = rect.shrink2(vec2(space::S, 0.0));
+    if !label.is_empty() {
+        let font = fonts::regular(fonts::size::LABEL);
+        let place = area.left_center();
+        let label = ui
+            .painter()
+            .text(place, Align2::LEFT_CENTER, label, font, theme.text_muted);
+        area.min.x = label.right() + space::S;
+    }
+    let mut button = rect;
+    button.min.x = rect.right() - height::CONTROL;
+    area.max.x = button.left();
+    list::draw_text_in(ui, area, name, theme.text_primary);
+    let remove = ui.interact(button, response.id.with("remove"), Sense::click());
+    remove.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, action));
+    paint::ring(ui, theme, button.shrink(3.0), remove.has_focus());
+    let color = match remove.hovered() {
+        true => theme.text_primary,
+        false => theme.text_muted,
+    };
+    ui.painter().text(
+        button.center(),
+        Align2::CENTER_CENTER,
+        char::from(Icon::Unlink),
+        fonts::icon_font(fonts::size::BODY),
+        color,
+    );
+    ChipResponse {
+        response: response.on_hover_text(name),
+        removed: remove.on_hover_text(action).clicked(),
+    }
+}
