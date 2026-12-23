@@ -8,6 +8,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::queue::Queue;
+use crate::write::{self, NewLayer, Update};
 use crate::{read, screenshot};
 
 const INSTRUCTIONS: &str = "Works on the design that is open in DraftNook, a design tool. \
@@ -49,6 +50,44 @@ struct GetScreenshot {
     id: Option<String>,
     /// Pixels for each unit of the design. The default is 1. Large layers get fewer.
     scale: Option<f64>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(crate = "schemars")]
+struct CreateLayers {
+    /// The page or the layer that gets them. Without it, this is the page that is shown.
+    parent: Option<String>,
+    /// After how many children of `parent` they go. Without it, they come last, which is
+    /// in front of everything else.
+    index: Option<usize>,
+    layers: Vec<NewLayer>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(crate = "schemars")]
+struct UpdateLayers {
+    updates: Vec<Update>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(crate = "schemars")]
+struct MoveLayers {
+    ids: Vec<String>,
+    /// The page or the layer that gets them.
+    parent: String,
+    /// After how many of the current children of `parent` they go. Without it, they come
+    /// last, which is in front of everything else.
+    index: Option<usize>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(crate = "schemars")]
+struct DeleteLayers {
+    ids: Vec<String>,
 }
 
 #[tool_router]
@@ -107,6 +146,48 @@ impl Tools {
             }
             Err(reason) => result(Err(reason)),
         }
+    }
+
+    #[tool(
+        description = "Creates layers, also nested ones, as one undo step. Prefer frames \
+        with a layout over fixed positions. Answers with the IDs and with the box of each \
+        layer: x, y, width, height."
+    )]
+    async fn create_layers(&self, Parameters(new): Parameters<CreateLayers>) -> CallToolResult {
+        let answer = self.queue.ask(move |design| {
+            write::create(design, new.parent.as_deref(), new.index, &new.layers)
+        });
+        result(answer.await)
+    }
+
+    #[tool(
+        description = "Changes properties of layers, also the text, as one undo step. \
+        Everything that is not named stays. If one part is not possible, nothing changes."
+    )]
+    async fn update_layers(&self, Parameters(new): Parameters<UpdateLayers>) -> CallToolResult {
+        let answer = self
+            .queue
+            .ask(move |design| write::update(design, &new.updates));
+        result(answer.await)
+    }
+
+    #[tool(
+        description = "Moves layers into another parent, or to another place among their \
+        siblings. They stay where they are on the page, unless a layout arranges them."
+    )]
+    async fn move_layers(&self, Parameters(new): Parameters<MoveLayers>) -> CallToolResult {
+        let answer = self
+            .queue
+            .ask(move |design| write::move_layers(design, &new.ids, &new.parent, new.index));
+        result(answer.await)
+    }
+
+    #[tool(description = "Deletes layers with everything inside them, as one undo step.")]
+    async fn delete_layers(&self, Parameters(old): Parameters<DeleteLayers>) -> CallToolResult {
+        let answer = self
+            .queue
+            .ask(move |design| write::delete(design, &old.ids));
+        result(answer.await)
     }
 
     #[tool(description = "Lists all components with their properties and variants.")]

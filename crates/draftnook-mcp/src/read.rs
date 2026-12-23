@@ -7,7 +7,7 @@ use draftnook_doc::{
 use serde_json::{Map, Value, json};
 
 use crate::ids;
-use crate::props::{Props, extras};
+use crate::props::{Props, extras, short};
 use crate::queue::Design;
 
 /// How many layers, components or variables one answer can have.
@@ -86,6 +86,33 @@ pub(crate) fn selection(design: &Design) -> Value {
         .iter()
         .map(|id| Value::from(reader.layer(*id, false)));
     paged(layers.collect(), 0)
+}
+
+/// The result of a change: the IDs, and the sizes that follow from it.
+pub(crate) fn outcome(design: &Design, layers: &[NodeId], with_children: bool) -> Value {
+    let document = design.editor.document();
+    fn describe(document: &Document, id: NodeId, with_children: bool) -> Value {
+        let Some(node) = document.measured(id) else {
+            return json!({ "id": ids::layer(id), "is_deleted": true });
+        };
+        let (at, size) = (node.transform.position, node.size);
+        let area = [at.x, at.y, size.width, size.height].map(short);
+        let mut answer = json!({
+            "id": ids::layer(id),
+            "name": node.name,
+            "box": area,
+        });
+        if with_children && !node.children.is_empty() {
+            let children = node.children.iter();
+            let children = children.map(|child| describe(document, *child, true));
+            answer["children"] = children.collect();
+        }
+        answer
+    }
+    let layers = layers.iter();
+    layers
+        .map(|id| describe(document, *id, with_children))
+        .collect()
 }
 
 struct Reader<'a> {

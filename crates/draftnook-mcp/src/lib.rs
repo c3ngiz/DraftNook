@@ -10,6 +10,7 @@ mod read;
 mod screenshot;
 mod server;
 mod tools;
+mod write;
 
 pub use queue::Design;
 pub use server::{Server, new_token};
