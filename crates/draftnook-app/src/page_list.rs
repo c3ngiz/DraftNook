@@ -82,6 +82,7 @@ impl PageList {
             depth: 0,
             open: None,
             selected: editor.page() == id,
+            masked: false,
             muted: false,
             actions: &actions[..count],
         };

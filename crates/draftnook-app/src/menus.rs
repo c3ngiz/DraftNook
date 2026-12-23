@@ -122,6 +122,7 @@ const GROUPING: &[Command] = &[
     Command::AddAutoLayout,
     Command::RemoveAutoLayout,
     Command::Ungroup,
+    Command::ToggleMask,
     Command::FillWithPattern,
 ];
 pub const SHAPES: [Command; 4] = [

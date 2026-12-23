@@ -11,9 +11,9 @@ use std::path::Path;
 use draftnook_doc::kurbo::{Affine, BezPath, Point, Rect, Size};
 use draftnook_doc::{
     Asset, AssetId, BooleanOperation, Color, Dashes, Document, Effect, EffectKind, Fill, FillRule,
-    Gradient, GradientKind, GradientStop, ImageFormat, ImageMode, LineCap, LineEnd, LineJoin, Node,
-    NodeKind, Op, Outline, Paint, Parent, Prop, Shadow, Stroke, StrokePosition, TextAlign,
-    TextCase, TextContent, TextList, TextSizing, VerticalAlign, home_screens,
+    Gradient, GradientKind, GradientStop, ImageFormat, ImageMode, LineCap, LineEnd, LineJoin,
+    MaskMode, Node, NodeKind, Op, Outline, Paint, Parent, Prop, Shadow, Stroke, StrokePosition,
+    TextAlign, TextCase, TextContent, TextList, TextSizing, VerticalAlign, home_screens,
 };
 use draftnook_render::{Pixmap, render};
 use draftnook_text::Fonts;
@@ -73,6 +73,68 @@ fn boolean_groups() {
         }
     }
     compare("boolean_groups", &document, Affine::IDENTITY);
+}
+
+#[test]
+fn masks() {
+    let mut document = Document::new();
+    let page = document.add_page("Page 1");
+    let mut add = |parent, (x, y): (f64, f64), size: f64, color, kind, mask| {
+        let rect = Rect::from_origin_size((x, y), (size, size));
+        let mut node = Node::shape(parent, "Layer", rect, Color::hex(color), kind);
+        node.mask = mask;
+        document.add_node(node).unwrap()
+    };
+    let round = NodeKind::FULL_ELLIPSE;
+    let mut group = |at| {
+        let group = add(Parent::Page(page), at, 0.0, 0, NodeKind::Group, None);
+        Parent::Node(group)
+    };
+    let places = [(5.0, 5.0), (45.0, 5.0), (85.0, 5.0), (5.0, 45.0)];
+    let groups = places.map(&mut group);
+    let modes = [MaskMode::Alpha, MaskMode::Outline, MaskMode::Brightness];
+    let mut masks = vec![];
+    for (group, mode) in groups.into_iter().zip(modes) {
+        masks.push(add(
+            group,
+            (0.0, 0.0),
+            30.0,
+            0x808080,
+            round.clone(),
+            Some(mode),
+        ));
+        add(group, (0.0, 0.0), 30.0, 0x7C3AED, NodeKind::Rectangle, None);
+        add(
+            group,
+            (15.0, 15.0),
+            30.0,
+            0xF2A33A,
+            NodeKind::Rectangle,
+            None,
+        );
+    }
+    // Only what is inside of both circles is visible.
+    let mode = Some(MaskMode::Alpha);
+    add(groups[3], (0.0, 0.0), 30.0, 0, round.clone(), mode);
+    add(groups[3], (15.0, 0.0), 30.0, 0, round, mode);
+    add(
+        groups[3],
+        (0.0, 0.0),
+        45.0,
+        0x7C3AED,
+        NodeKind::Rectangle,
+        None,
+    );
+    // Half transparent, which makes no difference for the outline.
+    for mask in masks {
+        let prop = Prop::Opacity(0.5);
+        document.apply(Op::Set { node: mask, prop }).unwrap();
+    }
+    compare("masks", &document, Affine::IDENTITY);
+    let scene = draftnook_scene::build(&document, page, &Fonts::new());
+    // The corner of the rectangle is cut away.
+    assert_eq!(scene.hit_test(Point::new(6.0, 6.0)), None);
+    assert!(scene.hit_test(Point::new(20.0, 20.0)).is_some());
 }
 
 /// Not a comparison with a file, but of a stroke with the area that it covers.

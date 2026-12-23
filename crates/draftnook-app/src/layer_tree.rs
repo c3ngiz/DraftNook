@@ -35,6 +35,8 @@ struct Row {
     depth: usize,
     /// `None` for a layer without children.
     open: Option<bool>,
+    /// Whether a mask in the same parent cuts it.
+    masked: bool,
 }
 
 impl LayerTree {
@@ -117,6 +119,7 @@ impl LayerTree {
             depth: row.depth,
             open: row.open,
             selected: editor.selection().contains(&row.node),
+            masked: row.masked,
             muted: !visible,
             actions: &actions,
         };
@@ -245,6 +248,14 @@ impl LayerTree {
         rows: &mut Vec<Row>,
     ) {
         let mut children = document.children(parent).unwrap_or_default().to_vec();
+        let is_mask = |id: &NodeId| {
+            let node = document.node(*id);
+            node.is_some_and(|node| node.mask.is_some() && node.visible)
+        };
+        let masked: Vec<_> = match children.iter().position(is_mask) {
+            Some(mask) => children[mask + 1..].to_vec(),
+            None => vec![],
+        };
         if !has_layout(document, parent) {
             children.reverse();
         }
@@ -259,6 +270,7 @@ impl LayerTree {
                     node: *id,
                     depth,
                     open: (!node.children.is_empty()).then_some(open),
+                    masked: masked.contains(id),
                 });
             } else if node.name.to_lowercase().contains(filter) {
                 rows.push(Row {
@@ -266,6 +278,7 @@ impl LayerTree {
                     node: *id,
                     depth: 0,
                     open: None,
+                    masked: false,
                 });
             }
             if open || !filter.is_empty() {
@@ -369,6 +382,9 @@ pub fn icon(document: &Document, id: NodeId) -> Icon {
     }
     if node.component.is_some() {
         return Icon::Component;
+    }
+    if node.mask.is_some() {
+        return Icon::VenetianMask;
     }
     if document.instance(id).is_some() {
         return Icon::Diamond;

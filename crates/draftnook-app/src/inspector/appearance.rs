@@ -1,7 +1,9 @@
-use draftnook_doc::{BindTarget, MAX_LENGTH, Node, NodeKind, Prop};
+use draftnook_doc::{BindTarget, MAX_LENGTH, MaskMode, Node, NodeKind, Prop};
 use draftnook_editor::{Edit, Layers};
 use draftnook_ui::tokens::{height, space};
-use draftnook_ui::{Icon, Theme, checkbox, icon_button, number_field, pair, section};
+use draftnook_ui::{
+    Icon, Theme, checkbox, icon_button, number_field, pair, section, segmented_control,
+};
 use eframe::egui::{Align, Id, Layout, Ui, vec2};
 
 use super::Number;
@@ -37,6 +39,7 @@ pub fn show(ui: &mut Ui, theme: &Theme, layers: &Layers) -> Option<Edit> {
         let setting = settings(ui, theme, layers);
         let visible = only_variable(ui, theme, layers, BindTarget::Visible, "Visibility");
         let mode = mode(ui, theme, layers);
+        let mask = mask(ui, theme, layers);
         let edits = [
             opacity,
             corner,
@@ -45,10 +48,30 @@ pub fn show(ui: &mut Ui, theme: &Theme, layers: &Layers) -> Option<Edit> {
             setting,
             visible,
             mode,
+            mask,
         ];
         edits.into_iter().flatten().next()
     });
     edit
+}
+
+/// Only for layers that are masks already. A command turns them into one.
+fn mask(ui: &mut Ui, theme: &Theme, layers: &Layers) -> Option<Edit> {
+    if !layers.all(|node| node.mask.is_some()) {
+        return None;
+    }
+    let options = [
+        (Some(MaskMode::Alpha), "Alpha"),
+        (Some(MaskMode::Outline), "Outline"),
+        (Some(MaskMode::Brightness), "Brightness"),
+    ];
+    let mut mask = layers.common(|node| node.mask);
+    let changed = segmented_control(ui, theme, &mut mask, &options);
+    let mask = mask?;
+    changed.then(|| Edit {
+        ops: layers.change(|_| vec![Prop::Mask(mask)]),
+        done: true,
+    })
 }
 
 /// Only for frames.

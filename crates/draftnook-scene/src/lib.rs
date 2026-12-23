@@ -10,7 +10,7 @@ use draftnook_doc::kurbo::{
 };
 use draftnook_doc::{
     Asset, AssetId, BooleanOperation, Document, Effect, EffectKind, Fill, FillRule, LineEnd,
-    MAX_LENGTH, Node, NodeId, NodeKind, PageId, Stroke, kurbo,
+    MAX_LENGTH, MaskMode, Node, NodeId, NodeKind, PageId, Stroke, kurbo,
 };
 use draftnook_text::{Fonts, TextLayout};
 use draftnook_vector::{closed, combine};
@@ -63,6 +63,8 @@ pub struct SceneItem {
     pub effects: Vec<Effect>,
     /// Belongs to the layer together with everything inside it.
     pub opacity: f64,
+    /// The layer is not drawn, but hides parts of the items after it in the same parent.
+    pub mask: Option<MaskMode>,
     /// Hides everything inside this layer that is outside of its path.
     pub clip: bool,
     /// Clicks on the canvas ignore this layer and everything inside it.
@@ -217,6 +219,14 @@ impl Scene {
         found
     }
 
+    /// Whether the layer or anything inside it is at this point.
+    fn covers(&self, index: usize, page: Point) -> bool {
+        let item = &self.items[index];
+        let inside = item.contains(page, 0.0);
+        let mut children = self.children(index);
+        inside || (!item.clip && children.any(|(index, _)| self.covers(index, page)))
+    }
+
     /// Later items are in front, so the last hit wins.
     fn hit(
         &self,
@@ -228,6 +238,10 @@ impl Scene {
         found: &mut Vec<NodeId>,
     ) {
         for (index, item) in items {
+            // Nothing after it is visible here.
+            if item.mask.is_some() && !self.covers(index, page) {
+                break;
+            }
             if item.locked || ignored.contains(&item.node) {
                 continue;
             }
@@ -304,6 +318,7 @@ pub fn outlines(document: &Document, page: PageId, fonts: &Fonts, line: &Stroke)
         item.strokes = if is_group { vec![] } else { vec![line.clone()] };
         item.opacity = 1.0;
         item.clip = false;
+        item.mask = None;
         // What was cut off can lie anywhere.
         item.extent = Rect::new(-MAX_LENGTH, -MAX_LENGTH, MAX_LENGTH, MAX_LENGTH);
     }
@@ -367,7 +382,9 @@ impl Builder<'_> {
             cut,
             shows_hidden,
         } = self;
-        for id in nodes {
+        // What the last mask leaves visible at most.
+        let mut masked: Option<Rect> = None;
+        for (position, id) in nodes.iter().enumerate() {
             let node = document.node(*id);
             let Some(node) = node.filter(|node| node.visible || *shows_hidden) else {
                 continue;
@@ -427,6 +444,12 @@ impl Builder<'_> {
                 strokes: node.strokes.clone(),
                 effects,
                 opacity: node.opacity,
+                // Without anything after it, a mask is a normal layer. Otherwise it could not
+                // be seen or exported alone.
+                mask: node.mask.filter(|_| {
+                    let mut others = nodes[position + 1..].iter();
+                    others.any(|id| document.node(*id).is_some_and(|node| node.visible))
+                }),
                 clip,
                 locked: node.locked,
                 end: 0,
@@ -444,6 +467,12 @@ impl Builder<'_> {
             }
             let item = &mut scene.items[index];
             item.extent = item.with_shadows();
+            if let Some(masked) = masked {
+                item.extent = item.extent.intersect(masked);
+            }
+            if item.mask.is_some() {
+                masked = Some(item.extent);
+            }
         }
     }
 }

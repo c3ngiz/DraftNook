@@ -4,8 +4,8 @@ use std::collections::BTreeSet;
 
 use draftnook_doc::kurbo::{Affine, Rect, Size};
 use draftnook_doc::{
-    BooleanOperation, Document, Fill, Node, NodeId, NodeKind, Op, OpError, Parent, Prop, StyleKind,
-    Subtree, Transform,
+    BooleanOperation, Document, Fill, MaskMode, Node, NodeId, NodeKind, Op, OpError, Parent, Prop,
+    StyleKind, Subtree, Transform,
 };
 
 use crate::Editor;
@@ -17,6 +17,23 @@ impl Editor {
     /// Puts the selection into a new group or frame, which takes the place of the
     /// selected layer in front.
     pub(crate) fn wrap_selection(&mut self, kind: NodeKind) {
+        self.wrap(kind, None);
+    }
+
+    /// Makes a single layer a mask, or a normal layer again. Of several layers, the one at
+    /// the back becomes the mask, and a group keeps it away from all other layers.
+    pub(crate) fn toggle_mask(&mut self) {
+        match self.top_selection()[..] {
+            [id] => {
+                let mask = self.document.node(id).and_then(|node| node.mask);
+                let prop = Prop::Mask(mask.is_none().then_some(MaskMode::Alpha));
+                self.commit(vec![Op::Set { node: id, prop }]);
+            }
+            _ => self.wrap(NodeKind::Group, Some(MaskMode::Alpha)),
+        }
+    }
+
+    fn wrap(&mut self, kind: NodeKind, mask: Option<MaskMode>) {
         let nodes = in_page_order(&self.document, self.page, &self.top_selection());
         let Some((parent, index)) = nodes.last().and_then(|id| self.document.place(*id)) else {
             return;
@@ -32,6 +49,7 @@ impl Editor {
             return;
         };
         let (name, look) = match &kind {
+            NodeKind::Group if mask.is_some() => ("Mask group", None),
             NodeKind::Group => ("Group", None),
             NodeKind::Boolean { operation } => match operation {
                 BooleanOperation::Union => ("Union", nodes.last()),
@@ -67,6 +85,10 @@ impl Editor {
             parent,
             index: index + 1,
         }];
+        if let (Some(_), [node, ..]) = (mask, &nodes[..]) {
+            let prop = Prop::Mask(mask);
+            ops.push(Op::Set { node: *node, prop });
+        }
         for (index, node) in nodes.into_iter().enumerate() {
             ops.push(Op::Move {
                 node,
@@ -271,6 +293,21 @@ mod tests {
         editor.run(Command::Ungroup);
         assert!(editor.document.node(group).is_none());
         assert_eq!(editor.selection, layers);
+    }
+
+    #[test]
+    fn the_layer_at_the_back_becomes_the_mask() {
+        let (mut editor, _, layers) = editor();
+        editor.selection = layers.to_vec();
+        editor.run(Command::ToggleMask);
+        let mask = |editor: &Editor, id| editor.document.node(id).unwrap().mask;
+        let group = editor.selection[0];
+        assert_eq!(editor.document.node(group).unwrap().children, layers);
+        assert_eq!(mask(&editor, layers[0]), Some(MaskMode::Alpha));
+        assert_eq!(mask(&editor, layers[1]), None);
+        editor.selection = vec![layers[0]];
+        editor.run(Command::ToggleMask);
+        assert_eq!(mask(&editor, layers[0]), None);
     }
 
     /// A rotated frame on the page with two layers inside, the second one rotated.

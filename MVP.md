@@ -122,7 +122,7 @@ Document
 └─ assets: map content hash → image information
 
 Node
-├─ id, name, parent, visible, locked, opacity, blend mode
+├─ id, name, parent, visible, locked, opacity, mask, blend mode
 ├─ transform (position + rotation + flip), size, constraints, sizing
 ├─ fills, strokes, effects, corner radii            (always lists)
 ├─ bindings: property → variable, styles, and modes for everything inside
@@ -505,7 +505,7 @@ Boards and decks use the same document, renderer and file format as designs, wit
 | `Ctrl+Shift+E` | Export | `Ctrl+\` or `Ctrl+.` | Hide interface |
 | `Shift+R` / `Shift+G` | Rulers / layout guides | `Ctrl+Shift+3` | Outline view |
 | `Shift+S` | Section | `Shift+H` / `Shift+V` | Flip |
-| `Ctrl+J` / `Ctrl+E` / `Ctrl+Alt+O` | Join points / flatten / outline strokes | `Alt+Shift+U/S/I/E` | Union, subtract, intersect, exclude |
+| `Ctrl+J` / `Ctrl+E` / `Ctrl+Alt+O` | Join points / flatten / outline strokes | `Alt+Shift+U/S/I/E` / `Ctrl+Alt+M` | Union, subtract, intersect, exclude / use as mask |
 
 Single-letter shortcuts are off while typing. Matching follows the typed character, so German and other keyboard layouts work. Alternatives must exist for keys that need AltGr, such as `[`, `]` and `\`.
 
