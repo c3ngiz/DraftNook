@@ -1,10 +1,25 @@
 # Milestone 6: the inspector
 
-**Status:** planned  
+**Status:** done, merged on 2026-12-23  
 **Branch:** `m06-inspector`  
 **Based on:** [MVP.md](../../MVP.md), section 9, M6  
 **Features:** SEL-14, APP-1, APP-2  
 **Needs:** M5 merged
+
+## Result
+
+Everything in the plan works, and these parts came out differently:
+
+- **Two commits more.** One fixes damaged files that were reported as a disk error: the test now flips every byte of a file, not just one. The other adds the background color of a page, which was promised in M4.
+- **No `Value` type for mixed values.** `Layers::common` returns an `Option`: `None` means mixed. There is always at least one layer, so a third case would never occur.
+- **The picker shows one opacity.** A fill has two, its own and that of the color. The picker shows the product and stores it in the fill.
+- **The eyedropper draws 11 × 11 pixels again** instead of reading the picture on the screen. That is simpler and gives the same colors, but without anything that only the window shows, like the selection outline.
+- **Esc closes only the picker.** At first, it also cleared the selection.
+
+Known limits:
+
+- `I` takes the top fill. If the layers have different fills, or none, the picked color goes nowhere.
+- Several selected layers each show their own handles on the canvas. M8 changes that.
 
 ## Goal
 
@@ -118,12 +133,12 @@ Code and names in this plan are a design, not finished code. Compare them with t
 
 ## Done when
 
-- [ ] All 7 commits exist, and the app runs at each one
-- [ ] Every value can be set by typing, dragging and with arrow keys
-- [ ] Changing three layers is one undo step
-- [ ] MVP.md section 11 is fulfilled: old files open, gallery and command list are up to date, MVP.md matches the result
-- [ ] You have read the commits, tried the app and agreed to merge
-- [ ] `m06-inspector` is merged into `main` with `git merge --no-ff`
+- [x] All 7 commits exist, and the app runs at each one
+- [x] Every value can be set by typing, dragging and with arrow keys
+- [x] Changing three layers is one undo step
+- [x] MVP.md section 11 is fulfilled: old files open, gallery and command list are up to date, MVP.md matches the result
+- [ ] You have read the commits and tried the app (merged before that, as you asked)
+- [x] `m06-inspector` is merged into `main` with `git merge --no-ff`
 
 ## Questions to check your understanding
 

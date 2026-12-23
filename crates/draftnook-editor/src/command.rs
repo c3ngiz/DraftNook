@@ -20,6 +20,7 @@ pub enum Command {
     ZoomActual,
     ZoomFit,
     ZoomSelection,
+    PickColor,
     MoveTool,
     FrameTool,
     RectangleTool,
@@ -54,6 +55,7 @@ pub const COMMANDS: &[CommandInfo] = &[
     info(Command::ZoomActual, "Zoom to 100%", &["Ctrl+0"]),
     info(Command::ZoomFit, "Fit all", &["Shift+1"]),
     info(Command::ZoomSelection, "Zoom to selection", &["Shift+2"]),
+    info(Command::PickColor, "Pick color", &["I"]),
     info(Command::MoveTool, "Move", &["V"]),
     info(Command::FrameTool, "Frame", &["F"]),
     info(Command::RectangleTool, "Rectangle", &["R"]),
@@ -102,6 +104,7 @@ impl Editor {
             | Command::SaveAs
             | Command::ZoomActual
             | Command::ZoomFit
+            | Command::PickColor
             | Command::MoveTool
             | Command::FrameTool
             | Command::RectangleTool
@@ -139,13 +142,14 @@ impl Editor {
                 let ids = self.top_selection().into_iter();
                 self.commit(ids.map(|node| Op::Remove { node }).collect());
             }
-            // The app handles files. For a new name, it opens a text field and then calls
-            // `Editor::rename`.
+            // The app handles files and picks colors. For a new name, it opens a text
+            // field and then calls `Editor::rename`.
             Command::NewFile
             | Command::OpenFile
             | Command::Save
             | Command::SaveAs
-            | Command::Rename => {}
+            | Command::Rename
+            | Command::PickColor => {}
             Command::ToggleVisible => {
                 let all_hidden = self.selected_nodes().all(|node| !node.visible);
                 self.set_visible(&self.selection.clone(), all_hidden);

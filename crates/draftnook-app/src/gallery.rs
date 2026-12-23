@@ -4,7 +4,7 @@
 
 use draftnook_ui::tokens::space;
 use draftnook_ui::{
-    ButtonKind, Icon, MenuItem, MessageResult, NumberResult, Theme, button, checkbox, dialog,
+    ButtonKind, Icon, MenuItem, MessageResult, Rgba, Theme, button, checkbox, color_button, dialog,
     dropdown, fonts, icon_button, menu_button, message, number_field, segmented_control, tabs,
     text_field, toggle,
 };
@@ -32,12 +32,15 @@ pub struct GalleryApp {
     tool: &'static str,
     text: String,
     width: f64,
+    /// Differs from the width while the label is dragged.
+    shown_width: f64,
     commits: u32,
     blend: Option<Blend>,
     align: Option<Align>,
     tab: Align,
     checked: Option<bool>,
     enabled: Option<bool>,
+    color: Rgba,
     show_dialog: bool,
     show_message: bool,
 }
@@ -50,12 +53,14 @@ impl GalleryApp {
             tool: "Move",
             text: "Card".to_owned(),
             width: 320.0,
+            shown_width: 320.0,
             commits: 0,
             blend: Some(Blend::Normal),
             align: Some(Align::Left),
             tab: Align::Left,
             checked: Some(true),
             enabled: Some(true),
+            color: [0.95, 0.64, 0.23, 1.0],
             show_dialog: false,
             show_message: false,
         }
@@ -132,13 +137,19 @@ impl GalleryApp {
 
     fn number_fields(&mut self, ui: &mut Ui) {
         ui.set_max_width(FIELD_WIDTH);
-        let result = number_field(ui, &self.theme, "W", &mut self.width, 0.0..=1000.0, "px");
-        if result == NumberResult::Committed {
-            self.commits += 1;
+        let edit = number_field(ui, &self.theme, "W", Some(self.shown_width), "px");
+        self.shown_width = self.width;
+        if let Some(edit) = edit {
+            self.shown_width = edit.change.apply(self.width, &(0.0..=1000.0));
+            if edit.done {
+                self.width = self.shown_width;
+                self.commits += 1;
+            }
         }
         ui.label(format!("Value: {}, {} commits", self.width, self.commits));
+        number_field(ui, &self.theme, "Mixed values", None, "");
         ui.add_enabled_ui(false, |ui| {
-            number_field(ui, &self.theme, "H", &mut 200.0, 0.0..=1000.0, "");
+            number_field(ui, &self.theme, "H", Some(200.0), "");
         });
     }
 
@@ -224,6 +235,16 @@ impl GalleryApp {
         }
     }
 
+    fn colors(&mut self, ui: &mut Ui) {
+        let used = [[0.0, 0.0, 0.0, 1.0], [1.0, 1.0, 1.0, 0.5]];
+        ui.horizontal(|ui| {
+            if let Some(edit) = color_button(ui, &self.theme, "Color", Some(self.color), &used) {
+                self.color = edit.color;
+            }
+            color_button(ui, &self.theme, "Mixed colors", None, &used);
+        });
+    }
+
     fn tabs(&mut self, ui: &mut Ui) {
         let aligns = [
             (Align::Left, "Left"),
@@ -250,6 +271,7 @@ impl eframe::App for GalleryApp {
                 section(ui, "Dropdown and segmented control", |ui| self.choices(ui));
                 section(ui, "Menu", |ui| self.menu(ui));
                 section(ui, "Checkbox and toggle", |ui| self.checks(ui));
+                section(ui, "Color picker", |ui| self.colors(ui));
                 section(ui, "Tabs", |ui| self.tabs(ui));
                 section(ui, "Dialog and message", |ui| self.dialogs(ui));
                 ui.add_space(space::L);

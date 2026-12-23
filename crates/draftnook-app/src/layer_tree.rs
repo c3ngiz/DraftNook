@@ -136,7 +136,11 @@ impl LayerTree {
             self.dragged = Some(row.node);
         }
         if result.response.clicked() {
-            editor.select(row.node);
+            if ui.input(|input| input.modifiers.shift || input.modifiers.ctrl) {
+                editor.toggle(row.node);
+            } else {
+                editor.select(row.node);
+            }
             // The row is visible already, so nothing has to scroll.
             self.last_selection = editor.selection().to_vec();
         }
@@ -304,7 +308,7 @@ fn drop_place(document: &Document, rows: &[Row], y: f32) -> Option<DropPlace> {
     })
 }
 
-fn icon(kind: NodeKind) -> Icon {
+pub fn icon(kind: NodeKind) -> Icon {
     match kind {
         NodeKind::Frame { .. } => Icon::Frame,
         NodeKind::Rectangle => Icon::Square,

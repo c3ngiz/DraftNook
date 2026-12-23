@@ -13,26 +13,46 @@ use crate::tokens::{Theme, height, space};
 /// Shift makes every step this much larger.
 const LARGE_STEP: f64 = 10.0;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum NumberResult {
-    Unchanged,
-    /// The label is being dragged, so more changes will follow. Show the new value,
-    /// but do not record an undo step yet.
-    Changing,
-    /// The change is complete. This is one undo step.
-    Committed,
+/// What the user did with a number. The field does not know the layers behind it, so it
+/// only says what should happen to their values.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct NumberEdit {
+    pub change: NumberChange,
+    /// False while the label is being dragged, so more changes will follow. Show the new
+    /// value, but do not record an undo step yet.
+    pub done: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum NumberChange {
+    Set(f64),
+    /// In addition to the value before the drag. Different values stay different.
+    Add(f64),
+}
+
+impl NumberChange {
+    /// The new value, limited to the range and to two decimals.
+    pub fn apply(self, old: f64, range: &RangeInclusive<f64>) -> f64 {
+        let new = match self {
+            Self::Set(new) => new,
+            // Not even rounded, because nothing should change.
+            Self::Add(0.0) => return old,
+            Self::Add(distance) => old + distance,
+        };
+        round(new).clamp(*range.start(), *range.end())
+    }
 }
 
 /// `label` is visible, is what screen readers say, and must be unique within `ui`.
-/// `unit` is shown behind the number and may be empty.
+/// `value` is `None` for several different values. `unit` is shown behind the number and
+/// may be empty.
 pub fn number_field(
     ui: &mut Ui,
     theme: &Theme,
     label: &str,
-    value: &mut f64,
-    range: RangeInclusive<f64>,
+    value: Option<f64>,
     unit: &str,
-) -> NumberResult {
+) -> Option<NumberEdit> {
     let size = vec2(ui.available_width(), height::CONTROL);
     let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
     let id = ui.make_persistent_id(label);
@@ -45,25 +65,43 @@ pub fn number_field(
 
     let mut label_rect = rect;
     label_rect.set_width(label_width);
-    let mut result = drag_label(ui, id.with("label"), label_rect, value, &range);
+    let dragged = drag_label(ui, id.with("label"), label_rect);
 
-    if step_with_arrows(ui, id, value, &range, unit) {
-        result = NumberResult::Committed;
-    }
-
+    let steps = arrow_steps(ui, id);
     let mut input_rect = rect;
     input_rect.min.x += label_width;
     input_rect.max.x -= unit_width;
-    let mut text = format(*value);
-    if text_input(ui, theme, id, label, &mut text, input_rect) == FieldResult::Committed
-        // A text that is not a number brings the old value back.
-        && let Some(new) = parse(&text, unit)
-        && set(value, new, &range)
-    {
-        result = NumberResult::Committed;
+    let mut text = value.map(format).unwrap_or_default();
+    let result = text_input(ui, theme, id, label, &mut text, input_rect);
+    let has_focus = ui.memory(|memory| memory.has_focus(id));
+    if value.is_none() && !has_focus {
+        let position = input_rect.left_center() + vec2(space::S, 0.0);
+        let font = fonts::regular(fonts::size::BODY);
+        ui.painter().text(
+            position,
+            Align2::LEFT_CENTER,
+            "Mixed",
+            font,
+            theme.text_muted,
+        );
     }
-    paint::ring(ui, theme, rect, ui.memory(|memory| memory.has_focus(id)));
-    result
+    paint::ring(ui, theme, rect, has_focus);
+
+    let done = |change| Some(NumberEdit { change, done: true });
+    if steps != 0.0 {
+        // Continue from what was typed so far. Without it, the field shows the new value
+        // in the next frame.
+        let draft = ui.data_mut(|data| data.remove_temp::<String>(id));
+        return match draft.and_then(|text| parse(&text, unit)) {
+            Some(start) => done(NumberChange::Set(start + steps)),
+            None => done(NumberChange::Add(steps)),
+        };
+    }
+    if result == FieldResult::Committed {
+        // A text that is not a number brings the old value back.
+        return done(NumberChange::Set(parse(&text, unit)?));
+    }
+    dragged
 }
 
 /// Draws the label or the unit and returns the width it needs.
@@ -80,70 +118,45 @@ fn side_text(ui: &Ui, theme: &Theme, rect: Rect, align: Align2, text: &str) -> f
     drawn.width() + space::S
 }
 
-fn drag_label(
-    ui: &Ui,
-    id: Id,
-    rect: Rect,
-    value: &mut f64,
-    range: &RangeInclusive<f64>,
-) -> NumberResult {
+fn drag_label(ui: &Ui, id: Id, rect: Rect) -> Option<NumberEdit> {
     // DRAG alone, because Tab should reach the number and not stop at its label.
     let response = ui
         .interact(rect, id, Sense::DRAG)
         .on_hover_and_drag_cursor(CursorIcon::ResizeHorizontal);
-    if response.drag_started() {
-        ui.data_mut(|data| data.insert_temp(id, *value));
-    }
-    let Some(start) = ui.data(|data| data.get_temp::<f64>(id)) else {
-        return NumberResult::Unchanged;
-    };
     if response.drag_stopped() {
-        ui.data_mut(|data| data.remove_temp::<f64>(id));
-        return if *value == start {
-            NumberResult::Unchanged
-        } else {
-            NumberResult::Committed
-        };
+        // egui has forgotten the distance by now.
+        let distance = ui.data_mut(|data| data.remove_temp::<f64>(id))?;
+        return Some(NumberEdit {
+            change: NumberChange::Add(distance),
+            done: true,
+        });
     }
-    // Counting from the start adds up no rounding errors.
-    let distance = response.total_drag_delta().unwrap_or_default().x.round();
+    let pixels = response.total_drag_delta()?.x.round();
     let step = if ui.input(|input| input.modifiers.shift) {
         LARGE_STEP
     } else {
         1.0
     };
-    if distance != 0.0 && set(value, start + f64::from(distance) * step, range) {
-        NumberResult::Changing
-    } else {
-        NumberResult::Unchanged
-    }
+    // Counting from the start adds up no rounding errors.
+    let distance = f64::from(pixels) * step;
+    ui.data_mut(|data| data.insert_temp(id, distance));
+    Some(NumberEdit {
+        change: NumberChange::Add(distance),
+        done: false,
+    })
 }
 
-fn step_with_arrows(
-    ui: &Ui,
-    id: Id,
-    value: &mut f64,
-    range: &RangeInclusive<f64>,
-    unit: &str,
-) -> bool {
+/// The steps that the arrow keys ask for while the field has the focus.
+fn arrow_steps(ui: &Ui, id: Id) -> f64 {
     if !ui.memory(|memory| memory.has_focus(id)) {
-        return false;
+        return 0.0;
     }
-    let steps = ui.input_mut(|input| {
+    ui.input_mut(|input| {
         let mut count = |modifiers, key| input.count_and_consume_key(modifiers, key) as f64;
         let large = count(Modifiers::SHIFT, Key::ArrowUp) - count(Modifiers::SHIFT, Key::ArrowDown);
         let small = count(Modifiers::NONE, Key::ArrowUp) - count(Modifiers::NONE, Key::ArrowDown);
         large * LARGE_STEP + small
-    });
-    if steps == 0.0 {
-        return false;
-    }
-    // Continue from what was typed so far, not from the value before typing.
-    let draft = ui.data(|data| data.get_temp::<String>(id));
-    let start = draft.and_then(|text| parse(&text, unit)).unwrap_or(*value);
-    let changed = set(value, start + steps, range);
-    ui.data_mut(|data| data.insert_temp(id, format(*value)));
-    changed
+    })
 }
 
 fn parse(text: &str, unit: &str) -> Option<f64> {
@@ -151,14 +164,8 @@ fn parse(text: &str, unit: &str) -> Option<f64> {
     evaluate(text.strip_suffix(unit).unwrap_or(text)).ok()
 }
 
-/// Stores the number, limited to the range and to two decimals. Returns whether the
-/// value is different now.
-fn set(value: &mut f64, new: f64, range: &RangeInclusive<f64>) -> bool {
-    let rounded = (new * 100.0).round() / 100.0;
-    let new = rounded.clamp(*range.start(), *range.end());
-    let changed = new != *value;
-    *value = new;
-    changed
+fn round(value: f64) -> f64 {
+    (value * 100.0).round() / 100.0
 }
 
 fn format(value: f64) -> String {
@@ -172,70 +179,93 @@ mod tests {
     use super::*;
     use crate::testing::{Screen, pointer};
     use crate::tokens::DARK;
+    use NumberChange::{Add, Set};
     use egui::{Event, pos2};
 
-    /// Shows a field with the value 10 and the range 0 to 100, runs the steps, and
-    /// returns the value and every result except `Unchanged`.
-    fn run(steps: impl FnOnce(&mut Screen, &mut dyn FnMut(&mut Ui))) -> (f64, Vec<NumberResult>) {
-        let mut value = 10.0;
-        let mut results = vec![];
+    const RANGE: RangeInclusive<f64> = 0.0..=100.0;
+
+    /// Shows a field, runs the steps, and returns every edit. Like in the app, the value
+    /// changes when an edit is done.
+    fn run(
+        mut value: Option<f64>,
+        steps: impl FnOnce(&mut Screen, &mut dyn FnMut(&mut Ui)),
+    ) -> (Option<f64>, Vec<NumberEdit>) {
+        let mut edits = vec![];
         let mut show = |ui: &mut Ui| {
-            let result = number_field(ui, &DARK, "W", &mut value, 0.0..=100.0, "px");
-            if result != NumberResult::Unchanged {
-                results.push(result);
+            if let Some(edit) = number_field(ui, &DARK, "W", value, "px") {
+                if edit.done {
+                    value = value.map(|old| edit.change.apply(old, &RANGE));
+                }
+                edits.push(edit);
             }
         };
         let mut screen = Screen::new();
         screen.frame(vec![], &mut show);
         steps(&mut screen, &mut show);
         screen.frame(vec![], &mut show);
-        (value, results)
+        (value, edits)
     }
 
-    fn type_text(text: &str) -> (f64, Vec<NumberResult>) {
-        run(|screen, mut show| {
+    fn done(change: NumberChange) -> NumberEdit {
+        NumberEdit { change, done: true }
+    }
+
+    fn type_text(text: &str) -> (Option<f64>, usize) {
+        let (value, edits) = run(Some(10.0), |screen, mut show| {
             screen.press(Key::Tab, &mut show);
             screen.frame(vec![Event::Text(text.to_owned())], &mut show);
             screen.press(Key::Enter, &mut show);
-        })
+        });
+        (value, edits.len())
     }
 
     #[test]
     fn typing_calculates_and_limits() {
-        use NumberResult::Committed;
-        assert_eq!(type_text("120 / 4"), (30.0, vec![Committed]));
-        assert_eq!(type_text("12,345 px"), (12.35, vec![Committed]));
-        assert_eq!(type_text("500"), (100.0, vec![Committed]));
-        assert_eq!(type_text("-1"), (0.0, vec![Committed]));
-        assert_eq!(type_text("wide"), (10.0, vec![]));
-        assert_eq!(type_text("5 * 2"), (10.0, vec![]));
+        assert_eq!(type_text("120 / 4"), (Some(30.0), 1));
+        assert_eq!(type_text("12,345 px"), (Some(12.35), 1));
+        assert_eq!(type_text("500"), (Some(100.0), 1));
+        assert_eq!(type_text("-1"), (Some(0.0), 1));
+        assert_eq!(type_text("wide"), (Some(10.0), 0));
+        assert_eq!(type_text("5 * 2"), (Some(10.0), 1));
     }
 
     #[test]
     fn arrows_step_and_leaving_adds_nothing() {
-        let (value, results) = run(|screen, mut show| {
+        let (value, edits) = run(Some(10.0), |screen, mut show| {
             screen.press(Key::Tab, &mut show);
             screen.press(Key::ArrowUp, &mut show);
             screen.press_with(Modifiers::SHIFT, Key::ArrowUp, &mut show);
             screen.press(Key::ArrowDown, &mut show);
             screen.press(Key::Enter, &mut show);
         });
-        assert_eq!((value, results), (20.0, vec![NumberResult::Committed; 3]));
+        assert_eq!(value, Some(20.0));
+        assert_eq!(edits, [done(Set(11.0)), done(Set(21.0)), done(Set(20.0))]);
     }
 
     #[test]
     fn arrows_continue_from_the_typed_number() {
-        let (value, _) = run(|screen, mut show| {
+        let (value, _) = run(Some(10.0), |screen, mut show| {
             screen.press(Key::Tab, &mut show);
             screen.frame(vec![Event::Text("50px".to_owned())], &mut show);
             screen.press(Key::ArrowUp, &mut show);
         });
-        assert_eq!(value, 51.0);
+        assert_eq!(value, Some(51.0));
     }
 
     #[test]
-    fn a_drag_commits_once_at_the_end() {
-        let (value, results) = run(|screen, mut show| {
+    fn different_values_can_be_moved_or_replaced() {
+        let (_, edits) = run(None, |screen, mut show| {
+            screen.press(Key::Tab, &mut show);
+            screen.press(Key::ArrowUp, &mut show);
+            screen.frame(vec![Event::Text("5".to_owned())], &mut show);
+            screen.press(Key::Enter, &mut show);
+        });
+        assert_eq!(edits, [done(Add(1.0)), done(Set(5.0))]);
+    }
+
+    #[test]
+    fn a_drag_is_done_once_at_the_end() {
+        let (value, edits) = run(Some(10.0), |screen, mut show| {
             let start = pos2(16.0, 20.0);
             screen.frame(vec![Event::PointerMoved(start)], &mut show);
             screen.frame(vec![pointer(start, true)], &mut show);
@@ -244,11 +274,9 @@ mod tests {
             }
             screen.frame(vec![pointer(pos2(40.0, 20.0), false)], &mut show);
         });
-        use NumberResult::{Changing, Committed};
-        assert_eq!(
-            (value, results),
-            (34.0, vec![Changing, Changing, Committed])
-        );
+        assert_eq!(value, Some(34.0));
+        assert_eq!(edits.iter().filter(|edit| edit.done).count(), 1);
+        assert_eq!(edits.last(), Some(&done(Add(24.0))));
     }
 
     #[test]

@@ -30,11 +30,12 @@ impl std::error::Error for FileError {}
 
 impl From<io::Error> for FileError {
     fn from(error: io::Error) -> Self {
-        // These two also happen when a compressed entry is damaged or cut off.
+        // These also happen when a compressed entry is damaged or cut off.
         match error.kind() {
-            io::ErrorKind::InvalidData | io::ErrorKind::UnexpectedEof => {
-                Self::Damaged(error.to_string())
-            }
+            io::ErrorKind::InvalidData
+            | io::ErrorKind::InvalidInput
+            | io::ErrorKind::Unsupported
+            | io::ErrorKind::UnexpectedEof => Self::Damaged(error.to_string()),
             _ => Self::Io(error),
         }
     }
