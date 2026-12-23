@@ -22,6 +22,10 @@ impl Folder {
         fs::write(&path, "test").unwrap();
         path
     }
+
+    pub fn has(&self, path: &str) -> bool {
+        self.path.join(path).exists()
+    }
 }
 
 impl Drop for Folder {
