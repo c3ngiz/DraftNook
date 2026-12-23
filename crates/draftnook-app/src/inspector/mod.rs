@@ -4,6 +4,7 @@
 //! should change. Only the editor changes the document.
 
 mod appearance;
+mod paints;
 mod position;
 
 use std::ops::RangeInclusive;
@@ -36,7 +37,9 @@ pub fn show(ui: &mut Ui, theme: &Theme, editor: &Editor) -> Requests {
         .show(ui, |ui| {
             let position = position::show(ui, theme, &layers);
             let appearance = appearance::show(ui, theme, &layers);
-            position.or(appearance)
+            let fills = paints::fills(ui, theme, &layers);
+            let strokes = paints::strokes(ui, theme, &layers);
+            position.or(appearance).or(fills).or(strokes)
         })
         .inner;
     Requests { edit, command }

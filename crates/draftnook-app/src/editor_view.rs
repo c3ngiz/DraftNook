@@ -13,7 +13,7 @@ use draftnook_ui::{
 };
 use eframe::egui::{
     Align, CentralPanel, Context, CursorIcon, Frame, Key, Layout, Margin, Panel, PointerButton,
-    Pos2, Rect, Response, Role, Sense, Stroke, StrokeKind, Ui, UiBuilder, WidgetInfo, vec2,
+    Popup, Pos2, Rect, Response, Role, Sense, Stroke, StrokeKind, Ui, UiBuilder, WidgetInfo, vec2,
 };
 
 use crate::canvas::Canvas;
@@ -134,13 +134,13 @@ impl EditorApp {
         }
     }
 
-    fn canvas(&mut self, ui: &mut Ui) {
+    fn canvas(&mut self, ui: &mut Ui, had_popup: bool) {
         let area = ui.max_rect();
         let size = Size::new(area.width().into(), area.height().into());
         self.editor.set_canvas_size(size);
         self.read_keys(ui);
         let names = frame_names::layout(ui, &self.theme, &self.editor);
-        self.read_pointer(ui, &names);
+        self.read_pointer(ui, &names, had_popup);
         self.canvas
             .show(ui, self.editor.scene(), self.editor.view.to_affine());
         frame_names::show(ui, &self.theme, &names);
@@ -256,7 +256,7 @@ impl EditorApp {
         }
     }
 
-    fn read_pointer(&mut self, ui: &Ui, names: &[FrameName]) {
+    fn read_pointer(&mut self, ui: &Ui, names: &[FrameName], had_popup: bool) {
         // DRAG alone, so that Tab does not stop at the canvas.
         let response = ui.interact(ui.max_rect(), ui.scope_id().with("canvas"), Sense::DRAG);
         self.navigate(ui, &response);
@@ -269,7 +269,7 @@ impl EditorApp {
             let escape = input.key_pressed(Key::Escape);
             (input.key_down(Key::Space), escape, modifiers)
         });
-        if escape && !shortcuts::are_blocked(ui) {
+        if escape && !had_popup && !shortcuts::are_blocked(ui) {
             self.editor.cancel();
         }
         if let Some(pointer) = response.hover_pos()
@@ -419,6 +419,8 @@ impl eframe::App for EditorApp {
     // canvas gets the rest.
     fn ui(&mut self, ui: &mut Ui, frame: &mut eframe::Frame) {
         leave_text_field(ui);
+        // Esc closes an open menu. The same key press must not reach the canvas.
+        let had_popup = Popup::is_any_open(ui.ctx());
         let panel = Frame::new()
             .fill(self.theme.surface_panel)
             .inner_margin(Margin::same(space::S as i8));
@@ -457,7 +459,7 @@ impl eframe::App for EditorApp {
         });
         CentralPanel::no_frame()
             .frame(Frame::new().fill(background))
-            .show(ui, |ui| self.canvas(ui));
+            .show(ui, |ui| self.canvas(ui, had_popup));
         self.handle_files(ui.ctx(), frame);
     }
 

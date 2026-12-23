@@ -13,5 +13,5 @@ mod view;
 pub use command::{COMMANDS, Command, CommandInfo};
 pub use edit::{Edit, Layers};
 pub use editor::Editor;
-pub use gesture::{Modifiers, Tool};
+pub use gesture::{Modifiers, NEW_FILL, NEW_STROKE, Tool};
 pub use view::View;

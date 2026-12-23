@@ -181,7 +181,7 @@ pub enum Paint {
 }
 
 impl Fill {
-    pub fn solid(color: Color) -> Self {
+    pub const fn solid(color: Color) -> Self {
         Self {
             paint: Paint::Solid(color),
             opacity: 1.0,
