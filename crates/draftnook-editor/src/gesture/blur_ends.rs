@@ -25,7 +25,7 @@ impl Editor {
         };
         let item = self.scene().item(id)?;
         let is_busy = self.is_typing() || self.stop_place().is_some() || self.path_edit.is_some();
-        if self.tool != Tool::Move || is_busy || item.locked {
+        if self.tool != Tool::Move || self.dev_mode || is_busy || item.locked {
             return None;
         }
         let (_, progress) = progress(self.shown().node(id)?)?;

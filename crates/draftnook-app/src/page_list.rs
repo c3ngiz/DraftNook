@@ -28,7 +28,9 @@ impl PageList {
         ui.horizontal(|ui| {
             ui.weak("Pages");
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if icon_button(ui, theme, Icon::Plus, "Add page", None, false).clicked() {
+                if editor.is_enabled(Command::AddPage)
+                    && icon_button(ui, theme, Icon::Plus, "Add page", None, false).clicked()
+                {
                     editor.add_page();
                 }
             });
@@ -71,10 +73,10 @@ impl PageList {
             action(Icon::Trash2, "Delete page"),
         ];
         // The last page cannot be deleted.
-        let count = if editor.document().pages().len() > 1 {
-            2
-        } else {
-            1
+        let count = match editor.document().pages().len() {
+            _ if editor.is_dev_mode() => 0,
+            1 => 1,
+            _ => 2,
         };
         let content = TreeRow {
             name: &page.name,
@@ -101,6 +103,8 @@ impl PageList {
         match result.action {
             Some(0) => editor.duplicate_page(id),
             Some(_) => editor.delete_page(id),
+            None if result.response.clicked() && editor.is_dev_mode() => editor.show_page(id),
+            None if editor.is_dev_mode() => {}
             None if result.response.double_clicked() => self.renaming = Some((id, name)),
             None if result.response.clicked() => editor.show_page(id),
             None if result.response.drag_started() => self.dragged = Some(id),
