@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use egui::epaint::text::VariationCoords;
 use egui::{FontData, FontDefinitions, FontFamily, FontId, RichText};
-pub use lucide_icons::Icon;
+pub use lucide_icons::{Icon, LUCIDE_FONT_BYTES as ICON_FONT};
 
 const SEMIBOLD: &str = "inter-semibold";
 const ICONS: &str = "lucide";
@@ -29,7 +29,7 @@ pub(crate) fn definitions(inter: &'static [u8]) -> FontDefinitions {
         data.tweak.coords = VariationCoords::new([(b"wght", weight)]);
         fonts.font_data.insert(name.to_owned(), Arc::new(data));
     }
-    let icons = FontData::from_static(lucide_icons::LUCIDE_FONT_BYTES);
+    let icons = FontData::from_static(ICON_FONT);
     fonts.font_data.insert(ICONS.to_owned(), Arc::new(icons));
 
     let with_fallback = |first: &str| {

@@ -27,7 +27,7 @@ mod variants;
 use std::ops::RangeInclusive;
 
 use draftnook_doc::{Color, DocumentKind, Node, NodeKind, Prop};
-use draftnook_editor::{Command, Edit, Editor, Ink, Layers, StopPlace, Tool};
+use draftnook_editor::{Command, Edit, Editor, Ink, Layers, Stamp, StopPlace, Tool};
 use draftnook_ui::tokens::{height, space};
 use draftnook_ui::{
     Icon, Theme, fonts, icon_button, number_field, pair, section, segmented_control,
@@ -49,8 +49,9 @@ pub struct Requests {
     pub color: Option<Color>,
     /// Of the pencil.
     pub smoothness: Option<f64>,
-    /// Of the marker or the highlighter.
+    /// Of the marker, the highlighter or the stamps.
     pub ink: Option<Ink>,
+    pub stamp: Option<Stamp>,
     pub export: Option<Vec<File>>,
     pub instance: Option<instance::Request>,
     pub style: Option<styles::Request>,

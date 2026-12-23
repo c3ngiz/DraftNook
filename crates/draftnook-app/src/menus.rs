@@ -127,6 +127,7 @@ pub const MAIN: &[(&str, Sections)] = &[
                 Command::MarkerTool,
                 Command::HighlighterTool,
                 Command::EraserTool,
+                Command::StampTool,
             ],
             &[Command::PickColor],
         ],

@@ -842,6 +842,9 @@ impl EditorApp {
         if let Some(ink) = requests.ink {
             self.editor.set_ink(ink);
         }
+        if requests.stamp.is_some() {
+            self.editor.stamp = requests.stamp;
+        }
         if let Some(color) = requests.color {
             self.editor.select_color(color);
         }

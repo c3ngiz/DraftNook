@@ -55,7 +55,8 @@ pub use editor::Editor;
 pub use flatten::Simplified;
 pub use gesture::{
     Connection, Crop, Dot, DraggedConnection, Drawing, GradientHandles, INK_COLORS, Ink, Modifiers,
-    NEW_FILL, NEW_STROKE, PointIndex, SelectedPoints, SelectionBox, ShownPath, StopPlace, Tool,
+    NEW_FILL, NEW_STROKE, PointIndex, SelectedPoints, SelectionBox, ShownPath, Stamp, StopPlace,
+    Tool,
 };
 pub use grid::{Axis, SelectedGrid, TrackEdit};
 pub use handoff::ReadyFrame;

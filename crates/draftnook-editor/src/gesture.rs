@@ -30,7 +30,7 @@ pub use cropping::Crop;
 pub(crate) use cropping::add_hidden_part;
 pub use gradients::{GradientHandles, StopPlace};
 pub(crate) use ink::Inks;
-pub use ink::{INK_COLORS, Ink};
+pub use ink::{INK_COLORS, Ink, Stamp};
 pub(crate) use path_editing::{PathEdit, with_contours};
 pub use path_editing::{PointIndex, SelectedPoints, ShownPath};
 pub use pen::Drawing;
@@ -89,6 +89,7 @@ pub enum Tool {
     Connector,
     Marker,
     Highlighter,
+    Stamp,
     /// Removes lines that were drawn by hand.
     Eraser,
 }
@@ -510,6 +511,10 @@ impl Editor {
             _ => self.commit(ops),
         }
         match gesture.action {
+            // One stamp is rarely enough.
+            Action::Draw {
+                tool: Tool::Stamp, ..
+            } => self.selection.clear(),
             Action::Draw { id, tool } => {
                 self.selection = vec![id];
                 self.tool = Tool::Move;
@@ -991,6 +996,9 @@ impl Editor {
     }
 
     fn draw(&self, gesture: &Gesture, tool: Tool, id: NodeId) -> Vec<Op> {
+        if tool == Tool::Stamp {
+            return self.draw_stamp(gesture, id);
+        }
         let start = match gesture.moved {
             true => self.snap_point(gesture, gesture.start).0,
             false => self.page_point(gesture.start),

@@ -75,6 +75,7 @@ impl Command {
                 | Self::MarkerTool
                 | Self::HighlighterTool
                 | Self::EraserTool
+                | Self::StampTool
         );
         match kind {
             DocumentKind::Design => !is_for_board,
