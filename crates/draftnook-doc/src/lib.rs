@@ -43,7 +43,7 @@ pub use outline::{FillRule, Outline};
 pub use resolve::Origin;
 pub use text::{TextAlign, TextCase, TextContent, TextList, TextSizing, VerticalAlign};
 
-pub use style::{Style, StyleId, StyleKind, StyleValue};
+pub use style::{Style, StyleId, StyleKind, StyleValue, TextStyle};
 pub use variable::{
     Collection, CollectionId, Mode, ModeId, Modes, Variable, VariableId, VariableKind,
     VariableValue,

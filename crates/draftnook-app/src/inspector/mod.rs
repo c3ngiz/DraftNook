@@ -84,14 +84,14 @@ pub fn show(ui: &mut Ui, theme: &Theme, editor: &Editor) -> Requests {
             let (layout, clicked) = ui.add_enabled_ui(is_own, layout).inner;
             command = command.or(clicked);
             let appearance = appearance::show(ui, theme, &layers);
-            let typography = typography::show(ui, theme, editor, &layers);
+            let typography = typography::show(ui, &mut look, &layers);
             let mut edit = position.or(layout).or(appearance).or(typography);
             if layers.all(|node| node.kind != NodeKind::Group) {
                 let fills = paints::fills(ui, &mut look, &layers);
                 let strokes = paints::strokes(ui, &mut look, &layers);
                 edit = edit.or(fills).or(strokes);
             }
-            let effects = effects::show(ui, &look, &layers);
+            let effects = effects::show(ui, &mut look, &layers);
             edit = edit.or(effects);
             // For a single layer, the lists above already show all of them.
             if layers.count() > 1 || !layers.all(|node| node.children.is_empty()) {

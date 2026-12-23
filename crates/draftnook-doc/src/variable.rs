@@ -215,11 +215,12 @@ impl Document {
         modes
     }
 
-    /// Texts whose size or content can depend on a variable. Those of instances only exist
+    /// Texts whose size or content can depend on a variable or a style. Those of instances only exist
     /// in a resolved document.
     pub fn bound_texts(&self) -> Vec<NodeId> {
         let texts = self.nodes.iter().filter(|(_, node)| {
-            matches!(node.kind, NodeKind::Text(_)) && !node.bindings.is_empty()
+            let is_bound = !node.bindings.is_empty() || !node.styles.is_empty();
+            is_bound && matches!(node.kind, NodeKind::Text(_))
         });
         texts.map(|(id, _)| *id).collect()
     }
