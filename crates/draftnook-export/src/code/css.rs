@@ -34,11 +34,17 @@ struct Rule {
     comments: Vec<String>,
 }
 
-pub(crate) fn sheet(model: &Model) -> Sheet {
+/// Nothing but the variables.
+pub(crate) fn variables(model: &Model) -> Sheet {
     let mut sheet = Sheet::default();
     for (name, value) in model.variables.values() {
         let _ = writeln!(sheet.variables, "  --{name}: {};", value_text(value));
     }
+    sheet
+}
+
+pub(crate) fn sheet(model: &Model) -> Sheet {
+    let mut sheet = variables(model);
     sheet.add_all(model, &model.root, None);
     sheet
 }
@@ -54,8 +60,7 @@ impl Sheet {
     /// The name for the style of this element. Equal layers with the same name share it.
     pub fn class(&mut self, model: &Model, element: &Element, parent: Option<&Element>) -> String {
         let base = kebab(&element.node.name);
-        let mut style = place(model, element, parent);
-        style.extend(look(model, element));
+        let style = style(model, element, parent);
         let mut same = self.rules.iter().filter(|rule| rule.base == base);
         if let Some(rule) = same.clone().find(|rule| rule.style == style) {
             return rule.name.clone();
@@ -85,10 +90,10 @@ impl Sheet {
 impl fmt::Display for Sheet {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         if !self.variables.is_empty() {
-            write!(f, ":root {{\n{}}}\n\n", self.variables)?;
+            write!(f, ":root {{\n{}}}\n", self.variables)?;
         }
         for (index, rule) in self.rules.iter().enumerate() {
-            if index > 0 {
+            if index > 0 || !self.variables.is_empty() {
                 writeln!(f)?;
             }
             for comment in &rule.comments {
@@ -103,6 +108,12 @@ impl fmt::Display for Sheet {
         }
         Ok(())
     }
+}
+
+pub(crate) fn style(model: &Model, element: &Element, parent: Option<&Element>) -> Style {
+    let mut style = place(model, element, parent);
+    style.extend(look(model, element));
+    style
 }
 
 /// How the element lies in its parent, and how large it is.
