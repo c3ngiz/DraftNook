@@ -1,10 +1,36 @@
 # Milestone 12: auto layout
 
-**Status:** planned  
+**Status:** built  
 **Branch:** `m12-auto-layout`  
 **Based on:** [MVP.md](../../MVP.md), section 9, M12  
 **Features:** AUT-1, AUT-2, AUT-3, AUT-4, AUT-5  
 **Needs:** M11 merged
+
+## Result
+
+Built as planned, with 13 commits instead of 8. New and changed choices:
+
+- `laid_out` returns a second document with the calculated positions instead of a table of rectangles. Everything that shows or measures layers uses it without changes. The editor saves the first one.
+- A layer that leaves an auto layout keeps the place where it was shown. This is the only moment when a calculated position is written into the document.
+- `Shift+A` guesses direction, gap, padding and alignment from the current places.
+- Inside of an auto layout, a drag goes past the neighbors and never into them. To put a layer into a neighbor, drag it in the layer tree.
+- The layer tree lists an auto layout from first to last.
+- Not built: a baseline for columns, and wrapping columns. Figma has neither.
+
+**Time for the layout:** 3.2 ms for 1,204 layers in 28 screens (release build, `cargo run --release -p draftnook-render --example bench`). Calculating everything on each change is fast enough.
+
+**Known differences to Figma:**
+
+| Case | DraftNook, like flexbox | Figma |
+|---|---|---|
+| A hugging frame has only filling children | It counts as fixed. Choosing "Fill" for the last one changes the frame | The same change |
+| Automatic gap with one child | The child is at the start | The child follows the alignment |
+| Minimum larger than maximum | The minimum wins | Cannot be entered |
+| Baseline with layers that are no text | Their bottom edge stands on the line | The same, but frames use their first text |
+| Strokes | Take no space | Can take space, as a setting |
+| Turned layers with "Fill" | Get only roughly the right size | The turned box fills the space |
+
+The Home screen in `crates/draftnook-render/tests/reference/home_screen.png` uses auto layout only.
 
 ## Goal
 
@@ -129,10 +155,10 @@ Code and names in this plan are a design, not finished code. Compare them with t
 
 ## Done when
 
-- [ ] All 8 commits exist, and the app runs at each one
-- [ ] The Marlow Home screen can be rebuilt with auto layout only
-- [ ] The time for layout with 1,000 layers is written into this file
-- [ ] MVP.md section 11 is fulfilled: old files open, gallery and command list are up to date, MVP.md matches the result
+- [x] All 8 commits exist, and the app runs at each one
+- [x] The Marlow Home screen can be rebuilt with auto layout only
+- [x] The time for layout with 1,000 layers is written into this file
+- [x] MVP.md section 11 is fulfilled: old files open, gallery and command list are up to date, MVP.md matches the result
 - [ ] You have read the commits, tried the app and agreed to merge
 - [ ] `m12-auto-layout` is merged into `main` with `git merge --no-ff`
 
