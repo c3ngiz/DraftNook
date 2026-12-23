@@ -3,6 +3,7 @@
 mod behind;
 mod blur;
 mod cache;
+mod contrast;
 mod glass;
 mod gradient;
 mod grain;
@@ -12,6 +13,7 @@ mod pattern;
 mod shadow;
 
 use blur::draw_blurred;
+pub use contrast::{TextContrast, needed_contrast, text_contrasts};
 use draftnook_doc::Shadow;
 use draftnook_doc::kurbo::{Affine, BezPath, PathEl, Point, Rect, Shape, Size};
 use draftnook_doc::{

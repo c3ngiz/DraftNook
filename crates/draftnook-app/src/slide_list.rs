@@ -5,7 +5,9 @@ use draftnook_doc::SLIDE_SIZE;
 use draftnook_editor::{Command, Editor};
 use draftnook_ui::tokens::{radius, space};
 use draftnook_ui::{Icon, Theme, context_menu, fonts, icon_button, text_area};
-use eframe::egui::{Align, Align2, Layout, Rect, ScrollArea, Sense, Stroke, StrokeKind, Ui, vec2};
+use eframe::egui::{
+    Align, Align2, Layout, Rect, Role, ScrollArea, Sense, Stroke, StrokeKind, Ui, WidgetInfo, vec2,
+};
 
 use crate::menus;
 use crate::previews::Previews;
@@ -76,8 +78,7 @@ impl SlideList {
         let id = ui.scope_id().with(slide);
         let response = ui.interact(row, id, Sense::click_and_drag());
         let name = format!("Slide {}", index + 1);
-        ui.ctx()
-            .accesskit_node_builder(id, |node| node.set_label(name));
+        response.widget_info(|| WidgetInfo::selected(Role::ListBoxOption, true, is_current, &name));
         let color = match is_current {
             true => theme.text_primary,
             false => theme.text_muted,

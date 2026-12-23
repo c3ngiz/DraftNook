@@ -37,6 +37,7 @@ unicode-segmentation = "1"
 filtra_types = "0.1"
 usvg = { version = "0.51", default-features = false, features = ["text", "system-fonts"] }
 resvg = { version = "0.51", default-features = false, features = ["raster-images"] }
+winresource = "0.1"
 zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 draftnook-doc = { path = "crates/draftnook-doc" }

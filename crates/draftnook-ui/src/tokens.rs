@@ -126,8 +126,14 @@ mod tests {
         assert!((contrast(Color32::BLACK, Color32::WHITE) - 21.0).abs() < 0.01);
     }
 
+    fn selected_row() -> Color32 {
+        DARK.surface_panel.blend(DARK.accent.gamma_multiply(0.25))
+    }
+
     #[test]
     fn text_is_readable() {
+        // The accent is transparent there, see `list.rs` and `style.rs`.
+        let selected_text = DARK.surface_field.blend(DARK.accent.gamma_multiply(0.35));
         let pairs = [
             ("primary on panel", DARK.text_primary, DARK.surface_panel),
             ("primary on field", DARK.text_primary, DARK.surface_field),
@@ -148,6 +154,9 @@ mod tests {
             ("danger on panel", DARK.status_danger, DARK.surface_panel),
             ("danger on field", DARK.status_danger, DARK.surface_field),
             ("success on panel", DARK.status_success, DARK.surface_panel),
+            ("primary on selected row", DARK.text_primary, selected_row()),
+            ("selected text", DARK.text_primary, selected_text),
+            ("distance", DARK.text_primary, DARK.canvas_guide),
         ];
         for (name, text, background) in pairs {
             let ratio = contrast(text, background);
@@ -164,6 +173,7 @@ mod tests {
             ("selection", DARK.canvas_selection, DARK.canvas_background),
             ("component", DARK.canvas_component, DARK.canvas_background),
             ("guide", DARK.canvas_guide, DARK.canvas_background),
+            ("icon on selected row", DARK.text_muted, selected_row()),
         ];
         for (name, line, background) in pairs {
             let ratio = contrast(line, background);

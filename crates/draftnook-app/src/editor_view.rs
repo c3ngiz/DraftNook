@@ -48,15 +48,16 @@ use crate::renaming_dialog::RenamingDialog;
 use crate::saver::{Saver, Timer};
 use crate::settings::Settings;
 use crate::settings_dialog::SettingsDialog;
+use crate::shortcuts_dialog::ShortcutsDialog;
 use crate::simplify_dialog::SimplifyDialog;
 use crate::slide_list::{self, SlideList};
 use crate::slideshow::Slideshow;
 use crate::tokens_dialog::TokensDialog;
+use crate::tools::Tools;
 use crate::updates_dialog::UpdatesDialog;
 use crate::variables_screen::VariablesScreen;
 use crate::{
-    assets, board, grid_handles, handoff, inspector, menus, overlay, rulers, shortcuts, tools,
-    typing,
+    assets, board, grid_handles, handoff, inspector, menus, overlay, rulers, shortcuts, typing,
 };
 use files::{CurrentFile, Message, Question};
 use inspector::{instance, styles};
@@ -89,7 +90,7 @@ const FRAME_PRESETS: [(&str, f64, f64); 3] = [
 ];
 
 /// Commands that make sense while something else is in the place of the canvas.
-const WITHOUT_CANVAS: [Command; 18] = [
+const WITHOUT_CANVAS: [Command; 19] = [
     Command::Present,
     Command::Palette,
     Command::Variables,
@@ -104,6 +105,7 @@ const WITHOUT_CANVAS: [Command; 18] = [
     Command::ShowLibrary,
     Command::NewWindow,
     Command::Settings,
+    Command::Shortcuts,
     Command::Save,
     Command::SaveAs,
     Command::Undo,
@@ -133,6 +135,7 @@ pub struct EditorApp {
     libraries_dialog: Option<LibrariesDialog>,
     updates_dialog: Option<UpdatesDialog>,
     tokens_dialog: Option<TokensDialog>,
+    shortcuts_dialog: Option<ShortcutsDialog>,
     importer: Importer,
     exporter: Exporter,
     saver: Saver,
@@ -171,6 +174,7 @@ pub struct EditorApp {
     slide_list: SlideList,
     /// Whether a deck shows its layers in the place of its slides.
     shows_layers: bool,
+    tools: Tools,
     layer_tree: LayerTree,
     dev_panel: DevPanel,
     renaming: Option<Renaming>,
@@ -221,6 +225,7 @@ impl EditorApp {
             libraries_dialog: None,
             updates_dialog: None,
             tokens_dialog: None,
+            shortcuts_dialog: None,
             importer: Importer::new(),
             exporter: Exporter::default(),
             saver: Saver::new(ctx, Arc::clone(&fonts)),
@@ -250,6 +255,7 @@ impl EditorApp {
             page_list: PageList::default(),
             slide_list: SlideList::default(),
             shows_layers: false,
+            tools: Tools::default(),
             layer_tree: LayerTree::default(),
             dev_panel: DevPanel::default(),
             renaming: None,
@@ -304,6 +310,10 @@ impl EditorApp {
                 self.renaming_dialog = Some(RenamingDialog::new());
             }
             Command::Libraries => self.show_libraries(),
+            Command::Find => {
+                self.left_panel = Some(LeftPanel::Tools);
+                self.tools.start_search();
+            }
             Command::Simplify => self.simplify_dialog = Some(SimplifyDialog::new(&self.editor)),
             Command::Rename => {
                 self.show_file_panel();
@@ -369,6 +379,7 @@ impl EditorApp {
             }
             Command::Palette => self.show_palette = true,
             Command::ToggleInterface => self.hides_interface = !self.hides_interface,
+            Command::Shortcuts => self.shortcuts_dialog = Some(ShortcutsDialog::default()),
             Command::Settings => self.settings_dialog = Some(SettingsDialog::new(&self.settings)),
             Command::PickColor => draftnook_ui::eyedropper::start(ctx),
             Command::Copy | Command::Cut => {
@@ -513,6 +524,11 @@ impl EditorApp {
                 && icon_button(ui, &self.theme, Icon::Variable, name, None, is_open).clicked()
             {
                 self.run(ui.ctx(), Command::Variables);
+            }
+            let keys = Command::Shortcuts.info().shortcut();
+            let icon = Icon::CircleQuestionMark;
+            if icon_button(ui, &self.theme, icon, "Help", Some(keys), false).clicked() {
+                self.run(ui.ctx(), Command::Shortcuts);
             }
             self.agents.sign(ui, &self.theme);
         });
@@ -811,7 +827,8 @@ impl EditorApp {
                     self.tool(ui, tool);
                     let items = group.iter();
                     let items = items.map(|(command, ..)| menus::item(&self.editor, *command));
-                    self.tool_menu(ui, "More tools", &items.collect::<Vec<_>>());
+                    let name = format!("More tools like {}", tool.0.info().name);
+                    self.tool_menu(ui, &name, &items.collect::<Vec<_>>());
                 });
             }
         });
@@ -1213,7 +1230,9 @@ impl eframe::App for EditorApp {
                     }
                     match open {
                         LeftPanel::Assets => return self.assets(ui),
-                        LeftPanel::Tools => return tools::show(ui, &self.theme, &mut self.editor),
+                        LeftPanel::Tools => {
+                            return self.tools.show(ui, &self.theme, &mut self.editor);
+                        }
                         LeftPanel::File => {}
                     }
                     if let Some(command) = self.file_panel(ui) {

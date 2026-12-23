@@ -82,9 +82,14 @@ pub fn table_row(
     }
     paint::ring(ui, theme, rect.shrink(3.0), response.has_focus());
     let mut area = rect.shrink2(vec2(space::S, 0.0));
+    // Muted text would be too weak on the color of a selected row.
+    let color = match selected {
+        true => theme.text_primary,
+        false => theme.text_muted,
+    };
     for (text, width) in columns.iter().rev() {
         let left = area.right() - width;
-        draw_text_in(ui, area.with_min_x(left), text, theme.text_muted);
+        draw_text_in(ui, area.with_min_x(left), text, color);
         area.max.x = left - space::S;
     }
     draw_text_in(ui, area, name, theme.text_primary);

@@ -90,6 +90,8 @@ pub enum Command {
     SelectChildren,
     JoinPoints,
     SelectParent,
+    Find,
+    Shortcuts,
     SelectSameFill,
     SelectSameStroke,
     SelectSameStyle,
@@ -155,6 +157,7 @@ pub const COMMANDS: &[CommandInfo] = &[
     info(Command::ShowLibrary, "Back to library", &[]),
     info(Command::NewWindow, "New window", &["Ctrl+Shift+N"]),
     info(Command::Settings, "Settings…", &["Ctrl+,"]),
+    info(Command::Shortcuts, "Keyboard shortcuts", &["F1"]),
     info(Command::Save, "Save", &["Ctrl+S"]),
     info(Command::SaveAs, "Save as…", &["Ctrl+Shift+S"]),
     info(
@@ -278,6 +281,7 @@ pub const COMMANDS: &[CommandInfo] = &[
     info(Command::RenamePage, "Rename page", &[]),
     info(Command::DeletePage, "Delete page", &[]),
     info(Command::Rename, "Rename", &["Ctrl+R"]),
+    info(Command::Find, "Find and replace", &["Ctrl+F"]),
     info(Command::ToggleVisible, "Show or hide", &["Ctrl+Shift+H"]),
     info(Command::ToggleLocked, "Lock or unlock", &["Ctrl+Shift+L"]),
     info(Command::SelectChildren, "Select children", &["Enter"]),
@@ -445,6 +449,7 @@ impl Editor {
             | Command::PublishLibrary
             | Command::Libraries
             | Command::ImportVariables
+            | Command::Find
             | Command::DevMode
             | Command::Present
             | Command::NewFile
@@ -453,6 +458,7 @@ impl Editor {
             | Command::ShowLibrary
             | Command::NewWindow
             | Command::Settings
+            | Command::Shortcuts
             | Command::OpenFile
             | Command::Save
             | Command::SaveAs
@@ -715,12 +721,14 @@ impl Editor {
             | Command::Libraries
             | Command::ExportVariables
             | Command::ImportVariables
+            | Command::Find
             | Command::NewFile
             | Command::NewBoard
             | Command::NewDeck
             | Command::ShowLibrary
             | Command::NewWindow
             | Command::Settings
+            | Command::Shortcuts
             | Command::OpenFile
             | Command::Save
             | Command::SaveAs

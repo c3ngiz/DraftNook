@@ -55,6 +55,7 @@ impl Command {
                 | Self::Libraries
                 | Self::ExportVariables
                 | Self::ImportVariables
+                | Self::Find
                 | Self::Present
                 | Self::DevMode
                 | Self::ExportPdf

@@ -508,6 +508,7 @@ Boards and decks use the same document, renderer and file format as designs, wit
 | `I` | Eyedropper | `Ctrl+Shift+H` / `Ctrl+Shift+L` | Hide / lock |
 | `Ctrl+Z` / `Ctrl+Shift+Z` | Undo / redo | `[` / `]` or `Ctrl+Shift+Down` / `Up` | Send to back / bring to front |
 | `Ctrl+K` | Actions | `Alt+A/D/W/S/H/V` | Align |
+| `Ctrl+F` | Find and replace | `F1` | Keyboard shortcuts |
 | `Ctrl+S` | Save now | `Shift+D` / `Ctrl+Alt+Enter` or `F5` | Dev mode / present |
 | `Ctrl+Shift+E` | Export | `Ctrl+\` or `Ctrl+.` | Hide interface |
 | `Shift+R` / `Shift+G` | Rulers / layout guides | `Ctrl+Shift+3` | Outline view |
@@ -527,7 +528,7 @@ Single-letter shortcuts are off while typing. Matching follows the typed charact
 | Opening a file with 1,000 layers | Under 1 second |
 | Start to usable window | Under 2 seconds |
 
-These are targets for release builds. An advance test on 2026-12-22 needed about 22 ms to draw 1,000 simple layers, so drawing everything again for each frame is too slow for panning. M2 therefore moves the last image while the new one is rendered in the background, and adds the benchmark. Tiles come only if that is not enough. The measured results are in [milestone 2](docs/milestones/milestone_02.md#result).
+These are targets for release builds. An advance test on 2026-12-22 needed about 22 ms to draw 1,000 simple layers, so drawing everything again for each frame is too slow for panning. M2 therefore moves the last image while the new one is rendered in the background, and adds the benchmark. Tiles come only if that is not enough. The measured results are in [milestone 2](docs/milestones/milestone_02.md#result) and, for the finished app, in [milestone 30](docs/milestones/milestone_30.md#measured-speed).
 
 **Tests**
 
@@ -857,7 +858,7 @@ Try: install it on a clean Windows account.
 2. Shortcut screen
 3. Keyboard and contrast review of the entire interface
 4. Performance against section 8
-5. Windows installer, app icon, `.dnk` file association
+5. App icon, Windows installer with the `.dnk` file association
 6. License notices for dependencies, fonts and icons, plus a publishing checklist
 
 ## 10. Risks

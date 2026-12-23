@@ -1,10 +1,39 @@
 # Milestone 30: ready to share
 
-**Status:** planned  
+**Status:** done, merged on 2026-12-24  
 **Branch:** `m30-ready-to-share`  
 **Based on:** [MVP.md](../../MVP.md), section 9, M30  
 **Features:** CMD-4, S-12  
 **Needs:** M29 merged
+
+## Result
+
+All 8 planned commits exist. The names of three differ: `docs: measure the speed budgets`, because no code had to change, `app: add the icon and version`, because the installer registers the files, and `docs: prepare publishing` has more files than planned.
+
+**Different from the plan**
+
+- The review of keyboard and contrast needed one commit and not several. A script went through the screens and listed every control without a name.
+- The installer builds the Visual C++ runtime into the program. Without it, DraftNook would not start on a new computer.
+- `about.toml` contains the allowed licenses. There is no second list for `cargo deny`.
+
+**Checked:** in the app: replacing one text, the contrast check, the shortcut list. All controls of the editor, the library, a board and a deck have a name, and the start view of each was walked through with Tab. The four speed budgets, see [Measured speed](#measured-speed). A design with spaces and umlauts in its path opens. The build script runs with a stand-in for the compiler of the installer. `cargo audit` and `cargo deny` found no known weakness.
+
+**Not checked**
+
+- **The installer.** Inno Setup is not on this computer, so `draftnook.iss` was never compiled. Installing, the double click on a design and uninstalling are therefore open too.
+- The Windows Narrator itself. Only the names that it receives were read.
+- "Replace all" with the mouse. A test covers it.
+- The workflow for GitHub.
+
+**Limits**
+
+- Find and replace and the contrast check are in the Tools panel, which only designs have.
+- Clicking a found variable opens nothing.
+- The contrast list does not follow changes. Click "Check this page" again.
+- The contrast check found seven small white texts on the violet card of Marlow with 4.2:1. The example keeps them.
+- For a few packages without a license file, `THIRD_PARTY.md` contains the general text without a name.
+
+**Next step for you:** build and try the installer as in the [README](../../README.md#make-an-installer), then decide on the list in [publishing.md](../publishing.md).
 
 ## Goal
 
@@ -67,6 +96,27 @@ Result: Measure and improve
 
 **Test:** the numbers before and after are written into this file.
 
+#### Measured speed
+
+Release build on the development computer, 2026-12-23. The window is 2560x1440 and "1,000 layers" are the cards of the benchmark. Panning, zooming and dragging are the work of the window thread for one frame.
+
+| Budget | Target | Median | Slowest of 120 |
+|---|---|---|---|
+| Panning, 1,000 layers | 16 ms | 6.5 ms | 8.6 ms |
+| Zooming, 1,000 layers | 16 ms | 6.7 ms | 9.2 ms |
+| Dragging a layer, 1,000 layers | 33 ms | 10 ms | 18 ms |
+| Dragging a screen of Marlow | 33 ms | 5.8 ms | 10.6 ms |
+
+| Budget | Target | Result |
+|---|---|---|
+| Reading, layout and first picture of a file with 1,204 layers | 1 s | 33 to 42 ms |
+| Start with that file until its name is in the title bar | none | 0.5 s |
+| Start until the window has its title | 2 s | 0.5 s |
+
+All budgets are met, so nothing was improved. The canvas picture is drawn on a second thread: 8.3 ms for 1,000 layers. With 200 different soft shadows the first picture takes 97 ms and the next ones 19 ms, because the shadows are kept.
+
+Not measured: a slower computer, the first start after switching the computer on, and files with many photos.
+
 ### Commit 6: `app: add the icon and file association`
 
 Result: Double-click a design
@@ -123,12 +173,12 @@ Code and names in this plan are a design, not finished code. Compare them with t
 
 ## Done when
 
-- [ ] All 8 commits exist, and the app runs at each one
+- [x] All 8 commits exist, and the app runs at each one
 - [ ] A person who does not know the project can install the app and draw a screen
-- [ ] All features of MVP.md section 6 are built or intentionally removed there
-- [ ] MVP.md section 11 is fulfilled: old files open, gallery and command list are up to date, MVP.md matches the result
-- [ ] You have read the commits, tried the app and agreed to merge
-- [ ] `m30-ready-to-share` is merged into `main` with `git merge --no-ff`
+- [x] All features of MVP.md section 6 are built or intentionally removed there
+- [x] MVP.md section 11 is fulfilled: old files open, gallery and command list are up to date, MVP.md matches the result
+- [ ] You have read the commits and tried the app (merged before that, as you asked)
+- [x] `m30-ready-to-share` is merged into `main` with `git merge --no-ff`
 
 ## Questions to check your understanding
 

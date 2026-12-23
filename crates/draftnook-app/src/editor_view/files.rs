@@ -164,6 +164,11 @@ impl EditorApp {
         {
             self.missing_fonts = None;
         }
+        if let Some(dialog) = &mut self.shortcuts_dialog
+            && dialog.show(ctx, &self.theme)
+        {
+            self.shortcuts_dialog = None;
+        }
         if let Some(dialog) = &self.tokens_dialog
             && dialog.show(ctx, &self.theme, &mut self.editor)
         {
