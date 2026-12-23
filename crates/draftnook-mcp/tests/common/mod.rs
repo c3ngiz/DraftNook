@@ -46,6 +46,12 @@ pub fn with_server(mut editor: Editor, test: impl FnOnce(&Client) + Send) -> Edi
     editor
 }
 
+/// The example file.
+pub fn marlow() -> Editor {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/marlow.dnk");
+    Editor::new(draftnook_file::open(path.as_ref()).unwrap())
+}
+
 impl Client {
     /// The headers that a real agent sends.
     pub fn headers(&self) -> Vec<(&'static str, String)> {

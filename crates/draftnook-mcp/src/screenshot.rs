@@ -1,3 +1,5 @@
+//! Draws a layer or a page for an agent.
+
 use draftnook_doc::Parent;
 use draftnook_scene::build_layers;
 

@@ -349,7 +349,7 @@ fn plain_value(
 fn color(value: &Value) -> Result<Option<Color>, &str> {
     // Many files still use the form of older drafts.
     if let Some(text) = value.as_str() {
-        return Ok(hex(text));
+        return Ok(Color::from_web(text));
     }
     let alpha = match value.get("alpha") {
         Some(alpha) => alpha.as_f64(),
@@ -374,28 +374,13 @@ fn color(value: &Value) -> Result<Option<Color>, &str> {
         }
         // The format wants the nearest color there, for programs like this one.
         (Some(space), Some(_)) => match value.get("hex").and_then(Value::as_str) {
-            Some(text) => hex(text),
+            Some(text) => Color::from_web(text),
             None if space == "srgb" => None,
             None => return Err(space),
         },
         _ => None,
     };
     Ok(color.map(|color| color.with_alpha(alpha as f32)))
-}
-
-/// `#rrggbb`, with two more digits for the opacity if there are some.
-fn hex(text: &str) -> Option<Color> {
-    let digits = text.strip_prefix('#')?;
-    let is_valid = digits.bytes().all(|digit| digit.is_ascii_hexdigit());
-    let number = u32::from_str_radix(digits, 16).ok().filter(|_| is_valid)?;
-    match digits.len() {
-        6 => Some(Color::hex(number)),
-        8 => {
-            let alpha = (number & 0xFF) as f32 / 255.0;
-            Some(Color::hex(number >> 8).with_alpha(alpha))
-        }
-        _ => None,
-    }
 }
 
 /// In pixels.

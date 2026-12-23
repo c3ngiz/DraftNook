@@ -1,3 +1,5 @@
+//! Lets agents with the token in, and nobody else.
+
 use std::io;
 use std::net::{Ipv4Addr, SocketAddr, TcpListener};
 use std::sync::Arc;

@@ -3,7 +3,7 @@
 
 mod common;
 
-use common::{Client, with_server};
+use common::{Client, marlow, with_server};
 use draftnook_doc::Document;
 use draftnook_editor::Editor;
 use serde_json::{Value, json};
@@ -46,9 +46,7 @@ fn a_component_cannot_contain_itself() {
 
 #[test]
 fn an_instance_gets_another_variant() {
-    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/marlow.dnk");
-    let editor = Editor::new(draftnook_file::open(path.as_ref()).unwrap());
-    with_server(editor, |client| {
+    with_server(marlow(), |client| {
         let all = client.call("list_components", json!({})).unwrap();
         let all = all["items"].as_array().unwrap();
         let variants: Vec<_> = all
