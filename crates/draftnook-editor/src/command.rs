@@ -90,6 +90,7 @@ pub enum Command {
     SelectChildren,
     JoinPoints,
     SelectParent,
+    Find,
     SelectSameFill,
     SelectSameStroke,
     SelectSameStyle,
@@ -278,6 +279,7 @@ pub const COMMANDS: &[CommandInfo] = &[
     info(Command::RenamePage, "Rename page", &[]),
     info(Command::DeletePage, "Delete page", &[]),
     info(Command::Rename, "Rename", &["Ctrl+R"]),
+    info(Command::Find, "Find and replace", &["Ctrl+F"]),
     info(Command::ToggleVisible, "Show or hide", &["Ctrl+Shift+H"]),
     info(Command::ToggleLocked, "Lock or unlock", &["Ctrl+Shift+L"]),
     info(Command::SelectChildren, "Select children", &["Enter"]),
@@ -445,6 +447,7 @@ impl Editor {
             | Command::PublishLibrary
             | Command::Libraries
             | Command::ImportVariables
+            | Command::Find
             | Command::DevMode
             | Command::Present
             | Command::NewFile
@@ -715,6 +718,7 @@ impl Editor {
             | Command::Libraries
             | Command::ExportVariables
             | Command::ImportVariables
+            | Command::Find
             | Command::NewFile
             | Command::NewBoard
             | Command::NewDeck

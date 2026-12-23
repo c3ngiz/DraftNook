@@ -508,6 +508,7 @@ Boards and decks use the same document, renderer and file format as designs, wit
 | `I` | Eyedropper | `Ctrl+Shift+H` / `Ctrl+Shift+L` | Hide / lock |
 | `Ctrl+Z` / `Ctrl+Shift+Z` | Undo / redo | `[` / `]` or `Ctrl+Shift+Down` / `Up` | Send to back / bring to front |
 | `Ctrl+K` | Actions | `Alt+A/D/W/S/H/V` | Align |
+| `Ctrl+F` | Find and replace | | |
 | `Ctrl+S` | Save now | `Shift+D` / `Ctrl+Alt+Enter` or `F5` | Dev mode / present |
 | `Ctrl+Shift+E` | Export | `Ctrl+\` or `Ctrl+.` | Hide interface |
 | `Shift+R` / `Shift+G` | Rulers / layout guides | `Ctrl+Shift+3` | Outline view |

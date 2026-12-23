@@ -50,6 +50,7 @@ pub const MAIN: &[(&str, Sections)] = &[
                 Command::Delete,
             ],
             &[Command::CopyProperties, Command::PasteProperties],
+            &[Command::Find],
             &[Command::SelectChildren, Command::SelectParent],
             &[
                 Command::SelectSameFill,
