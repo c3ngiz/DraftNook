@@ -252,6 +252,7 @@ Primitive tokens name raw values. Semantic tokens name a purpose and point to a 
 | `canvas.background` | `#E4E2DD` | Default page background |
 | `canvas.selection` | `#B45309` | Selection, handles, size label |
 | `canvas.component` | `#7C3AED` | Components and instances |
+| `canvas.guide` | `#BE185D` | Smart guides, gaps and distances |
 | `status.danger` / `status.success` | `#F47C6C` / `#6CC08B` | Messages, always with text or an icon |
 
 Measured contrast: primary text on panels 13.8:1, muted text on panels 6.3:1 and on fields 5.5:1, text on the accent 8.3:1. The selection color has at least 3.6:1 on white, on `#141414` and on the default canvas.

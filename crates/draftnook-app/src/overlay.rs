@@ -23,6 +23,11 @@ pub fn show(ui: &Ui, theme: &Theme, editor: &Editor) {
         );
         return selected(ui, theme, editor);
     }
+    for guide in editor.guides() {
+        let ends = [guide.p0, guide.p1].map(|end: Point| position(ui, editor, end));
+        ui.painter()
+            .line_segment(ends, Stroke::new(1.0, theme.canvas_guide));
+    }
     if let Some(frame) = editor.drop_target() {
         outline(ui, theme, editor, frame.transform, frame.size, 3.0);
     }

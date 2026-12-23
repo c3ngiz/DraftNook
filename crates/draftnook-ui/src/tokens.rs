@@ -20,6 +20,7 @@ mod primitive {
     pub const AMBER_400: Color32 = Color32::from_rgb(0xF2, 0xA3, 0x3A);
     pub const AMBER_700: Color32 = Color32::from_rgb(0xB4, 0x53, 0x09);
     pub const VIOLET_600: Color32 = Color32::from_rgb(0x7C, 0x3A, 0xED);
+    pub const PINK_700: Color32 = Color32::from_rgb(0xBE, 0x18, 0x5D);
     pub const RED_400: Color32 = Color32::from_rgb(0xF4, 0x7C, 0x6C);
     pub const GREEN_400: Color32 = Color32::from_rgb(0x6C, 0xC0, 0x8B);
 }
@@ -55,6 +56,8 @@ pub struct Theme {
     pub canvas_text: Color32,
     /// Components and instances.
     pub canvas_component: Color32,
+    /// Lines that show how layers line up, and distances.
+    pub canvas_guide: Color32,
     /// Errors and destructive actions, always together with text or an icon.
     pub status_danger: Color32,
     /// Success, always together with text or an icon.
@@ -76,6 +79,7 @@ pub const DARK: Theme = Theme {
     canvas_selection: primitive::AMBER_700,
     canvas_text: primitive::GRAPHITE_600,
     canvas_component: primitive::VIOLET_600,
+    canvas_guide: primitive::PINK_700,
     status_danger: primitive::RED_400,
     status_success: primitive::GREEN_400,
 };
@@ -152,6 +156,7 @@ mod tests {
             ("focus", DARK.accent, DARK.surface_panel),
             ("selection", DARK.canvas_selection, DARK.canvas_background),
             ("component", DARK.canvas_component, DARK.canvas_background),
+            ("guide", DARK.canvas_guide, DARK.canvas_background),
         ];
         for (name, line, background) in pairs {
             let ratio = contrast(line, background);

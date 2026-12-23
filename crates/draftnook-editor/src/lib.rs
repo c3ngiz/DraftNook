@@ -11,6 +11,7 @@ mod group;
 mod pages;
 mod pick;
 mod resize;
+mod snap;
 mod text;
 mod typing;
 mod view;
