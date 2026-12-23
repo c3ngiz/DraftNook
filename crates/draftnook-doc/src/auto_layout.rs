@@ -57,6 +57,23 @@ pub enum Sizing {
     /// As large as the content. Only for frames with an auto layout. Texts have their own
     /// setting, see `TextSizing`.
     Hug,
+    /// Shares the free space of the frame around it with others that do the same. Only
+    /// for layers inside of an auto layout.
+    Fill,
+}
+
+/// Borders for a size that is not fixed.
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
+pub struct Limits {
+    pub min: Option<f64>,
+    /// The minimum wins if it is larger.
+    pub max: Option<f64>,
+}
+
+impl Limits {
+    pub(crate) fn is_valid(self) -> bool {
+        [self.min, self.max].into_iter().flatten().all(is_length)
+    }
 }
 
 impl AutoLayout {
