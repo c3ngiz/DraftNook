@@ -4,7 +4,9 @@
 //! foreign formats, and the usual checks of a document apply.
 
 mod picture;
+mod svg;
 
+use std::collections::BTreeSet;
 use std::fmt;
 use std::io;
 
@@ -16,7 +18,17 @@ pub use picture::pixels;
 pub const MAX_FILE_BYTES: u64 = 100_000_000;
 
 /// The endings that a file dialog should offer.
-pub const FILE_ENDINGS: &[&str] = &["png", "jpg", "jpeg", "webp"];
+pub const FILE_ENDINGS: &[&str] = &["png", "jpg", "jpeg", "webp", "svg"];
+
+/// What was read from a file.
+#[derive(Debug)]
+pub struct Import {
+    /// The layers are on its only page.
+    pub document: Document,
+    /// Parts of the file that DraftNook does not know, for a message. It is better to say
+    /// this than to show a wrong picture without a word.
+    pub unsupported: BTreeSet<&'static str>,
+}
 
 #[derive(Debug)]
 pub enum ImportError {
@@ -35,7 +47,7 @@ impl fmt::Display for ImportError {
                 f.write_str("The file is too large. The limits are 100 MB and 100 million pixels.")
             }
             Self::Unsupported => {
-                f.write_str("This kind of file is not supported. Use PNG, JPG or WebP.")
+                f.write_str("This kind of file is not supported. Use PNG, JPG, WebP or SVG.")
             }
             Self::Damaged(reason) => write!(f, "The file is damaged: {reason}."),
         }
@@ -50,8 +62,14 @@ impl From<io::Error> for ImportError {
     }
 }
 
-/// A document with the content of the file on its only page. The content decides about the
-/// format, because the ending of a file name can be wrong. `name` is for the layer.
-pub fn read(name: &str, bytes: Vec<u8>) -> Result<Document, ImportError> {
-    picture::read(name, bytes)
+/// The content decides about the format, because the ending of a file name can be wrong.
+/// `name` is for the layer.
+pub fn read(name: &str, bytes: Vec<u8>) -> Result<Import, ImportError> {
+    if svg::is_svg(&bytes) {
+        return svg::read(name, &bytes);
+    }
+    Ok(Import {
+        document: picture::read(name, bytes)?,
+        unsupported: BTreeSet::new(),
+    })
 }

@@ -106,7 +106,7 @@ impl EditorApp {
             Some(Command::SaveAs) => _ = self.save_as(frame),
             Some(Command::PlaceImage) => {
                 let dialog = FileDialog::new().set_parent(frame);
-                let dialog = dialog.add_filter("Images", FILE_ENDINGS);
+                let dialog = dialog.add_filter("Images and SVG", FILE_ENDINGS);
                 if let Some(paths) = dialog.pick_files() {
                     self.importer.read_files(ctx, paths, None);
                 }

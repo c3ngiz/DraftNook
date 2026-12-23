@@ -77,7 +77,11 @@ pub const COMMANDS: &[CommandInfo] = &[
     info(Command::OpenFile, "Open…", &["Ctrl+O"]),
     info(Command::Save, "Save", &["Ctrl+S"]),
     info(Command::SaveAs, "Save as…", &["Ctrl+Shift+S"]),
-    info(Command::PlaceImage, "Place image…", &["Ctrl+Shift+K"]),
+    info(
+        Command::PlaceImage,
+        "Place image or SVG…",
+        &["Ctrl+Shift+K"],
+    ),
     info(Command::Undo, "Undo", &["Ctrl+Z"]),
     info(Command::Redo, "Redo", &["Ctrl+Shift+Z", "Ctrl+Y"]),
     info(Command::Cut, "Cut", &["Ctrl+X"]),
