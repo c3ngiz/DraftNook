@@ -5,7 +5,7 @@ use kurbo::Affine;
 use serde::{Deserialize, Serialize};
 
 use crate::validate::check_tree;
-use crate::{Asset, AssetId, AutoLayout, Color, Fill, Node, Op, OpError, Paint, Parent, Subtree};
+use crate::{Asset, AssetId, AutoLayout, Color, Fill, Node, Op, OpError, Parent, Subtree};
 
 /// Identifies a layer. Unique within a document and never used again after deleting.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -136,18 +136,28 @@ impl Document {
     /// Whether drawing `source` also draws `node`, inside of it or in a pattern. Then
     /// `node` cannot have `source` as its pattern, because it would contain itself.
     pub fn draws(&self, source: NodeId, node: NodeId) -> bool {
-        let mut found = BTreeSet::from([source]);
-        let mut open = vec![source];
-        while let Some(id) = open.pop() {
+        self.reaches(source, node, |id| {
             // The source of a pattern can be missing.
-            let Some(node) = self.nodes.get(&id) else {
-                continue;
-            };
-            let patterns = node.paints().filter_map(Fill::pattern);
-            let next = node.children.iter().copied().chain(patterns);
-            open.extend(next.filter(|id| found.insert(*id)));
+            let node = self.nodes.get(&id);
+            let patterns = node.into_iter().flat_map(Node::paints);
+            let patterns = patterns.filter_map(Fill::pattern);
+            self.contents(id).chain(patterns).collect()
+        })
+    }
+
+    /// Follows the layers that `next` returns, each one only once.
+    pub(crate) fn reaches(
+        &self,
+        start: NodeId,
+        goal: NodeId,
+        next: impl Fn(NodeId) -> Vec<NodeId>,
+    ) -> bool {
+        let mut found = BTreeSet::from([start]);
+        let mut open = vec![start];
+        while let Some(id) = open.pop() {
+            open.extend(next(id).into_iter().filter(|id| found.insert(*id)));
         }
-        found.contains(&node)
+        found.contains(&goal)
     }
 
     /// All colors on a page, the most frequent one first.
@@ -211,14 +221,8 @@ impl Document {
             for child in &mut node.children {
                 *child = new_ids[child];
             }
-            // A pattern whose source was not copied keeps the old one.
-            for fill in node.paints_mut() {
-                if let Paint::Pattern { source, .. } = &mut fill.paint
-                    && let Some(new) = new_ids.get(source)
-                {
-                    *source = *new;
-                }
-            }
+            // What was not copied, like the source of a pattern, keeps its ID.
+            node.change_links(|id| new_ids.get(&id).copied().unwrap_or(id));
             (new_ids[id], node)
         });
         Ok(Subtree {

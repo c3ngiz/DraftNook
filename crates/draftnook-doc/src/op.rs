@@ -8,8 +8,8 @@ use serde::{Deserialize, Serialize};
 use crate::node::is_length;
 use crate::validate::{MAX_DEPTH, check_tree};
 use crate::{
-    AssetId, AutoLayout, Color, Document, Effect, ExportSetting, Fill, Limits, Node, NodeId,
-    NodeKind, Page, PageId, Parent, Sizing, Stroke, Transform,
+    AssetId, AutoLayout, Color, Component, Document, Effect, ExportSetting, Fill, Limits, Node,
+    NodeId, NodeKind, Page, PageId, Parent, Sizing, Stroke, Transform,
 };
 
 /// A change of the document. There is no other way to change one, so undo, saving and
@@ -60,7 +60,7 @@ pub enum PageProp {
 }
 
 /// A property with its new value.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum Prop {
     Name(String),
     Transform(Transform),
@@ -76,6 +76,11 @@ pub enum Prop {
     Absolute(bool),
     CornerRadii([f64; 4]),
     Kind(NodeKind),
+    /// What a text layer says. `Kind` also contains it.
+    Text(String),
+    /// Another component for an instance.
+    Swap(NodeId),
+    Component(Option<Component>),
     Opacity(f64),
     Visible(bool),
     Locked(bool),
@@ -115,6 +120,8 @@ pub enum OpError {
     BrokenSubtree,
     TooDeep,
     MoveIntoItself,
+    /// A component would show itself, over and over.
+    ContainsItself,
     /// The image was not added to the document, or its content does not fit its name.
     MissingAsset,
     /// A number is too large, not a number, or negative where that makes no sense.
@@ -122,10 +129,13 @@ pub enum OpError {
 }
 
 impl OpError {
-    /// True if the change makes sense but would be too large. Everything else is a
-    /// mistake in the code that created the operation.
+    /// True if someone can ask for this change, and it just does not happen. Everything
+    /// else is a mistake in the code that created the operation.
     pub fn is_limit(self) -> bool {
-        matches!(self, Self::TooDeep | Self::InvalidNumber)
+        matches!(
+            self,
+            Self::TooDeep | Self::ContainsItself | Self::InvalidNumber
+        )
     }
 }
 
@@ -142,6 +152,7 @@ impl fmt::Display for OpError {
             Self::BrokenSubtree => "the new layers do not fit together",
             Self::TooDeep => "too many layers are nested inside each other",
             Self::MoveIntoItself => "a layer cannot be moved into itself",
+            Self::ContainsItself => "a component cannot contain itself",
             Self::MissingAsset => "an image is missing",
             Self::InvalidNumber => "a number is not usable",
         })
@@ -170,8 +181,14 @@ impl Document {
                 prop.check()?;
                 self.check_assets(prop.assets().into_iter())?;
                 let target = self.nodes.get_mut(&node).ok_or(OpError::MissingNode)?;
+                let is_instance = matches!(prop, Prop::Swap(_) | Prop::Kind(NodeKind::Instance(_)));
                 let old = prop.swap(target);
-                Ok(Op::Set { node, prop: old })
+                let undo = Op::Set { node, prop: old };
+                if is_instance {
+                    let inner: Vec<_> = self.contents(node).collect();
+                    return self.refuse_loop(node, inner, undo);
+                }
+                Ok(undo)
             }
             Op::InsertPage { page, index } => {
                 if index > self.pages.len() {
@@ -246,7 +263,14 @@ impl Document {
             node.parent = parent;
         }
         self.nodes.append(&mut nodes);
-        Ok(Op::Remove { node: root })
+        self.refuse_loop_in(parent, root, Op::Remove { node: root })
+    }
+
+    fn refuse_loop_in(&mut self, parent: Parent, node: NodeId, undo: Op) -> Result<Op, OpError> {
+        match parent {
+            Parent::Node(parent) => self.refuse_loop(parent, [node], undo),
+            Parent::Page(_) => Ok(undo),
+        }
     }
 
     fn check_subtree(&self, subtree: &Subtree, parent: Parent) -> Result<(), OpError> {
@@ -304,11 +328,12 @@ impl Document {
         if let Some(node) = self.nodes.get_mut(&node) {
             node.parent = parent;
         }
-        Ok(Op::Move {
+        let undo = Op::Move {
             node,
             parent: old_parent,
             index: old_index,
-        })
+        };
+        self.refuse_loop_in(parent, node, undo)
     }
 }
 
@@ -330,7 +355,7 @@ impl PageProp {
 
 impl Prop {
     /// Puts the value into the layer and returns the old one.
-    fn swap(self, node: &mut Node) -> Self {
+    pub(crate) fn swap(self, node: &mut Node) -> Self {
         match self {
             Self::Name(new) => Self::Name(mem::replace(&mut node.name, new)),
             Self::Transform(new) => Self::Transform(mem::replace(&mut node.transform, new)),
@@ -345,26 +370,44 @@ impl Prop {
             Self::Exports(new) => Self::Exports(mem::replace(&mut node.exports, new)),
             Self::CornerRadii(new) => Self::CornerRadii(mem::replace(&mut node.corner_radii, new)),
             Self::Kind(new) => Self::Kind(mem::replace(&mut node.kind, new)),
+            Self::Text(new) => match &mut node.kind {
+                NodeKind::Text(content) => Self::Text(mem::replace(&mut content.text, new)),
+                _ => Self::Text(new),
+            },
+            Self::Swap(new) => match &mut node.kind {
+                NodeKind::Instance(instance) => {
+                    Self::Swap(mem::replace(&mut instance.component, new))
+                }
+                _ => Self::Swap(new),
+            },
+            Self::Component(new) => Self::Component(mem::replace(&mut node.component, new)),
             Self::Opacity(new) => Self::Opacity(mem::replace(&mut node.opacity, new)),
             Self::Visible(new) => Self::Visible(mem::replace(&mut node.visible, new)),
             Self::Locked(new) => Self::Locked(mem::replace(&mut node.locked, new)),
         }
     }
 
-    fn assets(&self) -> Vec<AssetId> {
+    pub(crate) fn assets(&self) -> Vec<AssetId> {
         match self {
             Self::Fills(fills) => fills.iter().filter_map(Fill::asset).collect(),
             Self::Strokes(strokes) => {
                 let fills = strokes.iter().map(|stroke| &stroke.fill);
                 fills.filter_map(Fill::asset).collect()
             }
+            Self::Kind(NodeKind::Instance(instance)) => {
+                let changes = instance.overrides.iter();
+                changes.flat_map(|change| change.prop.assets()).collect()
+            }
             _ => vec![],
         }
     }
 
-    fn check(&self) -> Result<(), OpError> {
+    pub(crate) fn check(&self) -> Result<(), OpError> {
         let valid = match self {
             Self::Absolute(_)
+            | Self::Text(_)
+            | Self::Swap(_)
+            | Self::Component(_)
             | Self::Sizing(_)
             | Self::Name(_)
             | Self::Visible(_)
@@ -474,6 +517,8 @@ mod tests {
             set(Prop::Absolute(true)),
             set(Prop::Visible(false)),
             set(Prop::Locked(true)),
+            set(Prop::Component(Some(Component::default()))),
+            set(Prop::Kind(NodeKind::Instance(crate::Instance::new(b)))),
             Op::InsertPage {
                 page: Page::new(third, "Page 3"),
                 index: 1,

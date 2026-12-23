@@ -32,7 +32,11 @@ impl Document {
                 roots.push(*id);
             }
         }
-        check_tree(&self.nodes, roots, 0)
+        check_tree(&self.nodes, roots, 0)?;
+        match self.has_loop() {
+            true => Err(OpError::ContainsItself),
+            false => Ok(()),
+        }
     }
 }
 

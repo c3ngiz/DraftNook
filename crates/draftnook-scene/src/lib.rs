@@ -438,6 +438,8 @@ fn path(node: &Node) -> BezPath {
         // Clicks between the layers of a group do not hit it.
         NodeKind::Group => BezPath::new(),
         NodeKind::Path(outline) => outline.stretched(node.size),
+        // Its component is missing. This way, it can still be found and removed.
+        NodeKind::Instance(_) => Rect::from_origin_size(Point::ZERO, node.size).to_path(0.1),
         NodeKind::Text(_) => rect.to_path(TOLERANCE),
         NodeKind::Frame { .. } | NodeKind::Rectangle if node.corner_radii == [0.0; 4] => {
             rect.to_path(TOLERANCE)
