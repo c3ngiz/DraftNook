@@ -55,7 +55,7 @@ pub fn text_field(
 }
 
 /// A field that changes `value` with every key, for filtering a list.
-pub fn search_field(ui: &mut Ui, theme: &Theme, name: &str, value: &mut String) {
+pub fn search_field(ui: &mut Ui, theme: &Theme, name: &str, value: &mut String) -> egui::Response {
     let size = vec2(ui.available_width(), height::CONTROL);
     let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
     let id = ui.make_persistent_id(name);
@@ -74,7 +74,7 @@ pub fn search_field(ui: &mut Ui, theme: &Theme, name: &str, value: &mut String) 
         fonts::icon_font(fonts::size::BODY),
         theme.text_muted,
     );
-    ui.scope_builder(UiBuilder::new().max_rect(rect), |ui| {
+    let field = ui.scope_builder(UiBuilder::new().max_rect(rect), |ui| {
         let field = TextEdit::singleline(value)
             .id(id)
             .hint_text(name)
@@ -83,11 +83,12 @@ pub fn search_field(ui: &mut Ui, theme: &Theme, name: &str, value: &mut String) 
             .align(Align2::LEFT_CENTER)
             .desired_width(rect.width())
             .min_size(rect.size());
-        ui.add(field);
+        ui.add(field)
     });
     ui.ctx()
         .accesskit_node_builder(id, |node| node.set_label(name));
     paint::ring(ui, theme, rect, ui.memory(|memory| memory.has_focus(id)));
+    field.inner
 }
 
 /// A field that opens to change one text in place. Returns `true` when it should close,

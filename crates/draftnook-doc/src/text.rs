@@ -53,7 +53,7 @@ impl TextContent {
     /// Of `letter_spacing`. Below that, letters would lie on top of each other.
     pub const LETTER_SPACINGS: RangeInclusive<f64> = -50.0..=1000.0;
     /// The automatic line height, relative to the size.
-    pub const LINE_HEIGHT: f64 = 1.2;
+    const LINE_HEIGHT: f64 = 1.2;
     pub const WEIGHTS: RangeInclusive<u16> = 1..=1000;
     /// In bytes. Longer texts would make every key press slow.
     pub const MAX_BYTES: usize = 100_000;
@@ -71,6 +71,10 @@ impl TextContent {
             align: TextAlign::Left,
             sizing: TextSizing::AutoWidth,
         }
+    }
+
+    pub fn used_line_height(&self) -> f64 {
+        self.line_height.unwrap_or(Self::LINE_HEIGHT * self.size)
     }
 
     pub(crate) fn is_valid(&self) -> bool {

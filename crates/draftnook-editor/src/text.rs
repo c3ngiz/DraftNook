@@ -11,6 +11,10 @@ use draftnook_text::Fonts;
 use crate::Editor;
 
 impl Editor {
+    pub fn fonts(&self) -> &Fonts {
+        &self.fonts
+    }
+
     /// Call this when more fonts were loaded. The document stays as it is.
     pub fn fonts_changed(&mut self) {
         self.refresh();

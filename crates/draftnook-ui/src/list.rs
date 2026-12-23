@@ -51,16 +51,17 @@ pub(crate) fn row(
     let size = vec2(ui.available_width(), height::CONTROL);
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
     response.widget_info(|| WidgetInfo::selected(role, true, selected, label));
-    let fill = if response.hovered() {
-        theme.surface_field
-    } else {
-        Color32::TRANSPARENT
-    };
-    paint::frame(ui, rect, fill, Color32::TRANSPARENT);
+    background(ui, theme, rect, response.hovered());
     paint::ring(ui, theme, rect.shrink(3.0), response.has_focus());
     let area = rect.shrink2(vec2(space::S, 0.0));
     draw_text(ui, area, label, theme.text_primary);
     (area, response)
+}
+
+pub(crate) fn background(ui: &Ui, theme: &Theme, rect: Rect, is_marked: bool) {
+    if is_marked {
+        paint::frame(ui, rect, theme.surface_field, Color32::TRANSPARENT);
+    }
 }
 
 /// Draws a label on the left and cuts it off before the icon on the right.

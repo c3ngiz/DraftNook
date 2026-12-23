@@ -6,6 +6,7 @@
 mod appearance;
 mod paints;
 mod position;
+mod typography;
 
 use std::ops::RangeInclusive;
 
@@ -44,9 +45,10 @@ pub fn show(ui: &mut Ui, theme: &Theme, editor: &Editor) -> Requests {
         .show(ui, |ui| {
             let position = position::show(ui, theme, &layers);
             let appearance = appearance::show(ui, theme, &layers);
+            let typography = typography::show(ui, theme, editor, &layers);
             let fills = paints::fills(ui, theme, &layers, &colors);
             let strokes = paints::strokes(ui, theme, &layers, &colors);
-            position.or(appearance).or(fills).or(strokes)
+            position.or(appearance).or(typography).or(fills).or(strokes)
         })
         .inner;
     Requests { edit, command }
