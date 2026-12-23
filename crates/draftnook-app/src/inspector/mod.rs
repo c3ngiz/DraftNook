@@ -1,0 +1,125 @@
+//! The properties of the selected layers.
+//!
+//! Data flows down and edits flow up: each section reads the layers and returns what
+//! should change. Only the editor changes the document.
+
+mod appearance;
+mod paints;
+mod position;
+
+use std::ops::RangeInclusive;
+
+use draftnook_doc::{Node, Prop};
+use draftnook_editor::{Command, Edit, Editor, Layers};
+use draftnook_ui::tokens::space;
+use draftnook_ui::{Icon, Theme, fonts, icon_button, number_field};
+use eframe::egui::{Align, Label, Layout, RichText, ScrollArea, Ui};
+
+use crate::layer_tree;
+
+/// What the inspector asks for in one frame.
+#[derive(Default)]
+pub struct Requests {
+    pub edit: Option<Edit>,
+    pub command: Option<Command>,
+}
+
+pub fn show(ui: &mut Ui, theme: &Theme, editor: &Editor) -> Requests {
+    let colors = editor.document().colors(editor.page());
+    let colors: Vec<_> = colors.into_iter().map(paints::rgba).collect();
+    let layers = editor.layers();
+    let Some(first) = layers.first() else {
+        let page = editor.shown().page(editor.page());
+        let edit = page.and_then(|page| paints::background(ui, theme, page, &colors));
+        return Requests {
+            edit,
+            command: None,
+        };
+    };
+    let command = header(ui, theme, &layers, first);
+    let edit = ScrollArea::vertical()
+        // Fields of other layers are other fields. Otherwise, a number that is still
+        // being typed could end up in the layer that was clicked meanwhile.
+        .id_salt(editor.selection())
+        .show(ui, |ui| {
+            let position = position::show(ui, theme, &layers);
+            let appearance = appearance::show(ui, theme, &layers);
+            let fills = paints::fills(ui, theme, &layers, &colors);
+            let strokes = paints::strokes(ui, theme, &layers, &colors);
+            position.or(appearance).or(fills).or(strokes)
+        })
+        .inner;
+    Requests { edit, command }
+}
+
+fn header(ui: &mut Ui, theme: &Theme, layers: &Layers, first: &Node) -> Option<Command> {
+    let name = match layers.count() {
+        1 => first.name.clone(),
+        count => format!("{count} layers"),
+    };
+    let hidden = layers.all(|node| !node.visible);
+    let locked = layers.all(|node| node.locked);
+    let buttons = [
+        (
+            Command::ToggleVisible,
+            if hidden { Icon::EyeOff } else { Icon::Eye },
+        ),
+        (
+            Command::ToggleLocked,
+            if locked { Icon::Lock } else { Icon::LockOpen },
+        ),
+    ];
+    let mut clicked = None;
+    ui.horizontal(|ui| {
+        ui.label(
+            fonts::icon(layer_tree::icon(first.kind), fonts::size::ICON).color(theme.text_muted),
+        );
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            ui.spacing_mut().item_spacing.x = space::XS;
+            for (command, icon) in buttons {
+                let info = command.info();
+                let shortcut = Some(info.shortcut());
+                if icon_button(ui, theme, icon, info.name, shortcut, false).clicked() {
+                    clicked = Some(command);
+                }
+            }
+            ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                let name = RichText::new(name).font(fonts::semibold(fonts::size::TITLE));
+                ui.add(Label::new(name).truncate());
+            });
+        });
+    });
+    clicked
+}
+
+/// A number that belongs to one property of the layers.
+struct Number<'a> {
+    label: &'a str,
+    range: RangeInclusive<f64>,
+    unit: &'a str,
+}
+
+impl Number<'_> {
+    /// `with` returns the properties that give a layer the new value.
+    fn show(
+        &self,
+        ui: &mut Ui,
+        theme: &Theme,
+        layers: &Layers,
+        get: impl Fn(&Node) -> f64,
+        with: impl Fn(&Node, f64) -> Vec<Prop>,
+    ) -> Option<Edit> {
+        // What looks the same should not be called mixed.
+        let value = layers.common(|node| (get(node) * 100.0).round() / 100.0);
+        let edit = number_field(ui, theme, self.label, value, self.unit)?;
+        let ops = layers.change(|node| {
+            let old = get(node);
+            let new = edit.change.apply(old, &self.range);
+            if new == old { vec![] } else { with(node, new) }
+        });
+        Some(Edit {
+            ops,
+            done: edit.done,
+        })
+    }
+}

@@ -13,15 +13,16 @@ use draftnook_ui::{
 };
 use eframe::egui::{
     Align, CentralPanel, Context, CursorIcon, Frame, Key, Layout, Margin, Panel, PointerButton,
-    Pos2, Rect, Response, Role, Sense, Stroke, StrokeKind, Ui, UiBuilder, WidgetInfo, vec2,
+    Popup, Pos2, Rect, Response, Role, Sense, Stroke, StrokeKind, Ui, UiBuilder, WidgetInfo, vec2,
 };
 
 use crate::canvas::Canvas;
+use crate::eyedropper;
 use crate::frame_names::{self, FrameName};
 use crate::layer_tree::LayerTree;
 use crate::page_list::PageList;
 use crate::saver::{Saver, Timer};
-use crate::{overlay, shortcuts};
+use crate::{inspector, overlay, shortcuts};
 use files::{CurrentFile, Message, Question};
 
 const RAIL_WIDTH: f32 = 56.0;
@@ -134,13 +135,13 @@ impl EditorApp {
         }
     }
 
-    fn canvas(&mut self, ui: &mut Ui) {
+    fn canvas(&mut self, ui: &mut Ui, escape_is_taken: bool) {
         let area = ui.max_rect();
         let size = Size::new(area.width().into(), area.height().into());
         self.editor.set_canvas_size(size);
         self.read_keys(ui);
         let names = frame_names::layout(ui, &self.theme, &self.editor);
-        self.read_pointer(ui, &names);
+        self.read_pointer(ui, &names, escape_is_taken);
         self.canvas
             .show(ui, self.editor.scene(), self.editor.view.to_affine());
         frame_names::show(ui, &self.theme, &names);
@@ -152,11 +153,16 @@ impl EditorApp {
         }
 
         self.toolbar(ui);
+        eyedropper::show(ui, &self.theme, &self.editor);
     }
 
     fn read_keys(&mut self, ui: &Ui) {
         for command in shortcuts::pressed(ui) {
-            self.run(command);
+            if command == Command::PickColor {
+                draftnook_ui::eyedropper::start(ui.ctx());
+            } else {
+                self.run(command);
+            }
         }
         let distance = shortcuts::nudge(ui);
         if distance != Vec2::ZERO {
@@ -237,6 +243,12 @@ impl EditorApp {
         });
         if self.editor.tool == Tool::Frame {
             self.frame_presets(ui);
+            return;
+        }
+        let requests = inspector::show(ui, &self.theme, &self.editor);
+        self.editor.edit(requests.edit);
+        if let Some(command) = requests.command {
+            self.run(command);
         }
     }
 
@@ -250,7 +262,7 @@ impl EditorApp {
         }
     }
 
-    fn read_pointer(&mut self, ui: &Ui, names: &[FrameName]) {
+    fn read_pointer(&mut self, ui: &Ui, names: &[FrameName], escape_is_taken: bool) {
         // DRAG alone, so that Tab does not stop at the canvas.
         let response = ui.interact(ui.max_rect(), ui.scope_id().with("canvas"), Sense::DRAG);
         self.navigate(ui, &response);
@@ -263,7 +275,7 @@ impl EditorApp {
             let escape = input.key_pressed(Key::Escape);
             (input.key_down(Key::Space), escape, modifiers)
         });
-        if escape && !shortcuts::are_blocked(ui) {
+        if escape && !escape_is_taken && !shortcuts::are_blocked(ui) {
             self.editor.cancel();
         }
         if let Some(pointer) = response.hover_pos()
@@ -369,6 +381,28 @@ fn menu_item(command: Command) -> MenuItem<'static, Command> {
     }
 }
 
+/// A press outside of the focused text field ends typing right away. Without this, the
+/// press would select another layer first, and the typed value would be lost.
+fn leave_text_field(ui: &Ui) {
+    let Some(id) = ui.memory(|memory| memory.focused()) else {
+        return;
+    };
+    let pressed = ui.input(|input| {
+        let pointer = &input.pointer;
+        pointer
+            .any_pressed()
+            .then(|| pointer.interact_pos())
+            .flatten()
+    });
+    if ui.ctx().text_edit_focused()
+        && let Some(pointer) = pressed
+        && let Some(field) = ui.ctx().read_response(id)
+        && !field.rect.contains(pointer)
+    {
+        ui.memory_mut(|memory| memory.surrender_focus(id));
+    }
+}
+
 /// The editor counts from the top left corner of the canvas.
 fn canvas_point(ui: &Ui, pointer: Pos2) -> Point {
     let point = pointer - ui.max_rect().min;
@@ -390,6 +424,11 @@ impl eframe::App for EditorApp {
     // The order matters: each panel takes its part of the space that is left, and the
     // canvas gets the rest.
     fn ui(&mut self, ui: &mut Ui, frame: &mut eframe::Frame) {
+        leave_text_field(ui);
+        // Esc closes an open menu or stops picking a color. The same key press must not
+        // clear the selection as well.
+        let escape_is_taken =
+            Popup::is_any_open(ui.ctx()) || draftnook_ui::eyedropper::is_picking(ui.ctx());
         let panel = Frame::new()
             .fill(self.theme.surface_panel)
             .inner_margin(Margin::same(space::S as i8));
@@ -399,6 +438,16 @@ impl eframe::App for EditorApp {
             .resizable(false)
             .frame(panel)
             .show(ui, |ui| self.rail(ui));
+        // Before everything that can change the selection, so typed values still reach the
+        // layers they were meant for.
+        Panel::right("inspector")
+            .default_size(PANEL_WIDTH)
+            .size_range(PANEL_WIDTHS)
+            .frame(panel)
+            .show(ui, |ui| {
+                self.inspector(ui);
+                ui.take_available_space();
+            });
         if self.show_left_panel {
             Panel::left("left_panel")
                 .default_size(PANEL_WIDTH)
@@ -412,21 +461,14 @@ impl eframe::App for EditorApp {
                     self.layer_tree.show(ui, &self.theme, &mut self.editor)
                 });
         }
-        Panel::right("inspector")
-            .default_size(PANEL_WIDTH)
-            .size_range(PANEL_WIDTHS)
-            .frame(panel)
-            .show(ui, |ui| {
-                self.inspector(ui);
-                ui.take_available_space();
-            });
-        let page = self.editor.document().page(self.editor.page());
-        let background = page.map_or(self.theme.canvas_background, |page| {
-            overlay::color32(page.background)
-        });
+        let page = self.editor.shown().page(self.editor.page());
+        let mut background = self.theme.canvas_background;
+        if let Some(page) = page {
+            background = background.blend(overlay::color32(page.background));
+        }
         CentralPanel::no_frame()
             .frame(Frame::new().fill(background))
-            .show(ui, |ui| self.canvas(ui));
+            .show(ui, |ui| self.canvas(ui, escape_is_taken));
         self.handle_files(ui.ctx(), frame);
     }
 

@@ -21,7 +21,11 @@ const HIT_REACH: f64 = 4.0;
 /// A click with a drawing tool creates a layer of this size.
 const CLICK_SIZE: Size = Size::new(100.0, 100.0);
 
-const NEW_FILL: Color = Color::hex(0xBDB8AE);
+pub const NEW_FILL: Color = Color::hex(0xBDB8AE);
+pub const NEW_STROKE: Stroke = Stroke {
+    fill: Fill::solid(Color::hex(0x1B1A18)),
+    width: 1.0,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Tool {
@@ -446,10 +450,7 @@ fn new_layer(tool: Tool, parent: Parent, rect: Rect) -> Node {
 fn new_line(parent: Parent, name: &str, end: LineEnd) -> Node {
     let start = LineEnd::Plain;
     Node {
-        strokes: vec![Stroke {
-            fill: Fill::solid(Color::hex(0x1B1A18)),
-            width: 1.0,
-        }],
+        strokes: vec![NEW_STROKE],
         ..Node::new(parent, name, Rect::ZERO, NodeKind::Line { start, end })
     }
 }

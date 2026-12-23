@@ -6,7 +6,9 @@ use kurbo::Size;
 
 use crate::node::is_length;
 use crate::validate::{MAX_DEPTH, check_tree};
-use crate::{Color, Document, Fill, Node, NodeId, Page, PageId, Parent, Stroke, Transform};
+use crate::{
+    Color, Document, Fill, Node, NodeId, NodeKind, Page, PageId, Parent, Stroke, Transform,
+};
 
 /// A change of the document. There is no other way to change one, so undo, saving and
 /// checks need to be right in one place only.
@@ -64,6 +66,8 @@ pub enum Prop {
     Fills(Vec<Fill>),
     Strokes(Vec<Stroke>),
     CornerRadii([f64; 4]),
+    Kind(NodeKind),
+    Opacity(f64),
     Visible(bool),
     Locked(bool),
 }
@@ -316,6 +320,8 @@ impl Prop {
             Self::Fills(new) => Self::Fills(mem::replace(&mut node.fills, new)),
             Self::Strokes(new) => Self::Strokes(mem::replace(&mut node.strokes, new)),
             Self::CornerRadii(new) => Self::CornerRadii(mem::replace(&mut node.corner_radii, new)),
+            Self::Kind(new) => Self::Kind(mem::replace(&mut node.kind, new)),
+            Self::Opacity(new) => Self::Opacity(mem::replace(&mut node.opacity, new)),
             Self::Visible(new) => Self::Visible(mem::replace(&mut node.visible, new)),
             Self::Locked(new) => Self::Locked(mem::replace(&mut node.locked, new)),
         }
@@ -328,6 +334,8 @@ impl Prop {
             Self::Size(size) => is_length(size.width) && is_length(size.height),
             Self::Fills(fills) => fills.iter().all(Fill::is_valid),
             Self::Strokes(strokes) => strokes.iter().all(Stroke::is_valid),
+            Self::Kind(kind) => kind.is_valid(),
+            Self::Opacity(opacity) => (0.0..=1.0).contains(opacity),
             Self::CornerRadii(radii) => radii.iter().copied().all(is_length),
         };
         if valid {
@@ -341,9 +349,8 @@ impl Prop {
 impl Node {
     /// Checks everything that `Prop::check` checks for single properties.
     pub(crate) fn check(&self) -> Result<(), OpError> {
-        if !self.kind.is_valid() {
-            return Err(OpError::InvalidNumber);
-        }
+        Prop::Kind(self.kind).check()?;
+        Prop::Opacity(self.opacity).check()?;
         Prop::Transform(self.transform).check()?;
         Prop::Size(self.size).check()?;
         Prop::Fills(self.fills.clone()).check()?;
@@ -355,7 +362,7 @@ impl Node {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{NodeKind, sample};
+    use crate::sample;
     use kurbo::{Point, Rect};
 
     /// Page 1 with the layers a and b. The layer c is inside a.
@@ -409,6 +416,8 @@ mod tests {
                 width: 2.0,
             }])),
             set(Prop::CornerRadii([1.0, 2.0, 3.0, 4.0])),
+            set(Prop::Kind(NodeKind::FULL_ELLIPSE)),
+            set(Prop::Opacity(0.5)),
             set(Prop::Visible(false)),
             set(Prop::Locked(true)),
             Op::InsertPage {

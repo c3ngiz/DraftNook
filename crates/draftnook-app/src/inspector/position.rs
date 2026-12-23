@@ -1,0 +1,116 @@
+use std::ops::RangeInclusive;
+
+use draftnook_doc::kurbo::{Point, Size};
+use draftnook_doc::{MAX_LENGTH, Node, NodeKind, Prop, Transform};
+use draftnook_editor::{Edit, Layers};
+use draftnook_ui::{Theme, pair, section};
+use eframe::egui::Ui;
+
+use super::Number;
+
+/// A layer without any size could not be seen or clicked.
+const SIZE: RangeInclusive<f64> = 0.01..=MAX_LENGTH;
+
+/// The position counts from the top left corner of the parent.
+pub fn show(ui: &mut Ui, theme: &Theme, layers: &Layers) -> Option<Edit> {
+    let length = |label, range| Number {
+        label,
+        range,
+        unit: "",
+    };
+    let anywhere = -MAX_LENGTH..=MAX_LENGTH;
+    let (_, edit) = section(ui, theme, "Position", None, |ui| {
+        let (x, y) = pair(
+            ui,
+            |ui| {
+                let get = |node: &Node| node.transform.position.x;
+                length("X", anywhere.clone()).show(ui, theme, layers, get, |node, x| {
+                    moved(node, Point::new(x, node.transform.position.y))
+                })
+            },
+            |ui| {
+                let get = |node: &Node| node.transform.position.y;
+                length("Y", anywhere.clone()).show(ui, theme, layers, get, |node, y| {
+                    moved(node, Point::new(node.transform.position.x, y))
+                })
+            },
+        );
+        let (width, height) = pair(
+            ui,
+            |ui| {
+                length("W", SIZE).show(
+                    ui,
+                    theme,
+                    layers,
+                    |node| node.size.width,
+                    |node, width| resized(node, Size::new(width, node.size.height)),
+                )
+            },
+            |ui| {
+                // Lines have no height.
+                let is_line = |node: &Node| matches!(node.kind, NodeKind::Line { .. });
+                if layers.all(is_line) {
+                    return None;
+                }
+                length("H", SIZE).show(
+                    ui,
+                    theme,
+                    layers,
+                    |node| node.size.height,
+                    |node, height| {
+                        if is_line(node) {
+                            return vec![];
+                        }
+                        resized(node, Size::new(node.size.width, height))
+                    },
+                )
+            },
+        );
+        x.or(y).or(width).or(height)
+    });
+    edit
+}
+
+fn moved(node: &Node, position: Point) -> Vec<Prop> {
+    vec![Prop::Transform(Transform {
+        position,
+        ..node.transform
+    })]
+}
+
+/// Layers rotate around their center, which moves with the size. The top left corner
+/// should stay in its place, so the position has to make up for that.
+fn resized(node: &Node, size: Size) -> Vec<Prop> {
+    let place = node.transform.to_affine(node.size);
+    vec![
+        Prop::Size(size),
+        Prop::Transform(node.transform.with_affine(place, size)),
+    ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use draftnook_doc::kurbo::Rect;
+    use draftnook_doc::{Color, Document, Parent};
+
+    #[test]
+    fn the_top_left_corner_of_a_rotated_layer_stays() {
+        let mut document = Document::new();
+        let page = Parent::Page(document.add_page("Page 1"));
+        let rect = Rect::new(10.0, 20.0, 110.0, 70.0);
+        let mut node = Node::rectangle(page, "Rectangle", rect, Color::hex(0));
+        node.transform.rotation = 30.0;
+        let corner = |node: &Node| node.transform.to_affine(node.size) * Point::ZERO;
+        let before = corner(&node);
+        for prop in resized(&node.clone(), Size::new(300.0, 50.0)) {
+            match prop {
+                Prop::Size(size) => node.size = size,
+                Prop::Transform(transform) => node.transform = transform,
+                _ => {}
+            }
+        }
+        assert!((corner(&node) - before).hypot() < 1e-6);
+        assert_eq!(node.transform.rotation, 30.0);
+    }
+}

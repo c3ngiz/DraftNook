@@ -24,43 +24,65 @@ pub fn render(scene: &Scene, view: Affine, width: u32, height: u32) -> Option<Pi
 
 /// `view` converts page coordinates into pixels of this picture.
 fn draw(pixmap: &mut Pixmap, scene: &Scene, items: Siblings, view: Affine) {
-    let visible = Rect::new(0.0, 0.0, pixmap.width().into(), pixmap.height().into());
+    let visible = visible(pixmap);
     for (index, item) in items {
         let extent = view.transform_rect_bbox(item.extent);
-        if !extent.overlaps(visible) {
+        if !extent.overlaps(visible) || item.opacity <= 0.0 {
             continue;
         }
-        let path = outline(&item.path, view * item.transform);
-        if let Some(path) = &path {
-            // The points are already in pixels, so nothing is left to transform.
-            let transform = Transform::identity();
-            for paint in item.fills.iter().filter_map(paint) {
-                pixmap.fill_path(path, &paint, FillRule::Winding, transform, None);
-            }
-            for stroke in &item.strokes {
-                if let Some(paint) = paint(&stroke.fill) {
-                    let width = stroke.width * view.determinant().abs().sqrt();
-                    let stroke = tiny_skia::Stroke {
-                        width: width.min(MAX_STROKE) as f32,
-                        ..Default::default()
-                    };
-                    pixmap.stroke_path(path, &paint, &stroke, transform, None);
-                }
-            }
+        if item.opacity >= 1.0 {
+            draw_item(pixmap, scene, index, item, view);
+            continue;
         }
+        // Everything becomes transparent together. Otherwise, the back of the layer would
+        // shine through its front.
+        draw_apart(pixmap, extent, item.opacity, view, |layer, view| {
+            draw_item(layer, scene, index, item, view);
+        });
+    }
+}
 
-        let children = scene.children(index);
-        if !item.clip || !needs_clip(item, children.clone(), view, visible) {
-            draw(pixmap, scene, children, view);
-        } else if let Some(path) = path {
-            draw_clipped(
-                pixmap,
-                scene,
-                children,
-                view,
-                &path,
-                extent.intersect(visible),
-            );
+fn visible(pixmap: &Pixmap) -> Rect {
+    Rect::new(0.0, 0.0, pixmap.width().into(), pixmap.height().into())
+}
+
+fn draw_item(pixmap: &mut Pixmap, scene: &Scene, index: usize, item: &SceneItem, view: Affine) {
+    let path = outline(&item.path, view * item.transform);
+    if let Some(path) = &path {
+        draw_paint(pixmap, item, path, view);
+    }
+    let children = scene.children(index);
+    if !item.clip || !needs_clip(item, children.clone(), view, visible(pixmap)) {
+        draw(pixmap, scene, children, view);
+    } else if let Some(path) = path {
+        let extent = view.transform_rect_bbox(item.extent);
+        draw_apart(pixmap, extent, 1.0, view, |layer, layer_view| {
+            draw(layer, scene, children, layer_view);
+            // Cuts away what is outside of the frame.
+            let to_layer = (layer_view * view.inverse()).translation();
+            let to_layer = Transform::from_translate(to_layer.x as f32, to_layer.y as f32);
+            if let Some(mut mask) = Mask::new(layer.width(), layer.height()) {
+                mask.fill_path(&path, FillRule::Winding, true, to_layer);
+                layer.apply_mask(&mask);
+            }
+        });
+    }
+}
+
+fn draw_paint(pixmap: &mut Pixmap, item: &SceneItem, path: &Path, view: Affine) {
+    // The points are already in pixels, so nothing is left to transform.
+    let transform = Transform::identity();
+    for paint in item.fills.iter().filter_map(paint) {
+        pixmap.fill_path(path, &paint, FillRule::Winding, transform, None);
+    }
+    for stroke in &item.strokes {
+        if let Some(paint) = paint(&stroke.fill) {
+            let width = stroke.width * view.determinant().abs().sqrt();
+            let stroke = tiny_skia::Stroke {
+                width: width.min(MAX_STROKE) as f32,
+                ..Default::default()
+            };
+            pixmap.stroke_path(path, &paint, &stroke, transform, None);
         }
     }
 }
@@ -76,35 +98,28 @@ fn needs_clip(item: &SceneItem, children: Siblings, view: Affine, visible: Rect)
     !item.surrounds(content.intersect(on_page))
 }
 
-/// Draws the content into a picture of its own, cuts away what is outside of the path,
-/// and puts the rest back. `area` is the part that can be visible at all, in pixels.
-fn draw_clipped(
+/// Draws into a new picture that covers `area`, as far as it is visible, and puts the
+/// result on top of `pixmap`. The new picture has its own view.
+fn draw_apart(
     pixmap: &mut Pixmap,
-    scene: &Scene,
-    items: Siblings,
-    view: Affine,
-    path: &Path,
     area: Rect,
+    opacity: f64,
+    view: Affine,
+    draw: impl FnOnce(&mut Pixmap, Affine),
 ) {
-    let area = area.expand();
+    let area = area.intersect(visible(pixmap)).expand();
     let offset = area.origin().to_vec2();
-    let (width, height) = (area.width() as u32, area.height() as u32);
-    let (Some(mut layer), Some(mut mask)) = (Pixmap::new(width, height), Mask::new(width, height))
-    else {
+    let Some(mut layer) = Pixmap::new(area.width() as u32, area.height() as u32) else {
         return;
     };
-    draw(&mut layer, scene, items, Affine::translate(-offset) * view);
-    let to_layer = Transform::from_translate(-offset.x as f32, -offset.y as f32);
-    mask.fill_path(path, FillRule::Winding, true, to_layer);
-    layer.apply_mask(&mask);
-    pixmap.draw_pixmap(
-        offset.x as i32,
-        offset.y as i32,
-        layer.as_ref(),
-        &PixmapPaint::default(),
-        Transform::identity(),
-        None,
-    );
+    draw(&mut layer, Affine::translate(-offset) * view);
+    let paint = PixmapPaint {
+        opacity: opacity as f32,
+        ..Default::default()
+    };
+    let transform = Transform::identity();
+    let (x, y) = (offset.x as i32, offset.y as i32);
+    pixmap.draw_pixmap(x, y, layer.as_ref(), &paint, transform, None);
 }
 
 /// kurbo calculates with f64 and tiny-skia with f32. Transforming first keeps layers

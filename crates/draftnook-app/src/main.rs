@@ -5,8 +5,10 @@
 
 mod canvas;
 mod editor_view;
+mod eyedropper;
 mod frame_names;
 mod gallery;
+mod inspector;
 mod layer_tree;
 mod overlay;
 mod page_list;

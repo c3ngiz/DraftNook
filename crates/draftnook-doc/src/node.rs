@@ -23,10 +23,18 @@ pub struct Node {
     /// has room for. Drawing limits them, so they return when the layer grows.
     pub corner_radii: [f64; 4],
     pub kind: NodeKind,
+    /// From 0 to 1. The layer and everything inside it become transparent together.
+    #[serde(default = "opaque")]
+    pub opacity: f64,
     /// A hidden layer also hides everything inside it.
     pub visible: bool,
     /// A locked layer and everything inside it cannot be selected on the canvas.
     pub locked: bool,
+}
+
+/// For files from before layers had an opacity.
+fn opaque() -> f64 {
+    1.0
 }
 
 impl Node {
@@ -41,6 +49,7 @@ impl Node {
             strokes: vec![],
             corner_radii: [0.0; 4],
             kind,
+            opacity: 1.0,
             visible: true,
             locked: false,
         }
@@ -119,7 +128,7 @@ pub enum LineEnd {
 
 /// Positions and sizes must stay below this. The canvas is still larger than anyone needs,
 /// and no calculation can grow so large that drawing fails.
-pub(crate) const MAX_LENGTH: f64 = 10_000_000.0;
+pub const MAX_LENGTH: f64 = 10_000_000.0;
 
 /// False for infinite numbers and for "not a number", too.
 pub(crate) fn is_length(value: f64) -> bool {
@@ -172,12 +181,18 @@ pub enum Paint {
 }
 
 impl Fill {
-    pub fn solid(color: Color) -> Self {
+    pub const fn solid(color: Color) -> Self {
         Self {
             paint: Paint::Solid(color),
             opacity: 1.0,
             visible: true,
         }
+    }
+
+    /// With the opacity of both the color and the fill.
+    pub fn color(&self) -> Color {
+        let Paint::Solid(color) = self.paint;
+        color.with_alpha(color.alpha * self.opacity as f32)
     }
 
     pub(crate) fn is_valid(&self) -> bool {
