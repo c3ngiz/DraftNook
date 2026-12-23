@@ -1,0 +1,54 @@
+// This is a starting point. It was never compiled.
+// Add the font and the pictures to the project.
+
+import 'dart:math';
+import 'dart:ui';
+
+import 'package:flutter/material.dart';
+
+class GridView extends StatelessWidget {
+  const GridView({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    // the layers in here have fixed places, because this layout has no counterpart
+    return Container(
+      width: 300,
+      height: 200,
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(color: Color(0xFFFFFFFF)),
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          Positioned(
+            left: 10,
+            top: 10,
+            child: Container(
+              width: 30,
+              height: 20,
+              decoration: BoxDecoration(color: Color(0xFF7C3AED)),
+            ),
+          ),
+          Positioned(
+            left: 98,
+            top: 10,
+            child: Container(
+              width: 192,
+              height: 40,
+              decoration: BoxDecoration(color: Color(0xFF7C3AED)),
+            ),
+          ),
+          Positioned(
+            left: 10,
+            top: 54,
+            child: Container(
+              width: 30,
+              height: 20,
+              decoration: BoxDecoration(color: Color(0xFF7C3AED)),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

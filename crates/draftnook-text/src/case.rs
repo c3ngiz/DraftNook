@@ -13,6 +13,11 @@ pub(crate) struct Shown {
     parts: Vec<(Range<usize>, usize)>,
 }
 
+/// The text with the letters that people see.
+pub fn shown_text(text: &str, case: TextCase) -> String {
+    Shown::new(text, case).text
+}
+
 impl Shown {
     pub fn new(text: &str, case: TextCase) -> Self {
         // Without a capital first letter, words keep the case of their other letters.

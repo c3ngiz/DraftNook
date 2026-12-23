@@ -1,0 +1,52 @@
+// This is a starting point. It was never compiled.
+// Add the font and the pictures to the project.
+
+import SwiftUI
+
+struct ListView: View {
+  var body: some View {
+    VStack(alignment: .leading, spacing: 0) {
+      HStack(alignment: .top, spacing: 8) {
+        Text(verbatim: "<b> {x} {{ x }} \"y\" \\ $z")
+          .font(.custom("Inter", size: 16))
+          .fontWeight(.regular)
+          .foregroundStyle(Color(red: 21 / 255, green: 23 / 255, blue: 42 / 255))
+        Text(verbatim: "Detail")
+          .font(.custom("Inter", size: 16))
+          .fontWeight(.regular)
+          .foregroundStyle(Color(red: 21 / 255, green: 23 / 255, blue: 42 / 255))
+      }
+      .padding(EdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8))
+      .frame(width: 200, height: 40, alignment: .topLeading)
+      .background(Color.white, in: Rectangle())
+      .clipShape(Rectangle())
+      HStack(alignment: .top, spacing: 8) {
+        Text(verbatim: "Title")
+          .font(.custom("Inter", size: 16))
+          .fontWeight(.regular)
+          .foregroundStyle(Color(red: 21 / 255, green: 23 / 255, blue: 42 / 255))
+      }
+      .padding(EdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8))
+      .frame(width: 200, height: 40, alignment: .topLeading)
+      .background(Color.white, in: Rectangle())
+      .clipShape(Rectangle())
+      HStack(alignment: .top, spacing: 8) {
+        Text(verbatim: "Title")
+          .font(.custom("Inter", size: 16))
+          .fontWeight(.regular)
+          .foregroundStyle(Color(red: 21 / 255, green: 23 / 255, blue: 42 / 255))
+        Text(verbatim: "Detail")
+          .font(.custom("Inter", size: 16))
+          .fontWeight(.regular)
+          .foregroundStyle(Color(red: 21 / 255, green: 23 / 255, blue: 42 / 255))
+      }
+      .padding(EdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8))
+      .frame(width: 200, height: 40, alignment: .topLeading)
+      .background(Color(red: 242 / 255, green: 163 / 255, blue: 58 / 255), in: Rectangle())
+      .clipShape(Rectangle())
+    }
+    .frame(width: 200, height: 200, alignment: .topLeading)
+    .background(Color.white, in: Rectangle())
+    .clipShape(Rectangle())
+  }
+}
