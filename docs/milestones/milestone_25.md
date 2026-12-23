@@ -1,6 +1,6 @@
 # Milestone 25: prototypes
 
-**Status:** built  
+**Status:** done, merged on 2026-12-23  
 **Branch:** `m25-prototypes`  
 **Based on:** [MVP.md](../../MVP.md), section 9, M25  
 **Features:** PRO-1, PRO-2, PRO-3, PRO-4, PRO-5, PRO-7, PRO-10, S-4  
@@ -170,8 +170,8 @@ Code and names in this plan are a design, not finished code. Compare them with t
 - [x] A flow of four Marlow screens can be played, with a menu as an overlay
 - [x] The design file is unchanged after playing
 - [x] MVP.md section 11 is fulfilled: old files open, gallery and command list are up to date, MVP.md matches the result
-- [ ] You have read the commits, tried the app and agreed to merge
-- [ ] `m25-prototypes` is merged into `main` with `git merge --no-ff`
+- [ ] You have read the commits and tried the app (merged before that, as you asked)
+- [x] `m25-prototypes` is merged into `main` with `git merge --no-ff`
 
 ## Questions to check your understanding
 
