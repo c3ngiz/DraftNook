@@ -10,6 +10,7 @@ use std::process::Command;
 use std::sync::mpsc::{Receiver, channel};
 use std::thread;
 
+use draftnook_doc::DocumentKind;
 use draftnook_file::FileError;
 use draftnook_library::{
     Index, Listing, Trashed, create_folder, delete_forever, discard, duplicate, move_into, name,
@@ -33,7 +34,7 @@ const SIDEBAR_WIDTH: f32 = 220.0;
 pub enum Request {
     Open(PathBuf),
     OpenInNewWindow(PathBuf),
-    New,
+    New(DocumentKind),
     Settings,
     /// Asks for a file that can be anywhere.
     OpenOther,

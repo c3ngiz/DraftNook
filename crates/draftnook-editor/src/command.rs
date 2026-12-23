@@ -12,6 +12,7 @@ pub enum Command {
     Present,
     DevMode,
     NewFile,
+    NewBoard,
     ShowLibrary,
     NewWindow,
     Settings,
@@ -120,7 +121,8 @@ pub struct CommandInfo {
 /// The only place where names and shortcuts are written down.
 pub const COMMANDS: &[CommandInfo] = &[
     info(Command::Palette, "Actions", &["Ctrl+K"]),
-    info(Command::NewFile, "New", &["Ctrl+N"]),
+    info(Command::NewFile, "New design", &["Ctrl+N"]),
+    info(Command::NewBoard, "New board", &[]),
     info(Command::OpenFile, "Open…", &["Ctrl+O"]),
     info(Command::ShowLibrary, "Back to library", &[]),
     info(Command::NewWindow, "New window", &["Ctrl+Shift+N"]),
@@ -373,6 +375,7 @@ impl Command {
 impl Editor {
     pub fn is_enabled(&self, command: Command) -> bool {
         match command {
+            _ if !command.works_on(self.document.kind()) => false,
             _ if self.dev_mode && !command.works_in_dev_mode() => false,
             _ if command.changes_structure() && self.is_structure_fixed() => false,
             Command::Undo | Command::Redo if self.is_typing() => {
@@ -385,6 +388,7 @@ impl Editor {
             | Command::DevMode
             | Command::Present
             | Command::NewFile
+            | Command::NewBoard
             | Command::ShowLibrary
             | Command::NewWindow
             | Command::Settings
@@ -609,6 +613,7 @@ impl Editor {
             Command::Palette
             | Command::Variables
             | Command::NewFile
+            | Command::NewBoard
             | Command::ShowLibrary
             | Command::NewWindow
             | Command::Settings

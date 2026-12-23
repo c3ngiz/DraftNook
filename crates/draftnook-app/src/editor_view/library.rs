@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use draftnook_doc::{Document, Op, PageProp};
+use draftnook_doc::{Document, DocumentKind, Op, PageProp};
 use draftnook_editor::Command;
 use eframe::egui::{Context, Ui};
 use rfd::FileDialog;
@@ -49,6 +49,7 @@ impl EditorApp {
     pub(super) fn library(&mut self, ui: &mut Ui) {
         let allowed = [
             Command::NewFile,
+            Command::NewBoard,
             Command::OpenFile,
             Command::NewWindow,
             Command::Settings,
@@ -68,7 +69,7 @@ impl EditorApp {
         match self.library_request.take() {
             Some(Request::Open(path)) => self.open(path),
             Some(Request::OpenInNewWindow(path)) => self.open_window(Some(path)),
-            Some(Request::New) => self.go_on(Next::New, ctx, frame),
+            Some(Request::New(kind)) => self.go_on(Next::New(kind), ctx, frame),
             Some(Request::OpenOther) => self.go_on(Next::Open, ctx, frame),
             Some(Request::UseFolder(folder)) => self.use_library(ctx, folder),
             Some(Request::ChooseFolder) => self.choose_library(ctx, frame),
@@ -129,14 +130,14 @@ impl EditorApp {
 
     /// In the library, a design is a file from the start. So it saves itself, and nobody
     /// has to think of a name first.
-    pub(super) fn create_design(&mut self) {
+    pub(super) fn create_file(&mut self, kind: DocumentKind) {
         let folder = self.library.as_ref().and_then(LibraryScreen::folder);
         let Some(folder) = folder else {
-            self.show_document(Document::new(), CurrentFile::default());
+            self.show_document(Document::of_kind(kind), CurrentFile::default());
             return;
         };
         let path = draftnook_library::free_path(folder, "Untitled.dnk");
-        let mut document = Document::new();
+        let mut document = Document::of_kind(kind);
         let page = document.add_page("Page 1");
         let op = Op::SetPage {
             page,

@@ -13,6 +13,7 @@ pub const MAIN: &[(&str, Sections)] = &[
         &[
             &[
                 Command::NewFile,
+                Command::NewBoard,
                 Command::OpenFile,
                 Command::ShowLibrary,
                 Command::NewWindow,
@@ -209,11 +210,16 @@ pub fn item(editor: &Editor, command: Command) -> MenuItem<'static, Command> {
 }
 
 pub fn sections(editor: &Editor, sections: Sections) -> Vec<Vec<MenuItem<'static, Command>>> {
+    let kind = editor.document().kind();
     let items = |commands: &&[Command]| {
-        let items = commands.iter().map(|command| item(editor, *command));
+        let commands = commands.iter().filter(|command| command.works_on(kind));
+        let items = commands.map(|command| item(editor, *command));
         items.collect()
     };
-    sections.iter().map(items).collect()
+    let sections = sections.iter().map(items);
+    sections
+        .filter(|items: &Vec<_>| !items.is_empty())
+        .collect()
 }
 
 #[cfg(test)]

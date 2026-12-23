@@ -160,6 +160,8 @@ pub enum OpError {
     ContainsItself,
     /// Sections lie on a page or in another section.
     MisplacedSection,
+    /// This layer or property belongs to another kind of document.
+    WrongDocument,
     /// The image was not added to the document, or its content does not fit its name.
     MissingAsset,
     /// Another variable in the collection has this name, or it is empty.
@@ -179,6 +181,7 @@ impl OpError {
             Self::TooDeep
                 | Self::ContainsItself
                 | Self::MisplacedSection
+                | Self::WrongDocument
                 | Self::NameTaken
                 | Self::InvalidNumber
         )
@@ -200,6 +203,7 @@ impl fmt::Display for OpError {
             Self::MoveIntoItself => "a layer cannot be moved into itself",
             Self::ContainsItself => "a component or variable cannot contain itself",
             Self::MisplacedSection => "a section must lie on the page or in another section",
+            Self::WrongDocument => "this does not exist in this kind of document",
             Self::MissingAsset => "an image is missing",
             Self::NameTaken => "the name of a variable is taken or empty",
             Self::InvalidVariable => "a value of a variable is not usable",
@@ -228,6 +232,7 @@ impl Document {
             } => self.move_node(node, parent, index),
             Op::Set { node, prop } => {
                 prop.check()?;
+                self.check_prop_belongs(&prop)?;
                 self.check_assets(prop.assets().into_iter())?;
                 if let Prop::Kind(kind) = &prop {
                     self.check_new_kind(node, kind)?;
@@ -378,6 +383,9 @@ impl Document {
             return Err(OpError::InvalidId);
         }
         self.check_assets(subtree.nodes.values().flat_map(Node::assets))?;
+        for node in subtree.nodes.values() {
+            self.check_belongs(node)?;
+        }
         if let Some(root) = subtree.nodes.get(&subtree.root) {
             self.check_section(&root.kind, parent)?;
         }
