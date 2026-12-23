@@ -423,6 +423,16 @@ impl EditorApp {
             .show(ui, self.editor.scene(), self.editor.view.to_affine());
         frame_names::show(ui, &names);
         overlay::show(ui, &self.theme, &self.editor, pointer);
+        let is_on_name = |at| frame_names::at(&names, at).is_some();
+        let is_busy = self.editor.is_dragging();
+        if let Some(at) = response.interact_pointer_pos().or(response.hover_pos())
+            && self.editor.rotates_at(canvas_point(ui, at))
+            && (is_busy || !is_on_name(at))
+            && !ui.input(|input| input.key_down(Key::Space))
+        {
+            let angle = self.editor.shown_angle();
+            overlay::turning_pointer(ui, &self.theme, at, angle);
+        }
         self.canvas_edit = grid_handles::show(ui, &self.theme, &self.editor);
         typing::show(ui, &self.theme, &self.editor);
         self.rename_on_canvas(ui, &names);

@@ -4,6 +4,7 @@ mod cells;
 mod cropping;
 mod gradients;
 mod inserting;
+mod rotating;
 mod snapping;
 
 use std::cmp::Ordering;
@@ -95,6 +96,7 @@ enum Action {
     Resize {
         handle: Handle,
     },
+    Rotate,
     /// Moves the picture behind its frame, or scales it at a corner.
     Crop {
         corner: Option<Handle>,
@@ -151,6 +153,7 @@ impl Editor {
         let handle = self.handle_at(now);
         let action = match self.tool {
             Tool::Move if let Some(handle) = handle => Action::Resize { handle },
+            Tool::Move if self.can_rotate_at(now) => Action::Rotate,
             Tool::Move => {
                 let mode = if modifiers.ctrl {
                     PickMode::Deepest
@@ -363,6 +366,7 @@ impl Editor {
             }) if !gesture.moved => self.selection = click,
             Action::Move(_)
             | Action::Resize { .. }
+            | Action::Rotate
             | Action::Crop { .. }
             | Action::Gradient(_)
             | Action::Marquee { .. } => {}
@@ -459,6 +463,7 @@ impl Editor {
                 self.drag_layers(gesture, moving, distance)
             }
             Action::Resize { handle } => self.resize(gesture, *handle).unwrap_or_default(),
+            Action::Rotate => self.rotate(gesture).unwrap_or_default(),
             Action::Crop { corner } => self.drag_crop(gesture, *corner).unwrap_or_default(),
         }
     }

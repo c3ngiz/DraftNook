@@ -23,7 +23,9 @@ impl Editor {
             Action::Move(moving) if self.insertion(gesture, moving).is_some() => Snap::default(),
             Action::Move(moving) => self.move_snap(gesture, moving),
             Action::Resize { handle } => self.resize_snap(gesture, *handle),
-            Action::Crop { .. } | Action::Gradient(_) | Action::Marquee { .. } => Snap::default(),
+            Action::Rotate | Action::Crop { .. } | Action::Gradient(_) | Action::Marquee { .. } => {
+                Snap::default()
+            }
         }
     }
 
