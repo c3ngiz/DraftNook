@@ -3,6 +3,7 @@
 mod blur;
 mod cache;
 mod gradient;
+mod grain;
 mod image;
 mod merge;
 mod pattern;
@@ -209,7 +210,15 @@ fn draw_item(pixmap: &mut Pixmap, scene: &Scene, index: usize, item: &SceneItem,
 /// Everything but the drop shadows of the layer.
 fn draw_content(pixmap: &mut Pixmap, scene: &Scene, index: usize, item: &SceneItem, view: Affine) {
     let path = outline(item.painted(), view * item.transform);
-    if let Some(path) = &path {
+    if let Some(texture) = item.texture() {
+        let extent = view.transform_rect_bbox(item.extent);
+        let views = (view, item.transform);
+        grain::draw_rough(pixmap, extent, &texture, views, |layer, view| {
+            if let Some(path) = outline(item.painted(), view * item.transform) {
+                draw_paint(layer, scene, item, &path, view);
+            }
+        });
+    } else if let Some(path) = &path {
         draw_paint(pixmap, scene, item, path, view);
     }
     for (shape, color) in item.text.iter().flat_map(|text| &text.colored) {
@@ -261,8 +270,21 @@ fn draw_paint(pixmap: &mut Pixmap, scene: &Scene, item: &SceneItem, path: &Path,
         });
     }
     for effect in item.effects.iter().filter(|effect| effect.visible) {
-        if let EffectKind::InnerShadow(shadow) = &effect.kind {
-            shadow::inner_shadow(pixmap, item, shadow, view);
+        match &effect.kind {
+            EffectKind::InnerShadow(shadow) => shadow::inner_shadow(pixmap, item, shadow, view),
+            EffectKind::Noise(noise) => {
+                draw_apart(pixmap, extent, Merge::ON_TOP, view, |layer, view| {
+                    let to_pixels = view * item.transform;
+                    grain::noise(layer, noise, to_pixels);
+                    let path = outline(item.painted(), to_pixels);
+                    let mask = Mask::new(layer.width(), layer.height());
+                    if let (Some(path), Some(mut mask)) = (path, mask) {
+                        mask.fill_path(&path, rule, true, transform);
+                        layer.apply_mask(&mask);
+                    }
+                });
+            }
+            _ => {}
         }
     }
     for stroke in item.strokes.iter().filter(|stroke| stroke.fill.visible) {

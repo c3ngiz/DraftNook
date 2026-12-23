@@ -12,9 +12,9 @@ use draftnook_doc::kurbo::{Affine, BezPath, Point, Rect, Size};
 use draftnook_doc::{
     Asset, AssetId, BlendMode, Blur, BooleanOperation, Color, Dashes, Document, Effect, EffectKind,
     Fill, FillRule, Gradient, GradientKind, GradientStop, ImageFormat, ImageMode, LineCap, LineEnd,
-    LineJoin, MaskMode, Node, NodeKind, Op, Outline, Paint, Parent, Progress, Prop, Shadow, Stroke,
-    StrokePosition, TextAlign, TextCase, TextContent, TextList, TextSizing, VerticalAlign,
-    home_screens,
+    LineJoin, MaskMode, Node, NodeKind, Noise, Op, Outline, Paint, Parent, Progress, Prop, Shadow,
+    Stroke, StrokePosition, TextAlign, TextCase, TextContent, TextList, TextSizing, Texture,
+    VerticalAlign, home_screens,
 };
 use draftnook_render::{Pixmap, render};
 use draftnook_text::Fonts;
@@ -164,6 +164,33 @@ fn smooth_corners() {
         }
     }
     compare("smooth_corners", &document, Affine::IDENTITY);
+}
+
+#[test]
+fn grain() {
+    let mut document = Document::new();
+    let page = Parent::Page(document.add_page("Page 1"));
+    let noise = EffectKind::Noise(Noise {
+        size: 2.0,
+        density: 0.3,
+        color: Color::hex(0),
+    });
+    let texture = EffectKind::Texture(Texture {
+        size: 5.0,
+        depth: 3.0,
+    });
+    for (index, effects) in [vec![noise], vec![texture], vec![noise, texture]]
+        .into_iter()
+        .enumerate()
+    {
+        let x = 5.0 + 38.0 * index as f64;
+        let rect = Rect::new(x, 10.0, x + 34.0, 80.0);
+        let mut node = Node::rectangle(page, "Paper", rect, Color::hex(0xF2A33A));
+        node.corner_radii = [8.0; 4];
+        node.effects = effects.into_iter().map(Effect::new).collect();
+        document.add_node(node).unwrap();
+    }
+    compare("grain", &document, Affine::IDENTITY);
 }
 
 #[test]
