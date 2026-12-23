@@ -5,8 +5,8 @@ use kurbo::{Affine, Point, Rect, Size, Vec2};
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    AssetId, AutoLayout, Color, Effect, ExportSetting, Gradient, ImageMode, NodeId, Outline,
-    PageId, Sizing, TextContent,
+    AssetId, AutoLayout, Color, Effect, ExportSetting, Gradient, ImageMode, Limits, NodeId,
+    Outline, PageId, Sizing, TextContent,
 };
 
 /// One layer. Its ID is not stored here, because the document already files it there.
@@ -32,6 +32,8 @@ pub struct Node {
     /// a rest from before.
     #[serde(default)]
     pub sizing: [Sizing; 2],
+    #[serde(default)]
+    pub limits: [Limits; 2],
     /// The files that an export writes.
     #[serde(default)]
     pub exports: Vec<ExportSetting>,
@@ -113,6 +115,7 @@ impl Node {
             effects: vec![],
             layout: None,
             sizing: [Sizing::Fixed; 2],
+            limits: Default::default(),
             exports: vec![],
             corner_radii: [0.0; 4],
             kind,

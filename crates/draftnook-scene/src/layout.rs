@@ -5,13 +5,13 @@
 
 use draftnook_doc::kurbo::{Point, Size};
 use draftnook_doc::{
-    Align, Alignment, AutoLayout, Direction, Document, Gap, Node, NodeId, NodeKind, Op, Parent,
-    Prop, Sizing,
+    Align, Alignment, AutoLayout, Direction, Document, Gap, Limits, Node, NodeId, NodeKind, Op,
+    Parent, Prop, Sizing,
 };
 use draftnook_text::Fonts;
 use taffy::prelude::{
-    AlignItems, AvailableSpace, Display, FlexDirection, JustifyContent, LengthPercentage,
-    TaffyTree, auto, length,
+    AlignItems, AlignSelf, AvailableSpace, Display, FlexDirection, JustifyContent,
+    LengthPercentage, TaffyTree, auto, length,
 };
 use taffy::{Baselines, Rect, Style, TaffyResult, compute_leaf_layout};
 
@@ -46,13 +46,40 @@ fn layout(node: &Node) -> Option<&AutoLayout> {
     node.layout.as_ref().filter(|_| is_frame)
 }
 
-/// What the layout decides about the size of a node.
-fn sizing(node: &Node) -> [Sizing; 2] {
-    let has_content = layout(node).is_some();
-    node.sizing.map(|sizing| match sizing {
-        Sizing::Hug if !has_content => Sizing::Fixed,
+/// The layout that decides where this node lies.
+fn around<'a>(document: &'a Document, node: &Node) -> Option<&'a AutoLayout> {
+    match node.parent {
+        Parent::Node(parent) => document.node(parent).and_then(layout),
+        Parent::Page(_) => None,
+    }
+}
+
+/// The visible children that a layout arranges.
+fn arranged<'a>(document: &'a Document, frame: &'a Node) -> impl Iterator<Item = &'a Node> {
+    let children = frame.children.iter().filter_map(|id| document.node(*id));
+    children.filter(|node| node.visible)
+}
+
+/// What decides about the size of a node. Settings without a meaning count as fixed.
+fn sizing(document: &Document, node: &Node) -> [Sizing; 2] {
+    let is_inside = around(document, node).is_some();
+    let axis = |axis: usize| match node.sizing[axis] {
+        Sizing::Hug if layout(node).is_none() => Sizing::Fixed,
+        // With nothing but children that want to fill it, a frame would have no size.
+        Sizing::Hug => {
+            let mut children = arranged(document, node).peekable();
+            let is_filled = children.peek().is_some()
+                && children.all(|child| child.sizing[axis] == Sizing::Fill);
+            if is_filled {
+                Sizing::Fixed
+            } else {
+                Sizing::Hug
+            }
+        }
+        Sizing::Fill if !is_inside || node.kind == NodeKind::Group => Sizing::Fixed,
         sizing => sizing,
-    })
+    };
+    [axis(0), axis(1)]
 }
 
 /// Layouts directly inside of each other are calculated together, because their sizes
@@ -101,7 +128,7 @@ impl Tree<'_> {
                 continue;
             };
             let mut size = node.size;
-            let [horizontal, vertical] = sizing(&node);
+            let [horizontal, vertical] = sizing(document, &node);
             if horizontal != Sizing::Fixed {
                 size.width = new.width;
             }
@@ -125,20 +152,9 @@ impl Tree<'_> {
         let Some(node) = document.measured(id).filter(|node| node.visible) else {
             return Ok(None);
         };
-        let mut style = Style {
-            size: outer_size(&node),
-            flex_shrink: 0.0,
-            ..Style::default()
-        };
+        let mut style = size(document, &node);
         let item = if let Some(layout) = layout(&node) {
             arrange(&mut style, layout);
-            let [horizontal, vertical] = sizing(&node);
-            if horizontal == Sizing::Hug {
-                style.size.width = auto();
-            }
-            if vertical == Sizing::Hug {
-                style.size.height = auto();
-            }
             let mut children = vec![];
             for child in &node.children {
                 children.extend(self.add(document, *child)?);
@@ -155,6 +171,44 @@ impl Tree<'_> {
         self.nodes.push((id, item));
         Ok(Some(item))
     }
+}
+
+/// How a layer gets its size.
+fn size(document: &Document, node: &Node) -> Style {
+    let mut style = Style {
+        size: outer_size(node),
+        flex_shrink: 0.0,
+        ..Style::default()
+    };
+    let main_axis = around(document, node).map(|layout| match layout.direction {
+        Direction::Row => 0,
+        Direction::Column => 1,
+    });
+    for (axis, sizing) in sizing(document, node).into_iter().enumerate() {
+        if sizing == Sizing::Fixed {
+            continue;
+        }
+        let Limits { min, max } = node.limits[axis];
+        let min = length(min.unwrap_or_default() as f32);
+        let max = max.map_or(auto(), |max| length(max as f32));
+        if axis == 0 {
+            style.size.width = auto();
+            style.min_size.width = min;
+            style.max_size.width = max;
+        } else {
+            style.size.height = auto();
+            style.min_size.height = min;
+            style.max_size.height = max;
+        }
+        if sizing == Sizing::Fill && main_axis == Some(axis) {
+            // Starts with nothing, so that all of them get the same.
+            style.flex_grow = 1.0;
+            style.flex_basis = length(0.0);
+        } else if sizing == Sizing::Fill {
+            style.align_self = Some(AlignSelf::STRETCH);
+        }
+    }
+    style
 }
 
 /// How a frame arranges its children.
@@ -360,6 +414,43 @@ mod tests {
         }
         let result = laid_out(&document, &Fonts::new());
         assert_eq!(result.node(row).unwrap().size, Size::new(6.0, 4.0));
+    }
+
+    #[test]
+    fn filling_layers_share_the_space() {
+        let mut document = Document::new();
+        let page = Parent::Page(document.add_page("Page 1"));
+        // Inside of the padding, 194 x 96 are left.
+        let row = frame(&mut document, page, Direction::Row);
+        let fixed = item(&mut document, row, 28.0, 10.0);
+        let a = item(&mut document, row, 1.0, 10.0);
+        let b = item(&mut document, row, 500.0, 10.0);
+        let set = |document: &mut Document, node, prop| {
+            document.apply(Op::Set { node, prop }).unwrap();
+        };
+        for node in [a, b] {
+            set(&mut document, node, Prop::Sizing([Sizing::Fill; 2]));
+        }
+        let widths = |document: &Document| {
+            let result = laid_out(document, &Fonts::new());
+            assert_eq!(result.node(b).unwrap().size.height, 96.0);
+            [row, fixed, a, b].map(|id| result.node(id).unwrap().size.width)
+        };
+        assert_eq!(widths(&document), [200.0, 28.0, 75.0, 75.0]);
+        let limits = |min, max| Prop::Limits([Limits { min, max }, Limits::default()]);
+        set(&mut document, a, limits(None, Some(30.0)));
+        assert_eq!(widths(&document), [200.0, 28.0, 30.0, 120.0]);
+        set(&mut document, a, limits(Some(100.0), None));
+        assert_eq!(widths(&document), [200.0, 28.0, 100.0, 50.0]);
+        // Without anything that has a size, a hugging frame keeps its own.
+        set(
+            &mut document,
+            row,
+            Prop::Sizing([Sizing::Hug, Sizing::Fixed]),
+        );
+        set(&mut document, a, limits(None, None));
+        set(&mut document, fixed, Prop::Visible(false));
+        assert_eq!(widths(&document), [200.0, 28.0, 93.0, 93.0]);
     }
 
     #[test]
