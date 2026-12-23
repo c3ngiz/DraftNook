@@ -4,8 +4,9 @@
 
 use draftnook_ui::tokens::space;
 use draftnook_ui::{
-    ButtonKind, Icon, MenuItem, MessageResult, Theme, button, checkbox, dialog, dropdown, fonts,
-    icon_button, menu_button, message, number_field, segmented_control, tabs, text_field, toggle,
+    ButtonKind, Icon, MenuItem, MessageResult, Rgba, Theme, button, checkbox, color_button,
+    color_picker, dialog, dropdown, fonts, icon_button, menu_button, message, number_field,
+    segmented_control, tabs, text_field, toggle,
 };
 use eframe::egui::{self, RichText, ScrollArea, Ui};
 
@@ -39,6 +40,7 @@ pub struct GalleryApp {
     tab: Align,
     checked: Option<bool>,
     enabled: Option<bool>,
+    color: Rgba,
     show_dialog: bool,
     show_message: bool,
 }
@@ -58,6 +60,7 @@ impl GalleryApp {
             tab: Align::Left,
             checked: Some(true),
             enabled: Some(true),
+            color: [0.95, 0.64, 0.23, 1.0],
             show_dialog: false,
             show_message: false,
         }
@@ -232,6 +235,18 @@ impl GalleryApp {
         }
     }
 
+    fn colors(&mut self, ui: &mut Ui) {
+        let edit = ui.horizontal(|ui| {
+            let edit = color_button(ui, &self.theme, "Color", Some(self.color));
+            color_button(ui, &self.theme, "Mixed colors", None);
+            edit
+        });
+        let picker = color_picker(ui, &self.theme, self.color);
+        if let Some(edit) = edit.inner.or(picker) {
+            self.color = edit.color;
+        }
+    }
+
     fn tabs(&mut self, ui: &mut Ui) {
         let aligns = [
             (Align::Left, "Left"),
@@ -258,6 +273,7 @@ impl eframe::App for GalleryApp {
                 section(ui, "Dropdown and segmented control", |ui| self.choices(ui));
                 section(ui, "Menu", |ui| self.menu(ui));
                 section(ui, "Checkbox and toggle", |ui| self.checks(ui));
+                section(ui, "Color picker", |ui| self.colors(ui));
                 section(ui, "Tabs", |ui| self.tabs(ui));
                 section(ui, "Dialog and message", |ui| self.dialogs(ui));
                 ui.add_space(space::L);

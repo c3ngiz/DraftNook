@@ -1,0 +1,323 @@
+//! Choosing a color with the mouse, the arrow keys, or by typing.
+
+use egui::epaint::Mesh;
+use egui::{
+    Color32, Key, Modifiers, Popup, PopupCloseBehavior, Rect, RectAlign, Response, Role, Sense,
+    Shape, Stroke, StrokeKind, Ui, Vec2, WidgetInfo, lerp, vec2,
+};
+
+use crate::color::{Hsb, Rgba};
+use crate::paint;
+use crate::tokens::{Theme, height, space};
+
+const WIDTH: f32 = 224.0;
+const AREA_HEIGHT: f32 = 144.0;
+const TRACK_HEIGHT: f32 = 14.0;
+const HANDLE_RADIUS: f32 = 6.0;
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ColorEdit {
+    pub color: Rgba,
+    /// False while the pointer still drags.
+    pub done: bool,
+}
+
+/// A small field with the color, which opens the picker. `None` stands for several
+/// different colors.
+pub fn color_button(
+    ui: &mut Ui,
+    theme: &Theme,
+    name: &str,
+    color: Option<Rgba>,
+) -> Option<ColorEdit> {
+    let (rect, response) = ui.allocate_exact_size(Vec2::splat(height::CONTROL), Sense::click());
+    let enabled = ui.is_enabled();
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, name));
+    paint::control(ui, theme, &response, theme.surface_field);
+    swatch(ui, theme, rect.shrink(space::XS), color);
+
+    let popup = Popup::menu(&response)
+        .align(RectAlign::LEFT_START)
+        .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
+        .gap(space::L);
+    let shown = popup.show(|ui| color_picker(ui, theme, color.unwrap_or([0.5, 0.5, 0.5, 1.0])));
+    shown?.inner
+}
+
+/// Shows a color, on a pattern that makes transparency visible.
+fn swatch(ui: &Ui, theme: &Theme, rect: Rect, color: Option<Rgba>) {
+    checkerboard(ui, theme, rect);
+    if let Some(color) = color {
+        ui.painter().rect_filled(rect, 0.0, color32(color));
+    }
+    let outline = Stroke::new(1.0, theme.border_strong);
+    ui.painter()
+        .rect_stroke(rect, 0.0, outline, StrokeKind::Inside);
+}
+
+pub fn color_picker(ui: &mut Ui, theme: &Theme, color: Rgba) -> Option<ColorEdit> {
+    let [red, green, blue, alpha] = color;
+    // Black and gray have no hue. Without remembering the last one, the handle of the
+    // slider would jump to red.
+    let id = ui.scope_id().with("last color");
+    let last: Hsb = ui.data(|data| data.get_temp(id).unwrap_or_default());
+    let is_same = |(a, b): (f32, f32)| (a - b).abs() < 0.5 / 255.0;
+    let is_last = last
+        .to_rgb()
+        .into_iter()
+        .zip([red, green, blue])
+        .all(is_same);
+    let old = if is_last {
+        last
+    } else {
+        Hsb::from_rgb([red, green, blue])
+    };
+
+    let mut new = old;
+    let mut new_alpha = alpha;
+    let mut done = None;
+    let mut react = |change: Option<bool>| done = change.or(done);
+    react(tone_area(ui, theme, &mut new));
+    react(hue_slider(ui, theme, &mut new.hue));
+    react(alpha_slider(ui, theme, new, &mut new_alpha));
+
+    ui.data_mut(|data| data.insert_temp(id, new));
+    let [red, green, blue] = new.to_rgb();
+    Some(ColorEdit {
+        color: [red, green, blue, new_alpha],
+        done: done?,
+    })
+}
+
+/// Saturation from left to right, brightness from bottom to top.
+fn tone_area(ui: &mut Ui, theme: &Theme, color: &mut Hsb) -> Option<bool> {
+    let (rect, response) = track(ui, AREA_HEIGHT);
+    let hue = Hsb {
+        saturation: 1.0,
+        brightness: 1.0,
+        ..*color
+    };
+    let hue = opaque(hue.to_rgb());
+    // From white to the hue, and on top of that from nothing to black.
+    let mut mesh = Mesh::default();
+    quad(&mut mesh, rect, [Color32::WHITE, hue, hue, Color32::WHITE]);
+    let clear = Color32::TRANSPARENT;
+    quad(
+        &mut mesh,
+        rect,
+        [clear, clear, Color32::BLACK, Color32::BLACK],
+    );
+    ui.painter().add(Shape::mesh(mesh));
+
+    let mut place = vec2(color.saturation, 1.0 - color.brightness);
+    let result = drag(ui, &response, "Saturation and brightness", &mut place);
+    if result.is_some() {
+        color.saturation = place.x;
+        color.brightness = 1.0 - place.y;
+    }
+    handle(ui, theme, rect, place, opaque(color.to_rgb()), &response);
+    result
+}
+
+fn hue_slider(ui: &mut Ui, theme: &Theme, hue: &mut f32) -> Option<bool> {
+    let (rect, response) = track(ui, TRACK_HEIGHT);
+    let color = |hue| {
+        let color = Hsb {
+            hue,
+            saturation: 1.0,
+            brightness: 1.0,
+        };
+        opaque(color.to_rgb())
+    };
+    let mut mesh = Mesh::default();
+    for step in 0..6 {
+        let x = |step: f32| lerp(rect.x_range(), step / 6.0);
+        let part = Rect::from_x_y_ranges(x(step as f32)..=x(step as f32 + 1.0), rect.y_range());
+        let (left, right) = (color(step as f32 * 60.0), color((step + 1) as f32 * 60.0));
+        quad(&mut mesh, part, [left, right, right, left]);
+    }
+    ui.painter().add(Shape::mesh(mesh));
+
+    let mut place = vec2(*hue / 360.0, 0.5);
+    let result = drag(ui, &response, "Hue", &mut place);
+    if result.is_some() {
+        *hue = (place.x * 360.0).min(359.9);
+    }
+    handle(ui, theme, rect, place, color(*hue), &response);
+    result
+}
+
+fn alpha_slider(ui: &mut Ui, theme: &Theme, color: Hsb, alpha: &mut f32) -> Option<bool> {
+    let (rect, response) = track(ui, TRACK_HEIGHT);
+    checkerboard(ui, theme, rect);
+    let end = opaque(color.to_rgb());
+    let mut mesh = Mesh::default();
+    let clear = Color32::TRANSPARENT;
+    quad(&mut mesh, rect, [clear, end, end, clear]);
+    ui.painter().add(Shape::mesh(mesh));
+
+    let mut place = vec2(*alpha, 0.5);
+    let result = drag(ui, &response, "Opacity", &mut place);
+    if result.is_some() {
+        *alpha = (place.x * 100.0).round() / 100.0;
+    }
+    handle(ui, theme, rect, place, end, &response);
+    result
+}
+
+fn track(ui: &mut Ui, height: f32) -> (Rect, Response) {
+    ui.allocate_exact_size(vec2(WIDTH, height), Sense::click_and_drag())
+}
+
+/// Moves `place`, which goes from 0 to 1 in both directions. Returns `Some(false)` while
+/// the pointer drags and `Some(true)` when a change is complete.
+fn drag(ui: &Ui, response: &Response, name: &str, place: &mut Vec2) -> Option<bool> {
+    let value = f64::from(place.x);
+    response.widget_info(|| WidgetInfo::slider(ui.is_enabled(), value, name));
+    if let Some(pointer) = response.interact_pointer_pos() {
+        let rect = response.rect;
+        *place = ((pointer - rect.min) / rect.size()).clamp(Vec2::ZERO, Vec2::splat(1.0));
+        if response.is_pointer_button_down_on() {
+            response.request_focus();
+            return Some(false);
+        }
+        return Some(true);
+    }
+    if !response.has_focus() {
+        return None;
+    }
+    ui.memory_mut(|memory| {
+        let filter = egui::EventFilter {
+            horizontal_arrows: true,
+            vertical_arrows: true,
+            ..Default::default()
+        };
+        memory.set_focus_lock_filter(response.id, filter);
+    });
+    let steps = ui.input_mut(|input| {
+        let mut count = |key| {
+            // Shift first, because the search without it also finds keys with Shift.
+            10.0 * input.count_and_consume_key(Modifiers::SHIFT, key) as f32
+                + input.count_and_consume_key(Modifiers::NONE, key) as f32
+        };
+        vec2(
+            count(Key::ArrowRight) - count(Key::ArrowLeft),
+            count(Key::ArrowDown) - count(Key::ArrowUp),
+        )
+    });
+    if steps == Vec2::ZERO {
+        return None;
+    }
+    *place = (*place + steps / 100.0).clamp(Vec2::ZERO, Vec2::splat(1.0));
+    Some(true)
+}
+
+fn handle(ui: &Ui, theme: &Theme, rect: Rect, place: Vec2, color: Color32, response: &Response) {
+    let center = rect.min + place * rect.size();
+    let painter = ui.painter();
+    // Two rings, so one of them is visible on every color.
+    painter.circle(
+        center,
+        HANDLE_RADIUS,
+        color,
+        Stroke::new(3.0, theme.surface_app),
+    );
+    painter.circle_stroke(center, HANDLE_RADIUS, Stroke::new(1.5, theme.text_primary));
+    paint::ring(ui, theme, rect, response.has_focus());
+}
+
+/// The colors belong to the corners top left, top right, bottom right, bottom left.
+fn quad(mesh: &mut Mesh, rect: Rect, colors: [Color32; 4]) {
+    let first = mesh.vertices.len() as u32;
+    let corners = [
+        rect.left_top(),
+        rect.right_top(),
+        rect.right_bottom(),
+        rect.left_bottom(),
+    ];
+    for (corner, color) in corners.into_iter().zip(colors) {
+        mesh.colored_vertex(corner, color);
+    }
+    mesh.add_triangle(first, first + 1, first + 2);
+    mesh.add_triangle(first, first + 2, first + 3);
+}
+
+fn checkerboard(ui: &Ui, theme: &Theme, rect: Rect) {
+    let size = 5.0;
+    let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
+    painter.rect_filled(rect, 0.0, theme.text_primary);
+    let (columns, rows) = ((rect.width() / size) as u32, (rect.height() / size) as u32);
+    for row in 0..=rows {
+        for column in (row % 2..=columns).step_by(2) {
+            let corner = rect.min + size * vec2(column as f32, row as f32);
+            let square = Rect::from_min_size(corner, Vec2::splat(size));
+            painter.rect_filled(square, 0.0, theme.text_muted);
+        }
+    }
+}
+
+fn opaque([red, green, blue]: [f32; 3]) -> Color32 {
+    color32([red, green, blue, 1.0])
+}
+
+fn color32(color: Rgba) -> Color32 {
+    let [red, green, blue, alpha] = color.map(|part| (part.clamp(0.0, 1.0) * 255.0).round() as u8);
+    Color32::from_rgba_unmultiplied(red, green, blue, alpha)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::{Screen, pointer};
+    use crate::tokens::DARK;
+    use egui::{Event, pos2};
+
+    /// Shows the picker, runs the steps, and returns the color and every edit.
+    fn run(
+        mut color: Rgba,
+        steps: impl FnOnce(&mut Screen, &mut dyn FnMut(&mut Ui)),
+    ) -> (Rgba, Vec<bool>) {
+        let mut edits = vec![];
+        let mut show = |ui: &mut Ui| {
+            if let Some(edit) = color_picker(ui, &DARK, color) {
+                color = edit.color;
+                edits.push(edit.done);
+            }
+        };
+        let mut screen = Screen::new();
+        screen.frame(vec![], &mut show);
+        steps(&mut screen, &mut show);
+        (color, edits)
+    }
+
+    #[test]
+    fn black_and_gray_keep_the_hue() {
+        let blue = [0.0, 0.0, 1.0, 1.0];
+        let (color, edits) = run(blue, |screen, mut show| {
+            let (bottom, top) = (pos2(200.0, 140.0), pos2(200.0, 12.0));
+            screen.frame(vec![Event::PointerMoved(top)], &mut show);
+            screen.frame(vec![pointer(top, true)], &mut show);
+            screen.frame(vec![Event::PointerMoved(bottom)], &mut show);
+            screen.frame(vec![Event::PointerMoved(pos2(8.0, 150.0))], &mut show);
+            screen.frame(vec![Event::PointerMoved(top)], &mut show);
+            screen.frame(vec![pointer(top, false)], &mut show);
+        });
+        assert!(color[2] > 0.95 && color[0] < 0.3, "{color:?}");
+        assert_eq!(edits.iter().filter(|done| **done).count(), 1);
+    }
+
+    #[test]
+    fn works_with_the_keyboard() {
+        let (color, edits) = run([1.0, 0.0, 0.0, 1.0], |screen, mut show| {
+            for key in [Key::Tab, Key::ArrowDown, Key::Tab, Key::Tab] {
+                screen.press(key, &mut show);
+            }
+            screen.press_with(Modifiers::SHIFT, Key::ArrowLeft, &mut show);
+        });
+        assert_eq!(
+            color.map(|part| (part * 100.0).round()),
+            [99.0, 0.0, 0.0, 90.0]
+        );
+        assert_eq!(edits, [true, true]);
+    }
+}
