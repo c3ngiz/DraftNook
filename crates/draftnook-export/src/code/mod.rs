@@ -4,6 +4,7 @@
 mod css;
 mod markup;
 mod model;
+mod tailwind;
 
 use std::fmt;
 
@@ -16,10 +17,16 @@ use model::Model;
 pub enum Language {
     Css,
     Html,
+    /// HTML with the classes of Tailwind.
+    Tailwind,
 }
 
 impl Language {
-    pub const ALL: [(Self, &str); 2] = [(Self::Css, "CSS"), (Self::Html, "HTML")];
+    pub const ALL: [(Self, &str); 3] = [
+        (Self::Css, "CSS"),
+        (Self::Html, "HTML"),
+        (Self::Tailwind, "Tailwind"),
+    ];
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -37,6 +44,7 @@ pub fn code(document: &Document, id: NodeId, fonts: &Fonts, language: Language) 
     let text = match language {
         Language::Css => css::sheet(&model).to_string(),
         Language::Html => markup::html(&model),
+        Language::Tailwind => markup::tailwind(&model),
     };
     Some(Code {
         text,
@@ -59,6 +67,10 @@ impl Lines {
             self.text.push_str(&line);
         }
         self.text.push('\n');
+    }
+
+    fn add_all(&mut self, text: &str) {
+        text.lines().for_each(|line| self.add(line));
     }
 
     /// Lines between two others, one step deeper.

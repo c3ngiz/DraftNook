@@ -1,0 +1,9 @@
+<div class="relative w-50 h-30 overflow-hidden bg-white">
+  <div class="absolute left-2.5 top-2.5 w-10 h-5 [transform:rotate(30deg)] bg-[#7C3AED] [outline:2px_dashed_#F2A33A] [outline-offset:-1px]"></div>
+  <div class="absolute left-20 top-5 w-7.5 h-10">
+    <div class="absolute left-0 top-0 w-2.5 h-10 bg-[#7C3AED]"></div>
+    <div class="absolute left-[15px] top-0 w-[15px] h-10 bg-[#15172A]"></div>
+  </div>
+  <img class="absolute left-31.5 top-4 w-7 h-4.5" src="icon.svg" alt="">
+  <img class="absolute left-39 top-4 w-7 h-4.5" src="icon.svg" alt="">
+</div>
