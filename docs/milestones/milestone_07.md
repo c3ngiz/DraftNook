@@ -1,6 +1,6 @@
 # Milestone 7: text
 
-**Status:** built  
+**Status:** done, merged on 2026-12-23  
 **Branch:** `m07-text`  
 **Based on:** [MVP.md](../../MVP.md), section 9, M7  
 **Features:** TXT-1, TXT-2, TXT-3, TXT-4, TXT-5, TXT-6, S-15  
@@ -178,8 +178,8 @@ Code and names in this plan are a design, not finished code. Compare them with t
 - [x] A paragraph with umlauts can be written, selected, corrected and undone
 - [x] A file with a missing font is not changed without asking
 - [x] MVP.md section 11 is fulfilled: old files open, gallery and command list are up to date, MVP.md matches the result
-- [ ] You have read the commits, tried the app and agreed to merge
-- [ ] `m07-text` is merged into `main` with `git merge --no-ff`
+- [ ] You have read the commits and tried the app (merged before that, as you asked)
+- [x] `m07-text` is merged into `main` with `git merge --no-ff`
 
 ## Questions to check your understanding
 
