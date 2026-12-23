@@ -4,7 +4,7 @@ use kurbo::{Affine, Point, Rect, Size, Vec2};
 
 use serde::{Deserialize, Serialize};
 
-use crate::{AssetId, Color, ImageMode, NodeId, Outline, PageId, TextContent};
+use crate::{AssetId, Color, Gradient, ImageMode, NodeId, Outline, PageId, TextContent};
 
 /// One layer. Its ID is not stored here, because the document already files it there.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -193,6 +193,7 @@ pub enum Paint {
         asset: AssetId,
         mode: ImageMode,
     },
+    Gradient(Gradient),
 }
 
 impl Fill {
@@ -204,18 +205,20 @@ impl Fill {
         }
     }
 
-    /// With the opacity of both the color and the fill. A picture has no single color.
+    /// With the opacity of both the color and the fill. Pictures and
+    /// gradients have no single color.
     pub fn color(&self) -> Option<Color> {
         match self.paint {
             Paint::Solid(color) => Some(color.with_alpha(color.alpha * self.opacity as f32)),
-            Paint::Image { .. } => None,
+            Paint::Image { .. } | Paint::Gradient(_) => None,
         }
     }
 
     pub(crate) fn is_valid(&self) -> bool {
-        let paint = match self.paint {
+        let paint = match &self.paint {
             Paint::Solid(color) => color.is_finite(),
             Paint::Image { mode, .. } => mode.is_valid(),
+            Paint::Gradient(gradient) => gradient.is_valid(),
         };
         paint && (0.0..=1.0).contains(&self.opacity)
     }
