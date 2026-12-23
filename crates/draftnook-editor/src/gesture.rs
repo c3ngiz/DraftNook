@@ -1,5 +1,6 @@
 //! What happens between pressing and releasing the mouse button.
 
+mod cropping;
 mod snapping;
 
 use std::sync::Arc;
@@ -10,6 +11,9 @@ use draftnook_doc::{
     TextSizing, Transform,
 };
 use draftnook_scene::{Scene, SceneItem};
+
+pub use cropping::Crop;
+pub(crate) use cropping::add_hidden_part;
 
 use crate::Editor;
 use crate::arrange::in_page_order;
@@ -89,6 +93,10 @@ enum Action {
     Resize {
         handle: Handle,
     },
+    /// Moves the picture behind its frame, or scales it at a corner.
+    Crop {
+        corner: Option<Handle>,
+    },
     /// Selects everything in a rectangle.
     Marquee {
         /// What was selected before.
@@ -127,6 +135,12 @@ impl Editor {
                 return;
             }
             self.finish_typing();
+        }
+        if self.cropping.is_some() {
+            if let Some(action) = self.press_crop(now) {
+                return self.start(action, now, modifiers);
+            }
+            self.stop_crop();
         }
         let handle = self.handle_at(now);
         let action = match self.tool {
@@ -187,12 +201,15 @@ impl Editor {
             self.select_around(false);
             return;
         }
-        if self.tool != Tool::Move || self.is_dragging() {
+        if self.tool != Tool::Move || self.is_dragging() || self.cropping.is_some() {
             return;
         }
         // On a text that is already selected, there is nothing deeper to select.
         let hit = self.pick(screen, PickMode::DoubleClick);
         self.selection = Vec::from_iter(hit);
+        if let Some(id) = hit.filter(|id| self.can_crop(*id)) {
+            self.start_crop(id);
+        }
         if let Some(id) = hit
             && self.text(id).is_some()
         {
@@ -327,7 +344,10 @@ impl Editor {
             Action::Move(Moving {
                 click: Some(click), ..
             }) if !gesture.moved => self.selection = click,
-            Action::Move(_) | Action::Resize { .. } | Action::Marquee { .. } => {}
+            Action::Move(_)
+            | Action::Resize { .. }
+            | Action::Crop { .. }
+            | Action::Marquee { .. } => {}
         }
     }
 
@@ -338,6 +358,8 @@ impl Editor {
             self.cancel_gesture();
         } else if self.is_typing() {
             self.finish_typing();
+        } else if self.cropping.is_some() {
+            self.stop_crop();
         } else if self.tool != Tool::Move {
             self.tool = Tool::Move;
         } else {
@@ -410,6 +432,7 @@ impl Editor {
                 self.drag_layers(gesture, moving, distance)
             }
             Action::Resize { handle } => self.resize(gesture, *handle).unwrap_or_default(),
+            Action::Crop { corner } => self.drag_crop(gesture, *corner).unwrap_or_default(),
         }
     }
 
@@ -506,7 +529,9 @@ impl Editor {
             let old = (node.transform, node.size);
             resize(old, handle, distance, gesture.modifiers)
         };
-        Some(place(&self.document, id, transform, size))
+        let mut ops = place(&self.document, id, transform, size);
+        ops.extend(self.resize_crop(transform, size));
+        Some(ops)
     }
 
     /// Stretches several layers together with the box around them.

@@ -226,7 +226,9 @@ impl Editor {
             | Command::StarTool => true,
             Command::SelectChildren => {
                 let is_text = |node: &Node| matches!(node.kind, NodeKind::Text(_));
-                self.selected_nodes().any(is_text) || !self.selected_children().is_empty()
+                self.selected_nodes().any(is_text)
+                    || !self.selected_children().is_empty()
+                    || matches!(self.selection[..], [id] if self.can_crop(id))
             }
             Command::PasteProperties => self.copied_look.is_some() && !self.selection.is_empty(),
             Command::AlignLeft
@@ -334,6 +336,10 @@ impl Editor {
                 self.set_locked(&self.selection.clone(), !all_locked);
             }
             Command::SelectChildren => match self.selection[..] {
+                _ if self.cropping.is_some() => self.stop_crop(),
+                [id] if self.selected_children().is_empty() && self.can_crop(id) => {
+                    self.start_crop(id);
+                }
                 [id] if self.text(id).is_some() => {
                     self.type_into(id, false);
                     self.select_all_text();
