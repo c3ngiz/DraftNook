@@ -48,6 +48,17 @@ pub enum Align {
     End,
 }
 
+/// How a layer gets its size in one direction.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum Sizing {
+    /// The size in the document.
+    #[default]
+    Fixed,
+    /// As large as the content. Only for frames with an auto layout. Texts have their own
+    /// setting, see `TextSizing`.
+    Hug,
+}
+
 impl AutoLayout {
     pub const fn new(direction: Direction) -> Self {
         Self {

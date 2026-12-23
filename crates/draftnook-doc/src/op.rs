@@ -9,7 +9,7 @@ use crate::node::is_length;
 use crate::validate::{MAX_DEPTH, check_tree};
 use crate::{
     AssetId, AutoLayout, Color, Document, Effect, ExportSetting, Fill, Node, NodeId, NodeKind,
-    Page, PageId, Parent, Stroke, Transform,
+    Page, PageId, Parent, Sizing, Stroke, Transform,
 };
 
 /// A change of the document. There is no other way to change one, so undo, saving and
@@ -70,6 +70,8 @@ pub enum Prop {
     Effects(Vec<Effect>),
     Exports(Vec<ExportSetting>),
     Layout(Option<AutoLayout>),
+    /// In the horizontal and the vertical direction.
+    Sizing([Sizing; 2]),
     CornerRadii([f64; 4]),
     Kind(NodeKind),
     Opacity(f64),
@@ -334,6 +336,7 @@ impl Prop {
             Self::Fills(new) => Self::Fills(mem::replace(&mut node.fills, new)),
             Self::Strokes(new) => Self::Strokes(mem::replace(&mut node.strokes, new)),
             Self::Effects(new) => Self::Effects(mem::replace(&mut node.effects, new)),
+            Self::Sizing(new) => Self::Sizing(mem::replace(&mut node.sizing, new)),
             Self::Layout(new) => Self::Layout(mem::replace(&mut node.layout, new)),
             Self::Exports(new) => Self::Exports(mem::replace(&mut node.exports, new)),
             Self::CornerRadii(new) => Self::CornerRadii(mem::replace(&mut node.corner_radii, new)),
@@ -357,7 +360,7 @@ impl Prop {
 
     fn check(&self) -> Result<(), OpError> {
         let valid = match self {
-            Self::Name(_) | Self::Visible(_) | Self::Locked(_) => true,
+            Self::Sizing(_) | Self::Name(_) | Self::Visible(_) | Self::Locked(_) => true,
             Self::Transform(transform) => transform.is_valid(),
             Self::Size(size) => is_length(size.width) && is_length(size.height),
             Self::Fills(fills) => fills.iter().all(Fill::is_valid),
@@ -451,6 +454,7 @@ mod tests {
             set(Prop::Opacity(0.5)),
             set(Prop::Exports(vec![ExportSetting::new(2.0)])),
             set(Prop::Layout(Some(AutoLayout::new(Direction::Row)))),
+            set(Prop::Sizing([Sizing::Hug, Sizing::Fixed])),
             set(Prop::Visible(false)),
             set(Prop::Locked(true)),
             Op::InsertPage {
