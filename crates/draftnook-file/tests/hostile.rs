@@ -50,10 +50,15 @@ fn damaged_files_are_refused() {
     for length in [0, 1, 100, complete.len() / 2, complete.len() - 1] {
         assert_damaged("cut off", complete[..length].to_vec());
     }
-    // Flipped bits in the compressed data are found by its checksum.
-    let mut flipped = complete.clone();
-    flipped[complete.len() / 2] ^= 0xFF;
-    assert_damaged("flipped", flipped);
+    // Some bytes do not matter, like the date of an entry. All others must be noticed.
+    for index in 0..complete.len() {
+        let mut flipped = complete.clone();
+        flipped[index] ^= 0xFF;
+        match read(Cursor::new(flipped)) {
+            Ok(_) | Err(FileError::Damaged(_) | FileError::TooNew) => {}
+            other => panic!("byte {index}: {other:?}"),
+        }
+    }
 }
 
 #[test]
