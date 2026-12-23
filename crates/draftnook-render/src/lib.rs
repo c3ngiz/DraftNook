@@ -2,6 +2,7 @@
 
 mod blur;
 mod cache;
+mod glass;
 mod gradient;
 mod grain;
 mod image;
@@ -119,7 +120,7 @@ fn draw_layer(pixmap: &mut Pixmap, scene: &Scene, index: usize, item: &SceneItem
     if !extent.overlaps(visible(pixmap)) || item.opacity <= 0.0 {
         return;
     }
-    background_blur(pixmap, item, view);
+    draw_behind(pixmap, item, view);
     let blur = item.layer_blur();
     if item.opacity >= 1.0 && item.blend.is_none() && blur.is_none() {
         return draw_item(pixmap, scene, index, item, view);
@@ -144,24 +145,33 @@ fn draw_layer(pixmap: &mut Pixmap, scene: &Scene, index: usize, item: &SceneItem
 }
 
 /// Blurs what is already in the picture, but only inside of the shape of the layer.
-fn background_blur(pixmap: &mut Pixmap, item: &SceneItem, view: Affine) {
+fn draw_behind(pixmap: &mut Pixmap, item: &SceneItem, view: Affine) {
     let effects = item.effects.iter().filter(|effect| effect.visible);
     let blurs = effects.filter_map(|effect| match effect.kind {
-        EffectKind::BackgroundBlur(blur) if blur.blur > 0.0 => Some(blur),
+        EffectKind::BackgroundBlur(blur) if blur.blur > 0.0 => Some((blur, None)),
+        EffectKind::Glass(glass) => Some((glass.blur, Some(glass))),
         _ => None,
     });
-    for blur in blurs {
+    for (blur, glass) in blurs {
         let shape = (view * item.transform).transform_rect_bbox(item.painted().bounding_box());
         let area = shape.intersect(visible(pixmap));
-        let deviation = blur.deviation() * view.determinant().abs().sqrt();
+        let scale = view.determinant().abs().sqrt();
+        let deviation = blur.deviation() * scale;
         let reach = reach(deviation);
         let around = area.inflate(reach, reach);
         let around = around.intersect(visible(pixmap)).expand();
         let line = blur_line(item, &blur, view);
         let part = blurred_part(pixmap, around, deviation, line, Outside::Unknown);
-        let Some(blurred) = part else {
+        let Some(mut blurred) = part else {
             continue;
         };
+        if let Some(glass) = glass.filter(|glass| glass.strength > 0.0 && glass.depth > 0.0)
+            && let Some(path) = outline(item.painted(), view * item.transform)
+            && let Some(bent) =
+                glass::bend(&blurred, around, (&path, fill_rule(item)), &glass, scale)
+        {
+            blurred = bent;
+        }
         draw_cut(pixmap, area, view, |layer, view| {
             let to_layer =
                 (view * item.transform).transform_rect_bbox(item.painted().bounding_box());

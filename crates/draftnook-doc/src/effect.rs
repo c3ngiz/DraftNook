@@ -19,6 +19,8 @@ pub enum EffectKind {
     LayerBlur(Blur),
     /// Makes what is behind the layer blurry, like frosted glass.
     BackgroundBlur(Blur),
+    /// A background blur that also bends the light at the edge.
+    Glass(Glass),
     /// Small dots on the layer.
     Noise(Noise),
     /// Makes the edges rough, like torn paper.
@@ -42,6 +44,17 @@ pub struct Progress {
     pub start: Point,
     /// From here on, the blur is complete.
     pub end: Point,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Glass {
+    pub blur: Blur,
+    /// How far from the edge the glass is bent.
+    pub depth: f64,
+    /// From 0 to 1. Without any, only the blur is left.
+    pub strength: f64,
+    /// Where the light comes from. 0 is above, and then clockwise in degrees.
+    pub angle: f64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -96,11 +109,12 @@ impl Effect {
                     && is_length(shadow.blur)
                     && numbers.iter().all(|number| is_length(number.abs()))
             }
-            EffectKind::LayerBlur(blur) | EffectKind::BackgroundBlur(blur) => {
-                let points = blur.progress.into_iter();
-                let mut points = points.flat_map(|progress| [progress.start, progress.end]);
-                is_length(blur.blur)
-                    && points.all(|point| is_length(point.x.abs()) && is_length(point.y.abs()))
+            EffectKind::LayerBlur(blur) | EffectKind::BackgroundBlur(blur) => blur.is_valid(),
+            EffectKind::Glass(glass) => {
+                glass.blur.is_valid()
+                    && is_length(glass.depth)
+                    && (0.0..=1.0).contains(&glass.strength)
+                    && glass.angle.is_finite()
             }
             EffectKind::Noise(noise) => {
                 is_length(noise.size)
@@ -127,6 +141,13 @@ impl EffectKind {
         }
     }
 
+    pub fn glass_mut(&mut self) -> Option<&mut Glass> {
+        match self {
+            Self::Glass(glass) => Some(glass),
+            _ => None,
+        }
+    }
+
     pub fn noise_mut(&mut self) -> Option<&mut Noise> {
         match self {
             Self::Noise(noise) => Some(noise),
@@ -144,6 +165,7 @@ impl EffectKind {
     pub fn blur_mut(&mut self) -> Option<&mut Blur> {
         match self {
             Self::LayerBlur(blur) | Self::BackgroundBlur(blur) => Some(blur),
+            Self::Glass(glass) => Some(&mut glass.blur),
             _ => None,
         }
     }
@@ -165,6 +187,13 @@ fn reach(blur: f64) -> f64 {
 }
 
 impl Blur {
+    fn is_valid(&self) -> bool {
+        let points = self.progress.into_iter();
+        let mut points = points.flat_map(|progress| [progress.start, progress.end]);
+        is_length(self.blur)
+            && points.all(|point| is_length(point.x.abs()) && is_length(point.y.abs()))
+    }
+
     pub const fn new(blur: f64) -> Self {
         Self {
             blur,

@@ -37,7 +37,7 @@ pub use color::{Color, InvalidColor};
 pub use component::{Component, Instance, Override, web_link};
 pub use constraints::Constraint;
 pub use document::{Document, NodeId, Page, PageId, RulerLines};
-pub use effect::{Blur, Effect, EffectKind, Noise, Progress, Shadow, Texture};
+pub use effect::{Blur, Effect, EffectKind, Glass, Noise, Progress, Shadow, Texture};
 pub use export::{ExportFormat, ExportScale, ExportSetting, InvalidScale};
 pub use gradient::{Gradient, GradientKind, GradientStop};
 pub use grid::{Grid, GridPlacement, InvalidTrack, MAX_TRACKS, Track};

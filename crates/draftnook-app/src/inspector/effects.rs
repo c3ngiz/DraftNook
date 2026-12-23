@@ -4,15 +4,15 @@ use std::cell::RefCell;
 use std::mem::discriminant;
 
 use draftnook_doc::{
-    Blur, Color, Effect, EffectKind, MAX_LENGTH, Node, NodeKind, Noise, Progress, Prop, Shadow,
-    StyleKind, Texture, kurbo::Vec2,
+    Blur, Color, Effect, EffectKind, Glass, MAX_LENGTH, Node, NodeKind, Noise, Progress, Prop,
+    Shadow, StyleKind, Texture, kurbo::Vec2,
 };
 use draftnook_editor::{Edit, Layers};
 use draftnook_ui::tokens::{height, space};
 use draftnook_ui::{Theme, checkbox, dropdown, pair, section};
 use eframe::egui::{Ui, vec2};
 
-use super::appearance::percent;
+use super::appearance::{degrees, percent};
 use super::paints::{Look, color, eye, list};
 use super::{Number, styles};
 
@@ -22,6 +22,13 @@ const NEW_SHADOW: Shadow = Shadow {
     blur: 12.0,
     spread: 0.0,
     color: Color::hex(0).with_alpha(0.25),
+};
+
+const NEW_GLASS: Glass = Glass {
+    blur: Blur::new(4.0),
+    depth: 16.0,
+    strength: 0.8,
+    angle: -45.0,
 };
 
 const NEW_NOISE: Noise = Noise {
@@ -72,7 +79,7 @@ pub fn show(ui: &mut Ui, look: &mut Look, layers: &Layers) -> Option<Edit> {
 }
 
 /// What a new effect of each kind looks like.
-const KINDS: [(EffectKind, &str); 6] = [
+const KINDS: [(EffectKind, &str); 7] = [
     (EffectKind::DropShadow(NEW_SHADOW), "Drop shadow"),
     (EffectKind::InnerShadow(NEW_SHADOW), "Inner shadow"),
     (EffectKind::LayerBlur(Blur::new(8.0)), "Layer blur"),
@@ -80,6 +87,7 @@ const KINDS: [(EffectKind, &str); 6] = [
         EffectKind::BackgroundBlur(Blur::new(24.0)),
         "Background blur",
     ),
+    (EffectKind::Glass(NEW_GLASS), "Glass"),
     (EffectKind::Noise(NEW_NOISE), "Noise"),
     (
         EffectKind::Texture(Texture {
@@ -170,7 +178,7 @@ const fn length(
     }
 }
 
-const SETTINGS: [Setting; 9] = [
+const SETTINGS: [Setting; 12] = [
     length("X", -MAX_LENGTH, |kind| {
         Some(&mut kind.shadow_mut()?.offset.x)
     }),
@@ -182,6 +190,17 @@ const SETTINGS: [Setting; 9] = [
         Some(&mut kind.shadow_mut()?.spread)
     }),
     length("Blur", 0.0, |kind| Some(&mut kind.blur_mut()?.blur)),
+    length("Depth", 0.0, |kind| Some(&mut kind.glass_mut()?.depth)),
+    Setting {
+        scale: 100.0,
+        number: percent("Bend"),
+        part: |kind| Some(&mut kind.glass_mut()?.strength),
+    },
+    Setting {
+        scale: 1.0,
+        number: degrees("Light"),
+        part: |kind| Some(&mut kind.glass_mut()?.angle),
+    },
     length("Size", 0.1, |kind| Some(&mut kind.noise_mut()?.size)),
     Setting {
         scale: 100.0,
