@@ -1,10 +1,33 @@
 # Milestone 27: boards
 
-**Status:** planned  
+**Status:** built  
 **Branch:** `m27-boards`  
 **Based on:** [MVP.md](../../MVP.md), section 9, M27  
 **Features:** BRD-1, BRD-2, BRD-3, BRD-4, BRD-5, S-6  
 **Needs:** M26 merged
+
+## Result
+
+All 10 planned commits exist, and two more: one keeps the Tab key inside a text on the canvas, and one tests a flow of ten shapes.
+
+**Different from the plan**
+
+- All layers for boards are one `NodeKind::Board(BoardLayer)`, so shared code needs only one case for them.
+- A stamp is an ordinary path with the outline of an icon. It needs no kind of its own.
+- All columns of a table have the same width.
+- Code uses Consolas, which every Windows has.
+
+**Checked in the app:** notes with Tab, long text in notes, shapes with text, connectors with labels that follow their shapes, marker, highlighter, eraser, stamps, tables and code with another language and another color.
+
+**Not checked in the app:** the colors of a section, the switches for arrows, the menu "More tools", the export of a stamp, and creating a board from the library with a real file.
+
+**Limits**
+
+- A stamp can only be selected by its lines, not by the hole inside it.
+- The label of a connector can lie on other lines, and other shapes are not avoided, as planned.
+- Moving a connector with both ends on shapes changes nothing.
+- Code is colored by simple rules. For example, `${…}` inside a JavaScript text has the color of the text, and regular expressions have no color.
+- Bold, italic and size apply to all cells of a table.
 
 ## Goal
 
@@ -137,9 +160,9 @@ Code and names in this plan are a design, not finished code. Compare them with t
 
 ## Done when
 
-- [ ] All 10 commits exist, and the app runs at each one
-- [ ] A user flow with ten connected shapes stays connected when it is rearranged
-- [ ] MVP.md section 11 is fulfilled: old files open, gallery and command list are up to date, MVP.md matches the result
+- [x] All 10 commits exist, and the app runs at each one
+- [x] A user flow with ten connected shapes stays connected when it is rearranged
+- [x] MVP.md section 11 is fulfilled: old files open, gallery and command list are up to date, MVP.md matches the result
 - [ ] You have read the commits, tried the app and agreed to merge
 - [ ] `m27-boards` is merged into `main` with `git merge --no-ff`
 
