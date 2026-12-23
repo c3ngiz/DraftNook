@@ -82,8 +82,8 @@ pub fn clipboard_events(ui: &Ui) -> Vec<Event> {
     ui.input(|input| input.events.iter().filter(is_clipboard).cloned().collect())
 }
 
-/// How far the arrow keys move the selection: 1, or 10 with Shift.
-pub fn nudge(ui: &Ui) -> Vec2 {
+/// How far the arrow keys move the selection. The second step is with Shift.
+pub fn nudge(ui: &Ui, [step, large_step]: [f64; 2]) -> Vec2 {
     // egui uses the arrow keys to move between widgets while one of them has the focus.
     if ui.memory(|memory| memory.focused().is_some()) {
         return Vec2::ZERO;
@@ -98,7 +98,12 @@ pub fn nudge(ui: &Ui) -> Vec2 {
             times(Key::ArrowRight) - times(Key::ArrowLeft),
             times(Key::ArrowDown) - times(Key::ArrowUp),
         );
-        direction * if input.modifiers.shift { 10.0 } else { 1.0 }
+        direction
+            * if input.modifiers.shift {
+                large_step
+            } else {
+                step
+            }
     })
 }
 

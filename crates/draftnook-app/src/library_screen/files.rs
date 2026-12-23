@@ -1,0 +1,403 @@
+use std::cmp::Reverse;
+use std::path::Path;
+use std::time::SystemTime;
+
+use draftnook_library::{Entry, Listing, Trashed, matches, name};
+use draftnook_ui::tokens::{height, space};
+use draftnook_ui::{
+    ButtonKind, Card, Icon, Theme, button, card, card_height, dropdown, fonts, icon_button,
+    segmented_control, table_row,
+};
+use eframe::egui::{
+    Align, Key, Label, Layout, Rect, Response, RichText, ScrollArea, Sense, Ui, vec2,
+};
+
+use super::{Action, LibraryScreen, Place, Request, Scanned};
+use crate::ago::ago;
+
+/// The columns on the right of a row.
+const DATE_WIDTH: f32 = 160.0;
+const SIZE_WIDTH: f32 = 80.0;
+/// Cards are at least this wide.
+const CARD_WIDTH: f32 = 200.0;
+const ORDER_WIDTH: f32 = 140.0;
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum Look {
+    Grid,
+    List,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum Order {
+    Newest,
+    Name,
+}
+
+/// A design or a folder.
+struct Item<'a> {
+    path: &'a Path,
+    /// `None` for a folder.
+    entry: Option<&'a Entry>,
+}
+
+impl LibraryScreen {
+    pub(super) fn files(
+        &mut self,
+        ui: &mut Ui,
+        theme: &Theme,
+        root: &Path,
+        listing: Option<&Scanned>,
+    ) -> Option<Action> {
+        let mut action = self.header(ui, theme, root);
+        ui.add_space(space::M);
+        let listing = match listing {
+            None => {
+                ui.weak("Reading the folder…");
+                return action;
+            }
+            Some((Err(error), _)) => {
+                let text = format!("The library folder could not be read. {error}");
+                ui.label(RichText::new(text).color(theme.status_danger));
+                if button(ui, theme, "Choose another folder", ButtonKind::Secondary).clicked() {
+                    action = Some(Action::Ask(Request::ChooseFolder));
+                }
+                return action;
+            }
+            Some((Ok(_), trashed)) if self.place == Place::Trash && self.search.is_empty() => {
+                return action.or(self.trash(ui, theme, trashed));
+            }
+            Some((Ok(listing), _)) => listing,
+        };
+        for problem in &listing.problems {
+            ui.label(RichText::new(problem).color(theme.status_danger));
+        }
+        let items = self.items(root, listing);
+        if items.is_empty() {
+            let (title, hint) = match &self.place {
+                _ if !self.search.is_empty() => ("Nothing found", ""),
+                Place::Recent => ("Nothing opened yet", ""),
+                Place::Starred => ("No stars yet", "The menu of a design adds one."),
+                _ => ("No designs yet", "“New design” creates one here."),
+            };
+            ui.label(title);
+            ui.weak(hint);
+            return action;
+        }
+        if let Some(selected) = &self.selected
+            && self.renaming.is_none()
+            && ui.input(|input| input.key_pressed(Key::F2))
+        {
+            action = Some(Action::StartRenaming(selected.clone()));
+        }
+        if self.renaming.is_none()
+            && !ui.ctx().text_edit_focused()
+            && ui.input(|input| input.key_pressed(Key::Delete))
+        {
+            action = self.selected.take().map(Action::Discard).or(action);
+        }
+        self.looks(ui, theme);
+        ui.add_space(space::S);
+        action.or(self.items_area(ui, theme, root, &items))
+    }
+
+    /// The path to this place, and buttons that are always possible.
+    fn header(&mut self, ui: &mut Ui, theme: &Theme, root: &Path) -> Option<Action> {
+        let mut action = None;
+        ui.horizontal(|ui| {
+            action = self.path(ui, theme, root);
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if button(ui, theme, "New design", ButtonKind::Primary).clicked() {
+                    action = Some(Action::Ask(Request::New));
+                }
+                if button(ui, theme, "Open other file…", ButtonKind::Secondary).clicked() {
+                    action = Some(Action::Ask(Request::OpenOther));
+                }
+                if let Place::Folder(folder) = &self.place
+                    && icon_button(ui, theme, Icon::FolderPlus, "Add folder", None, false).clicked()
+                {
+                    action = Some(Action::NewFolder(folder.clone()));
+                }
+                if icon_button(ui, theme, Icon::Settings, "Settings", Some("Ctrl+,"), false)
+                    .clicked()
+                {
+                    action = Some(Action::Ask(Request::Settings));
+                }
+                let name = "Read the folders again";
+                if icon_button(ui, theme, Icon::RefreshCw, name, Some("F5"), false).clicked() {
+                    self.refresh();
+                }
+            });
+        });
+        action
+    }
+
+    /// The folders around this one. A click leads back to them.
+    fn path(&self, ui: &mut Ui, theme: &Theme, root: &Path) -> Option<Action> {
+        let title =
+            |text: String| RichText::new(text).font(fonts::semibold(fonts::size::DIALOG_TITLE));
+        let folder = match &self.place {
+            Place::Folder(folder) if self.search.is_empty() => folder,
+            place => {
+                let text = match place {
+                    _ if !self.search.is_empty() => "Search",
+                    Place::Recent => "Recent",
+                    Place::Starred => "Starred",
+                    Place::Trash => "Trash",
+                    _ => "All designs",
+                };
+                ui.label(title(text.to_owned()));
+                return None;
+            }
+        };
+        let mut action = None;
+        // From the inside to the outside, without the library itself.
+        let around = folder.ancestors().skip(1).take_while(|path| *path != root);
+        let mut around: Vec<_> = around.collect();
+        around.reverse();
+        let mut link = |ui: &mut Ui, text, place| {
+            let text = title(text).color(theme.text_muted);
+            if ui.add(Label::new(text).sense(Sense::click())).clicked() {
+                action = Some(Action::Show(place));
+            }
+            ui.weak("›");
+        };
+        link(ui, "All designs".to_owned(), Place::All);
+        for path in around {
+            link(ui, name(path), Place::Folder(path.to_owned()));
+        }
+        ui.label(title(name(folder)));
+        action
+    }
+
+    /// What this place contains, in order.
+    fn items<'a>(&self, root: &Path, listing: &'a Listing) -> Vec<Item<'a>> {
+        let is_searching = !self.search.is_empty();
+        let is_here = |path: &Path| match &self.place {
+            // The search covers the whole library.
+            _ if is_searching => matches(root, path, &self.search),
+            Place::Folder(folder) => path.parent() == Some(folder),
+            Place::Recent => self.index.recency(root, path).is_some(),
+            Place::Starred => self.index.is_starred(root, path),
+            Place::All | Place::Trash => true,
+        };
+        let mut entries: Vec<_> = listing.files.iter().collect();
+        entries.retain(|entry| is_here(&entry.path));
+        match self.order {
+            _ if self.place == Place::Recent && !is_searching => {
+                entries.sort_by_key(|entry| self.index.recency(root, &entry.path));
+            }
+            Order::Newest => entries.sort_by_key(|entry| Reverse(entry.modified)),
+            Order::Name => entries.sort_by_key(|entry| entry.name().to_lowercase()),
+        }
+        let shows_folders = is_searching || matches!(self.place, Place::Folder(_));
+        let folders = listing.folders.iter();
+        let folders = folders.filter(|path| shows_folders && is_here(path));
+        let folders = folders.map(|path| Item { path, entry: None });
+        let files = entries.into_iter().map(|entry| Item {
+            path: &entry.path,
+            entry: Some(entry),
+        });
+        folders.chain(files).collect()
+    }
+
+    /// Only a list, because deleted designs cannot be opened.
+    fn trash(&mut self, ui: &mut Ui, theme: &Theme, trashed: &[Trashed]) -> Option<Action> {
+        if trashed.is_empty() {
+            ui.label("The trash is empty");
+            return None;
+        }
+        let mut action = None;
+        if button(ui, theme, "Empty trash", ButtonKind::Danger).clicked() {
+            action = Some(Action::EmptyTrash);
+        }
+        ui.add_space(space::S);
+        let now = SystemTime::now();
+        let area = ScrollArea::vertical().auto_shrink(false);
+        ui.spacing_mut().item_spacing.y = 0.0;
+        area.show_rows(ui, height::CONTROL, trashed.len(), |ui, rows| {
+            for trashed in &trashed[rows] {
+                let folder = trashed.original.parent().unwrap_or(Path::new(""));
+                let columns = [
+                    (&*folder.to_string_lossy(), DATE_WIDTH),
+                    (
+                        &*format!("deleted {}", ago(trashed.deleted, now)),
+                        2.0 * SIZE_WIDTH + space::XL,
+                    ),
+                ];
+                let name = name(&trashed.path);
+                let row = ui.push_id(&trashed.path, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            let restore = button(ui, theme, "Restore", ButtonKind::Secondary);
+                            table_row(ui, theme, &name, &columns, false);
+                            restore.clicked()
+                        })
+                        .inner
+                    })
+                    .inner
+                });
+                if row.inner {
+                    action = Some(Action::Restore(trashed.clone()));
+                }
+            }
+        });
+        action
+    }
+
+    fn looks(&mut self, ui: &mut Ui, theme: &Theme) {
+        ui.horizontal(|ui| {
+            let mut look = Some(self.look);
+            let looks = [(Look::Grid, "Grid"), (Look::List, "List")];
+            if segmented_control(ui, theme, &mut look, &looks) {
+                self.look = look.unwrap_or(self.look);
+            }
+            if self.place == Place::Recent && self.search.is_empty() {
+                return;
+            }
+            let mut order = Some(self.order);
+            let orders = [(Order::Newest, "Newest first"), (Order::Name, "Name")];
+            ui.allocate_ui(vec2(ORDER_WIDTH, height::CONTROL), |ui| {
+                if dropdown(ui, theme, "Order", &mut order, &orders) {
+                    self.order = order.unwrap_or(self.order);
+                }
+            });
+        });
+    }
+
+    fn items_area(
+        &mut self,
+        ui: &mut Ui,
+        theme: &Theme,
+        root: &Path,
+        items: &[Item],
+    ) -> Option<Action> {
+        let columns = match self.look {
+            Look::Grid => (ui.available_width() / (CARD_WIDTH + space::L)).max(1.0) as usize,
+            Look::List => 1,
+        };
+        let gaps = (columns - 1) as f32 * space::L;
+        let width = (ui.available_width() - gaps) / columns as f32;
+        let (row_height, gap) = match self.look {
+            Look::Grid => (card_height(width), space::L),
+            Look::List => (height::CONTROL, 0.0),
+        };
+        ui.spacing_mut().item_spacing = vec2(space::L, gap);
+        let area = ScrollArea::vertical().auto_shrink(false);
+        let rows = items.len().div_ceil(columns);
+        let mut action = None;
+        area.show_rows(ui, row_height, rows, |ui, rows| {
+            for row in rows {
+                ui.horizontal(|ui| {
+                    for item in items.iter().skip(row * columns).take(columns) {
+                        let result =
+                            ui.push_id(item.path, |ui| self.item(ui, theme, root, item, width));
+                        action = action.take().or(result.inner);
+                    }
+                });
+            }
+        });
+        action
+    }
+
+    fn item(
+        &mut self,
+        ui: &mut Ui,
+        theme: &Theme,
+        root: &Path,
+        item: &Item,
+        width: f32,
+    ) -> Option<Action> {
+        let (response, name_area) = self.draw(ui, theme, root, item, width);
+        if self.is_renaming(item.path) {
+            // The lines of a card are lower than a field.
+            let size = vec2(name_area.width(), height::CONTROL);
+            let area = Rect::from_center_size(name_area.center(), size);
+            return self.rename_field(ui, theme, area);
+        }
+        if response.clicked() || response.gained_focus() {
+            self.selected = Some(item.path.to_owned());
+        }
+        if response.drag_started() {
+            self.dragged = Some(item.path.to_owned());
+        }
+        if response.secondary_clicked() {
+            self.selected = Some(item.path.to_owned());
+        }
+        let chosen = self.menu(ui, theme, &response, item.path, item.entry.is_some());
+        if chosen.is_some() {
+            return chosen;
+        }
+        if item.entry.is_none()
+            && let Some(action) = self.drop_target(ui, theme, response.rect, item.path)
+        {
+            return Some(action);
+        }
+        let is_opened = is_opened(&response);
+        is_opened.then(|| match item.entry {
+            Some(_) => Action::Ask(Request::Open(item.path.to_owned())),
+            None => Action::Show(Place::Folder(item.path.to_owned())),
+        })
+    }
+
+    /// Returns the place of the name as well.
+    fn draw(
+        &mut self,
+        ui: &mut Ui,
+        theme: &Theme,
+        root: &Path,
+        item: &Item,
+        width: f32,
+    ) -> (Response, Rect) {
+        let name = name(item.path);
+        let selected = self.selected.as_deref() == Some(item.path);
+        let date = item
+            .entry
+            .map(|entry| ago(entry.modified, SystemTime::now()));
+        let date = date.unwrap_or_default();
+        match self.look {
+            Look::Grid => {
+                let folder = item.path.parent().filter(|folder| *folder != root);
+                let detail = match folder {
+                    Some(folder) if self.place != Place::Folder(folder.to_owned()) => {
+                        format!("{} · {date}", draftnook_library::name(folder))
+                    }
+                    _ => date,
+                };
+                let is_starred = self.index.is_starred(root, item.path);
+                let picture = item
+                    .entry
+                    .and_then(|entry| self.thumbnails.get(ui.ctx(), entry));
+                let content = Card {
+                    name: &name,
+                    detail: &detail,
+                    picture,
+                    icon: item.entry.map_or(Icon::Folder, |_| Icon::File),
+                    selected,
+                    is_starred,
+                };
+                card(ui, theme, width, &content)
+            }
+            Look::List => {
+                let size = item
+                    .entry
+                    .map_or("Folder".to_owned(), |entry| size_text(entry.size));
+                let columns = [(date.as_str(), DATE_WIDTH), (size.as_str(), SIZE_WIDTH)];
+                table_row(ui, theme, &name, &columns, selected)
+            }
+        }
+    }
+}
+
+/// A double click, or Enter with the keyboard focus.
+fn is_opened(response: &Response) -> bool {
+    let is_mouse = response.ctx.input(|input| input.pointer.any_click());
+    response.double_clicked() || (response.clicked() && !is_mouse)
+}
+
+fn size_text(bytes: u64) -> String {
+    match bytes {
+        0..1_000_000 => format!("{} KB", bytes.div_ceil(1000)),
+        _ => format!("{:.1} MB", bytes as f64 / 1e6),
+    }
+}

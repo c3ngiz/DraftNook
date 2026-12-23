@@ -6,16 +6,26 @@ use std::thread;
 use std::time::{Duration, SystemTime};
 
 use draftnook_doc::Document;
+use serde::Serialize;
 use zip::ZipArchive;
 
-use crate::{FileError, read, read_manifest, write, write_copy};
+use crate::{FileError, THUMBNAIL, read, read_entry, read_manifest, write_copy};
 
 pub fn open(path: &Path) -> Result<Document, FileError> {
     read(BufReader::new(File::open(path)?))
 }
 
-pub fn save(document: &Document, path: &Path) -> Result<(), FileError> {
-    replace(path, |file| write(document, file))
+/// `thumbnail` is a small PNG that the library shows.
+pub fn save(document: &Document, thumbnail: Option<&[u8]>, path: &Path) -> Result<(), FileError> {
+    replace(path, |file| write_copy(document, thumbnail, None, file))
+}
+
+/// For small files next to the designs, with the same safety as saving a design.
+pub fn save_json(value: &impl Serialize, path: &Path) -> Result<(), FileError> {
+    replace(path, |file| {
+        let json = serde_json::to_vec_pretty(value).map_err(io::Error::from)?;
+        Ok(file.write_all(&json)?)
+    })
 }
 
 /// Saves a recovery copy, which remembers the file that it belongs to.
@@ -24,7 +34,13 @@ pub fn save_copy(
     original: Option<&Path>,
     path: &Path,
 ) -> Result<(), FileError> {
-    replace(path, |file| write_copy(document, original, file))
+    replace(path, |file| write_copy(document, None, original, file))
+}
+
+/// The small picture that was saved with the design. Older files have none.
+pub fn thumbnail(path: &Path) -> Option<Vec<u8>> {
+    let mut zip = ZipArchive::new(BufReader::new(File::open(path).ok()?)).ok()?;
+    read_entry(&mut zip, THUMBNAIL).ok()
 }
 
 /// The file that a recovery copy belongs to.
@@ -103,8 +119,10 @@ mod tests {
     fn saving_replaces_the_old_file() {
         let folder = folder("replace");
         let path = folder.join("Entwürfe 1.dnk");
-        save(&sample::cards(5), &path).unwrap();
-        save(&sample::cards(10), &path).unwrap();
+        save(&sample::cards(5), None, &path).unwrap();
+        assert_eq!(thumbnail(&path), None);
+        save(&sample::cards(10), Some(b"png"), &path).unwrap();
+        assert_eq!(thumbnail(&path), Some(b"png".to_vec()));
         let opened = open(&path).unwrap();
         assert_eq!(opened.pages(), sample::cards(10).pages());
         assert_eq!(files(&folder), 1);
@@ -115,7 +133,7 @@ mod tests {
     fn a_failed_save_leaves_the_old_file() {
         let folder = folder("failed");
         let path = folder.join("a.dnk");
-        save(&sample::cards(5), &path).unwrap();
+        save(&sample::cards(5), None, &path).unwrap();
         let before = fs::read(&path).unwrap();
         let result = replace(&path, |file| {
             file.write_all(b"half of the con")?;

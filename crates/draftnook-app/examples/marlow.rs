@@ -134,7 +134,8 @@ fn main() {
     drawing.spending();
     drawing.settings();
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/marlow.dnk");
-    draftnook_file::save(&drawing.document, &path).unwrap();
+    let thumbnail = draftnook_export::thumbnail(&drawing.document, &drawing.fonts);
+    draftnook_file::save(&drawing.document, thumbnail.as_deref(), &path).unwrap();
 }
 
 fn frame(name: &str, direction: Direction, gap: f64, padding: [f64; 4]) -> Node {

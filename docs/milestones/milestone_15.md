@@ -1,10 +1,29 @@
 # Milestone 15: library
 
-**Status:** planned  
+**Status:** done, merged on 2026-12-23  
 **Branch:** `m15-library`  
 **Based on:** [MVP.md](../../MVP.md), section 9, M15  
 **Features:** FIL-3, FIL-4, FIL-5, S-1, S-11  
 **Needs:** M14 merged
+
+## Result
+
+Built as planned, in 8 commits. What differs from the plan:
+
+- A design opens in the same window. "Open in new window" and "New window" start another process.
+- The lock file has no process ID. Windows holds the lock and opens it when a program ends, so a stale lock cannot block anything.
+- `file_id` comes with M29, the first milestone that needs it. A duplicate is a plain copy until then.
+- The scan reads only names, dates and sizes. The picture is read separately on another thread, and never for files that are only in the cloud.
+
+Measured: 200 designs are listed in less than 1 ms, and reading all of their pictures takes 0.7 s in the background (development build).
+
+Limits:
+
+- A design that is moved in Explorer loses its star and its place under "Recent".
+- Grid or list and the order are forgotten when the app closes.
+- A lock is only seen on the same computer, not through OneDrive.
+
+Not tried: a real OneDrive folder with files that are only in the cloud, "Show in Explorer", and the Windows dialog that chooses a folder.
 
 ## Goal
 
@@ -129,12 +148,12 @@ Code and names in this plan are a design, not finished code. Compare them with t
 
 ## Done when
 
-- [ ] All 8 commits exist, and the app runs at each one
-- [ ] A folder with 200 files opens in under a second
-- [ ] Files that you move in Explorer appear correctly after a refresh
-- [ ] MVP.md section 11 is fulfilled: old files open, gallery and command list are up to date, MVP.md matches the result
-- [ ] You have read the commits, tried the app and agreed to merge
-- [ ] `m15-library` is merged into `main` with `git merge --no-ff`
+- [x] All 8 commits exist, and the app runs at each one
+- [x] A folder with 200 files opens in under a second
+- [x] Files that you move in Explorer appear correctly after a refresh
+- [x] MVP.md section 11 is fulfilled: old files open, gallery and command list are up to date, MVP.md matches the result
+- [ ] You have read the commits and tried the app (merged before that, as you asked)
+- [x] `m15-library` is merged into `main` with `git merge --no-ff`
 
 ## Questions to check your understanding
 

@@ -10,13 +10,14 @@ use std::time::{Duration, SystemTime};
 
 use draftnook_doc::Document;
 use draftnook_editor::{Command, Editor};
-use draftnook_file::{Leftover, Recovery, Stamp, stamp};
+use draftnook_file::{InUse, Leftover, Lock, Recovery, Stamp, stamp};
 use draftnook_import::FILE_ENDINGS;
 use draftnook_ui::{ButtonKind, MessageKind, MessageResult, dialog, message};
 use eframe::egui::{Context, ViewportCommand};
 use rfd::FileDialog;
 
 use super::EditorApp;
+use crate::ago::ago;
 use crate::layer_tree::LayerTree;
 use crate::page_list::PageList;
 use crate::saver::{Saved, Target, Timer};
@@ -30,6 +31,8 @@ pub struct CurrentFile {
     saved: u64,
     /// The state of the file after we read or wrote it.
     stamp: Option<Stamp>,
+    /// Keeps other windows from opening the same file.
+    lock: Option<Lock>,
 }
 
 impl CurrentFile {
@@ -85,6 +88,8 @@ pub enum Question {
     Unsaved(Next),
     ChangedOnDisk,
     Recover(Leftover),
+    /// Another window has this file.
+    InUse(PathBuf),
 }
 
 /// What happens after the question about unsaved changes.
@@ -92,6 +97,7 @@ pub enum Question {
 pub enum Next {
     New,
     Open,
+    Library,
     Quit,
 }
 
@@ -103,6 +109,7 @@ enum Answer {
     Overwrite,
     Reload,
     Recover,
+    OpenCopy,
     Cancel,
 }
 
@@ -113,6 +120,8 @@ impl EditorApp {
         match self.file_command.take() {
             Some(Command::NewFile) => self.leave(Next::New, ctx, frame),
             Some(Command::OpenFile) => self.leave(Next::Open, ctx, frame),
+            Some(Command::ShowLibrary) => self.leave(Next::Library, ctx, frame),
+            Some(Command::NewWindow) => self.open_window(None),
             Some(Command::Save) => _ = self.save(frame),
             Some(Command::SaveAs) => _ = self.save_as(frame),
             Some(Command::PlaceImage) => {
@@ -168,7 +177,11 @@ impl EditorApp {
             }
         }
         self.save_automatically(ctx);
-        let title = self.file.title(&self.editor);
+        self.handle_library(ctx, frame);
+        let title = match self.in_library {
+            true => "DraftNook".to_owned(),
+            false => self.file.title(&self.editor),
+        };
         if title != self.title {
             ctx.send_viewport_cmd(ViewportCommand::Title(title.clone()));
             self.title = title;
@@ -257,6 +270,19 @@ impl EditorApp {
                     (Answer::Cancel, "Not now", SECONDARY),
                 ],
             ),
+            Question::InUse(path) => (
+                format!(
+                    "{} is open in another window",
+                    draftnook_library::name(path)
+                ),
+                "Two windows would overwrite each other. A copy starts with what was saved \
+                 last."
+                    .to_owned(),
+                vec![
+                    (Answer::OpenCopy, "Open as copy", ButtonKind::Primary),
+                    (Answer::Cancel, "Cancel", SECONDARY),
+                ],
+            ),
             Question::Recover(leftover) => (
                 "Recover your work?".to_owned(),
                 recovery_text(leftover, SystemTime::now()),
@@ -287,6 +313,12 @@ impl EditorApp {
             (Question::ChangedOnDisk, Answer::Reload) => {
                 if let Some(path) = self.file.path.clone() {
                     self.open(path);
+                }
+            }
+            (Question::InUse(path), Answer::OpenCopy) => {
+                match draftnook_library::duplicate(&path) {
+                    Ok(copy) => self.open(copy),
+                    Err(error) => self.message = Some(Message::new(error.to_string())),
                 }
             }
             (Question::Recover(leftover), Answer::Recover) => self.recover(leftover),
@@ -321,9 +353,15 @@ impl EditorApp {
                 return;
             }
         };
+        let lock = leftover.original.as_deref().map(Lock::take);
+        // If another window has the file now, the work gets a new place.
+        let original = leftover
+            .original
+            .filter(|_| !matches!(lock, Some(Err(InUse))));
         let file = CurrentFile {
-            stamp: leftover.original.as_deref().and_then(stamp),
-            path: leftover.original,
+            stamp: original.as_deref().and_then(stamp),
+            lock: lock.and_then(Result::ok).flatten(),
+            path: original,
             // No position of a new history, so the document counts as unsaved.
             saved: u64::MAX,
         };
@@ -334,9 +372,13 @@ impl EditorApp {
         }
     }
 
-    fn go_on(&mut self, next: Next, ctx: &Context, frame: &eframe::Frame) {
+    pub(super) fn go_on(&mut self, next: Next, ctx: &Context, frame: &eframe::Frame) {
         match next {
-            Next::New => self.show_document(Document::new(), CurrentFile::default()),
+            Next::New => self.create_design(),
+            Next::Library => {
+                self.show_document(Document::new(), CurrentFile::default());
+                self.show_library();
+            }
             Next::Open => {
                 if let Some(path) = file_dialog(frame).pick_file() {
                     self.open(path);
@@ -350,23 +392,42 @@ impl EditorApp {
     }
 
     pub fn open(&mut self, path: PathBuf) {
+        let is_same = self.file.path.as_deref() == Some(&path);
+        let lock = match is_same {
+            true => Ok(self.file.lock.take()),
+            false => Lock::take(&path),
+        };
+        let Ok(lock) = lock else {
+            self.question = Some(Question::InUse(path));
+            return;
+        };
         match draftnook_file::open(&path) {
             Ok(document) => {
                 let file = CurrentFile {
                     stamp: stamp(&path),
                     path: Some(path),
                     saved: 0,
+                    lock,
                 };
+                let library = self.library.as_mut();
+                let path = file.path.as_deref();
+                let problem = library
+                    .zip(path)
+                    .and_then(|(library, path)| library.opened(path));
                 self.show_document(document, file);
+                self.library_request = problem;
             }
             Err(error) => {
+                if is_same {
+                    self.file.lock = lock;
+                }
                 let text = format!("{} could not be opened. {error}", path.display());
                 self.message = Some(Message::new(text));
             }
         }
     }
 
-    fn show_document(&mut self, document: Document, file: CurrentFile) {
+    pub(super) fn show_document(&mut self, document: Document, file: CurrentFile) {
         // A late result must not be mistaken for one of the new document.
         self.saver.finish();
         if let Some(recovery) = &self.recovery {
@@ -382,6 +443,7 @@ impl EditorApp {
         self.page_list = PageList::default();
         self.layer_tree = LayerTree::default();
         self.renaming = None;
+        self.in_library = false;
     }
 
     /// Returns whether the document is saved now.
@@ -394,7 +456,22 @@ impl EditorApp {
 
     fn save_as(&mut self, frame: &eframe::Frame) -> bool {
         let dialog = file_dialog(frame).set_file_name(self.file.name());
-        dialog.save_file().is_some_and(|path| self.write(path))
+        let Some(path) = dialog.save_file() else {
+            return false;
+        };
+        if self.file.path.as_deref() == Some(&path) {
+            return self.write(path);
+        }
+        let Ok(lock) = Lock::take(&path) else {
+            let text = format!("{} is open in another window.", path.display());
+            self.message = Some(Message::new(text));
+            return false;
+        };
+        let is_saved = self.write(path);
+        if is_saved {
+            self.file.lock = lock;
+        }
+        is_saved
     }
 
     /// Saves in the place of the file, unless another program has changed it.
@@ -427,11 +504,9 @@ impl EditorApp {
         } = saved;
         self.message = match (target, result) {
             (Target::File(path), Ok(stamp)) => {
-                self.file = CurrentFile {
-                    path: Some(path),
-                    saved: position,
-                    stamp,
-                };
+                self.file.path = Some(path);
+                self.file.saved = position;
+                self.file.stamp = stamp;
                 if let Some(recovery) = &self.recovery {
                     recovery.clear();
                 }
@@ -473,20 +548,7 @@ fn recovery_text(leftover: &Leftover, now: SystemTime) -> String {
     )
 }
 
-fn ago(time: SystemTime, now: SystemTime) -> String {
-    // The clock of the computer may have been changed. Then this counts as "just now".
-    let seconds = now.duration_since(time).unwrap_or_default().as_secs();
-    let (count, unit) = match seconds {
-        0..60 => return "less than a minute ago".to_owned(),
-        60..3_600 => (seconds / 60, "minute"),
-        3_600..86_400 => (seconds / 3_600, "hour"),
-        _ => (seconds / 86_400, "day"),
-    };
-    let plural = if count == 1 { "" } else { "s" };
-    format!("{count} {unit}{plural} ago")
-}
-
-fn file_dialog(frame: &eframe::Frame) -> FileDialog {
+pub(super) fn file_dialog(frame: &eframe::Frame) -> FileDialog {
     FileDialog::new()
         .set_parent(frame)
         .add_filter("DraftNook design", &["dnk"])
@@ -496,20 +558,6 @@ fn file_dialog(frame: &eframe::Frame) -> FileDialog {
 mod tests {
     use super::*;
     use draftnook_doc::sample;
-
-    #[test]
-    fn ages_are_easy_to_read() {
-        let now = SystemTime::now();
-        let text = |seconds| ago(now - Duration::from_secs(seconds), now);
-        assert_eq!(text(59), "less than a minute ago");
-        assert_eq!(text(60), "1 minute ago");
-        assert_eq!(text(7_300), "2 hours ago");
-        assert_eq!(text(200_000), "2 days ago");
-        assert_eq!(
-            ago(now + Duration::from_secs(5), now),
-            "less than a minute ago"
-        );
-    }
 
     #[test]
     fn the_marker_follows_changes_and_undo() {

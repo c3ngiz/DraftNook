@@ -2,6 +2,7 @@
 
 mod disk;
 mod error;
+mod lock;
 mod recovery;
 
 use std::io::{Read, Seek, Write};
@@ -14,8 +15,9 @@ use zip::CompressionMethod::Stored;
 use zip::write::SimpleFileOptions;
 use zip::{ZipArchive, ZipWriter};
 
-pub use disk::{Stamp, open, save, save_copy, stamp};
+pub use disk::{Stamp, open, save, save_copy, save_json, stamp, thumbnail};
 pub use error::FileError;
+pub use lock::{InUse, Lock, is_in_use};
 pub use recovery::{Leftover, Recovery};
 
 /// Increase this when old versions of DraftNook could misunderstand new files, and add a
@@ -31,6 +33,7 @@ const MAX_ENTRY_BYTES: u64 = 200_000_000;
 
 const MANIFEST: &str = "manifest.json";
 const DOCUMENT: &str = "document.json";
+const THUMBNAIL: &str = "thumbnail.png";
 
 #[derive(Serialize, Deserialize)]
 struct Manifest {
@@ -43,11 +46,12 @@ struct Manifest {
 
 /// Writes a zip archive with JSON files inside.
 pub fn write(document: &Document, target: impl Write + Seek) -> Result<(), FileError> {
-    write_copy(document, None, target)
+    write_copy(document, None, None, target)
 }
 
 fn write_copy(
     document: &Document,
+    thumbnail: Option<&[u8]>,
     original: Option<&Path>,
     target: impl Write + Seek,
 ) -> Result<(), FileError> {
@@ -58,20 +62,28 @@ fn write_copy(
     };
     let mut zip = ZipWriter::new(target);
     write_json(&mut zip, MANIFEST, &manifest)?;
+    // Before the document, so it is found without reading far.
+    if let Some(png) = thumbnail {
+        zip.start_file(THUMBNAIL, compressed_already())?;
+        zip.write_all(png)?;
+    }
     let mut document = document.clone();
     document.remove_unused_components();
     document.remove_unused_assets();
     write_json(&mut zip, DOCUMENT, &document)?;
     for id in document.used_assets() {
         if let Some(asset) = document.asset(id) {
-            // Images are compressed already. Trying again would only cost time.
-            let options = SimpleFileOptions::default().compression_method(Stored);
-            zip.start_file(asset_name(id), options)?;
+            zip.start_file(asset_name(id), compressed_already())?;
             zip.write_all(&asset.bytes)?;
         }
     }
     zip.finish()?;
     Ok(())
+}
+
+/// Trying to compress a picture again would only cost time.
+fn compressed_already() -> SimpleFileOptions {
+    SimpleFileOptions::default().compression_method(Stored)
 }
 
 fn asset_name(id: AssetId) -> String {
