@@ -24,6 +24,7 @@ mod group;
 mod guides;
 mod handoff;
 mod instances;
+mod libraries;
 mod measure;
 mod pages;
 mod pattern;
@@ -61,6 +62,7 @@ pub use gesture::{
 };
 pub use grid::{Axis, SelectedGrid, TrackEdit};
 pub use handoff::ReadyFrame;
+pub use libraries::LoadedLibrary;
 pub use player::{Player, PlayerEvent, Reaction, Shown};
 pub use properties::{PropertyChoice, PropertyEdit};
 pub use renaming::Renaming;

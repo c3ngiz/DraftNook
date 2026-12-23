@@ -524,7 +524,7 @@ impl Editor {
             Command::CombineVariants => self.can_combine_variants(),
             Command::GoToComponent => {
                 let component = self.selected_component();
-                component.is_some_and(|id| self.removed_layer(id).is_none())
+                component.is_some_and(|id| !id.is_shared() && self.removed_layer(id).is_none())
             }
             Command::ResetInstance => {
                 let mut ids = self.selection.iter();

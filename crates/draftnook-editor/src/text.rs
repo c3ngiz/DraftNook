@@ -11,6 +11,7 @@ use draftnook_text::Fonts;
 use crate::Editor;
 use crate::auto_layout::keep_places;
 use crate::group::remove_empty;
+use crate::libraries::with_shared;
 
 impl Editor {
     pub fn fonts(&self) -> &Fonts {
@@ -71,22 +72,38 @@ impl Editor {
 
     /// Call this when more fonts were loaded. The document stays as it is.
     pub fn fonts_changed(&mut self) {
+        self.lay_out_libraries();
         self.refresh();
     }
 
     /// The document after these operations, and the operations with everything added that
     /// follows from them: a longer text, for example, needs a larger layer.
     pub(crate) fn settle(&self, new: Vec<Op>) -> Result<(Document, Vec<Op>), OpError> {
+        self.check_shared(&new)?;
+        self.settle_after(self.copies_for(&new), new)
+    }
+
+    /// `copies` belong to libraries and come first. Nothing else may change copied items.
+    pub(crate) fn settle_after(
+        &self,
+        copies: Vec<Op>,
+        new: Vec<Op>,
+    ) -> Result<(Document, Vec<Op>), OpError> {
         let mut wanted = keep_places(&self.document, &new);
         wanted.extend(self.follow_frames(&new));
         wanted.extend(new);
         let mut ops = vec![];
         let mut document = self.source.clone();
+        for op in copies {
+            document.apply(op.clone())?;
+            ops.push(op);
+        }
         let mut touched = BTreeSet::new();
         let mut resized = BTreeSet::new();
         let mut parents = BTreeSet::new();
         let wanted = wanted.into_iter().flat_map(|op| self.without_bindings(op));
         for op in wanted {
+            let op = with_shared(&document, op);
             let steps = self.to_source(&document, op);
             ops.extend(steps.iter().cloned());
             for op in &steps {

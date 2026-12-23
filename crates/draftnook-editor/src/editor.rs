@@ -12,6 +12,7 @@ use crate::arrange::in_page_order;
 use crate::clipboard::Duplicated;
 use crate::gesture::{Gesture, Inks, PathEdit, Pen, Stamp, Tool};
 use crate::handoff::ReadyFrame;
+use crate::libraries::LoadedLibrary;
 use crate::pages::OtherPages;
 use crate::typing::Typing;
 use crate::view::View;
@@ -27,6 +28,7 @@ pub struct Editor {
     pub(crate) history: History,
     pub(crate) page: PageId,
     pub(crate) fonts: Arc<Fonts>,
+    pub(crate) libraries: Vec<LoadedLibrary>,
     pub(crate) other_pages: OtherPages,
     /// The current state of the document, or during a gesture its preview.
     scene: Arc<Scene>,
@@ -92,6 +94,7 @@ impl Editor {
             history: History::default(),
             page,
             fonts,
+            libraries: vec![],
             other_pages: OtherPages::default(),
             scene: Arc::default(),
             preview: None,

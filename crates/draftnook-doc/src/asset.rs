@@ -123,6 +123,10 @@ impl Document {
         id
     }
 
+    pub fn add_assets_of(&mut self, other: &Self) {
+        self.assets.extend(other.assets.clone());
+    }
+
     /// The images that layers use.
     pub fn used_assets(&self) -> BTreeSet<AssetId> {
         let styles = self.styles.iter().flat_map(|style| style.value.fills());

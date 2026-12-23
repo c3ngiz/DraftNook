@@ -29,6 +29,7 @@ impl Document {
         self.check_assets(self.used_assets().into_iter())?;
         self.check_collections(&self.collections)?;
         self.check_styles(&self.styles)?;
+        self.check_libraries(&self.libraries)?;
         let mut roots = vec![];
         for page in &self.pages {
             for id in &page.children {

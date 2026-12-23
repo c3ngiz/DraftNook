@@ -13,8 +13,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::expression::replace_names;
 use crate::{
-    Action, Color, Document, Effect, Fill, Interaction, ItemId, Modes, Node, NodeKind, Paint,
-    Parent, Prop, Property, PropertyValue, Style, StyleValue, VariableValue,
+    Action, CollectionId, Color, Document, Effect, Fill, Interaction, ItemId, Modes, Node, NodeId,
+    NodeKind, Paint, Parent, Prop, Property, PropertyValue, Style, StyleId, StyleValue,
+    VariableValue,
 };
 
 /// Identifies a file that is a library. It stays the same when the file gets a new name.
@@ -54,8 +55,27 @@ impl fmt::Display for FileId {
 }
 
 /// Whether it belongs to an item of a library.
-pub fn is_shared(id: u64) -> bool {
+pub(crate) fn is_shared(id: u64) -> bool {
     id >> 62 == 1
+}
+
+impl NodeId {
+    /// Whether it was copied from a library.
+    pub fn is_shared(self) -> bool {
+        is_shared(self.0)
+    }
+}
+
+impl StyleId {
+    pub fn is_shared(self) -> bool {
+        is_shared(self.0)
+    }
+}
+
+impl CollectionId {
+    pub fn is_shared(self) -> bool {
+        is_shared(self.0)
+    }
 }
 
 /// Mixes both numbers, so that different pairs practically never have the same result.
@@ -317,7 +337,7 @@ impl Document {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Branch, NodeId, Trigger, VariableId};
+    use crate::{Branch, Trigger, VariableId};
     use kurbo::Rect;
 
     #[test]
