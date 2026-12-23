@@ -24,6 +24,7 @@ mod pattern;
 mod pick;
 mod placing;
 mod properties;
+mod renaming;
 mod resize;
 mod rulers;
 mod scale;
@@ -49,6 +50,7 @@ pub use gesture::{
 };
 pub use grid::{Axis, SelectedGrid, TrackEdit};
 pub use properties::{PropertyChoice, PropertyEdit};
+pub use renaming::Renaming;
 pub use rulers::{RULER_SIZE, RulerLine};
 pub use snap::Snap;
 pub use typing::{Motion, TextCursor};

@@ -6,8 +6,9 @@ use draftnook_ui::tokens::space;
 use draftnook_ui::{
     ButtonKind, Card, ColorStop, Icon, MenuItem, MessageKind, MessageResult, PaletteResult, Rgba,
     Theme, ValueRow, button, card, checkbox, chip, color_button, dialog, dropdown, fonts,
-    gradient_bar, icon_button, menu_button, message, nine_places, number_field, palette, pins,
-    search_dropdown, segmented_control, table_row, tabs, text_field, toggle, value_row,
+    gradient_bar, icon_button, live_field, menu_button, message, nine_places, number_field,
+    palette, pins, search_dropdown, segmented_control, table_row, tabs, text_field, toggle,
+    value_row,
 };
 use eframe::egui::{self, RichText, ScrollArea, Ui};
 
@@ -140,6 +141,7 @@ impl GalleryApp {
         let error = self.text.is_empty().then_some("Enter a name");
         text_field(ui, &self.theme, "Name", &mut self.text, error);
         ui.label(format!("Value: {}", self.text));
+        live_field(ui, &self.theme, "Live", &mut self.text);
 
         text_field(
             ui,
