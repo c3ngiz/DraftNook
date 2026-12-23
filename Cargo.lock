@@ -901,6 +901,7 @@ dependencies = [
  "draftnook-render",
  "draftnook-scene",
  "draftnook-text",
+ "image",
 ]
 
 [[package]]

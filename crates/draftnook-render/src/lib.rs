@@ -17,7 +17,7 @@ use tiny_skia::{
 };
 
 /// The picture type. Its colors are already multiplied by their alpha.
-pub use tiny_skia::Pixmap;
+pub use tiny_skia::{Pixmap, PremultipliedColorU8};
 
 /// tiny-skia panics if an outline is much farther outside of the picture than this.
 const MAX_PIXELS: f64 = 1e8;
