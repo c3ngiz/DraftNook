@@ -3,12 +3,12 @@
 //! A frame becomes a component when its field `component` is set. An instance shows the
 //! same content, but stores only which component it belongs to and what is different.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::mem;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Document, Fill, Node, NodeId, NodeKind, Op, OpError, Paint, Prop};
+use crate::{Document, Fill, Node, NodeId, NodeKind, Op, OpError, PageId, Paint, Parent, Prop};
 
 /// What makes a frame a component.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
@@ -177,6 +177,53 @@ impl Document {
         self.reaches(outer, inner, next)
     }
 
+    /// The components among these layers that something else still needs. Those that lie in
+    /// another one of them are left out.
+    pub fn needed_components(&self, dropped: &BTreeSet<NodeId>) -> Vec<NodeId> {
+        let mut needed = vec![];
+        let mut kept = BTreeSet::new();
+        let mut open: Vec<_> = self.nodes.keys().copied().collect();
+        open.retain(|id| !dropped.contains(id));
+        while let Some(id) = open.pop() {
+            let instance = self.node(id).and_then(Node::instance);
+            for component in instance.into_iter().flat_map(Instance::components) {
+                if !dropped.contains(&component) || kept.contains(&component) {
+                    continue;
+                }
+                needed.push(component);
+                // What a kept component shows is needed as well.
+                let inner = self.with_descendants(component);
+                open.extend(inner.into_iter().filter(|id| kept.insert(*id)));
+            }
+        }
+        let is_top = |id: &NodeId| {
+            let others = needed.iter().filter(|other| *other != id);
+            !others
+                .into_iter()
+                .any(|other| self.with_descendants(*other).contains(id))
+        };
+        needed.iter().copied().filter(is_top).collect()
+    }
+
+    /// Forgets deleted components that no instance uses any more.
+    pub fn remove_unused_components(&mut self) {
+        let page = Parent::Page(PageId::REMOVED);
+        let removed = self.children(page).unwrap_or_default().to_vec();
+        let inside = removed.iter().flat_map(|id| self.with_descendants(*id));
+        let needed = self.needed_components(&inside.collect());
+        for id in removed {
+            let inside = self.with_descendants(id);
+            if !needed.iter().any(|needed| inside.contains(needed)) {
+                self.nodes.retain(|id, _| !inside.contains(id));
+                if let Some(children) = self.children_mut(page) {
+                    children.retain(|child| *child != id);
+                }
+            }
+        }
+        self.pages
+            .retain(|page| page.id != PageId::REMOVED || !page.children.is_empty());
+    }
+
     /// Undoes the last operation if it has put a component into itself. `inner` is what
     /// was added to `outer`.
     pub(crate) fn refuse_loop(
@@ -224,7 +271,7 @@ impl Document {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::Parent;
+    use crate::Page;
     use kurbo::Rect;
 
     fn frame(document: &mut Document, parent: Parent) -> NodeId {
@@ -276,6 +323,46 @@ mod tests {
         // A damaged file.
         document.nodes.get_mut(&in_b).unwrap().kind = NodeKind::Instance(Instance::new(b));
         assert_eq!(document.validate(), Err(OpError::ContainsItself));
+    }
+
+    #[test]
+    fn removed_components_stay_while_something_needs_them() {
+        let mut document = Document::new();
+        let page = Parent::Page(document.add_page("Page 1"));
+        // An instance of a, which contains one of b. Nothing uses c.
+        let [a, b, c] = [(); 3].map(|()| frame(&mut document, page));
+        document.add_node(instance(Parent::Node(a), b)).unwrap();
+        let user = document.add_node(instance(page, a)).unwrap();
+        let mut needed = document.needed_components(&BTreeSet::from([a, b, c]));
+        needed.sort();
+        assert_eq!(needed, [a, b]);
+
+        let removed = Page::new(PageId::REMOVED, "Removed");
+        let insert = |index| Op::InsertPage {
+            page: removed.clone(),
+            index,
+        };
+        assert_eq!(document.apply(insert(0)), Err(OpError::IndexTooLarge));
+        document.apply(insert(1)).unwrap();
+        for node in [a, b, c] {
+            let parent = Parent::Page(PageId::REMOVED);
+            let index = 0;
+            let op = Op::Move {
+                node,
+                parent,
+                index,
+            };
+            document.apply(op).unwrap();
+        }
+        assert_eq!(document.pages().len(), 1);
+        document.remove_unused_components();
+        assert_eq!(document.validate(), Ok(()));
+        assert!(document.node(a).is_some() && document.node(b).is_some());
+        assert!(document.node(c).is_none());
+        document.apply(Op::Remove { node: user }).unwrap();
+        document.remove_unused_components();
+        assert!(document.nodes.is_empty());
+        assert_eq!(document.pages.len(), 1);
     }
 
     #[test]

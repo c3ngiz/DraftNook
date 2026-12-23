@@ -106,47 +106,19 @@ impl Document {
         }
     }
 
-    /// A layer for copying: instances have no content, but know their changes. With
-    /// `as_instances`, components become instances of themselves.
-    pub fn collapsed(&self, root: NodeId, as_instances: bool) -> Option<Subtree> {
-        self.node(root)?;
-        let shown = |id: NodeId| {
-            let is_component = self.node(id).is_some_and(|node| node.component.is_some());
-            match self.instance(id) {
-                None if as_instances && is_component => Some(Instance::new(id)),
-                instance => instance.cloned(),
-            }
-        };
-        // The component keeps its ID, so its instance needs another one.
-        let new_id = |id: NodeId| match shown(id) {
-            Some(instance) if instance.component == id => id.inside(id),
-            _ => id,
-        };
+    /// A layer for copying: instances have no content, but know their changes.
+    pub fn collapsed(&self, root: NodeId) -> Option<Subtree> {
         let mut nodes = BTreeMap::new();
         let mut open = vec![root];
         while let Some(id) = open.pop() {
             let mut node = self.node(id)?.clone();
-            if let Some(instance) = shown(id) {
-                let rect = Rect::from_origin_size(node.transform.position, node.size);
-                node = Node {
-                    transform: node.transform,
-                    visible: node.visible,
-                    locked: node.locked,
-                    absolute: node.absolute,
-                    exports: node.exports,
-                    ..Node::new(node.parent, node.name, rect, NodeKind::Instance(instance))
-                };
+            if let Some(instance) = self.instance(id) {
+                node = node.into_instance(instance.clone());
             }
             open.extend(&node.children);
-            node.children
-                .iter_mut()
-                .for_each(|child| *child = new_id(*child));
-            nodes.insert(new_id(id), node);
+            nodes.insert(id, node);
         }
-        Some(Subtree {
-            root: new_id(root),
-            nodes,
-        })
+        Some(Subtree { root, nodes })
     }
 
     /// The ID that a resolved document uses for this layer of an instance.
@@ -227,6 +199,54 @@ impl Document {
             }
         }
         Some(Subtree { root: id, nodes })
+    }
+}
+
+impl Node {
+    fn into_instance(self, instance: Instance) -> Self {
+        let rect = Rect::from_origin_size(self.transform.position, self.size);
+        Self {
+            transform: self.transform,
+            visible: self.visible,
+            locked: self.locked,
+            absolute: self.absolute,
+            exports: self.exports,
+            ..Self::new(self.parent, self.name, rect, NodeKind::Instance(instance))
+        }
+    }
+}
+
+impl Subtree {
+    /// Components become instances of themselves, if they still exist.
+    pub fn with_instances(mut self, exists: impl Fn(NodeId) -> bool) -> Self {
+        let mut copy = Self {
+            root: self.root,
+            nodes: BTreeMap::new(),
+        };
+        // The component keeps its ID, so its instance needs another one.
+        let is_component = |node: &Node, id| node.component.is_some() && exists(id);
+        let new_id = |nodes: &BTreeMap<NodeId, Node>, id: NodeId| match nodes.get(&id) {
+            Some(node) if is_component(node, id) => id.inside(id),
+            _ => id,
+        };
+        copy.root = new_id(&self.nodes, self.root);
+        let mut open = vec![self.root];
+        while let Some(id) = open.pop() {
+            let key = new_id(&self.nodes, id);
+            let Some(mut node) = self.nodes.get(&id).cloned() else {
+                continue;
+            };
+            if key != id {
+                node = node.into_instance(Instance::new(id));
+            }
+            open.extend(&node.children);
+            for child in &mut node.children {
+                *child = new_id(&self.nodes, *child);
+            }
+            copy.nodes.insert(key, node);
+        }
+        self.nodes.clear();
+        copy
     }
 }
 

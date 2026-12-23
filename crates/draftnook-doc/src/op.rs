@@ -191,7 +191,13 @@ impl Document {
                 Ok(undo)
             }
             Op::InsertPage { page, index } => {
-                if index > self.pages.len() {
+                let is_last = page.id == PageId::REMOVED;
+                let last = if is_last {
+                    self.pages.len()
+                } else {
+                    self.pages().len()
+                };
+                if index > last || (is_last && index < last) {
                     return Err(OpError::IndexTooLarge);
                 }
                 if !self.is_reserved_page_id(page.id) || self.page(page.id).is_some() {
@@ -210,7 +216,7 @@ impl Document {
                 if !self.pages[index].children.is_empty() {
                     return Err(OpError::PageNotEmpty);
                 }
-                if self.pages.len() == 1 {
+                if self.pages().len() == 1 && page != PageId::REMOVED {
                     return Err(OpError::LastPage);
                 }
                 let page = self.pages.remove(index);
@@ -218,7 +224,7 @@ impl Document {
             }
             Op::MovePage { page, index } => {
                 let old = self.page_index(page)?;
-                if index >= self.pages.len() {
+                if index >= self.pages().len() || page == PageId::REMOVED {
                     return Err(OpError::IndexTooLarge);
                 }
                 let moved = self.pages.remove(old);

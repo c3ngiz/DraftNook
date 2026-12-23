@@ -53,7 +53,11 @@ impl Editor {
                     x += node.size.width + GAP;
                 }
                 let origin = Point::ZERO;
-                layers.push(Copied { subtree, origin });
+                layers.push(Copied {
+                    subtree,
+                    plain: None,
+                    origin,
+                });
             }
         }
         let distance = match at.map(|at| self.page_point(at)) {
