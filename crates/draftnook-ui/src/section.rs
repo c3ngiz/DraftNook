@@ -1,0 +1,41 @@
+//! A part of a side panel with a title.
+
+use egui::{Align, Layout, RichText, Ui};
+
+use crate::fonts::{self, Icon};
+use crate::icon_button;
+use crate::tokens::{Theme, height, space};
+
+/// Draws a line, the title, and the content below. `action` is a button on the right of
+/// the title. Returns whether it was clicked, and what the content returned.
+pub fn section<T>(
+    ui: &mut Ui,
+    theme: &Theme,
+    title: &str,
+    action: Option<(Icon, &str)>,
+    content: impl FnOnce(&mut Ui) -> T,
+) -> (bool, T) {
+    ui.separator();
+    let mut clicked = false;
+    ui.horizontal(|ui| {
+        ui.set_min_height(height::CONTROL);
+        ui.label(RichText::new(title).font(fonts::semibold(fonts::size::BODY)));
+        if let Some((icon, name)) = action {
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                clicked = icon_button(ui, theme, icon, name, None, false).clicked();
+            });
+        }
+    });
+    let content = ui.push_id(title, content).inner;
+    ui.add_space(space::XS);
+    (clicked, content)
+}
+
+/// Two controls next to each other.
+pub fn pair<A, B>(
+    ui: &mut Ui,
+    left: impl FnOnce(&mut Ui) -> A,
+    right: impl FnOnce(&mut Ui) -> B,
+) -> (A, B) {
+    ui.columns_const(|[first, second]| (left(first), right(second)))
+}

@@ -11,6 +11,7 @@ mod list;
 mod menu;
 mod number_field;
 mod paint;
+mod section;
 mod style;
 #[cfg(test)]
 mod testing;
@@ -27,6 +28,7 @@ pub use expression::{ExpressionError, evaluate};
 pub use fonts::{Icon, icon};
 pub use menu::{ARROW_WIDTH, MenuItem, arrow_menu, menu_button};
 pub use number_field::{NumberChange, NumberEdit, number_field};
+pub use section::{pair, section};
 pub use style::apply;
 pub use text_field::{FieldResult, rename_field, search_field, text_field};
 pub use tokens::Theme;

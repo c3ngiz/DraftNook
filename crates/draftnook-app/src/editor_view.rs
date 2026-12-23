@@ -21,7 +21,7 @@ use crate::frame_names::{self, FrameName};
 use crate::layer_tree::LayerTree;
 use crate::page_list::PageList;
 use crate::saver::{Saver, Timer};
-use crate::{overlay, shortcuts};
+use crate::{inspector, overlay, shortcuts};
 use files::{CurrentFile, Message, Question};
 
 const RAIL_WIDTH: f32 = 56.0;
@@ -237,6 +237,12 @@ impl EditorApp {
         });
         if self.editor.tool == Tool::Frame {
             self.frame_presets(ui);
+            return;
+        }
+        let requests = inspector::show(ui, &self.theme, &self.editor);
+        self.editor.edit(requests.edit);
+        if let Some(command) = requests.command {
+            self.run(command);
         }
     }
 
@@ -369,6 +375,28 @@ fn menu_item(command: Command) -> MenuItem<'static, Command> {
     }
 }
 
+/// A press outside of the focused text field ends typing right away. Without this, the
+/// press would select another layer first, and the typed value would be lost.
+fn leave_text_field(ui: &Ui) {
+    let Some(id) = ui.memory(|memory| memory.focused()) else {
+        return;
+    };
+    let pressed = ui.input(|input| {
+        let pointer = &input.pointer;
+        pointer
+            .any_pressed()
+            .then(|| pointer.interact_pos())
+            .flatten()
+    });
+    if ui.ctx().text_edit_focused()
+        && let Some(pointer) = pressed
+        && let Some(field) = ui.ctx().read_response(id)
+        && !field.rect.contains(pointer)
+    {
+        ui.memory_mut(|memory| memory.surrender_focus(id));
+    }
+}
+
 /// The editor counts from the top left corner of the canvas.
 fn canvas_point(ui: &Ui, pointer: Pos2) -> Point {
     let point = pointer - ui.max_rect().min;
@@ -390,6 +418,7 @@ impl eframe::App for EditorApp {
     // The order matters: each panel takes its part of the space that is left, and the
     // canvas gets the rest.
     fn ui(&mut self, ui: &mut Ui, frame: &mut eframe::Frame) {
+        leave_text_field(ui);
         let panel = Frame::new()
             .fill(self.theme.surface_panel)
             .inner_margin(Margin::same(space::S as i8));
@@ -399,6 +428,16 @@ impl eframe::App for EditorApp {
             .resizable(false)
             .frame(panel)
             .show(ui, |ui| self.rail(ui));
+        // Before everything that can change the selection, so typed values still reach the
+        // layers they were meant for.
+        Panel::right("inspector")
+            .default_size(PANEL_WIDTH)
+            .size_range(PANEL_WIDTHS)
+            .frame(panel)
+            .show(ui, |ui| {
+                self.inspector(ui);
+                ui.take_available_space();
+            });
         if self.show_left_panel {
             Panel::left("left_panel")
                 .default_size(PANEL_WIDTH)
@@ -412,14 +451,6 @@ impl eframe::App for EditorApp {
                     self.layer_tree.show(ui, &self.theme, &mut self.editor)
                 });
         }
-        Panel::right("inspector")
-            .default_size(PANEL_WIDTH)
-            .size_range(PANEL_WIDTHS)
-            .frame(panel)
-            .show(ui, |ui| {
-                self.inspector(ui);
-                ui.take_available_space();
-            });
         let page = self.editor.document().page(self.editor.page());
         let background = page.map_or(self.theme.canvas_background, |page| {
             overlay::color32(page.background)

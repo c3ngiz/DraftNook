@@ -119,7 +119,7 @@ pub enum LineEnd {
 
 /// Positions and sizes must stay below this. The canvas is still larger than anyone needs,
 /// and no calculation can grow so large that drawing fails.
-pub(crate) const MAX_LENGTH: f64 = 10_000_000.0;
+pub const MAX_LENGTH: f64 = 10_000_000.0;
 
 /// False for infinite numbers and for "not a number", too.
 pub(crate) fn is_length(value: f64) -> bool {
