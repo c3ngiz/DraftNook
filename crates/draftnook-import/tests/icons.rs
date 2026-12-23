@@ -48,6 +48,37 @@ const ICONS: &[(&str, &str)] = &[
     ),
 ];
 
+/// With tolerance for another order of the calculations: how much a channel may differ.
+const PICTURES: &[(&str, u8, &str)] = &[
+    (
+        "linear gradient",
+        16,
+        r##"<linearGradient id="a" gradientTransform="rotate(30)"><stop stop-color="#7C3AED"/><stop offset=".6" stop-color="#F2A33A"/><stop offset="1" stop-color="teal" stop-opacity=".3"/></linearGradient><rect x="2" y="4" width="20" height="12" fill="url(#a)" stroke="none"/>"##,
+    ),
+    (
+        "radial gradient",
+        16,
+        r##"<radialGradient id="a" gradientUnits="userSpaceOnUse" cx="10" cy="8" r="9"><stop stop-color="white"/><stop offset="1" stop-color="#7C3AED"/></radialGradient><g transform="scale(1 1.2)"><rect x="2" y="4" width="20" height="12" fill="url(#a)" stroke="none"/></g>"##,
+    ),
+    (
+        "transparent group",
+        16,
+        r##"<g opacity=".5" stroke="none"><circle cx="9" cy="12" r="6" fill="red"/><g opacity=".5"><circle cx="15" cy="12" r="6" fill="blue"/></g></g>"##,
+    ),
+    // Without curves: tiny-skia draws them a little differently at the edge of a picture,
+    // and we cut in another picture than resvg.
+    (
+        "clip",
+        16,
+        r##"<clipPath id="a"><rect x="4" y="4" width="10" height="16"/></clipPath><g clip-path="url(#a)" transform="translate(2 1)" stroke="none"><path d="M0 0h20l-6 20z" fill="teal"/></g>"##,
+    ),
+    (
+        "image",
+        16,
+        r##"<image x="4" y="6" width="16" height="12" preserveAspectRatio="none" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="/>"##,
+    ),
+];
+
 fn icon(content: &str) -> String {
     format!(
         r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">{content}</svg>"#
@@ -65,22 +96,35 @@ fn expected(svg: &str) -> tiny_skia::Pixmap {
     pixmap
 }
 
+/// How much the channels of our picture and of the one from resvg differ at most.
+fn difference(name: &str, content: &str) -> u8 {
+    let svg = icon(content);
+    let import = draftnook_import::read(name, svg.clone().into_bytes()).unwrap();
+    assert!(import.unsupported.is_empty(), "{name}");
+    let document = import.document;
+    let scene = draftnook_scene::build(&document, document.pages()[0].id, &Fonts::new());
+    let expected = expected(&svg);
+    let zoom = Affine::scale(ZOOM.into());
+    let (width, height) = (expected.width(), expected.height());
+    let actual = draftnook_render::render(&scene, zoom, width, height).unwrap();
+    let pairs = actual.data().iter().zip(expected.data());
+    pairs.map(|(a, b)| a.abs_diff(*b)).max().unwrap()
+}
+
 #[test]
 fn icons_look_as_in_resvg() {
     for (name, content) in ICONS {
-        let svg = icon(content);
-        let import = draftnook_import::read(name, svg.clone().into_bytes()).unwrap();
-        assert!(import.unsupported.is_empty(), "{name}");
-        let document = import.document;
-        let scene = draftnook_scene::build(&document, document.pages()[0].id, &Fonts::new());
-        let expected = expected(&svg);
-        let zoom = Affine::scale(ZOOM.into());
-        let (width, height) = (expected.width(), expected.height());
-        let actual = draftnook_render::render(&scene, zoom, width, height).unwrap();
-        let pairs = actual.data().iter().zip(expected.data());
-        let difference = pairs.map(|(a, b)| a.abs_diff(*b)).max().unwrap();
         // One step of the 16 with which tiny-skia smooths edges. Points are rounded in
         // another order here than in resvg.
+        let difference = difference(name, content);
         assert!(difference <= 16, "{name} differs by {difference}");
+    }
+}
+
+#[test]
+fn pictures_look_as_in_resvg() {
+    for (name, limit, content) in PICTURES {
+        let difference = difference(name, content);
+        assert!(difference <= *limit, "{name} differs by {difference}");
     }
 }
