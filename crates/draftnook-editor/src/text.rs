@@ -11,6 +11,11 @@ use draftnook_text::Fonts;
 use crate::Editor;
 
 impl Editor {
+    /// Call this when more fonts were loaded. The document stays as it is.
+    pub fn fonts_changed(&mut self) {
+        self.refresh();
+    }
+
     /// The document after these operations, and the operations with everything added that
     /// follows from them: a longer text, for example, needs a larger layer.
     pub(crate) fn settle(&self, mut ops: Vec<Op>) -> Result<(Document, Vec<Op>), OpError> {

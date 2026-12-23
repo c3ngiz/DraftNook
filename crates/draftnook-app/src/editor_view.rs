@@ -2,10 +2,14 @@
 
 mod files;
 
+use std::sync::Arc;
+use std::thread::{self, JoinHandle};
+
 use draftnook_doc::kurbo::{Point, Size, Vec2};
 use draftnook_doc::{Document, NodeId};
 use draftnook_editor::{Command, Editor, Modifiers, Tool};
 use draftnook_file::Recovery;
+use draftnook_text::Fonts;
 use draftnook_ui::tokens::{height, radius, space};
 use draftnook_ui::{
     ARROW_WIDTH, ButtonKind, Icon, MenuItem, Theme, arrow_menu, button, fonts, icon_button,
@@ -56,6 +60,9 @@ pub struct EditorApp {
     /// Set while the app waits for an answer.
     question: Option<Question>,
     message: Option<Message>,
+    fonts: Arc<Fonts>,
+    /// Runs while the installed fonts are read.
+    font_loader: Option<JoinHandle<()>>,
     saver: Saver,
     save_timer: Timer,
     /// Where copies of unsaved work go. Tests and tools run without one.
@@ -79,14 +86,17 @@ struct Renaming {
 
 impl EditorApp {
     pub fn new(ctx: &Context, theme: Theme, document: Document) -> Self {
+        let fonts = Arc::new(Fonts::new());
         Self {
             theme,
             canvas: Canvas::new(ctx),
-            editor: Editor::new(document),
+            editor: Editor::with_fonts(document, Arc::clone(&fonts)),
             file: CurrentFile::default(),
             file_command: None,
             question: None,
             message: None,
+            fonts,
+            font_loader: None,
             saver: Saver::new(ctx),
             save_timer: Timer::default(),
             recovery: None,
@@ -97,6 +107,25 @@ impl EditorApp {
             layer_tree: LayerTree::default(),
             renaming: None,
             last_shape: 0,
+        }
+    }
+
+    /// Reads the installed fonts in the background. Until then, everything is Inter.
+    pub fn load_fonts(&mut self, ctx: &Context) {
+        let (fonts, ctx) = (Arc::clone(&self.fonts), ctx.clone());
+        self.font_loader = Some(thread::spawn(move || {
+            fonts.load_installed();
+            ctx.request_repaint();
+        }));
+    }
+
+    fn finish_loading_fonts(&mut self) {
+        if self
+            .font_loader
+            .take_if(|loader| loader.is_finished())
+            .is_some()
+        {
+            self.editor.fonts_changed();
         }
     }
 
@@ -139,6 +168,7 @@ impl EditorApp {
         let area = ui.max_rect();
         let size = Size::new(area.width().into(), area.height().into());
         self.editor.set_canvas_size(size);
+        self.finish_loading_fonts();
         typing::read(ui, &mut self.editor);
         self.read_keys(ui);
         let names = frame_names::layout(ui, &self.theme, &self.editor);
