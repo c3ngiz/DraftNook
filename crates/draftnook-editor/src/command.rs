@@ -35,6 +35,7 @@ pub enum Command {
     Subtract,
     Intersect,
     Exclude,
+    ToggleMask,
     Flatten,
     Simplify,
     OutlineStrokes,
@@ -153,6 +154,7 @@ pub const COMMANDS: &[CommandInfo] = &[
     info(Command::Subtract, "Subtract", &["Alt+Shift+S"]),
     info(Command::Intersect, "Intersect", &["Alt+Shift+I"]),
     info(Command::Exclude, "Exclude", &["Alt+Shift+E"]),
+    info(Command::ToggleMask, "Use as mask", &["Ctrl+Alt+M"]),
     info(Command::Flatten, "Flatten", &["Ctrl+E"]),
     info(Command::Simplify, "Simplify path", &[]),
     info(Command::OutlineStrokes, "Outline strokes", &["Ctrl+Alt+O"]),
@@ -325,6 +327,7 @@ impl Command {
                 | Self::Subtract
                 | Self::Intersect
                 | Self::Exclude
+                | Self::ToggleMask
                 | Self::Flatten
                 | Self::OutlineStrokes
                 | Self::ConvertText
@@ -477,6 +480,7 @@ impl Editor {
             | Command::FlipHorizontal
             | Command::FlipVertical
             | Command::Rename
+            | Command::ToggleMask
             | Command::ToggleVisible
             | Command::ToggleLocked
             | Command::ZoomSelection => !self.selection.is_empty(),
@@ -557,6 +561,7 @@ impl Editor {
             Command::Subtract => self.combine(BooleanOperation::Subtract),
             Command::Intersect => self.combine(BooleanOperation::Intersect),
             Command::Exclude => self.combine(BooleanOperation::Exclude),
+            Command::ToggleMask => self.toggle_mask(),
             Command::Flatten => self.flatten(),
             Command::OutlineStrokes => self.outline_strokes(),
             Command::ConvertText => self.convert_texts(),

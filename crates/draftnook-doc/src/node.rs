@@ -82,6 +82,10 @@ pub struct Node {
     /// From 0 to 1. The layer and everything inside it become transparent together.
     #[serde(default = "opaque")]
     pub opacity: f64,
+    /// Makes the layer a mask: it is not drawn itself, but decides what is visible of the
+    /// following layers in the same parent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mask: Option<MaskMode>,
     /// A hidden layer also hides everything inside it.
     pub visible: bool,
     /// A locked layer and everything inside it cannot be selected on the canvas.
@@ -185,6 +189,7 @@ impl Node {
             styles: BTreeMap::new(),
             modes: Modes::new(),
             opacity: 1.0,
+            mask: None,
             visible: true,
             locked: false,
         }
@@ -374,6 +379,17 @@ pub struct Fill {
     /// From 0 to 1, in addition to the transparency of the paint itself.
     pub opacity: f64,
     pub visible: bool,
+}
+
+/// What of a mask decides how visible the layers after it are.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum MaskMode {
+    /// How opaque it is.
+    Alpha,
+    /// Only its shape, no matter which fills it has.
+    Outline,
+    /// How bright it is. Black hides, and so does nothing at all.
+    Brightness,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

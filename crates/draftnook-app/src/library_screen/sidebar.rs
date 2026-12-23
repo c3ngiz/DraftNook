@@ -92,6 +92,7 @@ impl LibraryScreen {
             depth: 0,
             open: None,
             selected,
+            masked: false,
             muted: false,
             actions: &[],
         };
