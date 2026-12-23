@@ -1,6 +1,7 @@
 //! What happens between pressing and releasing the mouse button.
 
 mod cropping;
+mod gradients;
 mod snapping;
 
 use std::sync::Arc;
@@ -14,6 +15,7 @@ use draftnook_scene::{Scene, SceneItem};
 
 pub use cropping::Crop;
 pub(crate) use cropping::add_hidden_part;
+pub use gradients::{GradientHandles, StopPlace};
 
 use crate::Editor;
 use crate::arrange::in_page_order;
@@ -34,7 +36,7 @@ const CLICK_SIZE: Size = Size::new(100.0, 100.0);
 pub const NEW_FILL: Color = Color::hex(0xBDB8AE);
 /// For new text and lines.
 const INK: Color = Color::hex(0x1B1A18);
-pub const NEW_STROKE: Stroke = Stroke::solid(INK, 1.0);
+pub const NEW_STROKE: Stroke = Stroke::border(INK, 1.0);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Tool {
@@ -94,6 +96,7 @@ enum Action {
     Crop {
         corner: Option<Handle>,
     },
+    Gradient(gradients::Part),
     /// Selects everything in a rectangle.
     Marquee {
         /// What was selected before.
@@ -138,6 +141,9 @@ impl Editor {
                 return self.start(action, now, modifiers);
             }
             self.stop_crop();
+        }
+        if let Some(action) = self.press_gradient(now) {
+            return self.start(action, now, modifiers);
         }
         let handle = self.handle_at(now);
         let action = match self.tool {
@@ -324,6 +330,16 @@ impl Editor {
             return;
         };
         match &gesture.action {
+            Action::Gradient(part) => {
+                if let Some((_, stop)) = self.drag_gradient(&gesture, *part)
+                    && !ops.is_empty()
+                    && let Some((_, place)) = &mut self.stop_place
+                {
+                    place.stop = stop;
+                }
+                self.commit(ops);
+                return;
+            }
             Action::Move(moving) if gesture.moved && gesture.modifiers.alt => {
                 self.finish_copies(moving.from, ops, &moving.copies);
                 return;
@@ -344,6 +360,7 @@ impl Editor {
             Action::Move(_)
             | Action::Resize { .. }
             | Action::Crop { .. }
+            | Action::Gradient(_)
             | Action::Marquee { .. } => {}
         }
     }
@@ -359,6 +376,8 @@ impl Editor {
             self.stop_crop();
         } else if self.tool != Tool::Move {
             self.tool = Tool::Move;
+        } else if self.stop_place().is_some() {
+            self.stop_place = None;
         } else {
             self.selection.clear();
         }
@@ -422,8 +441,14 @@ impl Editor {
         };
         match &gesture.action {
             Action::Draw { tool, id } => self.draw(gesture, *tool, *id),
+            Action::Gradient(part)
+                if gesture.moved || matches!(part, gradients::Part::New { .. }) =>
+            {
+                let change = self.drag_gradient(gesture, *part);
+                change.map(|(op, _)| op).into_iter().collect()
+            }
             _ if !gesture.moved => vec![],
-            Action::Marquee { .. } => vec![],
+            Action::Marquee { .. } | Action::Gradient(_) => vec![],
             Action::Move(moving) => {
                 let distance = self.move_snap(gesture, moving).offset;
                 self.drag_layers(gesture, moving, distance)

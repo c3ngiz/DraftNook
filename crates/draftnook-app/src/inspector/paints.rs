@@ -2,36 +2,54 @@
 
 use draftnook_doc::kurbo::Size;
 use draftnook_doc::{
-    Color, Document, Fill, GradientKind, ImageMode, MAX_LENGTH, Node, Op, Page, PageProp, Paint,
-    Prop, Stroke,
+    Color, Document, Fill, Gradient, GradientKind, GradientStop, ImageMode, MAX_LENGTH, Op, Page,
+    PageProp, Paint, Prop, Stroke,
 };
-use draftnook_editor::{Edit, Layers, NEW_FILL, NEW_STROKE};
+use draftnook_editor::{Edit, Editor, Layers, NEW_FILL, NEW_STROKE, StopPlace};
 use draftnook_ui::tokens::{height, space};
 use draftnook_ui::{
-    ColorEdit, FieldResult, Icon, Rgba, Theme, arrow_keys, color_button, dropdown, fonts,
-    icon_button, number_field, parse_hex, section, text_field, to_hex,
+    ColorEdit, ColorStop, FieldResult, Icon, Rgba, Theme, arrow_keys, color_button, color_choice,
+    dropdown, fonts, gradient_bar, icon_button, number_field, paint_button, parse_hex, section,
+    text_field, to_hex,
 };
 use eframe::egui::{
-    self, Align, CursorIcon, Layout, Response, RichText, Sense, Ui, WidgetInfo, vec2,
+    self, Align, CursorIcon, Id, Layout, Response, RichText, Sense, Ui, WidgetInfo, vec2,
 };
 
-use super::Number;
+use super::stroke;
 
 const GRIP_WIDTH: f32 = 14.0;
 
-pub fn fills(
-    ui: &mut Ui,
-    theme: &Theme,
-    document: &Document,
-    layers: &Layers,
-    colors: &[Rgba],
-) -> Option<Edit> {
+/// What every row needs.
+pub struct Look<'a> {
+    pub theme: &'a Theme,
+    pub editor: &'a Editor,
+    /// The colors to choose from.
+    pub colors: &'a [Rgba],
+    /// The stop of a gradient that was chosen in this frame.
+    pub stop: Option<StopPlace>,
+}
+
+impl Look<'_> {
+    /// The fill before the current drag. Numbers are dragged by a distance from there.
+    fn saved(&self, is_stroke: bool, index: usize) -> Option<&Fill> {
+        let node = self
+            .editor
+            .document()
+            .node(*self.editor.selection().first()?)?;
+        match is_stroke {
+            true => node.strokes.get(index).map(|stroke| &stroke.fill),
+            false => node.fills.get(index),
+        }
+    }
+}
+
+pub fn fills(ui: &mut Ui, look: &mut Look, layers: &Layers) -> Option<Edit> {
     let size = layers.first().map_or(Size::ZERO, |node| node.size);
     let shown = layers.common(|node| node.fills.clone());
-    let (change, done) = list(ui, theme, "Fill", shown.as_deref(), |ui, fill, _| {
-        row(ui, theme, fill, colors, |ui, fill| {
-            image(ui, theme, document, size, fill)
-        })
+    let theme = look.theme;
+    let (change, done) = list(ui, theme, "Fill", shown.as_deref(), |ui, fill, index| {
+        row(ui, look, fill, size, (false, index))
     })?;
     let ops = layers.change(|node| {
         let old = shown.as_ref().map(|_| node.fills.clone());
@@ -42,25 +60,18 @@ pub fn fills(
     Some(Edit { ops, done })
 }
 
-pub fn strokes(
-    ui: &mut Ui,
-    theme: &Theme,
-    document: &Document,
-    layers: &Layers,
-    colors: &[Rgba],
-) -> Option<Edit> {
+pub fn strokes(ui: &mut Ui, look: &mut Look, layers: &Layers) -> Option<Edit> {
     let size = layers.first().map_or(Size::ZERO, |node| node.size);
     let shown = layers.common(|node| node.strokes.clone());
-    let mut width = None;
+    let mut settings = None;
+    let theme = look.theme;
     let result = list(
         ui,
         theme,
         "Stroke",
         shown.as_deref(),
         |ui, stroke, index| {
-            let edit = row(ui, theme, &stroke.fill, colors, |ui, fill| {
-                image(ui, theme, document, size, fill)
-            });
+            let edit = row(ui, look, &stroke.fill, size, (true, index));
             let edit = edit.map(|(fill, done)| {
                 (
                     Stroke {
@@ -70,12 +81,14 @@ pub fn strokes(
                     done,
                 )
             });
-            width = width.take().or(stroke_width(ui, theme, layers, index));
+            settings = settings
+                .take()
+                .or(stroke::show(ui, theme, layers, stroke, index));
             edit
         },
     );
     let Some((change, done)) = result else {
-        return width;
+        return settings;
     };
     let ops = layers.change(|node| {
         let old = shown.as_ref().map(|_| node.strokes.clone());
@@ -84,24 +97,8 @@ pub fn strokes(
     Some(Edit { ops, done })
 }
 
-fn stroke_width(ui: &mut Ui, theme: &Theme, layers: &Layers, index: usize) -> Option<Edit> {
-    let number = Number {
-        label: "Width",
-        range: 0.0..=MAX_LENGTH,
-        unit: "",
-    };
-    let get = |node: &Node| node.strokes.get(index).map_or(0.0, |stroke| stroke.width);
-    number.show(ui, theme, layers, get, |node, width| {
-        let mut strokes = node.strokes.clone();
-        if let Some(stroke) = strokes.get_mut(index) {
-            stroke.width = width;
-        }
-        vec![Prop::Strokes(strokes)]
-    })
-}
-
 #[derive(Debug, Clone, PartialEq)]
-enum Change<T> {
+pub enum Change<T> {
     Add,
     Set(usize, T),
     Remove(usize),
@@ -110,7 +107,7 @@ enum Change<T> {
 
 impl<T: Clone> Change<T> {
     /// `None` stands for lists that differ. Then adding replaces all of them.
-    fn apply(self, old: Option<Vec<T>>, new: T) -> Vec<T> {
+    pub fn apply(self, old: Option<Vec<T>>, new: T) -> Vec<T> {
         let mut list = old.unwrap_or_default();
         match self {
             Self::Add => list.push(new),
@@ -129,7 +126,7 @@ impl<T: Clone> Change<T> {
 
 /// Shows a list and returns what should change, and whether that is final. `show` draws
 /// one entry and returns its new value.
-fn list<T: Clone>(
+pub fn list<T: Clone>(
     ui: &mut Ui,
     theme: &Theme,
     title: &str,
@@ -270,7 +267,13 @@ pub fn background(ui: &mut Ui, theme: &Theme, page: &Page, colors: &[Rgba]) -> O
 }
 
 /// A color as a button for the picker, and as a text field.
-fn color(ui: &mut Ui, theme: &Theme, old: Rgba, width: f32, colors: &[Rgba]) -> Option<ColorEdit> {
+pub fn color(
+    ui: &mut Ui,
+    theme: &Theme,
+    old: Rgba,
+    width: f32,
+    colors: &[Rgba],
+) -> Option<ColorEdit> {
     let start = ui.cursor().left();
     let picked = color_button(ui, theme, "Color", Some(old), colors);
     let size = vec2(start + width - ui.cursor().left(), height::CONTROL);
@@ -283,35 +286,87 @@ fn color(ui: &mut Ui, theme: &Theme, old: Rgba, width: f32, colors: &[Rgba]) -> 
     picked.or(typed)
 }
 
-/// Color, hex text and visibility of one fill. `image` shows what an image has instead
-/// of a color.
+pub fn eye(ui: &mut Ui, theme: &Theme, visible: bool) -> bool {
+    let (icon, name) = match visible {
+        true => (Icon::Eye, "Hide"),
+        false => (Icon::EyeOff, "Show"),
+    };
+    icon_button(ui, theme, icon, name, None, false).clicked()
+}
+
+/// More would make the panel slow, and nobody looks through them.
+const MAX_COLORS: usize = 30;
+
+/// All colors of several layers. Also returns the one whose layers should be selected.
+pub fn selection_colors(ui: &mut Ui, look: &Look) -> (Option<Edit>, Option<Color>) {
+    let (theme, editor) = (look.theme, look.editor);
+    let used = editor.selection_colors();
+    if used.is_empty() {
+        return (None, None);
+    }
+    let (mut result, mut target) = (None, None);
+    section(ui, theme, "Selection colors", None, |ui| {
+        for (index, used) in used.iter().take(MAX_COLORS).enumerate() {
+            ui.push_id(index, |ui| {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = space::XS;
+                    let width = ui.available_width() - height::CONTROL - space::XS;
+                    if let Some(edit) = color(ui, theme, rgba(used.shown), width, look.colors) {
+                        let ops = editor.replace_color(used.saved, to_color(edit.color));
+                        let done = edit.done;
+                        result = Some(Edit { ops, done });
+                    }
+                    let name = "Select layers with this color";
+                    if icon_button(ui, theme, Icon::Crosshair, name, None, false).clicked() {
+                        target = Some(used.saved);
+                    }
+                })
+            });
+        }
+        if let Some(more) = used.len().checked_sub(MAX_COLORS).filter(|more| *more > 0) {
+            let text = format!("And {more} more");
+            ui.label(RichText::new(text).color(theme.text_muted));
+        }
+    });
+    (result, target)
+}
+
+/// Color, hex text and visibility of one fill. `place` says whether it belongs to a
+/// stroke, and its index in the list.
 fn row(
     ui: &mut Ui,
-    theme: &Theme,
+    look: &mut Look,
     fill: &Fill,
-    colors: &[Rgba],
-    image: impl FnOnce(&mut Ui, &Fill) -> Option<(Fill, bool)>,
+    layer: Size,
+    (is_stroke, index): (bool, usize),
 ) -> Option<(Fill, bool)> {
+    let theme = look.theme;
+    let saved = look.saved(is_stroke, index).unwrap_or(fill).clone();
     let mut result = None;
     // Images and patterns take several lines. The button belongs to the first one.
     ui.horizontal_top(|ui| {
         let width = ui.available_width() - height::CONTROL - space::XS;
-        match fill.color() {
-            Some(old) => {
-                if let Some(edit) = color(ui, theme, rgba(old), width, colors) {
-                    result = Some((with_color(fill, edit.color), edit.done));
-                }
+        let size = vec2(width, height::CONTROL);
+        let edit = ui.allocate_ui(size, |ui| match &fill.paint {
+            Paint::Solid(_) | Paint::Gradient(_) => {
+                let place = look.editor.stop_place();
+                let place =
+                    place.filter(|place| (place.is_stroke, place.index) == (is_stroke, index));
+                let mut stop = place.map_or(0, |place| place.stop);
+                let (edit, is_open) = paint(ui, look, (fill, &saved), &mut stop);
+                // While the colors are open, the canvas shows the gradient.
+                look.stop = look.stop.or(is_open.then_some(StopPlace {
+                    is_stroke,
+                    index,
+                    stop,
+                }));
+                edit
             }
-            None => {
-                let size = vec2(width, height::CONTROL);
-                result = ui.allocate_ui(size, |ui| image(ui, fill)).inner;
-            }
-        }
-        let (icon, name) = match fill.visible {
-            true => (Icon::Eye, "Hide"),
-            false => (Icon::EyeOff, "Show"),
-        };
-        if icon_button(ui, theme, icon, name, None, false).clicked() {
+            Paint::Image { .. } => image(ui, theme, look.editor.shown(), layer, (fill, &saved)),
+            Paint::Pattern { .. } => pattern(ui, theme, look.editor.shown(), (fill, &saved)),
+        });
+        result = edit.inner;
+        if eye(ui, theme, fill.visible) {
             let mut fill = fill.clone();
             fill.visible = !fill.visible;
             result = Some((fill, true));
@@ -320,24 +375,183 @@ fn row(
     result
 }
 
+/// The button that opens everything about a color or a gradient, and beside it the most
+/// important value as text. Also returns whether the popup is open.
+fn paint(
+    ui: &mut Ui,
+    look: &Look,
+    (fill, saved): (&Fill, &Fill),
+    stop: &mut usize,
+) -> (Option<(Fill, bool)>, bool) {
+    let mut is_open = false;
+    let theme = look.theme;
+    let stops = stops(fill);
+    let (edit, picked) = paint_button(ui, theme, "Color", &stops, |ui, button| {
+        is_open = true;
+        paint_choice(ui, look, button, fill, stop)
+    });
+    if let Some(color) = picked {
+        return (Some((with_stop_color(fill, *stop, color), true)), is_open);
+    }
+    let size = vec2(ui.available_width(), height::CONTROL);
+    let typed = ui.allocate_ui(size, |ui| match fill.color() {
+        Some(old) => {
+            let old = rgba(old);
+            let mut hex = to_hex(old);
+            let field = text_field(ui, theme, "HEX", &mut hex, None);
+            let typed = (field == FieldResult::Committed).then(|| parse_hex(&hex, old));
+            typed.flatten().map(|color| (with_color(fill, color), true))
+        }
+        None => {
+            let value = Some(fill.opacity * 100.0);
+            let edit = number_field(ui, theme, "Opacity", value, "%")?;
+            let opacity = edit.change.apply(saved.opacity * 100.0, &(0.0..=100.0)) / 100.0;
+            let fill = Fill {
+                opacity,
+                ..saved.clone()
+            };
+            Some((fill, edit.done))
+        }
+    });
+    (edit.or(typed.inner), is_open)
+}
+
+fn paint_choice(
+    ui: &mut Ui,
+    look: &Look,
+    button: Id,
+    fill: &Fill,
+    selected: &mut usize,
+) -> Option<(Fill, bool)> {
+    let theme = look.theme;
+    let kind = match &fill.paint {
+        Paint::Gradient(gradient) => Some(gradient.kind),
+        _ => None,
+    };
+    let mut result = None;
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = space::XS;
+        for (choice, icon, name) in PAINT_KINDS {
+            let is_current = *choice == kind;
+            let response = icon_button(ui, theme, *icon, name, None, is_current);
+            if response.clicked() && !is_current {
+                result = Some((with_kind(fill, *choice), true));
+            }
+        }
+    });
+    let mut stops = stops(fill);
+    if kind.is_some()
+        && let Some(done) = gradient_bar(ui, theme, &mut stops, selected)
+    {
+        result = Some((with_stops(fill, &stops), done));
+    }
+    let color = stops.get(*selected).or(stops.first())?.color;
+    let edit = color_choice(ui, theme, button, color, look.colors);
+    let edit = edit.map(|edit| (with_stop_color(fill, *selected, edit.color), edit.done));
+    result.or(edit)
+}
+
+const PAINT_KINDS: &[(Option<GradientKind>, Icon, &str)] = &[
+    (None, Icon::Square, "Solid"),
+    (
+        Some(GradientKind::Linear),
+        Icon::MoveDown,
+        "Linear gradient",
+    ),
+    (
+        Some(GradientKind::Radial),
+        Icon::CircleDot,
+        "Radial gradient",
+    ),
+    (
+        Some(GradientKind::Angular),
+        Icon::RotateCw,
+        "Angular gradient",
+    ),
+    (
+        Some(GradientKind::Diamond),
+        Icon::Diamond,
+        "Diamond gradient",
+    ),
+];
+
+/// A plain color counts as one stop.
+fn stops(fill: &Fill) -> Vec<ColorStop> {
+    if let Paint::Gradient(gradient) = &fill.paint {
+        let stop = |stop: &GradientStop| ColorStop {
+            offset: stop.offset as f32,
+            color: rgba(stop.color),
+        };
+        return gradient.stops.iter().map(stop).collect();
+    }
+    let color = fill.color().map(rgba);
+    let stop = color.map(|color| ColorStop { offset: 0.0, color });
+    stop.into_iter().collect()
+}
+
+fn with_stops(fill: &Fill, stops: &[ColorStop]) -> Fill {
+    let mut fill = fill.clone();
+    if let Paint::Gradient(gradient) = &mut fill.paint {
+        let stop = |stop: &ColorStop| GradientStop {
+            offset: stop.offset.into(),
+            color: to_color(stop.color),
+        };
+        gradient.stops = stops.iter().map(stop).collect();
+    }
+    fill
+}
+
+fn with_stop_color(fill: &Fill, stop: usize, color: Rgba) -> Fill {
+    let mut fill = fill.clone();
+    match &mut fill.paint {
+        Paint::Gradient(gradient) => {
+            if let Some(stop) = gradient.stops.get_mut(stop) {
+                stop.color = to_color(color);
+            }
+            fill
+        }
+        _ => with_color(&fill, color),
+    }
+}
+
+/// Keeps as much of the colors as possible. `None` stands for a plain color.
+fn with_kind(fill: &Fill, kind: Option<GradientKind>) -> Fill {
+    let mut stops = stops(fill);
+    let Some(kind) = kind else {
+        let color = stops
+            .first()
+            .map_or([0.0, 0.0, 0.0, 1.0], |stop| stop.color);
+        return with_color(fill, color);
+    };
+    if let [only] = stops[..] {
+        // Fades out, so the change is visible at once.
+        let [red, green, blue, _] = only.color;
+        stops.push(ColorStop {
+            offset: 1.0,
+            color: [red, green, blue, 0.0],
+        });
+    }
+    let opacity = match fill.paint {
+        // Its opacity is already part of the first stop.
+        Paint::Solid(_) => 1.0,
+        _ => fill.opacity,
+    };
+    let fill = Fill {
+        paint: Paint::Gradient(Gradient::new(kind, vec![])),
+        opacity,
+        visible: fill.visible,
+    };
+    with_stops(&fill, &stops)
+}
+
 /// How a picture is placed in a layer of this size.
 fn image(
     ui: &mut Ui,
     theme: &Theme,
     document: &Document,
     layer: Size,
-    fill: &Fill,
+    (fill, saved): (&Fill, &Fill),
 ) -> Option<(Fill, bool)> {
-    if let Paint::Gradient(gradient) = &fill.paint {
-        let name = match gradient.kind {
-            GradientKind::Linear => "Linear gradient",
-            GradientKind::Radial => "Radial gradient",
-        };
-        line(ui, name);
-    }
-    if let Paint::Pattern { .. } = fill.paint {
-        return pattern(ui, theme, document, fill);
-    }
     let Paint::Image { asset, mode } = fill.paint else {
         return None;
     };
@@ -376,6 +590,13 @@ fn image(
         if let ImageMode::Tile { scale } = &mut mode
             && let Some(edit) = number_field(ui, theme, "Scale", Some(*scale * 100.0), "%")
         {
+            if let Paint::Image {
+                mode: ImageMode::Tile { scale: saved },
+                ..
+            } = saved.paint
+            {
+                *scale = saved;
+            }
             *scale = edit.change.apply(*scale * 100.0, &(1.0..=10_000.0)) / 100.0;
             (is_changed, done) = (true, edit.done);
         }
@@ -401,25 +622,33 @@ fn line(ui: &mut Ui, text: &str) {
     });
 }
 
-fn pattern(ui: &mut Ui, theme: &Theme, document: &Document, fill: &Fill) -> Option<(Fill, bool)> {
-    let mut fill = fill.clone();
+fn pattern(
+    ui: &mut Ui,
+    theme: &Theme,
+    document: &Document,
+    (shown, saved): (&Fill, &Fill),
+) -> Option<(Fill, bool)> {
+    let mut fill = saved.clone();
     let Paint::Pattern {
         source,
-        spacing,
-        scale,
-    } = &mut fill.paint
+        spacing: shown_spacing,
+        scale: shown_scale,
+    } = shown.paint
     else {
         return None;
     };
-    let name = document.node(*source).map(|node| node.name.as_str());
+    let Paint::Pattern { spacing, scale, .. } = &mut fill.paint else {
+        return None;
+    };
+    let name = document.node(source).map(|node| node.name.as_str());
     ui.vertical(|ui| {
         let text = format!("Pattern: {}", name.unwrap_or("deleted layer"));
         line(ui, &text);
-        let gap = number_field(ui, theme, "Spacing", Some(*spacing), "");
+        let gap = number_field(ui, theme, "Spacing", Some(shown_spacing), "");
         if let Some(edit) = &gap {
             *spacing = edit.change.apply(*spacing, &(0.0..=MAX_LENGTH));
         }
-        let size = number_field(ui, theme, "Scale", Some(*scale * 100.0), "%");
+        let size = number_field(ui, theme, "Scale", Some(shown_scale * 100.0), "%");
         if let Some(edit) = &size {
             let range = Fill::PATTERN_SCALE;
             let percent = range.start() * 100.0..=range.end() * 100.0;
@@ -445,7 +674,7 @@ fn with_color(fill: &Fill, [red, green, blue, alpha]: Rgba) -> Fill {
     }
 }
 
-fn to_color([red, green, blue, alpha]: Rgba) -> Color {
+pub fn to_color([red, green, blue, alpha]: Rgba) -> Color {
     Color {
         red,
         green,
@@ -470,6 +699,19 @@ mod tests {
         );
         assert_eq!(Change::Remove(3).apply(list(), 'd'), ['a', 'b', 'c']);
         assert_eq!(Change::Add.apply(None, 'd'), ['d']);
+    }
+
+    #[test]
+    fn changing_the_kind_keeps_the_colors() {
+        let mut fill = Fill::solid(Color::hex(0xF2A33A));
+        fill.opacity = 0.5;
+        let linear = with_kind(&fill, Some(GradientKind::Linear));
+        let colors = stops(&linear);
+        assert_eq!(colors.len(), 2);
+        assert_eq!([colors[0].color[3], colors[1].color[3]], [0.5, 0.0]);
+        let radial = with_kind(&linear, Some(GradientKind::Radial));
+        assert_eq!(stops(&radial), colors);
+        assert_eq!(with_kind(&radial, None), fill);
     }
 
     #[test]

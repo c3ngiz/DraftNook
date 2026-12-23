@@ -1,10 +1,28 @@
 # Milestone 10: rich appearance
 
-**Status:** planned  
+**Status:** done, merged on 2026-12-23  
 **Branch:** `m10-rich-appearance`  
 **Based on:** [MVP.md](../../MVP.md), section 9, M10  
 **Features:** APP-3, APP-5, APP-6, APP-12  
 **Needs:** M9 merged
+
+## Result
+
+All 8 commits are built, and two fixes on top:
+
+- Dragging the label of some numbers of fills ran away, because the drag was added again in every frame. This also affected patterns from milestone 9.
+- Enter in a text field of the panel also ran the command for Enter, which selects the children of a frame.
+
+Different from the plan:
+
+- A stroke with separate sides is an area between two rectangles. Dashes, ends and corners do not apply to it, so the panel hides them.
+- Finished shadows are kept by a hash of their mask, not by shape, size, blur and zoom. Then nobody has to know what can change a shadow.
+- Very soft shadows are calculated with fewer pixels.
+- The offset of a shadow turns with its layer, like in CSS.
+
+Known limits: the spread has no effect on a layer without a fill, because its shadow comes from its content. A stroke with dashes casts the shadow of a solid one.
+
+Not checked: the balance card side by side with the reference picture. A similar card with gradients and a shadow was built and looks right.
 
 ## Goal
 
@@ -113,7 +131,7 @@ Every commit message follows MVP.md section 8 with What, Why, Rust, Read and Try
 - tiny-skia 0.12 offers linear, radial and sweep gradients.
 - Three box blurs with radius 16 took 0.6 ms for 400 x 300 pixels, and 85 ms for 2560 x 1440. This is why the area is limited and the result cached.
 
-Not tested: rendering many shadows at once.
+Measured after commit 6, at 2560 x 1440 with all layers visible (`cargo run --release -p draftnook-render --example bench`): 200 cards with a blur of 24 take 162 ms the first time and 31 ms from the cache. 1,000 layers without shadows take 13 ms.
 
 Code and names in this plan are a design, not finished code. Compare them with the real code of the milestones before it when you start.
 
@@ -126,12 +144,12 @@ Code and names in this plan are a design, not finished code. Compare them with t
 
 ## Done when
 
-- [ ] All 8 commits exist, and the app runs at each one
+- [x] All 8 commits exist, and the app runs at each one
 - [ ] The balance card looks like the reference, side by side
-- [ ] The benchmark with 200 shadows is written into this file
-- [ ] MVP.md section 11 is fulfilled: old files open, gallery and command list are up to date, MVP.md matches the result
-- [ ] You have read the commits, tried the app and agreed to merge
-- [ ] `m10-rich-appearance` is merged into `main` with `git merge --no-ff`
+- [x] The benchmark with 200 shadows is written into this file
+- [x] MVP.md section 11 is fulfilled: old files open, gallery and command list are up to date, MVP.md matches the result
+- [ ] You have read the commits and tried the app (merged before that, as you asked)
+- [x] `m10-rich-appearance` is merged into `main` with `git merge --no-ff`
 
 ## Questions to check your understanding
 

@@ -1,12 +1,17 @@
 //! Draws a scene into pixels.
 
+mod blur;
+mod cache;
 mod gradient;
 mod image;
 mod pattern;
+mod shadow;
 
 use draftnook_doc::kurbo::{Affine, BezPath, PathEl, Point, Rect, Shape, Size};
-use draftnook_doc::{Color, Fill, ImageMode, LineCap, LineJoin, Paint};
-use draftnook_scene::{Scene, SceneItem, Siblings};
+use draftnook_doc::{
+    Color, EffectKind, Fill, GradientKind, ImageMode, LineCap, LineJoin, Paint, Stroke,
+};
+use draftnook_scene::{Scene, SceneItem, Siblings, StrokePart, StrokeShape};
 use tiny_skia::{
     FillRule, FilterQuality, Mask, Path, PathBuilder, Pattern, PixmapPaint, SpreadMode, Transform,
 };
@@ -16,6 +21,9 @@ pub use tiny_skia::Pixmap;
 
 /// tiny-skia panics if an outline is much farther outside of the picture than this.
 const MAX_PIXELS: f64 = 1e8;
+/// The length of a dash and its gap, in pixels.
+const MIN_DASHES: f64 = 0.5;
+
 /// Larger strokes would take seconds, and this already covers every picture.
 const MAX_STROKE: f64 = 1e5;
 
@@ -53,6 +61,16 @@ fn visible(pixmap: &Pixmap) -> Rect {
 }
 
 fn draw_item(pixmap: &mut Pixmap, scene: &Scene, index: usize, item: &SceneItem, view: Affine) {
+    for effect in item.effects.iter().filter(|effect| effect.visible) {
+        if let EffectKind::DropShadow(shadow) = &effect.kind {
+            shadow::drop_shadow(pixmap, scene, index, shadow, view);
+        }
+    }
+    draw_content(pixmap, scene, index, item, view);
+}
+
+/// Everything but the drop shadows of the layer.
+fn draw_content(pixmap: &mut Pixmap, scene: &Scene, index: usize, item: &SceneItem, view: Affine) {
     let path = outline(item.painted(), view * item.transform);
     if let Some(path) = &path {
         draw_paint(pixmap, scene, item, path, view);
@@ -86,12 +104,11 @@ fn draw_item(pixmap: &mut Pixmap, scene: &Scene, index: usize, item: &SceneItem,
 fn draw_paint(pixmap: &mut Pixmap, scene: &Scene, item: &SceneItem, path: &Path, view: Affine) {
     // The points are already in pixels, so nothing is left to transform.
     let transform = Transform::identity();
-    let rule = match item.fill_rule {
-        draftnook_doc::FillRule::NonZero => FillRule::Winding,
-        draftnook_doc::FillRule::EvenOdd => FillRule::EvenOdd,
-    };
+    let extent = view.transform_rect_bbox(item.extent);
+    let place = Place::new(pixmap, item, view);
+    let rule = fill_rule(item);
     for fill in item.fills.iter().filter(|fill| fill.visible) {
-        with_paint(scene, item, fill, view, |paint, area| {
+        with_paint(scene, item, fill, &place, |paint, area| {
             let Some(area) = area.filter(|area| !covers(*area, item)) else {
                 pixmap.fill_path(path, paint, rule, transform, None);
                 return;
@@ -105,25 +122,87 @@ fn draw_paint(pixmap: &mut Pixmap, scene: &Scene, item: &SceneItem, path: &Path,
             }
         });
     }
+    for effect in item.effects.iter().filter(|effect| effect.visible) {
+        if let EffectKind::InnerShadow(shadow) = &effect.kind {
+            shadow::inner_shadow(pixmap, item, shadow, view);
+        }
+    }
     for stroke in item.strokes.iter().filter(|stroke| stroke.fill.visible) {
-        let width = stroke.width * view.determinant().abs().sqrt();
-        let line = tiny_skia::Stroke {
-            width: width.min(MAX_STROKE) as f32,
-            line_cap: match stroke.cap {
-                LineCap::Butt => tiny_skia::LineCap::Butt,
-                LineCap::Round => tiny_skia::LineCap::Round,
-                LineCap::Square => tiny_skia::LineCap::Square,
-            },
-            line_join: match stroke.join {
-                LineJoin::Miter => tiny_skia::LineJoin::Miter,
-                LineJoin::Round => tiny_skia::LineJoin::Round,
-                LineJoin::Bevel => tiny_skia::LineJoin::Bevel,
-            },
-            ..Default::default()
-        };
-        with_paint(scene, item, &stroke.fill, view, |paint, _| {
-            pixmap.stroke_path(path, paint, &line, transform, None);
+        let shape = item.stroke_shape(stroke);
+        if matches!(shape.part, StrokePart::All | StrokePart::Area) {
+            draw_stroke(pixmap, scene, item, stroke, &shape, view);
+            continue;
+        }
+        draw_apart(pixmap, extent, 1.0, view, |layer, view| {
+            draw_stroke(layer, scene, item, stroke, &shape, view);
+            let path = outline(item.painted(), view * item.transform);
+            let mask = Mask::new(layer.width(), layer.height());
+            if let (Some(path), Some(mut mask)) = (path, mask) {
+                mask.fill_path(&path, rule, true, transform);
+                if shape.part == StrokePart::Outside {
+                    mask.invert();
+                }
+                layer.apply_mask(&mask);
+            }
         });
+    }
+}
+
+fn draw_stroke(
+    pixmap: &mut Pixmap,
+    scene: &Scene,
+    item: &SceneItem,
+    stroke: &Stroke,
+    shape: &StrokeShape,
+    view: Affine,
+) {
+    let Some(path) = outline(&shape.path, view * item.transform) else {
+        return;
+    };
+    let place = Place::new(pixmap, item, view);
+    let transform = Transform::identity();
+    if shape.part == StrokePart::Area {
+        with_paint(scene, item, &stroke.fill, &place, |paint, _| {
+            pixmap.fill_path(&path, paint, FillRule::EvenOdd, transform, None);
+        });
+        return;
+    }
+    let scale = view.determinant().abs().sqrt();
+    let width = shape.width * scale;
+    // Nobody can see dashes this small, but there would be millions of them.
+    let dashes = stroke
+        .dashes
+        .map(|dashes| [dashes.length * scale, dashes.gap * scale]);
+    let dashes = dashes.filter(|[length, gap]| length + gap >= MIN_DASHES);
+    let line = tiny_skia::Stroke {
+        width: width.min(MAX_STROKE) as f32,
+        line_cap: cap(stroke.cap),
+        line_join: match stroke.join {
+            LineJoin::Miter => tiny_skia::LineJoin::Miter,
+            LineJoin::Round => tiny_skia::LineJoin::Round,
+            LineJoin::Bevel => tiny_skia::LineJoin::Bevel,
+        },
+        dash: dashes
+            .and_then(|dashes| tiny_skia::StrokeDash::new(dashes.map(|x| x as f32).to_vec(), 0.0)),
+        ..Default::default()
+    };
+    with_paint(scene, item, &stroke.fill, &place, |paint, _| {
+        pixmap.stroke_path(&path, paint, &line, transform, None);
+    });
+}
+
+fn cap(cap: LineCap) -> tiny_skia::LineCap {
+    match cap {
+        LineCap::Butt => tiny_skia::LineCap::Butt,
+        LineCap::Round => tiny_skia::LineCap::Round,
+        LineCap::Square => tiny_skia::LineCap::Square,
+    }
+}
+
+fn fill_rule(item: &SceneItem) -> FillRule {
+    match item.fill_rule {
+        draftnook_doc::FillRule::NonZero => FillRule::Winding,
+        draftnook_doc::FillRule::EvenOdd => FillRule::EvenOdd,
     }
 }
 
@@ -201,6 +280,22 @@ fn outline(shape: &BezPath, transform: Affine) -> Option<Path> {
     path.finish()
 }
 
+/// Where a layer appears in the picture.
+struct Place {
+    /// Leads from the page to the pixels.
+    view: Affine,
+    /// The visible part of what the layer can cover, in whole pixels.
+    covered: Rect,
+}
+
+impl Place {
+    fn new(pixmap: &Pixmap, item: &SceneItem, view: Affine) -> Self {
+        let extent = view.transform_rect_bbox(item.extent);
+        let covered = extent.intersect(visible(pixmap)).expand();
+        Self { view, covered }
+    }
+}
+
 /// Calls `draw` with the paint, unless it cannot be seen. For a picture that is not
 /// repeated, also with the area of the layer that it covers. A closure, because the paint
 /// borrows the picture, which is only kept until the end.
@@ -208,14 +303,26 @@ fn with_paint(
     scene: &Scene,
     item: &SceneItem,
     fill: &Fill,
-    view: Affine,
+    place: &Place,
     draw: impl FnOnce(&tiny_skia::Paint, Option<Rect>),
 ) {
-    let to_pixels = view * item.transform;
+    let to_pixels = place.view * item.transform;
     let (asset, mode) = match &fill.paint {
         Paint::Solid(color) => {
             if let Some(paint) = solid(*color, fill.opacity) {
                 draw(&paint, None);
+            }
+            return;
+        }
+        Paint::Gradient(gradient) if gradient.kind == GradientKind::Diamond => {
+            let area = place.covered;
+            if let Some(picture) = gradient::diamond(gradient, item.size, to_pixels, area) {
+                let transform = Affine::translate(area.origin().to_vec2());
+                let spread = SpreadMode::Pad;
+                draw(
+                    &picture_paint(&picture, spread, fill.opacity, transform),
+                    None,
+                );
             }
             return;
         }

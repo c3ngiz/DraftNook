@@ -4,9 +4,9 @@
 
 use draftnook_ui::tokens::space;
 use draftnook_ui::{
-    ButtonKind, Icon, MenuItem, MessageResult, PaletteResult, Rgba, Theme, button, checkbox,
-    color_button, dialog, dropdown, fonts, icon_button, menu_button, message, number_field,
-    palette, search_dropdown, segmented_control, tabs, text_field, toggle,
+    ButtonKind, ColorStop, Icon, MenuItem, MessageResult, PaletteResult, Rgba, Theme, button,
+    checkbox, color_button, dialog, dropdown, fonts, gradient_bar, icon_button, menu_button,
+    message, number_field, palette, search_dropdown, segmented_control, tabs, text_field, toggle,
 };
 use eframe::egui::{self, RichText, ScrollArea, Ui};
 
@@ -44,6 +44,8 @@ pub struct GalleryApp {
     checked: Option<bool>,
     enabled: Option<bool>,
     color: Rgba,
+    stops: Vec<ColorStop>,
+    selected_stop: usize,
     show_dialog: bool,
     show_message: bool,
     show_palette: bool,
@@ -66,6 +68,17 @@ impl GalleryApp {
             checked: Some(true),
             enabled: Some(true),
             color: [0.95, 0.64, 0.23, 1.0],
+            stops: vec![
+                ColorStop {
+                    offset: 0.0,
+                    color: [0.49, 0.23, 0.93, 1.0],
+                },
+                ColorStop {
+                    offset: 1.0,
+                    color: [0.95, 0.64, 0.23, 1.0],
+                },
+            ],
+            selected_stop: 0,
             show_dialog: false,
             show_message: false,
             show_palette: false,
@@ -282,6 +295,7 @@ impl GalleryApp {
             }
             color_button(ui, &self.theme, "Mixed colors", None, &used);
         });
+        gradient_bar(ui, &self.theme, &mut self.stops, &mut self.selected_stop);
     }
 
     fn tabs(&mut self, ui: &mut Ui) {

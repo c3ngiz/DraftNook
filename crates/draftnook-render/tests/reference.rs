@@ -10,9 +10,10 @@ use std::path::Path;
 
 use draftnook_doc::kurbo::{Affine, BezPath, Point, Rect, Size};
 use draftnook_doc::{
-    Asset, AssetId, Color, Document, Fill, FillRule, Gradient, GradientKind, GradientStop,
-    ImageFormat, ImageMode, LineCap, LineEnd, LineJoin, Node, NodeKind, Outline, Paint, Parent,
-    Stroke, TextAlign, TextCase, TextContent, TextList, TextSizing, VerticalAlign,
+    Asset, AssetId, Color, Dashes, Document, Effect, EffectKind, Fill, FillRule, Gradient,
+    GradientKind, GradientStop, ImageFormat, ImageMode, LineCap, LineEnd, LineJoin, Node, NodeKind,
+    Outline, Paint, Parent, Shadow, Stroke, StrokePosition, TextAlign, TextCase, TextContent,
+    TextList, TextSizing, VerticalAlign,
 };
 use draftnook_render::{Pixmap, render};
 use draftnook_text::Fonts;
@@ -516,4 +517,247 @@ fn patterns() {
         document.add_node(node).unwrap();
     }
     compare("patterns", &document, Affine::IDENTITY);
+}
+
+#[test]
+fn angular_and_diamond_gradients() {
+    let mut document = Document::new();
+    let page = Parent::Page(document.add_page("Page 1"));
+    let [purple, amber, teal] = [0x7C3AED, 0xF2A33A, 0x0F766E].map(Color::hex);
+    let center = Affine::translate((0.5, 0.5)) * Affine::scale(0.5);
+    let kinds = [GradientKind::Angular, GradientKind::Diamond];
+    let rotations = [0.0, 25.0];
+    for (index, kind) in kinds.into_iter().cycle().take(4).enumerate() {
+        let (x, y) = ((index % 2) as f64, (index / 2) as f64);
+        let origin = Point::new(10.0 + 55.0 * x, 9.0 + 42.0 * y);
+        let rect = Rect::from_origin_size(origin, (45.0, 30.0));
+        let mut node = Node::rectangle(page, "Rectangle", rect, Color::hex(0));
+        let faded = teal.with_alpha(if index > 1 { 0.0 } else { 1.0 });
+        node.fills = vec![gradient(kind, &[purple, amber, faded], center)];
+        node.transform.rotation = rotations[index / 2];
+        document.add_node(node).unwrap();
+    }
+    compare("angular_and_diamond_gradients", &document, Affine::IDENTITY);
+}
+
+#[test]
+fn stroke_positions() {
+    let mut document = Document::new();
+    let page = Parent::Page(document.add_page("Page 1"));
+    let positions = [
+        StrokePosition::Inside,
+        StrokePosition::Center,
+        StrokePosition::Outside,
+    ];
+    let kinds = [
+        NodeKind::Rectangle,
+        NodeKind::FULL_ELLIPSE,
+        NodeKind::Star {
+            points: 5,
+            inner_ratio: 0.5,
+        },
+    ];
+    for (row, kind) in kinds.into_iter().enumerate() {
+        for (column, position) in positions.into_iter().enumerate() {
+            let origin = Point::new(12.0 + 38.0 * column as f64, 7.0 + 28.0 * row as f64);
+            let rect = Rect::from_origin_size(origin, (22.0, 18.0));
+            let mut node = Node::shape(page, "Shape", rect, Color::hex(0xF2A33A), kind.clone());
+            node.corner_radii = [0.0, 6.0, 0.0, 6.0];
+            // The first one is exactly one pixel wide, without soft edges.
+            let width = if row + column == 0 { 1.0 } else { 3.0 };
+            node.strokes = vec![Stroke {
+                position,
+                ..Stroke::solid(Color::hex(0x7C3AED).with_alpha(0.7), width)
+            }];
+            document.add_node(node).unwrap();
+        }
+    }
+    compare("stroke_positions", &document, Affine::IDENTITY);
+}
+
+#[test]
+fn a_border_of_one_pixel_is_exactly_one_pixel_wide() {
+    let mut document = Document::new();
+    let page = document.add_page("Page 1");
+    let rect = Rect::new(2.0, 2.0, 8.0, 8.0);
+    let mut node = Node::rectangle(Parent::Page(page), "Card", rect, Color::hex(0xFFFFFF));
+    node.strokes = vec![Stroke {
+        position: StrokePosition::Inside,
+        ..Stroke::solid(Color::hex(0), 1.0)
+    }];
+    document.add_node(node).unwrap();
+    let scene = draftnook_scene::build(&document, page, &Fonts::new());
+    let pixmap = draftnook_render::render(&scene, Affine::IDENTITY, 10, 10).unwrap();
+    let row = (0..10).map(|x| pixmap.pixel(x, 5).unwrap());
+    let row = row.map(|pixel| (pixel.red(), pixel.alpha()));
+    let (none, black, white) = ((0, 0), (0, 255), (255, 255));
+    let expected = [
+        none, none, black, white, white, white, white, black, none, none,
+    ];
+    assert_eq!(row.collect::<Vec<_>>(), expected);
+}
+
+#[test]
+fn dashes_and_sides() {
+    let mut document = Document::new();
+    let page = Parent::Page(document.add_page("Page 1"));
+    let mut add = |x: f64, y: f64, stroke: Stroke| {
+        let rect = Rect::from_origin_size((x, y), (30.0, 24.0));
+        let mut node = Node::rectangle(page, "Shape", rect, Color::hex(0xF2A33A));
+        node.corner_radii = [0.0, 8.0, 0.0, 8.0];
+        node.strokes = vec![stroke];
+        document.add_node(node).unwrap();
+    };
+    let stroke = Stroke::solid(Color::hex(0x7C3AED).with_alpha(0.7), 3.0);
+    let (inside, outside) = (StrokePosition::Inside, StrokePosition::Outside);
+    let dashed = |position, length, gap, cap| Stroke {
+        position,
+        dashes: Some(Dashes { length, gap }),
+        cap,
+        ..stroke.clone()
+    };
+    add(6.0, 6.0, dashed(inside, 6.0, 4.0, LineCap::Butt));
+    // Dashes without a length and with round ends are dots.
+    add(46.0, 6.0, dashed(outside, 0.0, 6.0, LineCap::Round));
+    add(86.0, 6.0, dashed(outside, 3.0, 7.0, LineCap::Square));
+    let sides = |position, sides| Stroke {
+        position,
+        sides: Some(sides),
+        ..stroke.clone()
+    };
+    add(6.0, 42.0, sides(inside, [0.0, 0.0, 3.0, 0.0]));
+    add(46.0, 42.0, sides(outside, [1.0, 2.0, 3.0, 4.0]));
+    // There is no room left for the shape itself.
+    add(86.0, 42.0, sides(inside, [14.0, 0.0, 14.0, 0.0]));
+    compare("dashes_and_sides", &document, Affine::IDENTITY);
+}
+
+fn drop_shadow(offset: (f64, f64), blur: f64, spread: f64) -> Effect {
+    Effect::new(EffectKind::DropShadow(Shadow {
+        offset: offset.into(),
+        blur,
+        spread,
+        color: Color::hex(0x1B1A18).with_alpha(0.6),
+    }))
+}
+
+#[test]
+fn drop_shadows() {
+    let mut document = Document::new();
+    let page = Parent::Page(document.add_page("Page 1"));
+    let star = NodeKind::Star {
+        points: 5,
+        inner_ratio: 0.5,
+    };
+    let orange = Color::hex(0xF2A33A);
+    let shapes = [
+        (
+            NodeKind::Rectangle,
+            orange,
+            drop_shadow((0.0, 3.0), 6.0, 0.0),
+        ),
+        // The shadow does not shine through.
+        (
+            NodeKind::Rectangle,
+            orange.with_alpha(0.3),
+            drop_shadow((4.0, 4.0), 4.0, 0.0),
+        ),
+        (
+            NodeKind::Rectangle,
+            orange,
+            drop_shadow((0.0, 8.0), 6.0, -4.0),
+        ),
+        (star.clone(), orange, drop_shadow((0.0, 0.0), 0.0, 4.0)),
+        (star, orange, drop_shadow((0.0, 9.0), 2.0, -2.0)),
+    ];
+    let mut add = |index: usize, mut node: Node, effect: Effect| {
+        let place = Point::new(
+            8.0 + 38.0 * (index % 3) as f64,
+            8.0 + 42.0 * (index / 3) as f64,
+        );
+        node.transform.position = place;
+        node.effects = vec![effect];
+        document.add_node(node).unwrap()
+    };
+    let rect = Rect::new(0.0, 0.0, 24.0, 22.0);
+    for (index, (kind, color, effect)) in shapes.into_iter().enumerate() {
+        let mut node = Node::shape(page, "Shape", rect, color, kind);
+        node.corner_radii = [6.0; 4];
+        add(index, node, effect);
+    }
+    // A layer without a fill casts the shadow of what is inside.
+    let mut empty = Node::frame(page, "Empty", rect);
+    empty.fills.clear();
+    let empty = add(5, empty, drop_shadow((3.0, 3.0), 2.0, 0.0));
+    for x in [2.0, 14.0] {
+        let rect = Rect::new(x, 4.0, x + 8.0, 18.0);
+        let child = Node::rectangle(Parent::Node(empty), "Child", rect, orange);
+        document.add_node(child).unwrap();
+    }
+    compare("drop_shadows", &document, Affine::IDENTITY);
+}
+
+#[test]
+fn a_large_shadow_looks_the_same_at_every_zoom() {
+    let mut document = Document::new();
+    let page = document.add_page("Page 1");
+    let rect = Rect::new(20.0, 20.0, 40.0, 40.0);
+    let mut node = Node::rectangle(Parent::Page(page), "Card", rect, Color::hex(0xFFFFFF));
+    node.effects = vec![drop_shadow((0.0, 0.0), 12.0, 0.0)];
+    document.add_node(node).unwrap();
+    let scene = draftnook_scene::build(&document, page, &Fonts::new());
+    // The second one is blurred with fewer pixels.
+    let small = render(&scene, Affine::scale(2.0), 120, 120).unwrap();
+    let large = render(&scene, Affine::scale(10.0), 600, 600).unwrap();
+    for x in 2..58 {
+        let alpha =
+            |picture: &Pixmap, zoom: u32| picture.pixel(x * zoom, 30 * zoom).unwrap().alpha();
+        let difference = alpha(&small, 2).abs_diff(alpha(&large, 10));
+        // Half a pixel of the small one makes a difference, too.
+        assert!(
+            difference <= 6 || (19..=40).contains(&x),
+            "{x}: {difference}"
+        );
+    }
+}
+
+#[test]
+fn inner_shadows() {
+    let mut document = Document::new();
+    let page = Parent::Page(document.add_page("Page 1"));
+    let inner = |offset: (f64, f64), blur, spread, color| {
+        Effect::new(EffectKind::InnerShadow(Shadow {
+            offset: offset.into(),
+            blur,
+            spread,
+            color: Color::hex(color).with_alpha(0.7),
+        }))
+    };
+    let star = NodeKind::Star {
+        points: 5,
+        inner_ratio: 0.5,
+    };
+    let all = [
+        (NodeKind::Rectangle, vec![inner((0.0, 4.0), 6.0, 0.0, 0)]),
+        (star, vec![inner((0.0, 0.0), 0.0, 2.0, 0)]),
+        // The last one is in front.
+        (
+            NodeKind::Rectangle,
+            vec![
+                drop_shadow((0.0, 3.0), 4.0, 0.0),
+                inner((6.0, 0.0), 0.0, 0.0, 0xFF0000),
+                inner((0.0, 6.0), 0.0, 0.0, 0x0000FF),
+            ],
+        ),
+    ];
+    for (index, (kind, effects)) in all.into_iter().enumerate() {
+        let x = 8.0 + 38.0 * index as f64;
+        let rect = Rect::new(x, 20.0, x + 28.0, 50.0);
+        let mut node = Node::shape(page, "Shape", rect, Color::hex(0xF2A33A), kind);
+        node.corner_radii = [6.0; 4];
+        node.effects = effects;
+        node.strokes = vec![Stroke::border(Color::hex(0xFFFFFF), 1.0)];
+        document.add_node(node).unwrap();
+    }
+    compare("inner_shadows", &document, Affine::IDENTITY);
 }

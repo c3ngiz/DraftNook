@@ -20,6 +20,11 @@ pub enum GradientKind {
     Linear,
     /// Runs from (0, 0) in all directions to the circle with the radius 1.
     Radial,
+    /// Runs around (0, 0) once, clockwise, and starts in the direction of (1, 0).
+    Angular,
+    /// Runs from (0, 0) to the square with the corners (1, 0), (0, 1), (-1, 0) and
+    /// (0, -1).
+    Diamond,
 }
 
 /// A place in a gradient that has exactly this color.
@@ -31,6 +36,56 @@ pub struct GradientStop {
 }
 
 impl Gradient {
+    /// In its usual place: from the top to the bottom, or from the center to the edges.
+    pub fn new(kind: GradientKind, stops: Vec<GradientStop>) -> Self {
+        let transform = match kind {
+            GradientKind::Linear => Affine::new([0.0, 1.0, -1.0, 0.0, 0.5, 0.0]),
+            GradientKind::Radial | GradientKind::Angular | GradientKind::Diamond => {
+                Affine::new([0.5, 0.0, 0.0, 0.5, 0.5, 0.5])
+            }
+        };
+        Self {
+            kind,
+            stops,
+            transform,
+        }
+    }
+
+    /// The stops stay sorted. Returns the new index of the moved one.
+    pub fn move_stop(&mut self, index: usize, offset: f64) -> usize {
+        let stop = GradientStop {
+            offset,
+            ..self.stops.remove(index)
+        };
+        let before = self.stops.partition_point(|other| other.offset < offset);
+        let after = self.stops.partition_point(|other| other.offset <= offset);
+        // Between stops at the same place, it keeps its side.
+        let index = index.clamp(before, after);
+        self.stops.insert(index, stop);
+        index
+    }
+
+    /// The color between two stops.
+    pub fn color_at(&self, offset: f64) -> Color {
+        let stops = &self.stops;
+        let next = stops.partition_point(|stop| stop.offset <= offset);
+        match (next.checked_sub(1).map(|last| stops[last]), stops.get(next)) {
+            (Some(last), Some(next)) => {
+                let share = ((offset - last.offset) / (next.offset - last.offset)) as f32;
+                let mix = |from: f32, to: f32| from + (to - from) * share;
+                Color {
+                    red: mix(last.color.red, next.color.red),
+                    green: mix(last.color.green, next.color.green),
+                    blue: mix(last.color.blue, next.color.blue),
+                    alpha: mix(last.color.alpha, next.color.alpha),
+                }
+            }
+            (Some(only), None) => only.color,
+            (None, Some(only)) => only.color,
+            (None, None) => Color::hex(0),
+        }
+    }
+
     /// Leads from the gradient to a layer of this size.
     pub fn to_layer(&self, size: Size) -> Affine {
         Self::unit(size) * self.transform

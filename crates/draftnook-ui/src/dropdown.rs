@@ -33,12 +33,15 @@ pub fn dropdown<T: PartialEq + Copy>(
     list::draw_text(ui, area, label, label_color);
     list::draw_icon(ui, area, Icon::ChevronDown, theme.text_muted);
 
+    // The list can be wider than a narrow button.
+    let widest = options.iter().map(|(_, label)| list::text_width(ui, label));
+    let widest = widest.fold(0.0, f32::max);
     let first_focus = selected.unwrap_or(0);
     let count = options.len();
     let chosen = list::popup(
         ui,
         &response,
-        rect.width(),
+        rect.width().max(widest),
         count,
         first_focus,
         |ui, index| {
