@@ -99,7 +99,7 @@ Versions checked on crates.io on 2026-12-22. Each is added in the first commit t
 | `unicode-segmentation` | 1 | Where one character or word ends, for the caret |
 | `taffy` | 0.17 | Flexbox and grid calculation for auto layout |
 | `resvg` / `usvg` | 0.51 | Parsing SVG files |
-| `image` | choose at use | Decoding PNG, JPG and WebP |
+| `image` | 0.25 | Decoding PNG, JPG and WebP |
 | `serde`, `serde_json`, `zip` | 1, 1, 9 | File format, and layers on the clipboard |
 | `rfd` | 0.18 | Windows file dialogs |
 | `krilla` | 0.8 | PDF export |

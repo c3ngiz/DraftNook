@@ -16,6 +16,7 @@ egui = "0.38"
 cosmic-text = { version = "0.19", default-features = false, features = ["std", "swash"] }
 kurbo = { version = "0.13", features = ["serde"] }
 tiny-skia = "0.12"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 lucide-icons = "1.95"
 rfd = { version = "0.18", default-features = false }
 sha2 = "0.11"
@@ -41,4 +42,8 @@ unwrap_used = "warn"
 
 # Pixel work in unoptimized dependencies is too slow to judge how the canvas feels.
 [profile.dev.package."*"]
+opt-level = 2
+
+# The same goes for our own.
+[profile.dev.package.draftnook-render]
 opt-level = 2

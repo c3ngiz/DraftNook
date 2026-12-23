@@ -1,9 +1,13 @@
 //! Draws a scene into pixels.
 
-use draftnook_doc::kurbo::{Affine, BezPath, PathEl, Point, Rect};
-use draftnook_doc::{Fill, Paint};
+mod image;
+
+use draftnook_doc::kurbo::{Affine, BezPath, PathEl, Point, Rect, Shape, Size};
+use draftnook_doc::{Color, Fill, ImageMode, Paint};
 use draftnook_scene::{Scene, SceneItem, Siblings};
-use tiny_skia::{FillRule, Mask, Path, PathBuilder, PixmapPaint, Transform};
+use tiny_skia::{
+    FillRule, FilterQuality, Mask, Path, PathBuilder, Pattern, PixmapPaint, SpreadMode, Transform,
+};
 
 /// The picture type. Its colors are already multiplied by their alpha.
 pub use tiny_skia::Pixmap;
@@ -49,11 +53,11 @@ fn visible(pixmap: &Pixmap) -> Rect {
 fn draw_item(pixmap: &mut Pixmap, scene: &Scene, index: usize, item: &SceneItem, view: Affine) {
     let path = outline(item.painted(), view * item.transform);
     if let Some(path) = &path {
-        draw_paint(pixmap, item, path, view);
+        draw_paint(pixmap, scene, item, path, view);
     }
     for (shape, color) in item.text.iter().flat_map(|text| &text.colored) {
         if let Some(path) = outline(shape, view * item.transform)
-            && let Some(paint) = paint(&Fill::solid(*color))
+            && let Some(paint) = solid(*color, 1.0)
         {
             let transform = Transform::identity();
             pixmap.fill_path(&path, &paint, FillRule::Winding, transform, None);
@@ -77,26 +81,44 @@ fn draw_item(pixmap: &mut Pixmap, scene: &Scene, index: usize, item: &SceneItem,
     }
 }
 
-fn draw_paint(pixmap: &mut Pixmap, item: &SceneItem, path: &Path, view: Affine) {
+fn draw_paint(pixmap: &mut Pixmap, scene: &Scene, item: &SceneItem, path: &Path, view: Affine) {
     // The points are already in pixels, so nothing is left to transform.
     let transform = Transform::identity();
     let rule = match item.fill_rule {
         draftnook_doc::FillRule::NonZero => FillRule::Winding,
         draftnook_doc::FillRule::EvenOdd => FillRule::EvenOdd,
     };
-    for paint in item.fills.iter().filter_map(paint) {
-        pixmap.fill_path(path, &paint, rule, transform, None);
-    }
-    for stroke in &item.strokes {
-        if let Some(paint) = paint(&stroke.fill) {
-            let width = stroke.width * view.determinant().abs().sqrt();
-            let stroke = tiny_skia::Stroke {
-                width: width.min(MAX_STROKE) as f32,
-                ..Default::default()
+    for fill in item.fills.iter().filter(|fill| fill.visible) {
+        with_paint(scene, item, fill, view, |paint, area| {
+            let Some(area) = area.filter(|area| !covers(*area, item)) else {
+                pixmap.fill_path(path, paint, rule, transform, None);
+                return;
             };
-            pixmap.stroke_path(path, &paint, &stroke, transform, None);
-        }
+            // The picture is smaller than the layer. Only where both are is something drawn.
+            let area = outline(&area.to_path(0.1), view * item.transform);
+            let mask = Mask::new(pixmap.width(), pixmap.height());
+            if let (Some(area), Some(mut mask)) = (area, mask) {
+                mask.fill_path(path, rule, true, transform);
+                pixmap.fill_path(&area, paint, FillRule::Winding, transform, Some(&mask));
+            }
+        });
     }
+    for stroke in item.strokes.iter().filter(|stroke| stroke.fill.visible) {
+        let width = stroke.width * view.determinant().abs().sqrt();
+        let line = tiny_skia::Stroke {
+            width: width.min(MAX_STROKE) as f32,
+            ..Default::default()
+        };
+        with_paint(scene, item, &stroke.fill, view, |paint, _| {
+            pixmap.stroke_path(path, paint, &line, transform, None);
+        });
+    }
+}
+
+fn covers(area: Rect, item: &SceneItem) -> bool {
+    let shape = item.painted().bounding_box();
+    // Rounding errors are not worth a mask.
+    area.inflate(1e-6, 1e-6).union(shape) == area.inflate(1e-6, 1e-6)
 }
 
 /// Clipping costs time, and usually nothing sticks out of the frame, or its edges are
@@ -167,24 +189,75 @@ fn outline(shape: &BezPath, transform: Affine) -> Option<Path> {
     path.finish()
 }
 
-/// `None` for a fill that cannot be seen.
-fn paint(fill: &Fill) -> Option<tiny_skia::Paint<'static>> {
-    if !fill.visible || fill.opacity <= 0.0 {
-        return None;
-    }
-    let Paint::Solid(color) = &fill.paint else {
-        return None;
+/// Calls `draw` with the paint, unless it cannot be seen. For a picture that is not
+/// repeated, also with the area of the layer that it covers. A closure, because the paint
+/// borrows the picture, which is only kept until the end.
+fn with_paint(
+    scene: &Scene,
+    item: &SceneItem,
+    fill: &Fill,
+    view: Affine,
+    draw: impl FnOnce(&tiny_skia::Paint, Option<Rect>),
+) {
+    let (asset, mode) = match fill.paint {
+        Paint::Solid(color) => {
+            if let Some(paint) = solid(color, fill.opacity) {
+                draw(&paint, None);
+            }
+            return;
+        }
+        Paint::Image { asset, mode } => (asset, mode),
     };
+    let Some(info) = scene.assets.get(&asset) else {
+        return;
+    };
+    let size = Size::new(info.width.into(), info.height.into());
+    let area = mode.area(size, item.size);
+    // A flat layer has no room for a picture.
+    if area.is_zero_area() || fill.opacity <= 0.0 {
+        return;
+    }
+    let to_pixels = view * item.transform;
+    let zoom = to_pixels.determinant().abs().sqrt();
+    let scale = f64::max(area.width() / size.width, area.height() / size.height) * zoom;
+    let Some(picture) = image::picture(asset, info, scale) else {
+        return;
+    };
+    let transform = to_pixels
+        * Affine::translate(area.origin().to_vec2())
+        * Affine::scale_non_uniform(
+            area.width() / f64::from(picture.width()),
+            area.height() / f64::from(picture.height()),
+        );
+    let [a, b, c, d, e, f] = transform.as_coeffs().map(|value| value as f32);
+    let is_repeated = matches!(mode, ImageMode::Tile { .. });
+    let spread = if is_repeated {
+        SpreadMode::Repeat
+    } else {
+        SpreadMode::Pad
+    };
+    let paint = tiny_skia::Paint {
+        shader: Pattern::new(
+            picture.as_ref().as_ref(),
+            spread,
+            FilterQuality::Bilinear,
+            fill.opacity as f32,
+            Transform::from_row(a, b, c, d, e, f),
+        ),
+        ..Default::default()
+    };
+    draw(&paint, (!is_repeated).then_some(area));
+}
+
+/// `None` for a color that cannot be seen.
+fn solid(color: Color, opacity: f64) -> Option<tiny_skia::Paint<'static>> {
     let part = |value: f32| value.clamp(0.0, 1.0);
-    let color = tiny_skia::Color::from_rgba(
-        part(color.red),
-        part(color.green),
-        part(color.blue),
-        part(color.alpha * fill.opacity as f32),
-    )?;
+    let alpha = part(color.alpha * opacity as f32);
+    let (red, green, blue) = (part(color.red), part(color.green), part(color.blue));
+    let color = tiny_skia::Color::from_rgba(red, green, blue, alpha)?;
     let mut paint = tiny_skia::Paint::default();
     paint.set_color(color);
-    Some(paint)
+    (alpha > 0.0).then_some(paint)
 }
 
 #[cfg(test)]
