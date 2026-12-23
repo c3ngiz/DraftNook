@@ -103,7 +103,7 @@ Versions checked on crates.io on 2026-12-22. Each is added in the first commit t
 | `serde`, `serde_json`, `zip` | 1, 1, 9 | File format, and layers on the clipboard |
 | `rfd` | 0.18 | Windows file dialogs |
 | `krilla` | 0.8 | PDF export |
-| `linesweeper` or `i_overlay` | 0.5 / 9.4 | Boolean operations. Compare in M20: the first is for curves, the second for polygons |
+| `linesweeper` | 0.5 | Boolean operations. It keeps curves, and made no mistake with 60 pairs of icons, see [milestone 20](docs/milestones/milestone_20.md) |
 | `rmcp`, `axum`, `tokio` | 3.17, 0.8, 1 | MCP server and its local web server |
 | `sha2` | 0.11 | Naming images by their content |
 | `base64` | 0.22 | Images on the clipboard, which only takes text |
@@ -505,6 +505,7 @@ Boards and decks use the same document, renderer and file format as designs, wit
 | `Ctrl+Shift+E` | Export | `Ctrl+\` or `Ctrl+.` | Hide interface |
 | `Shift+R` / `Shift+G` | Rulers / layout guides | `Ctrl+Shift+3` | Outline view |
 | `Shift+S` | Section | `Shift+H` / `Shift+V` | Flip |
+| `Ctrl+J` | Join points | | |
 
 Single-letter shortcuts are off while typing. Matching follows the typed character, so German and other keyboard layouts work. Alternatives must exist for keys that need AltGr, such as `[`, `]` and `\`.
 
