@@ -35,6 +35,7 @@ use crate::library_screen::{self, LibraryScreen};
 use crate::missing_fonts::MissingFonts;
 use crate::page_list::PageList;
 use crate::previews::Previews;
+use crate::renaming_dialog::RenamingDialog;
 use crate::saver::{Saver, Timer};
 use crate::settings::Settings;
 use crate::settings_dialog::SettingsDialog;
@@ -98,6 +99,7 @@ pub struct EditorApp {
     fonts_checked: bool,
     missing_fonts: Option<MissingFonts>,
     deleting: Option<Deleting>,
+    renaming_dialog: Option<RenamingDialog>,
     importer: Importer,
     exporter: Exporter,
     saver: Saver,
@@ -171,6 +173,7 @@ impl EditorApp {
             fonts_checked: false,
             missing_fonts: None,
             deleting: None,
+            renaming_dialog: None,
             importer: Importer::new(),
             exporter: Exporter::default(),
             saver: Saver::new(ctx, Arc::clone(&fonts)),
@@ -239,6 +242,9 @@ impl EditorApp {
                     Some(_) => None,
                     None => Some(VariablesScreen::default()),
                 };
+            }
+            Command::Rename if self.editor.selection().len() > 1 => {
+                self.renaming_dialog = Some(RenamingDialog::new());
             }
             Command::Rename => {
                 self.show_file_panel();
