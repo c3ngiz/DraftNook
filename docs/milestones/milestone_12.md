@@ -1,6 +1,6 @@
 # Milestone 12: auto layout
 
-**Status:** built  
+**Status:** done, merged on 2026-12-23  
 **Branch:** `m12-auto-layout`  
 **Based on:** [MVP.md](../../MVP.md), section 9, M12  
 **Features:** AUT-1, AUT-2, AUT-3, AUT-4, AUT-5  
@@ -159,8 +159,8 @@ Code and names in this plan are a design, not finished code. Compare them with t
 - [x] The Marlow Home screen can be rebuilt with auto layout only
 - [x] The time for layout with 1,000 layers is written into this file
 - [x] MVP.md section 11 is fulfilled: old files open, gallery and command list are up to date, MVP.md matches the result
-- [ ] You have read the commits, tried the app and agreed to merge
-- [ ] `m12-auto-layout` is merged into `main` with `git merge --no-ff`
+- [ ] You have read the commits and tried the app (merged before that, as you asked)
+- [x] `m12-auto-layout` is merged into `main` with `git merge --no-ff`
 
 ## Questions to check your understanding
 
