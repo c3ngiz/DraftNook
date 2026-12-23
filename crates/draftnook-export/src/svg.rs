@@ -17,8 +17,12 @@ use crate::{ExportError, Exported};
 /// Everything in the scene. The scale only changes the size at which it is shown at first.
 /// With `text`, letters stay text instead of becoming shapes.
 pub fn svg(scene: &Scene, scale: f64, text: bool) -> std::result::Result<Exported, ExportError> {
-    let Drawing { size, parts, notes } =
-        drawing(scene, Abilities { text, blurs: true }).ok_or(ExportError::Empty)?;
+    let can = Abilities {
+        letters: &|_| text,
+        emoji: true,
+        blurs: true,
+    };
+    let Drawing { size, parts, notes } = drawing(scene, can).ok_or(ExportError::Empty)?;
     let mut writer = Writer::default();
     writer.parts(&parts, 1);
     let (width, height) = (Number(size.width), Number(size.height));
@@ -267,7 +271,7 @@ impl Writer {
                 style += &format!(" letter-spacing=\"{}\"", Number(run.letter_spacing));
             }
             lines += &format!(
-                "<tspan x=\"{x}\" y=\"{y}\" font-family=\"{family}\" font-size=\"{size}\" \
+                "<tspan x=\"{x}\" y=\"{y}\" font-family=\"'{family}', sans-serif\" font-size=\"{size}\" \
                  font-weight=\"{}\"{style}>{}</tspan>",
                 run.font.weight,
                 Escaped(&run.text)

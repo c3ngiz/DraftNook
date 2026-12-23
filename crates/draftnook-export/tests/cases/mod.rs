@@ -20,9 +20,9 @@ pub struct Case {
 }
 
 impl Case {
-    pub fn scene(&self) -> Scene {
+    pub fn scene(&self, fonts: &Fonts) -> Scene {
         let layers = &self.document.pages()[0].children;
-        build_layers(&self.document, layers, &Fonts::new())
+        build_layers(&self.document, layers, fonts)
     }
 }
 
@@ -245,6 +245,7 @@ fn text() -> Case {
         let place = Rect::new(0.0, 60.0 * index as f64, 120.0, 60.0 * index as f64 + 50.0);
         let mut node = Node::shape(builder.page, "Text", place, VIOLET, NodeKind::Text(content));
         if underline {
+            node.fills = vec![gradient(GradientKind::Linear)];
             node.transform.rotation = 10.0;
         }
         builder.add(node);

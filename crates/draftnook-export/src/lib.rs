@@ -13,6 +13,7 @@ use std::fmt;
 
 use draftnook_doc::{ExportFormat, ExportScale, ExportSetting};
 use draftnook_scene::Scene;
+use draftnook_text::Fonts;
 
 pub use names::FileNames;
 pub use pdf::pdf;
@@ -57,16 +58,21 @@ pub struct Exported {
     pub notes: BTreeSet<&'static str>,
 }
 
-/// The file for one setting. The scenes come from `draftnook_scene::build_layers`. Only a PDF
+/// The file for one setting. The scenes come from `draftnook_scene::build_layers`,
+/// with the same fonts. Only a PDF
 /// can have more than one.
-pub fn file(scenes: &[Scene], setting: &ExportSetting) -> Result<Exported, ExportError> {
+pub fn file(
+    scenes: &[Scene],
+    setting: &ExportSetting,
+    fonts: &Fonts,
+) -> Result<Exported, ExportError> {
     let scene = scenes.first().ok_or(ExportError::Empty)?;
     let scale = factor(scene, setting.scale)?;
     let bytes = match setting.format {
         ExportFormat::Png => png(scene, scale)?,
         ExportFormat::Jpg { quality } => jpg(scene, scale, quality)?,
         ExportFormat::Svg { text } => return svg(scene, scale, text),
-        ExportFormat::Pdf => return pdf(scenes, setting.scale),
+        ExportFormat::Pdf => return pdf(scenes, setting.scale, fonts),
     };
     let notes = BTreeSet::new();
     Ok(Exported { bytes, notes })

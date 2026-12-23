@@ -1,8 +1,12 @@
 //! PDF files. krilla writes them, and this tells it what to draw.
 
+use std::cell::RefCell;
+use std::collections::{BTreeMap, BTreeSet};
+
 use draftnook_doc::kurbo::{Affine, BezPath, PathEl, Size};
 use draftnook_doc::{BlendMode, ExportScale, FillRule, ImageFormat, LineCap, LineJoin, MaskMode};
 use draftnook_scene::Scene;
+use draftnook_text::{FontId, Fonts, TextLayout, TextRun};
 use krilla::blend::BlendMode as Blend;
 use krilla::color::rgb;
 use krilla::geom::{self, Path, PathBuilder, Transform};
@@ -13,18 +17,26 @@ use krilla::page::PageSettings;
 use krilla::paint::{self, Fill, LinearGradient, Paint, RadialGradient, Stop, Stroke, StrokeDash};
 use krilla::stream::Stream;
 use krilla::surface::Surface;
+use krilla::text::{Font, GlyphId, KrillaGlyph, Tag};
 
-use crate::drawing::{Abilities, Group, Ink, Line, Part, Shape, drawing};
+use crate::drawing::{Abilities, Group, Ink, Line, Part, Ramp, Shape, Text, drawing};
 use crate::fallback::Picture;
 use crate::{ExportError, Exported, factor};
 
 /// One page for each scene, in its size. One unit of the canvas is one point, unless the scale
 /// says something else.
-pub fn pdf(pages: &[Scene], scale: ExportScale) -> Result<Exported, ExportError> {
+///
+/// `fonts` must be the ones that the scenes were built with.
+pub fn pdf(pages: &[Scene], scale: ExportScale, fonts: &Fonts) -> Result<Exported, ExportError> {
     let mut document = krilla::Document::new();
-    let mut notes = std::collections::BTreeSet::new();
+    let mut notes = BTreeSet::new();
+    let letters = Letters {
+        fonts,
+        known: RefCell::default(),
+    };
     let can = Abilities {
-        text: false,
+        letters: &|text| letters.can_write(text),
+        emoji: false,
         blurs: false,
     };
     for scene in pages {
@@ -35,81 +47,170 @@ pub fn pdf(pages: &[Scene], scale: ExportScale) -> Result<Exported, ExportError>
         let mut page = document.start_page_with(settings.ok_or(ExportError::Empty)?);
         let mut surface = page.surface();
         surface.push_transform(&transform(Affine::scale(scale)));
-        parts(&mut surface, &drawing.parts);
+        letters.parts(&mut surface, &drawing.parts);
         surface.pop();
         surface.finish();
         page.finish();
         notes.extend(drawing.notes);
+    }
+    if letters.known.borrow().values().any(Option::is_none) {
+        notes.insert("some fonts must not be embedded, so their letters are shapes");
     }
     let bytes = document.finish();
     let bytes = bytes.map_err(|error| ExportError::Encoding(error.to_string()))?;
     Ok(Exported { bytes, notes })
 }
 
-fn parts(surface: &mut Surface, parts: &[Part]) {
-    for part in parts {
-        match part {
-            Part::Group(group) => self::group(surface, group),
-            Part::Shape(shape) => self::shape(surface, shape),
-            Part::Picture(picture) => self::picture(surface, picture),
-            Part::Text(_) => {}
+/// The fonts of one file.
+struct Letters<'a> {
+    fonts: &'a Fonts,
+    /// `None` for those that must not be embedded.
+    known: RefCell<BTreeMap<FontId, Option<Font>>>,
+}
+
+impl Letters<'_> {
+    fn font(&self, id: FontId) -> Option<Font> {
+        let load = || {
+            let file = self.fonts.file(id)?;
+            // Fonts with a fixed weight ignore this.
+            let weight = [(Tag::new(b"wght"), f32::from(id.weight))];
+            Font::new_variable(file.bytes.into(), file.index, &weight)
+        };
+        self.known
+            .borrow_mut()
+            .entry(id)
+            .or_insert_with(load)
+            .clone()
+    }
+
+    fn can_write(&self, text: &TextLayout) -> bool {
+        // Looks at all of them, so that all missing ones are known.
+        let missing = text.runs.iter().filter(|run| self.font(run.font).is_none());
+        missing.count() == 0
+    }
+
+    fn text(&self, surface: &mut Surface, text: &Text) {
+        for run in &text.layout.runs {
+            if let Some(font) = self.font(run.font) {
+                write(surface, text, run, font);
+            }
         }
+    }
+
+    fn parts(&self, surface: &mut Surface, parts: &[Part]) {
+        for part in parts {
+            match part {
+                Part::Group(group) => self.group(surface, group),
+                Part::Shape(shape) => self::shape(surface, shape),
+                Part::Picture(picture) => self::picture(surface, picture),
+                Part::Text(text) => self.text(surface, text),
+            }
+        }
+    }
+
+    fn group(&self, surface: &mut Surface, group: &Group) {
+        // Each of these has to be taken back at the end.
+        let mut pushed = 0;
+        if let Some(mode) = group.blend {
+            match mode {
+                BlendMode::Normal => surface.push_isolated(),
+                mode => surface.push_blend_mode(blend(mode)),
+            }
+            pushed += 1;
+        }
+        if group.opacity < 1.0 {
+            surface.push_opacity(share(group.opacity));
+            pushed += 1;
+        }
+        match &group.clip[..] {
+            [] => {}
+            [(path, rule)] => {
+                // Without a shape, nothing is visible.
+                let Some(path) = self::path(path) else {
+                    (0..pushed).for_each(|_| surface.pop());
+                    return;
+                };
+                surface.push_clip_path(&path, &fill_rule(*rule));
+                pushed += 1;
+            }
+            shapes => {
+                let mask = stream(surface, |surface| {
+                    surface.set_stroke(None);
+                    for (path, rule) in shapes {
+                        surface.set_fill(Some(Fill {
+                            rule: fill_rule(*rule),
+                            ..Fill::default()
+                        }));
+                        if let Some(path) = self::path(path) {
+                            surface.draw_path(&path);
+                        }
+                    }
+                });
+                surface.push_mask(Mask::new(mask, MaskType::Alpha));
+                pushed += 1;
+            }
+        }
+        if let Some(mask) = &group.mask {
+            let content = stream(surface, |surface| self.parts(surface, &mask.parts));
+            let kind = match mask.mode {
+                MaskMode::Brightness => MaskType::Luminosity,
+                MaskMode::Alpha | MaskMode::Outline => MaskType::Alpha,
+            };
+            surface.push_mask(Mask::new(content, kind));
+            pushed += 1;
+        }
+        self.parts(surface, &group.parts);
+        (0..pushed).for_each(|_| surface.pop());
     }
 }
 
-fn group(surface: &mut Surface, group: &Group) {
-    // Each of these has to be taken back at the end.
-    let mut pushed = 0;
-    if let Some(mode) = group.blend {
-        match mode {
-            BlendMode::Normal => surface.push_isolated(),
-            mode => surface.push_blend_mode(blend(mode)),
-        }
-        pushed += 1;
-    }
-    if group.opacity < 1.0 {
-        surface.push_opacity(share(group.opacity));
-        pushed += 1;
-    }
-    match &group.clip[..] {
-        [] => {}
-        [(path, rule)] => {
-            // Without a shape, nothing is visible.
-            let Some(path) = self::path(path) else {
-                (0..pushed).for_each(|_| surface.pop());
-                return;
-            };
-            surface.push_clip_path(&path, &fill_rule(*rule));
-            pushed += 1;
-        }
-        shapes => {
-            let mask = stream(surface, |surface| {
-                surface.set_stroke(None);
-                for (path, rule) in shapes {
-                    surface.set_fill(Some(Fill {
-                        rule: fill_rule(*rule),
-                        ..Fill::default()
-                    }));
-                    if let Some(path) = self::path(path) {
-                        surface.draw_path(&path);
-                    }
-                }
-            });
-            surface.push_mask(Mask::new(mask, MaskType::Alpha));
-            pushed += 1;
-        }
-    }
-    if let Some(mask) = &group.mask {
-        let content = stream(surface, |surface| parts(surface, &mask.parts));
-        let kind = match mask.mode {
-            MaskMode::Brightness => MaskType::Luminosity,
-            MaskMode::Alpha | MaskMode::Outline => MaskType::Alpha,
+/// Every glyph goes exactly where it is on the canvas.
+fn write(surface: &mut Surface, text: &Text, run: &TextRun, font: Font) {
+    surface.set_stroke(None);
+    let glyphs = run.glyphs.iter().filter(|glyph| !glyph.has_colors);
+    for glyphs in Vec::from_iter(glyphs).chunk_by(|a, b| a.origin.y == b.origin.y) {
+        let start = glyphs[0].origin;
+        let next = glyphs[1..].iter().map(|glyph| glyph.origin.x).map(Some);
+        let written = glyphs.iter().zip(next.chain([None])).map(|(glyph, next)| {
+            let width = next.map_or(glyph.width, |next| next - glyph.origin.x);
+            KrillaGlyph {
+                glyph_id: GlyphId::new(glyph.id.into()),
+                text_range: glyph.range.clone(),
+                x_advance: (width / run.size) as f32,
+                x_offset: 0.0,
+                y_offset: 0.0,
+                y_advance: 0.0,
+                location: None,
+            }
+        });
+        let written = Vec::from_iter(written);
+        // Leans the letters, but leaves the baseline where it is.
+        let slope = match run.leans {
+            true => -f64::from(draftnook_text::LEAN).to_radians().tan(),
+            false => 0.0,
         };
-        surface.push_mask(Mask::new(content, kind));
-        pushed += 1;
+        let lean = Affine::translate(start.to_vec2()) * Affine::skew(slope, 0.0);
+        let place = text.place * lean;
+        let ink = match &text.ink {
+            Ink::Solid(color) => Ink::Solid(*color),
+            // Like the letters, it is drawn from the place of the first one.
+            Ink::Gradient(ramp) => Ink::Gradient(Ramp {
+                place: place.inverse() * ramp.place,
+                ..ramp.clone()
+            }),
+        };
+        let (paint, opacity) = self::ink(&ink);
+        surface.set_fill(Some(Fill {
+            paint,
+            opacity,
+            rule: paint::FillRule::NonZero,
+        }));
+        surface.push_transform(&transform(place));
+        let origin = geom::Point::from_xy(0.0, 0.0);
+        let size = run.size as f32;
+        surface.draw_glyphs(origin, &written, font.clone(), &run.text, size, false);
+        surface.pop();
     }
-    parts(surface, &group.parts);
-    (0..pushed).for_each(|_| surface.pop());
 }
 
 /// Something that is drawn later or used as a mask.

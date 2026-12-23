@@ -14,8 +14,8 @@ use crate::fonts::State;
 /// Outlines are read in this size and then scaled, so there is only one for all sizes.
 pub(crate) const OUTLINE_SIZE: f64 = 1000.0;
 
-/// How far letters lean if a font has no italic ones.
-const LEAN: f32 = 14.0;
+/// How far letters lean if a font has no italic ones, in degrees.
+pub const LEAN: f32 = 14.0;
 
 /// Both are empty for glyphs without a shape, like the space.
 #[derive(Debug, Default)]

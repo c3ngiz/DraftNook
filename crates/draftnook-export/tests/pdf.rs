@@ -5,10 +5,17 @@
 
 mod cases;
 
-use cases::{Case, cases, difference};
+use cases::{cases, difference};
 use draftnook_doc::{Color, ExportScale};
-use hayro::hayro_interpret::InterpreterSettings;
+use draftnook_text::Fonts;
+use hayro::hayro_interpret::font::GlyphRun;
+use hayro::hayro_interpret::hayro_cmap::BfString;
+use hayro::hayro_interpret::{
+    BlendMode, ClipPath, Context, Device, DrawMode, DrawProps, Image, ImageDrawProps,
+    InterpreterCache, InterpreterSettings, SoftMask, interpret_page,
+};
 use hayro::hayro_syntax::Pdf;
+use hayro::kurbo::{Affine, BezPath, Rect};
 use hayro::{RenderSettings, render_pdf};
 
 const SCALE: f64 = 2.0;
@@ -17,13 +24,20 @@ const SCALE: f64 = 2.0;
 fn pdf_files_look_like_the_canvas() {
     let mut failed = vec![];
     for case in cases() {
-        let pages = [case.scene()];
-        let exported = draftnook_export::pdf(&pages, ExportScale::Factor(1.0)).unwrap();
+        let fonts = Fonts::new();
+        let pages = [case.scene(&fonts)];
+        let scale = ExportScale::Factor(1.0);
+        let exported = draftnook_export::pdf(&pages, scale, &fonts).unwrap();
         let expected = draftnook_export::picture(&pages[0], SCALE).unwrap();
         // hayro draws on white paper.
         let expected = draftnook_render::on_color(&expected, Color::hex(0xFFFFFF)).unwrap();
         let pdf = Pdf::new(exported.bytes).unwrap();
-        let settings = RenderSettings::default();
+        let settings = RenderSettings {
+            // Would move the letters to whole pixels.
+            hinting: false,
+            glyph_caching: false,
+            ..Default::default()
+        };
         let interpreter = InterpreterSettings::default();
         let pictures = render_pdf(&pdf, SCALE as f32, interpreter, &settings, None).unwrap();
         let actual = &pictures[0];
@@ -40,11 +54,15 @@ fn pdf_files_look_like_the_canvas() {
 
 #[test]
 fn every_scene_has_a_page_in_its_size() {
-    let pages: Vec<_> = cases().iter().map(Case::scene).collect();
+    let fonts = Fonts::new();
+    let pages: Vec<_> = cases().iter().map(|case| case.scene(&fonts)).collect();
     let scale = ExportScale::Factor(0.5);
-    let bytes = draftnook_export::pdf(&pages, scale).unwrap().bytes;
+    let bytes = draftnook_export::pdf(&pages, scale, &fonts).unwrap().bytes;
     // The same input gives the same file, so it can be kept in git.
-    assert_eq!(bytes, draftnook_export::pdf(&pages, scale).unwrap().bytes);
+    assert_eq!(
+        bytes,
+        draftnook_export::pdf(&pages, scale, &fonts).unwrap().bytes
+    );
     let pdf = Pdf::new(bytes).unwrap();
     assert_eq!(pdf.pages().len(), pages.len());
     for (page, scene) in pdf.pages().iter().zip(&pages) {
@@ -53,4 +71,57 @@ fn every_scene_has_a_page_in_its_size() {
         assert!((size.width - f64::from(width)).abs() < 0.01);
         assert!((size.height - f64::from(height)).abs() < 0.01);
     }
+}
+
+/// Only collects the text.
+#[derive(Default)]
+struct Reader(String);
+
+impl Device<'_> for Reader {
+    fn draw_glyph_run(&mut self, run: &GlyphRun<'_, '_>, _: DrawProps<'_>, _: &DrawMode) {
+        for glyph in run.glyphs() {
+            match glyph.as_unicode() {
+                Some(BfString::Char(character)) => self.0.push(character),
+                Some(BfString::String(text)) => self.0 += &text,
+                None => {}
+            }
+        }
+    }
+
+    fn draw_path(&mut self, _: &BezPath, _: DrawProps<'_>, _: &DrawMode) {}
+    fn push_clip_path(&mut self, _: &ClipPath) {}
+    fn push_transparency_group(
+        &mut self,
+        _: f32,
+        _: Option<SoftMask<'_>>,
+        _: BlendMode,
+        _: bool,
+        _: bool,
+    ) {
+    }
+    fn draw_image(&mut self, _: Image<'_, '_>, _: ImageDrawProps<'_>) {}
+    fn pop_clip(&mut self) {}
+    fn pop_transparency_group(&mut self) {}
+}
+
+#[test]
+fn text_can_be_found() {
+    let fonts = Fonts::new();
+    let cases = cases();
+    let case = cases.iter().find(|case| case.name == "text").unwrap();
+    let scale = ExportScale::Factor(1.0);
+    let exported = draftnook_export::pdf(&[case.scene(&fonts)], scale, &fonts).unwrap();
+    // The entire font has more than 800 KB.
+    assert!(exported.bytes.len() < 60_000, "{}", exported.bytes.len());
+    let pdf = Pdf::new(exported.bytes).unwrap();
+    let mut reader = Reader::default();
+    let mut context = Context::new(
+        Affine::IDENTITY,
+        Rect::new(0.0, 0.0, 1000.0, 1000.0),
+        &InterpreterCache::new(),
+        pdf.xref(),
+        InterpreterSettings::default(),
+    );
+    interpret_page(&pdf.pages()[0], &mut context, &mut reader);
+    assert!(reader.0.contains("Größe <b>"), "{}", reader.0);
 }
