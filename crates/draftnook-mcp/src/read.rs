@@ -1,0 +1,294 @@
+//! Answers about the design. Each one stays small, because an agent has to read it all.
+
+use draftnook_doc::{
+    Document, NodeId, NodeKind, PageId, Parent, PropertyValue, Variable, VariableKind,
+    VariableValue,
+};
+use serde_json::{Map, Value, json};
+
+use crate::ids;
+use crate::props::{Props, extras, short};
+use crate::queue::Design;
+
+/// How many layers, components or variables one answer can have.
+const PAGE: usize = 150;
+
+pub(crate) fn pages(design: &Design) -> Value {
+    let current = design.editor.page();
+    let pages = design.editor.document().pages().iter().map(|page| {
+        json!({
+            "id": ids::page(page.id),
+            "name": page.name,
+            "layers": page.children.len(),
+            "is_shown": page.id == current,
+        })
+    });
+    pages.collect()
+}
+
+/// A layer that an agent has named.
+pub(crate) fn find(design: &Design, id: &str) -> Result<NodeId, String> {
+    let layer = ids::read_layer(id).filter(|id| design.editor.document().node(*id).is_some());
+    layer.ok_or_else(|| format!("There is no layer \"{}\". Use get_layers.", start(id)))
+}
+
+pub(crate) fn find_page(design: &Design, id: &str) -> Result<PageId, String> {
+    let page = ids::read_page(id).filter(|id| design.editor.document().page(*id).is_some());
+    page.ok_or_else(|| format!("There is no page \"{}\". Use list_pages.", start(id)))
+}
+
+/// A layer or a page that holds others. Without an ID, it is the page that is shown.
+pub(crate) fn find_parent(design: &Design, id: Option<&str>) -> Result<Parent, String> {
+    match id {
+        None => Ok(Parent::Page(design.editor.page())),
+        Some(id) if id.starts_with('p') => find_page(design, id).map(Parent::Page),
+        Some(id) => find(design, id).map(Parent::Node),
+    }
+}
+
+/// Errors repeat what the agent has sent, but not a whole book.
+pub(crate) fn start(text: &str) -> String {
+    text.chars().take(40).collect()
+}
+
+/// The layers in a page or in a layer, from back to front.
+pub(crate) fn layers(
+    design: &Design,
+    id: Option<&str>,
+    depth: u32,
+    skip: usize,
+) -> Result<Value, String> {
+    let mut reader = Reader {
+        document: design.editor.document(),
+        rest: PAGE,
+    };
+    let mut answer = Map::new();
+    match find_parent(design, id)? {
+        Parent::Node(id) => {
+            answer = reader.layer(id, true);
+            reader.children(&mut answer, Parent::Node(id), depth, skip);
+        }
+        Parent::Page(page) => {
+            answer.insert("id".into(), ids::page(page).into());
+            reader.children(&mut answer, Parent::Page(page), depth, skip);
+        }
+    }
+    Ok(Value::Object(answer))
+}
+
+pub(crate) fn selection(design: &Design) -> Value {
+    let reader = Reader {
+        document: design.editor.document(),
+        rest: 0,
+    };
+    let selected = design.editor.selection();
+    let layers = selected
+        .iter()
+        .map(|id| Value::from(reader.layer(*id, false)));
+    paged(layers.collect(), 0)
+}
+
+/// The result of a change: the IDs, and the sizes that follow from it.
+pub(crate) fn outcome(design: &Design, layers: &[NodeId], with_children: bool) -> Value {
+    let document = design.editor.document();
+    fn describe(document: &Document, id: NodeId, with_children: bool) -> Value {
+        let Some(node) = document.measured(id) else {
+            return json!({ "id": ids::layer(id), "is_deleted": true });
+        };
+        let (at, size) = (node.transform.position, node.size);
+        let area = [at.x, at.y, size.width, size.height].map(short);
+        let mut answer = json!({
+            "id": ids::layer(id),
+            "name": node.name,
+            "box": area,
+        });
+        if with_children && !node.children.is_empty() {
+            let children = node.children.iter();
+            let children = children.map(|child| describe(document, *child, true));
+            answer["children"] = children.collect();
+        }
+        answer
+    }
+    let layers = layers.iter();
+    layers
+        .map(|id| describe(document, *id, with_children))
+        .collect()
+}
+
+struct Reader<'a> {
+    document: &'a Document,
+    /// How many layers still fit into the answer.
+    rest: usize,
+}
+
+impl Reader<'_> {
+    fn layer(&self, id: NodeId, is_complete: bool) -> Map<String, Value> {
+        let mut answer = Map::new();
+        // Groups follow their content.
+        let Some(node) = self.document.measured(id) else {
+            return answer;
+        };
+        answer.insert("id".into(), ids::layer(id).into());
+        // The document that is shown contains the layers of instances. So an instance looks
+        // like a frame here.
+        let instance = self.document.instance(id);
+        let kind = match instance {
+            Some(_) => "instance",
+            None if node.component_set.is_some() => "component_set",
+            None if node.component.is_some() => "component",
+            None => kind(&node.kind),
+        };
+        answer.insert("kind".into(), kind.into());
+        if let Some(instance) = instance {
+            let component = ids::layer(instance.component);
+            answer.insert("component".into(), component.into());
+        }
+        let props = serde_json::to_value(Props::of(&node, is_complete));
+        answer.insert("props".into(), props.unwrap_or_default());
+        let extras = extras(&node);
+        if !extras.is_empty() {
+            answer.insert("also".into(), extras.into());
+        }
+        answer
+    }
+
+    fn children(
+        &mut self,
+        answer: &mut Map<String, Value>,
+        parent: Parent,
+        depth: u32,
+        skip: usize,
+    ) {
+        let all = self.document.children(parent).unwrap_or_default();
+        if all.is_empty() {
+            return;
+        }
+        if depth == 0 {
+            answer.insert("child_count".into(), all.len().into());
+            return;
+        }
+        let mut children = vec![];
+        for id in all.iter().skip(skip) {
+            if self.rest == 0 {
+                break;
+            }
+            self.rest -= 1;
+            let mut child = self.layer(*id, false);
+            self.children(&mut child, Parent::Node(*id), depth - 1, 0);
+            children.push(Value::Object(child));
+        }
+        let end = skip.saturating_add(children.len());
+        if end < all.len() {
+            let next = format!(
+                "This is not all: {end} of {} children. Call get_layers with this ID and skip {end}.",
+                all.len()
+            );
+            answer.insert("next".into(), next.into());
+        }
+        answer.insert("children".into(), children.into());
+    }
+}
+
+fn kind(kind: &NodeKind) -> &'static str {
+    match kind {
+        NodeKind::Frame { .. } => "frame",
+        NodeKind::Group => "group",
+        NodeKind::Boolean { .. } => "boolean_group",
+        NodeKind::Section => "section",
+        NodeKind::Rectangle => "rectangle",
+        NodeKind::Line { .. } => "line",
+        NodeKind::Polygon { .. } => "polygon",
+        NodeKind::Star { .. } => "star",
+        NodeKind::Ellipse { .. } => "ellipse",
+        NodeKind::Path(_) => "path",
+        NodeKind::Text(_) => "text",
+        NodeKind::Instance(_) => "instance",
+    }
+}
+
+/// The part of a long list that fits into one answer.
+fn paged(items: Vec<Value>, skip: usize) -> Value {
+    let count = items.len();
+    let items: Vec<_> = items.into_iter().skip(skip).take(PAGE).collect();
+    let end = skip.saturating_add(items.len());
+    let mut answer = json!({ "items": items });
+    if end < count {
+        answer["next"] = format!("This is not all: {end} of {count}. Skip {end}.").into();
+    }
+    answer
+}
+
+pub(crate) fn components(design: &Design, skip: usize) -> Value {
+    let document = design.editor.document();
+    let components = document.components().filter_map(|(page, id)| {
+        let node = document
+            .node(id)
+            .filter(|_| !design.editor.is_removed(id))?;
+        let owner = document.property_owner(id);
+        let of_owner = document.node(owner).and_then(|node| node.as_component());
+        let properties = document.properties(id).iter().map(|property| {
+            let (kind, default) = match &property.default {
+                PropertyValue::Visible(visible) => ("visible", json!(visible)),
+                PropertyValue::Text(text) => ("text", json!(start(text))),
+                PropertyValue::Component(id) => ("component", json!(ids::layer(*id))),
+            };
+            json!({ "name": property.name, "kind": kind, "default": default })
+        });
+        let mut answer = json!({
+            "id": ids::layer(id),
+            "name": node.name,
+            "page": ids::page(page),
+            "properties": properties.collect::<Value>(),
+        });
+        if let Some(component) = of_owner.filter(|component| !component.description.is_empty()) {
+            answer["description"] = component.description.as_str().into();
+        }
+        if let Some(set) = document.set_of(id).and_then(|set| document.node(set)) {
+            answer["variant_of"] = set.name.as_str().into();
+        }
+        Some(answer)
+    });
+    paged(components.collect(), skip)
+}
+
+pub(crate) fn variables(design: &Design, skip: usize) -> Value {
+    let collections = design.editor.document().collections();
+    let variables = collections.iter().flat_map(|collection| {
+        let values = |variable: &Variable| -> Map<String, Value> {
+            let modes = collection.modes.iter().filter_map(|mode| {
+                let value = variable.values.get(&mode.id)?;
+                Some((mode.name.clone(), value_text(value)))
+            });
+            modes.collect()
+        };
+        collection.variables.iter().map(move |variable| {
+            json!({
+                "id": ids::variable(variable.id),
+                "collection": collection.name,
+                "name": variable.name,
+                "kind": variable_kind(variable.kind),
+                "values": values(variable),
+            })
+        })
+    });
+    paged(variables.collect(), skip)
+}
+
+fn variable_kind(kind: VariableKind) -> &'static str {
+    match kind {
+        VariableKind::Color => "color",
+        VariableKind::Number => "number",
+        VariableKind::Text => "text",
+        VariableKind::Boolean => "boolean",
+    }
+}
+
+fn value_text(value: &VariableValue) -> Value {
+    match value {
+        VariableValue::Color(color) => color.to_string().into(),
+        VariableValue::Number(number) => (*number).into(),
+        VariableValue::Text(text) => text.as_str().into(),
+        VariableValue::Boolean(boolean) => (*boolean).into(),
+        VariableValue::Alias(id) => json!({ "alias": ids::variable(*id) }),
+    }
+}

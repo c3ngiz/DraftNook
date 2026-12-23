@@ -79,7 +79,7 @@ impl EditorApp {
         let Some(dialog) = &mut self.settings_dialog else {
             return;
         };
-        match dialog.ask(ctx, &self.theme, &mut self.settings) {
+        match dialog.ask(ctx, &self.theme, &mut self.settings, &mut self.agents) {
             Some(settings_dialog::Answer::ChooseLibrary) => self.choose_library(ctx, frame),
             Some(settings_dialog::Answer::Close) => {
                 self.settings_dialog = None;
