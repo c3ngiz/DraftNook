@@ -210,14 +210,19 @@ fn extent(from: &SceneItem, to: &SceneItem, done: f64) -> Rect {
     a.union(b).union(Rect::from_points(start, end))
 }
 
-/// Only for paths that are made of the same parts.
-fn paths(from: &BezPath, to: &BezPath, done: f64) -> Option<BezPath> {
-    let [from, to] = [from.elements(), to.elements()];
+/// `None` if the lists do not fit together.
+fn pairs<T>(from: &[T], to: &[T], blend: impl Fn(&T, &T) -> Option<T>) -> Option<Vec<T>> {
     if from.len() != to.len() {
         return None;
     }
-    let elements = from.iter().zip(to).map(|pair| {
-        Some(match pair {
+    let pairs = from.iter().zip(to);
+    pairs.map(|(from, to)| blend(from, to)).collect()
+}
+
+/// Only for paths that are made of the same parts.
+fn paths(from: &BezPath, to: &BezPath, done: f64) -> Option<BezPath> {
+    let elements = pairs(from.elements(), to.elements(), |from, to| {
+        Some(match (from, to) {
             (PathEl::MoveTo(a), PathEl::MoveTo(b)) => PathEl::MoveTo(a.blend(b, done)),
             (PathEl::LineTo(a), PathEl::LineTo(b)) => PathEl::LineTo(a.blend(b, done)),
             (PathEl::QuadTo(a, b), PathEl::QuadTo(c, d)) => {
@@ -230,7 +235,6 @@ fn paths(from: &BezPath, to: &BezPath, done: f64) -> Option<BezPath> {
             _ => return None,
         })
     });
-    let elements: Option<Vec<_>> = elements.collect();
     elements.map(BezPath::from_vec)
 }
 
@@ -284,15 +288,12 @@ fn fill(from: &Fill, to: &Fill, done: f64) -> Option<Fill> {
 
 /// Lists that do not fit together fade.
 fn fills(from: &[Fill], to: &[Fill], done: f64) -> Vec<Fill> {
-    let pairs = from.iter().zip(to).map(|(from, to)| fill(from, to, done));
-    match pairs.collect::<Option<Vec<_>>>() {
-        Some(fills) if from.len() == to.len() => fills,
-        _ => faded(from, to, done, |fill| fill),
-    }
+    pairs(from, to, |from, to| fill(from, to, done))
+        .unwrap_or_else(|| faded(from, to, done, |fill| fill))
 }
 
 fn strokes(from: &[Stroke], to: &[Stroke], done: f64) -> Vec<Stroke> {
-    let pairs = from.iter().zip(to).map(|(from, to)| {
+    let blended = pairs(from, to, |from, to| {
         let width = from.width.blend(&to.width, done).max(0.0);
         let fill = fill(&from.fill, &to.fill, done)?;
         // Everything else has to be the same.
@@ -307,10 +308,7 @@ fn strokes(from: &[Stroke], to: &[Stroke], done: f64) -> Vec<Stroke> {
             ..same
         })
     });
-    match pairs.collect::<Option<Vec<_>>>() {
-        Some(strokes) if from.len() == to.len() => strokes,
-        _ => faded(from, to, done, |stroke| &mut stroke.fill),
-    }
+    blended.unwrap_or_else(|| faded(from, to, done, |stroke| &mut stroke.fill))
 }
 
 fn faded<T: Clone>(from: &[T], to: &[T], done: f64, fill: fn(&mut T) -> &mut Fill) -> Vec<T> {
@@ -328,7 +326,7 @@ fn faded<T: Clone>(from: &[T], to: &[T], done: f64, fill: fn(&mut T) -> &mut Fil
 
 /// Shadows change, and the others jump in the middle.
 fn effects(from: &[Effect], to: &[Effect], done: f64) -> Vec<Effect> {
-    let pairs = from.iter().zip(to).map(|(from, to)| {
+    let blended = pairs(from, to, |from, to| {
         let mut effect = *to;
         match (&from.kind, &mut effect.kind) {
             (EffectKind::DropShadow(from), EffectKind::DropShadow(to))
@@ -343,11 +341,10 @@ fn effects(from: &[Effect], to: &[Effect], done: f64) -> Vec<Effect> {
         }
         (from.visible == to.visible).then_some(effect)
     });
-    match pairs.collect::<Option<Vec<_>>>() {
-        Some(effects) if from.len() == to.len() => effects,
-        _ if done < 0.5 => from.to_vec(),
-        _ => to.to_vec(),
-    }
+    blended.unwrap_or_else(|| match done < 0.5 {
+        true => from.to_vec(),
+        false => to.to_vec(),
+    })
 }
 
 #[cfg(test)]
