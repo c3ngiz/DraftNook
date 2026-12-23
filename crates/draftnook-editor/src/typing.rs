@@ -9,6 +9,7 @@ use draftnook_scene::{Scene, SceneItem};
 use draftnook_text::{TextLayout, caret};
 
 use crate::Editor;
+use crate::gesture::add_hidden_part;
 
 /// How long the name of a layer gets that is taken from its text.
 const NAME_LENGTH: usize = 40;
@@ -127,7 +128,11 @@ impl Editor {
             Some(document)
         });
         let document = full.as_ref().unwrap_or(document);
-        Arc::new(draftnook_scene::build(document, self.page, &self.fonts))
+        let mut scene = draftnook_scene::build(document, self.page, &self.fonts);
+        if let Some(id) = self.cropping {
+            add_hidden_part(document, &mut scene, id);
+        }
+        Arc::new(scene)
     }
 
     /// A text layer that stays empty disappears.

@@ -21,6 +21,7 @@ impl Document {
         if !self.nodes.keys().all(|id| self.is_reserved(*id)) {
             return Err(OpError::InvalidId);
         }
+        self.check_assets(self.used_assets().into_iter())?;
         let mut roots = vec![];
         for page in &self.pages {
             for id in &page.children {

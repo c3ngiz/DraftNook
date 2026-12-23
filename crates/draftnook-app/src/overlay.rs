@@ -52,6 +52,19 @@ pub fn show(ui: &Ui, theme: &Theme, editor: &Editor, pointer: Option<Point>) {
         handles(ui, theme, editor, &area);
     }
     size_label(ui, theme, editor, &area);
+    if let Some(crop) = editor.crop() {
+        let origin = crop.area.origin().to_vec2();
+        let transform = crop.transform * Affine::translate(origin);
+        let size = crop.area.size();
+        outline(ui, theme, editor, transform, size, 1.0);
+        for (x, y) in [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)] {
+            let corner = Point::new(x * size.width, y * size.height);
+            let center = position(ui, editor, transform * corner);
+            let (fill, line) = (theme.canvas_background, theme.canvas_selection);
+            let stroke = Stroke::new(1.0, line);
+            ui.painter().circle(center, HANDLE_SIZE / 2.0, fill, stroke);
+        }
+    }
 }
 
 /// An outline around every selected layer.

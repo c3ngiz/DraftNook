@@ -98,14 +98,15 @@ Versions checked on crates.io on 2026-12-22. Each is added in the first commit t
 | `swash` | 0.2 | Glyph outlines, also colored ones for emoji. cosmic-text already uses it |
 | `unicode-segmentation` | 1 | Where one character or word ends, for the caret |
 | `taffy` | 0.17 | Flexbox and grid calculation for auto layout |
-| `resvg` / `usvg` | 0.51 | Parsing SVG files |
-| `image` | choose at use | Decoding PNG, JPG and WebP |
+| `resvg` / `usvg` | 0.51 | `usvg` reads SVG files, `resvg` draws them in tests to compare |
+| `image` | 0.25 | Decoding PNG, JPG and WebP |
 | `serde`, `serde_json`, `zip` | 1, 1, 9 | File format, and layers on the clipboard |
 | `rfd` | 0.18 | Windows file dialogs |
 | `krilla` | 0.8 | PDF export |
 | `linesweeper` or `i_overlay` | 0.5 / 9.4 | Boolean operations. Compare in M20: the first is for curves, the second for polygons |
 | `rmcp`, `axum`, `tokio` | 3.17, 0.8, 1 | MCP server and its local web server |
-| `sha2` | choose at use | Naming images by their content |
+| `sha2` | 0.11 | Naming images by their content |
+| `base64` | 0.22 | Images on the clipboard, which only takes text |
 
 tiny-skia has no blur, shadows or text. DraftNook draws glyphs as paths and implements blur itself.
 
@@ -127,7 +128,7 @@ Node
 ├─ bindings: property → variable or style
 ├─ interactions, export settings, dev annotations
 └─ kind: Frame | Group | Section | Rectangle | Ellipse | Line | Polygon | Star
-         | Path | Boolean | Text | Image | Component | ComponentSet | Instance
+         | Path | Boolean | Text | Component | ComponentSet | Instance
          | Sticky | Connector | Stamp | Table | CodeBlock
 ```
 
@@ -135,8 +136,9 @@ Node
 - The transform can hold rotation from the first commit, although the interface for it comes in M18. Adding it later would mean rewriting the geometry code.
 - Fills, strokes and effects are lists from the start for the same reason.
 - An **instance** stores a reference to its component, property values and overrides. Its layers are never copied into the file. An override is addressed by the path of node IDs inside the component.
-- A **path** is one or more bezier outlines. Figma's branching vector networks are not reproduced.
-- Images are named by a hash of their content, so the same image is stored once.
+- A **path** is one or more bezier outlines, saved like in SVG (`M0,0 L10,0`). It keeps the size for which it was drawn, and a layer of another size stretches it. Figma's branching vector networks are not reproduced.
+- An image is a fill and not a kind of layer, so every shape can show one. It is named by a hash of its content, so the same image is stored once.
+- A **pattern** is a fill that names another layer of the document. The scene stops patterns that contain themselves.
 
 ### 3.5 Operations and undo
 

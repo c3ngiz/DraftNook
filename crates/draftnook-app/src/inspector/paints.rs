@@ -1,11 +1,15 @@
 //! The lists of fills and strokes. The first row is in front, like in the layer tree.
 
-use draftnook_doc::{Color, Fill, MAX_LENGTH, Node, Op, Page, PageProp, Paint, Prop, Stroke};
+use draftnook_doc::kurbo::Size;
+use draftnook_doc::{
+    Color, Document, Fill, GradientKind, ImageMode, MAX_LENGTH, Node, Op, Page, PageProp, Paint,
+    Prop, Stroke,
+};
 use draftnook_editor::{Edit, Layers, NEW_FILL, NEW_STROKE};
 use draftnook_ui::tokens::{height, space};
 use draftnook_ui::{
-    ColorEdit, FieldResult, Icon, Rgba, Theme, arrow_keys, color_button, fonts, icon_button,
-    parse_hex, section, text_field, to_hex,
+    ColorEdit, FieldResult, Icon, Rgba, Theme, arrow_keys, color_button, dropdown, fonts,
+    icon_button, number_field, parse_hex, section, text_field, to_hex,
 };
 use eframe::egui::{
     self, Align, CursorIcon, Layout, Response, RichText, Sense, Ui, WidgetInfo, vec2,
@@ -15,10 +19,19 @@ use super::Number;
 
 const GRIP_WIDTH: f32 = 14.0;
 
-pub fn fills(ui: &mut Ui, theme: &Theme, layers: &Layers, colors: &[Rgba]) -> Option<Edit> {
+pub fn fills(
+    ui: &mut Ui,
+    theme: &Theme,
+    document: &Document,
+    layers: &Layers,
+    colors: &[Rgba],
+) -> Option<Edit> {
+    let size = layers.first().map_or(Size::ZERO, |node| node.size);
     let shown = layers.common(|node| node.fills.clone());
     let (change, done) = list(ui, theme, "Fill", shown.as_deref(), |ui, fill, _| {
-        row(ui, theme, fill, colors)
+        row(ui, theme, fill, colors, |ui, fill| {
+            image(ui, theme, document, size, fill)
+        })
     })?;
     let ops = layers.change(|node| {
         let old = shown.as_ref().map(|_| node.fills.clone());
@@ -29,7 +42,14 @@ pub fn fills(ui: &mut Ui, theme: &Theme, layers: &Layers, colors: &[Rgba]) -> Op
     Some(Edit { ops, done })
 }
 
-pub fn strokes(ui: &mut Ui, theme: &Theme, layers: &Layers, colors: &[Rgba]) -> Option<Edit> {
+pub fn strokes(
+    ui: &mut Ui,
+    theme: &Theme,
+    document: &Document,
+    layers: &Layers,
+    colors: &[Rgba],
+) -> Option<Edit> {
+    let size = layers.first().map_or(Size::ZERO, |node| node.size);
     let shown = layers.common(|node| node.strokes.clone());
     let mut width = None;
     let result = list(
@@ -38,9 +58,17 @@ pub fn strokes(ui: &mut Ui, theme: &Theme, layers: &Layers, colors: &[Rgba]) -> 
         "Stroke",
         shown.as_deref(),
         |ui, stroke, index| {
-            let edit = row(ui, theme, &stroke.fill, colors).map(|(fill, done)| {
-                let width = stroke.width;
-                (Stroke { fill, width }, done)
+            let edit = row(ui, theme, &stroke.fill, colors, |ui, fill| {
+                image(ui, theme, document, size, fill)
+            });
+            let edit = edit.map(|(fill, done)| {
+                (
+                    Stroke {
+                        fill,
+                        ..stroke.clone()
+                    },
+                    done,
+                )
             });
             width = width.take().or(stroke_width(ui, theme, layers, index));
             edit
@@ -255,13 +283,29 @@ fn color(ui: &mut Ui, theme: &Theme, old: Rgba, width: f32, colors: &[Rgba]) -> 
     picked.or(typed)
 }
 
-/// Color, hex text and visibility of one fill.
-fn row(ui: &mut Ui, theme: &Theme, fill: &Fill, colors: &[Rgba]) -> Option<(Fill, bool)> {
+/// Color, hex text and visibility of one fill. `image` shows what an image has instead
+/// of a color.
+fn row(
+    ui: &mut Ui,
+    theme: &Theme,
+    fill: &Fill,
+    colors: &[Rgba],
+    image: impl FnOnce(&mut Ui, &Fill) -> Option<(Fill, bool)>,
+) -> Option<(Fill, bool)> {
     let mut result = None;
-    ui.horizontal(|ui| {
+    // Images and patterns take several lines. The button belongs to the first one.
+    ui.horizontal_top(|ui| {
         let width = ui.available_width() - height::CONTROL - space::XS;
-        if let Some(edit) = color(ui, theme, rgba(fill.color()), width, colors) {
-            result = Some((with_color(fill, edit.color), edit.done));
+        match fill.color() {
+            Some(old) => {
+                if let Some(edit) = color(ui, theme, rgba(old), width, colors) {
+                    result = Some((with_color(fill, edit.color), edit.done));
+                }
+            }
+            None => {
+                let size = vec2(width, height::CONTROL);
+                result = ui.allocate_ui(size, |ui| image(ui, fill)).inner;
+            }
         }
         let (icon, name) = match fill.visible {
             true => (Icon::Eye, "Hide"),
@@ -274,6 +318,117 @@ fn row(ui: &mut Ui, theme: &Theme, fill: &Fill, colors: &[Rgba]) -> Option<(Fill
         }
     });
     result
+}
+
+/// How a picture is placed in a layer of this size.
+fn image(
+    ui: &mut Ui,
+    theme: &Theme,
+    document: &Document,
+    layer: Size,
+    fill: &Fill,
+) -> Option<(Fill, bool)> {
+    if let Paint::Gradient(gradient) = &fill.paint {
+        let name = match gradient.kind {
+            GradientKind::Linear => "Linear gradient",
+            GradientKind::Radial => "Radial gradient",
+        };
+        line(ui, name);
+    }
+    if let Paint::Pattern { .. } = fill.paint {
+        return pattern(ui, theme, document, fill);
+    }
+    let Paint::Image { asset, mode } = fill.paint else {
+        return None;
+    };
+    let info = document.asset(asset)?;
+    let picture = Size::new(info.width.into(), info.height.into());
+    let modes = [
+        (ImageMode::Fill, "Fill image"),
+        (ImageMode::Fit, "Fit image"),
+        (mode.to_crop(picture, layer), "Crop image"),
+        (
+            ImageMode::Tile {
+                // Two of them beside or below each other.
+                scale: ImageMode::Fit.area(picture, layer).width() / picture.width / 2.0,
+            },
+            "Tile image",
+        ),
+    ];
+    let name = match mode {
+        ImageMode::Fill => "Fill image",
+        ImageMode::Fit => "Fit image",
+        ImageMode::Crop(_) => "Crop image",
+        ImageMode::Tile { .. } => "Tile image",
+    };
+    let options = modes.map(|(_, name)| (name, name));
+    let mut chosen = Some(name);
+    let mut mode = mode;
+    let mut done = true;
+    let mut is_changed = false;
+    ui.vertical(|ui| {
+        if dropdown(ui, theme, "Image", &mut chosen, &options)
+            && let Some((new, _)) = modes.iter().find(|(_, name)| Some(*name) == chosen)
+        {
+            mode = *new;
+            is_changed = true;
+        }
+        if let ImageMode::Tile { scale } = &mut mode
+            && let Some(edit) = number_field(ui, theme, "Scale", Some(*scale * 100.0), "%")
+        {
+            *scale = edit.change.apply(*scale * 100.0, &(1.0..=10_000.0)) / 100.0;
+            (is_changed, done) = (true, edit.done);
+        }
+    });
+    let paint = Paint::Image { asset, mode };
+    let (opacity, visible) = (fill.opacity, fill.visible);
+    is_changed.then_some((
+        Fill {
+            paint,
+            opacity,
+            visible,
+        },
+        done,
+    ))
+}
+
+/// Text that is level with the buttons beside it.
+fn line(ui: &mut Ui, text: &str) {
+    let size = vec2(ui.available_width(), height::CONTROL);
+    ui.allocate_ui_with_layout(size, Layout::left_to_right(Align::Center), |ui| {
+        ui.set_min_width(size.x);
+        ui.add(egui::Label::new(text).truncate());
+    });
+}
+
+fn pattern(ui: &mut Ui, theme: &Theme, document: &Document, fill: &Fill) -> Option<(Fill, bool)> {
+    let mut fill = fill.clone();
+    let Paint::Pattern {
+        source,
+        spacing,
+        scale,
+    } = &mut fill.paint
+    else {
+        return None;
+    };
+    let name = document.node(*source).map(|node| node.name.as_str());
+    ui.vertical(|ui| {
+        let text = format!("Pattern: {}", name.unwrap_or("deleted layer"));
+        line(ui, &text);
+        let gap = number_field(ui, theme, "Spacing", Some(*spacing), "");
+        if let Some(edit) = &gap {
+            *spacing = edit.change.apply(*spacing, &(0.0..=MAX_LENGTH));
+        }
+        let size = number_field(ui, theme, "Scale", Some(*scale * 100.0), "%");
+        if let Some(edit) = &size {
+            let range = Fill::PATTERN_SCALE;
+            let percent = range.start() * 100.0..=range.end() * 100.0;
+            *scale = edit.change.apply(*scale * 100.0, &percent) / 100.0;
+        }
+        gap.or(size).map(|edit| edit.done)
+    })
+    .inner
+    .map(|done| (fill, done))
 }
 
 /// For the picker, which does not know the types of the document.
@@ -321,7 +476,8 @@ mod tests {
     fn the_picker_keeps_the_visible_color() {
         let mut fill = Fill::solid(Color::hex(0xF2A33A).with_alpha(0.5));
         fill.opacity = 0.5;
-        let same = with_color(&fill, rgba(fill.color()));
-        assert_eq!(rgba(same.color()), rgba(fill.color()));
+        let color = rgba(fill.color().unwrap());
+        let same = with_color(&fill, color);
+        assert_eq!(rgba(same.color().unwrap()), color);
     }
 }

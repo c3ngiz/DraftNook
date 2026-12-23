@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use crate::node::is_length;
 use crate::validate::{MAX_DEPTH, check_tree};
 use crate::{
-    Color, Document, Fill, Node, NodeId, NodeKind, Page, PageId, Parent, Stroke, Transform,
+    AssetId, Color, Document, Fill, Node, NodeId, NodeKind, Page, PageId, Parent, Stroke, Transform,
 };
 
 /// A change of the document. There is no other way to change one, so undo, saving and
@@ -107,6 +107,8 @@ pub enum OpError {
     BrokenSubtree,
     TooDeep,
     MoveIntoItself,
+    /// The image was not added to the document, or its content does not fit its name.
+    MissingAsset,
     /// A number is too large, not a number, or negative where that makes no sense.
     InvalidNumber,
 }
@@ -132,6 +134,7 @@ impl fmt::Display for OpError {
             Self::BrokenSubtree => "the new layers do not fit together",
             Self::TooDeep => "too many layers are nested inside each other",
             Self::MoveIntoItself => "a layer cannot be moved into itself",
+            Self::MissingAsset => "an image is missing",
             Self::InvalidNumber => "a number is not usable",
         })
     }
@@ -157,6 +160,7 @@ impl Document {
             } => self.move_node(node, parent, index),
             Op::Set { node, prop } => {
                 prop.check()?;
+                self.check_assets(prop.assets().into_iter())?;
                 let target = self.nodes.get_mut(&node).ok_or(OpError::MissingNode)?;
                 let old = prop.swap(target);
                 Ok(Op::Set { node, prop: old })
@@ -242,6 +246,7 @@ impl Document {
         if !subtree.nodes.keys().all(is_free) {
             return Err(OpError::InvalidId);
         }
+        self.check_assets(subtree.nodes.values().flat_map(Node::assets))?;
         check_tree(&subtree.nodes, vec![subtree.root], self.depth(parent))
     }
 
@@ -332,6 +337,17 @@ impl Prop {
         }
     }
 
+    fn assets(&self) -> Vec<AssetId> {
+        match self {
+            Self::Fills(fills) => fills.iter().filter_map(Fill::asset).collect(),
+            Self::Strokes(strokes) => {
+                let fills = strokes.iter().map(|stroke| &stroke.fill);
+                fills.filter_map(Fill::asset).collect()
+            }
+            _ => vec![],
+        }
+    }
+
     fn check(&self) -> Result<(), OpError> {
         let valid = match self {
             Self::Name(_) | Self::Visible(_) | Self::Locked(_) => true,
@@ -416,10 +432,7 @@ mod tests {
             set(Prop::Transform(Transform::at(Point::new(5.0, 6.0)))),
             set(Prop::Size(Size::new(1.0, 2.0))),
             set(Prop::Fills(vec![])),
-            set(Prop::Strokes(vec![Stroke {
-                fill: Fill::solid(Color::hex(0)),
-                width: 2.0,
-            }])),
+            set(Prop::Strokes(vec![Stroke::solid(Color::hex(0), 2.0)])),
             set(Prop::CornerRadii([1.0, 2.0, 3.0, 4.0])),
             set(Prop::Kind(NodeKind::FULL_ELLIPSE)),
             set(Prop::Opacity(0.5)),
