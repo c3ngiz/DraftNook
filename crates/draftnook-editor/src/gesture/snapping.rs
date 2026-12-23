@@ -28,6 +28,8 @@ impl Editor {
             | Action::RulerLine(_)
             | Action::Crop { .. }
             | Action::Gradient(_)
+            | Action::Points { .. }
+            | Action::PointMarquee { .. }
             | Action::Marquee { .. } => Snap::default(),
         }
     }
@@ -40,7 +42,7 @@ impl Editor {
     }
 
     /// Changes the distance so that the point ends at a pixel. It can start between two.
-    fn whole(&self, start: Point, distance: Vec2) -> Vec2 {
+    pub(super) fn whole(&self, start: Point, distance: Vec2) -> Vec2 {
         let whole = self.to_pixel(start + distance) - start;
         // Nothing moves in a direction without a distance.
         let axis = |whole: f64, old: f64| if old == 0.0 { 0.0 } else { whole };

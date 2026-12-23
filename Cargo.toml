@@ -40,6 +40,7 @@ draftnook-render = { path = "crates/draftnook-render" }
 draftnook-scene = { path = "crates/draftnook-scene" }
 draftnook-text = { path = "crates/draftnook-text" }
 draftnook-ui = { path = "crates/draftnook-ui" }
+draftnook-vector = { path = "crates/draftnook-vector" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

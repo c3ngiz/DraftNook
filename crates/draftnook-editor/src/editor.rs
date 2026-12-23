@@ -7,7 +7,7 @@ use draftnook_text::Fonts;
 
 use crate::arrange::in_page_order;
 use crate::clipboard::Duplicated;
-use crate::gesture::{Gesture, Tool};
+use crate::gesture::{Gesture, PathEdit, Tool};
 use crate::pages::OtherPages;
 use crate::typing::Typing;
 use crate::view::View;
@@ -37,6 +37,7 @@ pub struct Editor {
     pub(crate) typing: Option<Typing>,
     /// The layer whose picture is being moved behind its frame.
     pub(crate) cropping: Option<NodeId>,
+    pub(crate) path_edit: Option<PathEdit>,
     /// The gradient that the canvas shows, and its layer.
     pub(crate) stop_place: Option<(NodeId, crate::StopPlace)>,
     /// The layers that were copied last.
@@ -80,6 +81,7 @@ impl Editor {
             gesture: None,
             typing: None,
             cropping: None,
+            path_edit: None,
             stop_place: None,
             copied: vec![],
             copied_text_hash: 0,
@@ -198,6 +200,7 @@ impl Editor {
     /// The app calls this for every frame. The first time, everything is zoomed to fit.
     pub fn set_canvas_size(&mut self, size: Size) {
         self.check_crop();
+        self.check_path_edit();
         if self.canvas_size.replace(size).is_none() {
             self.zoom_to_fit();
         }

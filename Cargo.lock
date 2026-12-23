@@ -893,6 +893,7 @@ dependencies = [
  "draftnook-doc",
  "draftnook-scene",
  "draftnook-text",
+ "draftnook-vector",
  "serde",
  "serde_json",
 ]
@@ -986,6 +987,11 @@ dependencies = [
 [[package]]
 name = "draftnook-vector"
 version = "0.1.0"
+dependencies = [
+ "draftnook-doc",
+ "lucide-icons",
+ "swash",
+]
 
 [[package]]
 name = "ecolor"
