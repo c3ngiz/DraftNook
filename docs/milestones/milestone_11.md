@@ -1,10 +1,24 @@
 # Milestone 11: image export
 
-**Status:** planned  
+**Status:** built  
 **Branch:** `m11-image-export`  
 **Based on:** [MVP.md](../../MVP.md), section 9, M11  
 **Features:** EXP-1, EXP-4, S-10  
 **Needs:** M10 merged
+
+## Result
+
+- Everything in the plan works. The inspector has an "Export" section, `Ctrl+Shift+E` exports all layers with settings, and `Ctrl+Shift+C` copies a picture.
+- An export is drawn by the function that draws the canvas. A test compares both at 200%, pixel by pixel, with a turned layer and its shadow.
+- A test writes files with difficult layer names (`CON`, `Card: "A/B"`, a tab, nothing) to the disk and finds them again under exactly these names.
+- The folder of the last export is remembered until the app is closed.
+- **Not tried:** the Windows dialog that asks for the folder, and pasting a copied picture into Paint or a chat.
+
+**Known limits:**
+
+- A frame that starts between two pixels is exported exactly from its border, so its picture can differ slightly from the canvas, where the pixels of the page count.
+- A copied picture is drawn while the window waits. For a normal screen that takes a few hundredths of a second.
+- Effects reach outside of a layer, and the picture grows with them. So a card with a shadow is exported larger than the card.
 
 ## Goal
 
@@ -91,10 +105,10 @@ Code and names in this plan are a design, not finished code. Compare them with t
 
 ## Done when
 
-- [ ] All 5 commits exist, and the app runs at each one
-- [ ] An exported screen at 2x matches the canvas at 200%
-- [ ] Windows opens every exported file name
-- [ ] MVP.md section 11 is fulfilled: old files open, gallery and command list are up to date, MVP.md matches the result
+- [x] All 5 commits exist, and the app runs at each one
+- [x] An exported screen at 2x matches the canvas at 200%
+- [x] Windows opens every exported file name
+- [x] MVP.md section 11 is fulfilled: old files open, gallery and command list are up to date, MVP.md matches the result
 - [ ] You have read the commits, tried the app and agreed to merge
 - [ ] `m11-image-export` is merged into `main` with `git merge --no-ff`
 
