@@ -72,7 +72,8 @@ pub fn show(ui: &mut Ui, theme: &Theme, editor: &Editor, layers: &Layers) -> Opt
             },
         );
         let sizing = auto_layout::sizings(ui, theme, editor, layers);
-        x.or(y).or(width).or(height).or(sizing)
+        let absolute = auto_layout::absolute(ui, theme, editor, layers);
+        x.or(y).or(width).or(height).or(sizing).or(absolute)
     });
     edit
 }

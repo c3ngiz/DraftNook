@@ -109,6 +109,11 @@ impl Document {
 
     /// The auto layout that decides where this layer lies.
     pub fn layout_around(&self, node: &Node) -> Option<&AutoLayout> {
+        self.layout_of_parent(node).filter(|_| !node.absolute)
+    }
+
+    /// Also for a layer that ignores it.
+    pub fn layout_of_parent(&self, node: &Node) -> Option<&AutoLayout> {
         match node.parent {
             Parent::Node(parent) => self.node(parent)?.auto_layout(),
             Parent::Page(_) => None,

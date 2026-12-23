@@ -601,7 +601,11 @@ impl Editor {
             Some(layout) => layout,
             None => self.container(gesture, moving, gesture.start),
         };
-        (target != start).then_some(target)
+        let is_old = |id: &NodeId| {
+            let node = self.document.node(*id);
+            node.is_some_and(|node| node.parent == target)
+        };
+        (target != start && !moving.layers.iter().all(is_old)).then_some(target)
     }
 
     fn container(&self, gesture: &Gesture, moving: &Moving, screen: Point) -> Parent {
