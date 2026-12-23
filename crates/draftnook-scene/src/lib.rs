@@ -15,11 +15,13 @@ use draftnook_doc::{
 use draftnook_text::{Fonts, TextLayout};
 use draftnook_vector::{closed, combine};
 
+mod between;
 mod grid;
 mod layout;
 mod stroke;
 mod text;
 
+pub use between::between;
 pub use grid::{GridPlaces, grid_places};
 pub use layout::laid_out;
 pub use stroke::{Corners, ShapeKind, StrokePart, StrokeShape};

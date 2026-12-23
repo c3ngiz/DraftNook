@@ -34,12 +34,13 @@ const PLACES: [(OverlayPlace, &str); 6] = [
     (OverlayPlace::Below, "Below the layer"),
 ];
 
-const KINDS: [(TransitionKind, &str); 5] = [
+const KINDS: [(TransitionKind, &str); 6] = [
     (TransitionKind::Instant, "Instant"),
     (TransitionKind::Dissolve, "Dissolve"),
     (TransitionKind::Move, "Move in"),
     (TransitionKind::Push, "Push"),
     (TransitionKind::Slide, "Slide in"),
+    (TransitionKind::Smart, "Smart animate"),
 ];
 
 const SIDES: [(Side, &str); 4] = [
@@ -56,9 +57,10 @@ const WAYS: [(TransitionKind, &str); 2] = [
 ];
 
 /// For the action that changes an instance.
-const CHANGES: [(TransitionKind, &str); 2] = [
+const CHANGES: [(TransitionKind, &str); 3] = [
     (TransitionKind::Instant, "Instant"),
     (TransitionKind::Dissolve, "Dissolve"),
+    (TransitionKind::Smart, "Smart animate"),
 ];
 
 const SCROLLS: [(Scroll, &str); 4] = [

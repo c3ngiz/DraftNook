@@ -1,10 +1,11 @@
 //! How one view becomes the next one. Finished pictures are moved and faded, and nothing is
-//! drawn again.
+//! drawn again. Only Smart Animate builds a new scene for each step.
 
 use std::sync::Arc;
 
-use draftnook_doc::kurbo::{Size, Vec2};
+use draftnook_doc::kurbo::{Rect, Size, Vec2};
 use draftnook_doc::{Side, Transition, TransitionKind};
+use draftnook_scene::between;
 
 use super::Shown;
 
@@ -51,6 +52,9 @@ fn blend(old: &[Shown], new: &[Shown], how: &Transition, done: f64, stage: Size)
         Side::Top => Vec2::new(0.0, -stage.height),
         Side::Bottom => Vec2::new(0.0, stage.height),
     };
+    if how.kind == TransitionKind::Smart {
+        return smart(old, new, done);
+    }
     let mut view = vec![];
     for (old, new) in old.iter().zip(&new[..same]) {
         // Something on it changed.
@@ -70,7 +74,10 @@ fn blend(old: &[Shown], new: &[Shown], how: &Transition, done: f64, stage: Size)
         match how.kind {
             // The new screen covers the old one.
             TransitionKind::Dissolve if is_new_screen => {}
-            TransitionKind::Dissolve | TransitionKind::Instant => opacity = 1.0 - faded,
+            // Smart Animate does not come here.
+            TransitionKind::Dissolve | TransitionKind::Instant | TransitionKind::Smart => {
+                opacity = 1.0 - faded;
+            }
             // An overlay that nothing replaces.
             _ if fresh.is_empty() => shown.at += side * done,
             TransitionKind::Move => {}
@@ -95,10 +102,54 @@ fn blend(old: &[Shown], new: &[Shown], how: &Transition, done: f64, stage: Size)
     view
 }
 
+/// The screens become each other, and so do overlays at the same place. Others fade.
+fn smart(old: &[Shown], new: &[Shown], done: f64) -> Vec<Shown> {
+    if done == 0.0 {
+        return old.to_vec();
+    }
+    let faded = done.clamp(0.0, 1.0);
+    let mut view: Vec<_> = old
+        .iter()
+        .zip(new)
+        .map(|(old, new)| {
+            let scene = match Arc::ptr_eq(&old.scene, &new.scene) {
+                true => Arc::clone(&new.scene),
+                false => {
+                    let shift = new.area.origin() - old.area.origin();
+                    between(&old.scene, &new.scene, shift, done).into()
+                }
+            };
+            let [from, to] = [old.area.size().to_vec2(), new.area.size().to_vec2()];
+            Shown {
+                node: new.node,
+                scene,
+                area: Rect::from_origin_size(new.area.origin(), from.lerp(to, faded).to_size()),
+                at: old.at.lerp(new.at, done),
+                opacity: 1.0,
+                dim: old.dim + (new.dim - old.dim) * faded,
+            }
+        })
+        .collect();
+    let rest = [(old, 1.0 - faded), (new, faded)];
+    for (list, share) in rest {
+        view.extend(
+            list.iter()
+                .skip(old.len().min(new.len()))
+                .cloned()
+                .map(|shown| Shown {
+                    opacity: share,
+                    dim: shown.dim * share,
+                    ..shown
+                }),
+        );
+    }
+    view
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use draftnook_doc::kurbo::{Point, Rect};
+    use draftnook_doc::kurbo::Point;
     use draftnook_doc::{Easing, sample};
 
     const STAGE: Size = Size::new(100.0, 200.0);
@@ -138,6 +189,7 @@ mod tests {
             TransitionKind::Move,
             TransitionKind::Push,
             TransitionKind::Slide,
+            TransitionKind::Smart,
         ] {
             for backwards in [false, true] {
                 let mut moving = Moving {
