@@ -95,6 +95,8 @@ Versions checked on crates.io on 2026-12-22. Each is added in the first commit t
 | `tiny-skia` | 0.12 | Fills, strokes, gradients, masks, blend modes |
 | `kurbo` | 0.13 | Points, rectangles, transforms, bezier paths |
 | `cosmic-text` | 0.19 | Font fallback, shaping and line breaking |
+| `swash` | 0.2 | Glyph outlines, also colored ones for emoji. cosmic-text already uses it |
+| `unicode-segmentation` | 1 | Where one character or word ends, for the caret |
 | `taffy` | 0.17 | Flexbox and grid calculation for auto layout |
 | `resvg` / `usvg` | 0.51 | Parsing SVG files |
 | `image` | choose at use | Decoding PNG, JPG and WebP |
