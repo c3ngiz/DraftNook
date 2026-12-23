@@ -9,6 +9,7 @@ mod export;
 mod gradient;
 mod group;
 mod history;
+mod home_screen;
 mod node;
 mod op;
 mod outline;
@@ -24,6 +25,7 @@ pub use effect::{Effect, EffectKind, Shadow};
 pub use export::{ExportFormat, ExportScale, ExportSetting, InvalidScale};
 pub use gradient::{Gradient, GradientKind, GradientStop};
 pub use history::History;
+pub use home_screen::home_screens;
 pub use node::{
     Dashes, Fill, LineCap, LineEnd, LineJoin, MAX_LENGTH, Node, NodeKind, Paint, Parent, Stroke,
     StrokePosition, Transform,

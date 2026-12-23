@@ -13,7 +13,7 @@ use draftnook_doc::{
     Asset, AssetId, Color, Dashes, Document, Effect, EffectKind, Fill, FillRule, Gradient,
     GradientKind, GradientStop, ImageFormat, ImageMode, LineCap, LineEnd, LineJoin, Node, NodeKind,
     Outline, Paint, Parent, Shadow, Stroke, StrokePosition, TextAlign, TextCase, TextContent,
-    TextList, TextSizing, VerticalAlign,
+    TextList, TextSizing, VerticalAlign, home_screens,
 };
 use draftnook_render::{Pixmap, render};
 use draftnook_text::Fonts;
@@ -330,9 +330,22 @@ fn polygons_and_stars() {
     compare("polygons", &document, Affine::IDENTITY);
 }
 
+#[test]
+fn a_screen_with_auto_layout_only() {
+    let fonts = Fonts::new();
+    let measure = |text: &TextContent| fonts.layout(text, Size::ZERO).size;
+    let document = home_screens(1, measure);
+    let document = draftnook_scene::laid_out(&document, &fonts);
+    compare_part("home_screen", &document, Affine::IDENTITY, (390, 760));
+}
+
 fn compare(name: &str, document: &Document, view: Affine) {
+    compare_part(name, document, view, (120, 90));
+}
+
+fn compare_part(name: &str, document: &Document, view: Affine, (width, height): (u32, u32)) {
     let scene = draftnook_scene::build(document, document.pages()[0].id, &Fonts::new());
-    let actual = render(&scene, view, 120, 90).unwrap();
+    let actual = render(&scene, view, width, height).unwrap();
     let reference = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/reference");
     let reference = reference.join(format!("{name}.png"));
     if std::env::var_os("UPDATE_REFERENCE").is_some() {
