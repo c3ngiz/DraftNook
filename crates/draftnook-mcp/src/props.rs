@@ -1,0 +1,264 @@
+use draftnook_doc::{
+    Align, Direction, Gap, Node, NodeKind, Paint, Sizing, StrokePosition, TextAlign,
+};
+use draftnook_editor::sizing_of;
+use rmcp::schemars::{self, JsonSchema};
+use serde::{Deserialize, Serialize};
+
+use crate::ids;
+
+/// Longer texts are cut, unless the agent asks for exactly this layer.
+const SHORT: usize = 300;
+
+/// The properties of a layer in the words of agents. They read the same names that they
+/// write. The descriptions of the fields are part of what they learn about the tools.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+#[schemars(crate = "schemars")]
+pub(crate) struct Props {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// The left side, from that of the parent. Has no effect inside of a parent with a
+    /// layout.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub x: Option<f64>,
+    /// The upper side, like `x`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub y: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub width: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub height: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub width_mode: Option<SizeMode>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub height_mode: Option<SizeMode>,
+    /// In degrees, clockwise.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rotation: Option<f64>,
+    /// `#RRGGBB`, `#RRGGBBAA`, the ID of a color variable such as `v3`, or `none`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fill: Option<String>,
+    /// The color of the outline, like `fill`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stroke: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stroke_width: Option<f64>,
+    /// Of all corners.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub radius: Option<f64>,
+    /// From 0 to 1.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub opacity: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub visible: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub locked: Option<bool>,
+    /// Only for frames: how they arrange their children, like flexbox in CSS.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub layout: Option<LayoutMode>,
+    /// Between the children.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub gap: Option<f64>,
+    /// Spreads the children evenly instead of using `gap`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub spread: Option<bool>,
+    /// Top, right, bottom, left.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub padding: Option<[f64; 4]>,
+    /// Where the children are horizontally.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub align_x: Option<AlignMode>,
+    /// Where the children are vertically.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub align_y: Option<AlignMode>,
+    /// Only for frames: whether they hide what sticks out.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub clip: Option<bool>,
+    /// Only for texts, like all of the following.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    /// The name of a font family. Inter always works.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub font: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub font_size: Option<f64>,
+    /// From 100 to 900. 400 is regular.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub font_weight: Option<u16>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub line_height: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub text_align: Option<TextAlignMode>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+#[schemars(crate = "schemars")]
+pub(crate) enum SizeMode {
+    /// Uses `width` or `height`.
+    Fixed,
+    /// As large as the content. For texts and for frames with a layout.
+    Hug,
+    /// Takes the free space of a parent with a layout.
+    Fill,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+#[schemars(crate = "schemars")]
+pub(crate) enum LayoutMode {
+    None,
+    Row,
+    Column,
+    /// Can only be read.
+    Grid,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+#[schemars(crate = "schemars")]
+pub(crate) enum AlignMode {
+    Start,
+    Center,
+    End,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+#[schemars(crate = "schemars")]
+pub(crate) enum TextAlignMode {
+    Left,
+    Center,
+    Right,
+    Justified,
+}
+
+impl Props {
+    /// What is special about this layer. What everybody would expect is left out, because
+    /// every word costs the agent time.
+    pub fn of(node: &Node, is_complete: bool) -> Self {
+        let cut = |text: &str| match text.char_indices().nth(SHORT) {
+            Some((end, _)) if !is_complete => format!("{}…", &text[..end]),
+            _ => text.to_owned(),
+        };
+        let [width_mode, height_mode] = sizing_of(node).map(|sizing| match sizing {
+            Sizing::Fixed => None,
+            Sizing::Hug => Some(SizeMode::Hug),
+            Sizing::Fill => Some(SizeMode::Fill),
+        });
+        let rotation = node.transform.rotation;
+        let [first, ..] = node.corner_radii;
+        let is_even = node.corner_radii.iter().all(|radius| *radius == first);
+        let mut props = Self {
+            name: Some(cut(&node.name)),
+            x: Some(short(node.transform.position.x)),
+            y: Some(short(node.transform.position.y)),
+            width: Some(short(node.size.width)),
+            height: Some(short(node.size.height)),
+            width_mode,
+            height_mode,
+            rotation: (rotation != 0.0).then_some(rotation),
+            radius: (is_even && first > 0.0).then_some(first),
+            opacity: (node.opacity < 1.0).then_some(node.opacity),
+            visible: (!node.visible).then_some(false),
+            locked: node.locked.then_some(true),
+            ..Self::default()
+        };
+        if let [fill] = &node.fills[..] {
+            props.fill = color(fill);
+        }
+        if let [stroke] = &node.strokes[..] {
+            props.stroke = color(&stroke.fill);
+            props.stroke_width = stroke.even_width();
+        }
+        if let Some(layout) = node.auto_layout() {
+            props.layout = Some(match layout.direction {
+                _ if layout.grid.is_some() => LayoutMode::Grid,
+                Direction::Row => LayoutMode::Row,
+                Direction::Column => LayoutMode::Column,
+            });
+            match layout.gap {
+                Gap::Fixed(gap) => props.gap = Some(gap),
+                Gap::Auto => props.spread = Some(true),
+            }
+            props.padding = (layout.padding != [0.0; 4]).then_some(layout.padding);
+            let align = |align| match align {
+                Align::Start => None,
+                Align::Center => Some(AlignMode::Center),
+                Align::End => Some(AlignMode::End),
+            };
+            props.align_x = align(layout.align.horizontal);
+            props.align_y = align(layout.align.vertical);
+        }
+        if matches!(node.kind, NodeKind::Frame { clip: false }) {
+            props.clip = Some(false);
+        }
+        if let NodeKind::Text(content) = &node.kind {
+            props.text = Some(cut(&content.text));
+            props.font = Some(content.family.clone());
+            props.font_size = Some(content.size);
+            props.font_weight = Some(content.weight);
+            props.line_height = content.line_height;
+            props.text_align = match content.align {
+                TextAlign::Left => None,
+                TextAlign::Center => Some(TextAlignMode::Center),
+                TextAlign::Right => Some(TextAlignMode::Right),
+                TextAlign::Justified => Some(TextAlignMode::Justified),
+            };
+        }
+        props
+    }
+}
+
+/// `None` for everything that is more than one color.
+fn color(fill: &draftnook_doc::Fill) -> Option<String> {
+    let Paint::Solid(color) = fill.paint else {
+        return None;
+    };
+    match color.variable {
+        _ if !fill.visible => None,
+        Some(variable) if fill.opacity == 1.0 => Some(ids::variable(variable)),
+        _ => fill.color().map(|color| color.to_string()),
+    }
+}
+
+/// Nobody needs more than two decimal places to understand a design.
+fn short(value: f64) -> f64 {
+    (value * 100.0).round() / 100.0
+}
+
+/// What the layer has beyond `Props`, in a few words.
+pub(crate) fn extras(node: &Node) -> Vec<String> {
+    let mut extras = vec![];
+    let paints = |name: &str, fills: Vec<&draftnook_doc::Fill>| {
+        let special = fills.iter().find_map(|fill| match fill.paint {
+            Paint::Solid(_) => None,
+            Paint::Image { .. } => Some("image"),
+            Paint::Gradient(_) => Some("gradient"),
+            Paint::Pattern { .. } => Some("pattern"),
+        });
+        match (fills.len(), special) {
+            (0 | 1, None) => None,
+            (_, Some(special)) => Some(format!("{name} with {special}")),
+            (count, None) => Some(format!("{count} {name}s")),
+        }
+    };
+    extras.extend(paints("fill", node.fills.iter().collect()));
+    let strokes = node.strokes.iter().map(|stroke| &stroke.fill);
+    extras.extend(paints("stroke", strokes.collect()));
+    let is_other = |position| position != StrokePosition::Inside;
+    if node.strokes.iter().any(|stroke| is_other(stroke.position)) {
+        extras.push("stroke is not inside".to_owned());
+    }
+    if !node.effects.is_empty() {
+        extras.push(format!("{} effects", node.effects.len()));
+    }
+    if node.mask.is_some() {
+        extras.push("mask".to_owned());
+    }
+    if !node.styles.is_empty() {
+        extras.push("uses styles".to_owned());
+    }
+    extras
+}
