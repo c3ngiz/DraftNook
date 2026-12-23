@@ -95,6 +95,8 @@ pub const MAIN: &[(&str, Sections)] = &[
                 Command::ScaleTool,
                 Command::FrameTool,
                 Command::SectionTool,
+                Command::PenTool,
+                Command::PencilTool,
                 Command::TextTool,
             ],
             &[
@@ -116,6 +118,7 @@ const GROUPING: &[Command] = &[
     Command::AddAutoLayout,
     Command::RemoveAutoLayout,
     Command::Ungroup,
+    Command::JoinPoints,
     Command::FillWithPattern,
 ];
 const COMPONENT: &[Command] = &[
