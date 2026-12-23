@@ -1,6 +1,6 @@
 # Milestone 17: responsive layout
 
-**Status:** built  
+**Status:** done, merged on 2026-12-23  
 **Branch:** `m17-responsive-layout`  
 **Based on:** [MVP.md](../../MVP.md), section 9, M17  
 **Features:** AUT-6, AUT-7, AUT-8  
@@ -109,8 +109,8 @@ Code and names in this plan are a design, not finished code. Compare them with t
 - [x] All 5 commits exist, and the app runs at each one
 - [x] A phone screen can be enlarged to a tablet without layers in wrong places
 - [x] MVP.md section 11 is fulfilled: old files open, gallery and command list are up to date, MVP.md matches the result
-- [ ] You have read the commits, tried the app and agreed to merge
-- [ ] `m17-responsive-layout` is merged into `main` with `git merge --no-ff`
+- [ ] You have read the commits and tried the app (merged before that, as you asked)
+- [x] `m17-responsive-layout` is merged into `main` with `git merge --no-ff`
 
 ## Questions to check your understanding
 
