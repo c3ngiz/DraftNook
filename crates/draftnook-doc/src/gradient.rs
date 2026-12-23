@@ -20,6 +20,11 @@ pub enum GradientKind {
     Linear,
     /// Runs from (0, 0) in all directions to the circle with the radius 1.
     Radial,
+    /// Runs around (0, 0) once, clockwise, and starts in the direction of (1, 0).
+    Angular,
+    /// Runs from (0, 0) to the square with the corners (1, 0), (0, 1), (-1, 0) and
+    /// (0, -1).
+    Diamond,
 }
 
 /// A place in a gradient that has exactly this color.
@@ -35,7 +40,9 @@ impl Gradient {
     pub fn new(kind: GradientKind, stops: Vec<GradientStop>) -> Self {
         let transform = match kind {
             GradientKind::Linear => Affine::new([0.0, 1.0, -1.0, 0.0, 0.5, 0.0]),
-            GradientKind::Radial => Affine::new([0.5, 0.0, 0.0, 0.5, 0.5, 0.5]),
+            GradientKind::Radial | GradientKind::Angular | GradientKind::Diamond => {
+                Affine::new([0.5, 0.0, 0.0, 0.5, 0.5, 0.5])
+            }
         };
         Self {
             kind,

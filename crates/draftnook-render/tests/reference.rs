@@ -517,3 +517,24 @@ fn patterns() {
     }
     compare("patterns", &document, Affine::IDENTITY);
 }
+
+#[test]
+fn angular_and_diamond_gradients() {
+    let mut document = Document::new();
+    let page = Parent::Page(document.add_page("Page 1"));
+    let [purple, amber, teal] = [0x7C3AED, 0xF2A33A, 0x0F766E].map(Color::hex);
+    let center = Affine::translate((0.5, 0.5)) * Affine::scale(0.5);
+    let kinds = [GradientKind::Angular, GradientKind::Diamond];
+    let rotations = [0.0, 25.0];
+    for (index, kind) in kinds.into_iter().cycle().take(4).enumerate() {
+        let (x, y) = ((index % 2) as f64, (index / 2) as f64);
+        let origin = Point::new(10.0 + 55.0 * x, 9.0 + 42.0 * y);
+        let rect = Rect::from_origin_size(origin, (45.0, 30.0));
+        let mut node = Node::rectangle(page, "Rectangle", rect, Color::hex(0));
+        let faded = teal.with_alpha(if index > 1 { 0.0 } else { 1.0 });
+        node.fills = vec![gradient(kind, &[purple, amber, faded], center)];
+        node.transform.rotation = rotations[index / 2];
+        document.add_node(node).unwrap();
+    }
+    compare("angular_and_diamond_gradients", &document, Affine::IDENTITY);
+}

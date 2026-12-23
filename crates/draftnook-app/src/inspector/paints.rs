@@ -410,6 +410,16 @@ const PAINT_KINDS: &[(Option<GradientKind>, Icon, &str)] = &[
         Icon::CircleDot,
         "Radial gradient",
     ),
+    (
+        Some(GradientKind::Angular),
+        Icon::RotateCw,
+        "Angular gradient",
+    ),
+    (
+        Some(GradientKind::Diamond),
+        Icon::Diamond,
+        "Diamond gradient",
+    ),
 ];
 
 /// A plain color counts as one stop.
