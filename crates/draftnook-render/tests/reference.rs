@@ -8,10 +8,10 @@
 
 use std::path::Path;
 
-use draftnook_doc::kurbo::{Affine, Rect};
+use draftnook_doc::kurbo::{Affine, BezPath, Rect, Size};
 use draftnook_doc::{
-    Color, Document, Fill, LineEnd, Node, NodeKind, Parent, Stroke, TextAlign, TextCase,
-    TextContent, TextList, TextSizing, VerticalAlign,
+    Color, Document, Fill, FillRule, LineEnd, Node, NodeKind, Outline, Parent, Stroke, TextAlign,
+    TextCase, TextContent, TextList, TextSizing, VerticalAlign,
 };
 use draftnook_render::{Pixmap, render};
 use draftnook_text::Fonts;
@@ -75,6 +75,37 @@ fn frames_clip_their_content() {
         document.add_node(node).unwrap();
     }
     compare("clipped", &document, Affine::IDENTITY);
+}
+
+#[test]
+fn paths() {
+    let mut document = Document::new();
+    let page = Parent::Page(document.add_page("Page 1"));
+    // Both squares run in the same direction.
+    let squares = "M0 0H30V30H0ZM8 8H22V22H8Z";
+    let heart = "M15 30C-15 10 5 -10 15 6C25 -10 45 10 15 30Z";
+    // Stretched to twice its width, and open at the right.
+    let open = "M30 0C0 0 0 30 30 30";
+    let shapes = [
+        (squares, FillRule::NonZero, Rect::new(5.0, 5.0, 35.0, 35.0)),
+        (squares, FillRule::EvenOdd, Rect::new(45.0, 5.0, 75.0, 35.0)),
+        (heart, FillRule::NonZero, Rect::new(80.0, 5.0, 110.0, 35.0)),
+        (open, FillRule::NonZero, Rect::new(10.0, 45.0, 70.0, 75.0)),
+    ];
+    for (path, fill_rule, rect) in shapes {
+        let kind = NodeKind::Path(Outline {
+            path: BezPath::from_svg(path).unwrap(),
+            size: Size::new(30.0, 30.0),
+            fill_rule,
+        });
+        let mut node = Node::shape(page, "Path", rect, Color::hex(0xF2A33A), kind);
+        node.strokes = vec![Stroke {
+            fill: Fill::solid(Color::hex(0x1B1A18)),
+            width: 2.0,
+        }];
+        document.add_node(node).unwrap();
+    }
+    compare("paths", &document, Affine::IDENTITY);
 }
 
 #[test]

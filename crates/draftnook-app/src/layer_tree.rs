@@ -336,6 +336,7 @@ pub fn icon(kind: &NodeKind) -> Icon {
         NodeKind::Line { .. } => Icon::Minus,
         NodeKind::Polygon { .. } => Icon::Triangle,
         NodeKind::Star { .. } => Icon::Star,
+        NodeKind::Path(_) => Icon::Spline,
         NodeKind::Text(_) => Icon::Type,
     }
 }

@@ -6,6 +6,7 @@ mod group;
 mod history;
 mod node;
 mod op;
+mod outline;
 pub mod sample;
 mod text;
 mod validate;
@@ -16,6 +17,7 @@ pub use history::History;
 pub use node::{Fill, LineEnd, MAX_LENGTH, Node, NodeKind, Paint, Parent, Stroke, Transform};
 pub use op::{Op, OpError, PageProp, Prop, Subtree};
 
+pub use outline::{FillRule, Outline};
 pub use text::{TextAlign, TextCase, TextContent, TextList, TextSizing, VerticalAlign};
 
 /// Positions, sizes and transforms, so that other crates use the same version.
