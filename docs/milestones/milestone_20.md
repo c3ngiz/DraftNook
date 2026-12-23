@@ -1,10 +1,20 @@
 # Milestone 20: shape operations
 
-**Status:** planned  
+**Status:** built  
 **Branch:** `m20-shape-operations`  
 **Based on:** [MVP.md](../../MVP.md), section 9, M20  
 **Features:** VEC-4, VEC-5, VEC-6, APP-11, TXT-7  
 **Needs:** M19 merged
+
+## Result
+
+Built as planned, with one more commit: SVG files bring their masks and clip paths with them, which milestone 9 had left for later.
+
+- The paint bucket works on one path with several outlines. A line between two areas belongs to both of them, so it is drawn twice, which is only visible if it is transparent. A line that crosses itself counts as one area.
+- "Convert text to paths" gives emoji one path per color.
+- A mask that has nothing in front of it stays a normal layer.
+
+Known limits: the box of a boolean group and of a mask group surrounds all of their layers, also what is cut away. Strokes of the parts do not count for a boolean group. Dashes on a curve may end a little differently after "Outline strokes".
 
 ## Goal
 
@@ -138,10 +148,10 @@ Code and names in this plan are a design, not finished code. Compare them with t
 
 ## Done when
 
-- [ ] All 8 commits exist, and the app runs at each one
-- [ ] An icon made of circles and rectangles stays editable and exports as one shape
-- [ ] The comparison of the crates is written into this file
-- [ ] MVP.md section 11 is fulfilled: old files open, gallery and command list are up to date, MVP.md matches the result
+- [x] All 8 commits exist, and the app runs at each one
+- [x] An icon made of circles and rectangles stays editable and exports as one shape
+- [x] The comparison of the crates is written into this file
+- [x] MVP.md section 11 is fulfilled: old files open, gallery and command list are up to date, MVP.md matches the result
 - [ ] You have read the commits, tried the app and agreed to merge
 - [ ] `m20-shape-operations` is merged into `main` with `git merge --no-ff`
 
