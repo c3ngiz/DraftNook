@@ -3,6 +3,7 @@
 // Release builds open without an extra console window. Debug builds keep it for messages.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod ago;
 mod assets;
 mod canvas;
 mod deleting;
@@ -15,13 +16,17 @@ mod gallery;
 mod importer;
 mod inspector;
 mod layer_tree;
+mod library_screen;
 mod menus;
 mod missing_fonts;
 mod overlay;
 mod page_list;
 mod renderer;
 mod saver;
+mod settings;
+mod settings_dialog;
 mod shortcuts;
+mod thumbnails;
 mod tools;
 mod typing;
 mod variables_screen;
@@ -76,8 +81,13 @@ fn main() -> eframe::Result {
                 if let Some(folder) = recovery_folder() {
                     app.start_recovery(&folder);
                 }
+                if let Some(settings) = settings::Settings::path() {
+                    app.start_library(ctx, settings);
+                }
                 if let Some(path) = path {
                     app.open(path);
+                } else if many_layers {
+                    app.close_library();
                 }
                 Box::new(app)
             })

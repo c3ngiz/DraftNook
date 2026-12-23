@@ -1,7 +1,9 @@
 //! The design editor (S-2): rail, left panel, inspector, and the canvas with its toolbar.
 
 mod files;
+mod library;
 
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::thread::{self, JoinHandle};
 
@@ -28,9 +30,12 @@ use crate::eyedropper;
 use crate::frame_names::{self, FrameName};
 use crate::importer::Importer;
 use crate::layer_tree::LayerTree;
+use crate::library_screen::{self, LibraryScreen};
 use crate::missing_fonts::MissingFonts;
 use crate::page_list::PageList;
 use crate::saver::{Saver, Timer};
+use crate::settings::Settings;
+use crate::settings_dialog::SettingsDialog;
 use crate::variables_screen::VariablesScreen;
 use crate::{assets, inspector, menus, overlay, shortcuts, tools, typing};
 use files::{CurrentFile, Message, Question};
@@ -60,11 +65,14 @@ const FRAME_PRESETS: [(&str, f64, f64); 3] = [
 ];
 
 /// Commands that make sense while something else is in the place of the canvas.
-const WITHOUT_CANVAS: [Command; 8] = [
+const WITHOUT_CANVAS: [Command; 11] = [
     Command::Palette,
     Command::Variables,
     Command::NewFile,
     Command::OpenFile,
+    Command::ShowLibrary,
+    Command::NewWindow,
+    Command::Settings,
     Command::Save,
     Command::SaveAs,
     Command::Undo,
@@ -94,6 +102,14 @@ pub struct EditorApp {
     save_timer: Timer,
     /// Where copies of unsaved work go. Tests and tools run without one.
     recovery: Option<Recovery>,
+    settings: Settings,
+    settings_dialog: Option<SettingsDialog>,
+    /// Tests and tools run without one, so they do not change the real settings.
+    settings_path: Option<PathBuf>,
+    library: Option<LibraryScreen>,
+    library_request: Option<library_screen::Request>,
+    /// Whether the library is shown instead of the editor.
+    in_library: bool,
     /// The title that the window has now.
     title: String,
     quitting: bool,
@@ -142,16 +158,22 @@ impl EditorApp {
             file_command: None,
             question: None,
             message: None,
-            fonts,
             font_loader: None,
             fonts_checked: false,
             missing_fonts: None,
             deleting: None,
             importer: Importer::new(),
             exporter: Exporter::default(),
-            saver: Saver::new(ctx),
+            saver: Saver::new(ctx, Arc::clone(&fonts)),
             save_timer: Timer::default(),
+            fonts,
             recovery: None,
+            settings: Settings::default(),
+            settings_dialog: None,
+            settings_path: None,
+            library: None,
+            library_request: None,
+            in_library: false,
             title: String::new(),
             quitting: false,
             paste_place: PastePlace::default(),
@@ -215,6 +237,8 @@ impl EditorApp {
             }
             Command::NewFile
             | Command::OpenFile
+            | Command::ShowLibrary
+            | Command::NewWindow
             | Command::Save
             | Command::SaveAs
             | Command::PlaceImage => {
@@ -225,6 +249,7 @@ impl EditorApp {
                 self.exporter.choose(files);
             }
             Command::Palette => self.show_palette = true,
+            Command::Settings => self.settings_dialog = Some(SettingsDialog::new(&self.settings)),
             Command::PickColor => draftnook_ui::eyedropper::start(ctx),
             Command::Copy | Command::Cut => {
                 if let Some(text) = self.editor.copy() {
@@ -331,6 +356,7 @@ impl EditorApp {
 
     fn file_menu(&mut self, ui: &mut Ui) {
         let items = [
+            Command::ShowLibrary,
             Command::NewFile,
             Command::OpenFile,
             Command::Save,
@@ -415,7 +441,7 @@ impl EditorApp {
         for command in shortcuts::pressed(ui) {
             self.run(ui.ctx(), command);
         }
-        let distance = shortcuts::nudge(ui);
+        let distance = shortcuts::nudge(ui, [self.settings.step, self.settings.large_step]);
         if distance != Vec2::ZERO {
             self.editor.nudge(distance);
         }
@@ -753,6 +779,11 @@ impl eframe::App for EditorApp {
     // canvas gets the rest.
     fn ui(&mut self, ui: &mut Ui, frame: &mut eframe::Frame) {
         leave_text_field(ui);
+        if self.in_library {
+            self.library(ui);
+            self.handle_files(ui.ctx(), frame);
+            return;
+        }
         // Esc closes an open menu or stops picking a color. The same key press must not
         // clear the selection as well.
         let escape_is_taken =
