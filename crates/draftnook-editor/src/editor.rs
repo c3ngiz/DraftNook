@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use draftnook_doc::kurbo::{Rect, Size};
-use draftnook_doc::{Document, History, Node, NodeId, Op, PageId, Parent, Prop};
+use draftnook_doc::{Color, Document, History, Node, NodeId, Op, PageId, Parent, Prop, Stroke};
 use draftnook_scene::{Scene, SceneItem};
 use draftnook_text::Fonts;
 
@@ -49,6 +49,7 @@ pub struct Editor {
     pub(crate) shows_rulers: bool,
     /// Whether dragged and drawn layers end at whole numbers.
     pub(crate) snaps_to_pixels: bool,
+    pub(crate) shows_outlines: bool,
     /// Unknown until the canvas was shown once.
     canvas_size: Option<Size>,
 }
@@ -87,6 +88,7 @@ impl Editor {
             hides_guides: false,
             shows_rulers: false,
             snaps_to_pixels: true,
+            shows_outlines: false,
             canvas_size: None,
         };
         editor.refresh();
@@ -165,6 +167,17 @@ impl Editor {
 
     pub fn scene(&self) -> &Arc<Scene> {
         &self.scene
+    }
+
+    pub fn shows_outlines(&self) -> bool {
+        self.shows_outlines
+    }
+
+    /// For the outline view, if it is on: thin lines in this color.
+    pub fn outlines(&self, color: Color) -> Option<Scene> {
+        let line = Stroke::solid(color, 1.0 / self.view.zoom());
+        let scene = || draftnook_scene::outlines(self.shown(), self.page, &self.fonts, &line);
+        self.shows_outlines.then(scene)
     }
 
     /// Nothing but the selected layers.

@@ -71,6 +71,8 @@ pub enum Command {
     ToggleGuides,
     ToggleRulers,
     TogglePixels,
+    ToggleOutlines,
+    ToggleInterface,
     PickColor,
     MoveTool,
     ScaleTool,
@@ -211,6 +213,17 @@ pub const COMMANDS: &[CommandInfo] = &[
     info(Command::ToggleGuides, "Toggle layout guides", &["Shift+G"]),
     info(Command::ToggleRulers, "Toggle rulers", &["Shift+R"]),
     info(Command::TogglePixels, "Toggle snapping to pixels", &[]),
+    info(
+        Command::ToggleOutlines,
+        "Toggle outline view",
+        &["Ctrl+Shift+3"],
+    ),
+    // On a German keyboard, the backslash needs AltGr.
+    info(
+        Command::ToggleInterface,
+        "Show or hide the interface",
+        &["Ctrl+.", "Ctrl+\\"],
+    ),
     info(Command::PickColor, "Pick color", &["I"]),
     info(Command::MoveTool, "Move", &["V"]),
     info(Command::ScaleTool, "Scale", &["K"]),
@@ -316,6 +329,8 @@ impl Editor {
             | Command::ToggleGuides
             | Command::ToggleRulers
             | Command::TogglePixels
+            | Command::ToggleOutlines
+            | Command::ToggleInterface
             | Command::PickColor
             | Command::MoveTool
             | Command::ScaleTool
@@ -474,6 +489,7 @@ impl Editor {
             | Command::PasteOver
             | Command::Rename
             | Command::RenamePage
+            | Command::ToggleInterface
             | Command::PickColor => {}
             Command::ToggleVisible => {
                 let all_hidden = self.selected_nodes().all(|node| !node.visible);
@@ -503,6 +519,7 @@ impl Editor {
             Command::ZoomSelection => self.zoom_to_selection(),
             Command::ToggleGuides => self.hides_guides = !self.hides_guides,
             Command::ToggleRulers => self.shows_rulers = !self.shows_rulers,
+            Command::ToggleOutlines => self.shows_outlines = !self.shows_outlines,
             Command::TogglePixels => self.snaps_to_pixels = !self.snaps_to_pixels,
             Command::MoveTool => self.tool = Tool::Move,
             Command::ScaleTool => self.tool = Tool::Scale,
