@@ -1,9 +1,8 @@
 use std::cmp::Reverse;
-use std::io;
 use std::path::Path;
 use std::time::SystemTime;
 
-use draftnook_library::{Entry, Listing, name};
+use draftnook_library::{Entry, Listing, Trashed, name};
 use draftnook_ui::tokens::{height, space};
 use draftnook_ui::{
     ButtonKind, Card, Icon, Theme, button, card, card_height, dropdown, fonts, icon_button,
@@ -13,7 +12,7 @@ use eframe::egui::{
     Align, Key, Label, Layout, Rect, Response, RichText, ScrollArea, Sense, Ui, vec2,
 };
 
-use super::{Action, LibraryScreen, Place, Request};
+use super::{Action, LibraryScreen, Place, Request, Scanned};
 use crate::ago::ago;
 
 /// The columns on the right of a row.
@@ -48,7 +47,7 @@ impl LibraryScreen {
         ui: &mut Ui,
         theme: &Theme,
         root: &Path,
-        listing: Option<&io::Result<Listing>>,
+        listing: Option<&Scanned>,
     ) -> Option<Action> {
         let mut action = self.header(ui, theme, root);
         ui.add_space(space::M);
@@ -57,7 +56,7 @@ impl LibraryScreen {
                 ui.weak("Reading the folder…");
                 return action;
             }
-            Some(Err(error)) => {
+            Some((Err(error), _)) => {
                 let text = format!("The library folder could not be read. {error}");
                 ui.label(RichText::new(text).color(theme.status_danger));
                 if button(ui, theme, "Choose another folder", ButtonKind::Secondary).clicked() {
@@ -65,7 +64,10 @@ impl LibraryScreen {
                 }
                 return action;
             }
-            Some(Ok(listing)) => listing,
+            Some((Ok(_), trashed)) if self.place == Place::Trash => {
+                return action.or(self.trash(ui, theme, trashed));
+            }
+            Some((Ok(listing), _)) => listing,
         };
         for problem in &listing.problems {
             ui.label(RichText::new(problem).color(theme.status_danger));
@@ -81,6 +83,12 @@ impl LibraryScreen {
             && ui.input(|input| input.key_pressed(Key::F2))
         {
             action = Some(Action::StartRenaming(selected.clone()));
+        }
+        if self.renaming.is_none()
+            && !ui.ctx().text_edit_focused()
+            && ui.input(|input| input.key_pressed(Key::Delete))
+        {
+            action = self.selected.take().map(Action::Discard).or(action);
         }
         self.looks(ui, theme);
         ui.add_space(space::S);
@@ -117,9 +125,16 @@ impl LibraryScreen {
     fn path(&self, ui: &mut Ui, theme: &Theme, root: &Path) -> Option<Action> {
         let title =
             |text: String| RichText::new(text).font(fonts::semibold(fonts::size::DIALOG_TITLE));
-        let Place::Folder(folder) = &self.place else {
-            ui.label(title("All designs".to_owned()));
-            return None;
+        let folder = match &self.place {
+            Place::Folder(folder) => folder,
+            Place::All => {
+                ui.label(title("All designs".to_owned()));
+                return None;
+            }
+            Place::Trash => {
+                ui.label(title("Trash".to_owned()));
+                return None;
+            }
         };
         let mut action = None;
         // From the inside to the outside, without the library itself.
@@ -144,7 +159,7 @@ impl LibraryScreen {
     /// What this place contains, in order.
     fn items<'a>(&self, listing: &'a Listing) -> Vec<Item<'a>> {
         let is_here = |path: &Path| match &self.place {
-            Place::All => true,
+            Place::All | Place::Trash => true,
             Place::Folder(folder) => path.parent() == Some(folder),
         };
         let mut entries: Vec<_> = listing.files.iter().collect();
@@ -161,6 +176,50 @@ impl LibraryScreen {
             entry: Some(entry),
         });
         folders.chain(files).collect()
+    }
+
+    /// Only a list, because deleted designs cannot be opened.
+    fn trash(&mut self, ui: &mut Ui, theme: &Theme, trashed: &[Trashed]) -> Option<Action> {
+        if trashed.is_empty() {
+            ui.label("The trash is empty");
+            return None;
+        }
+        let mut action = None;
+        if button(ui, theme, "Empty trash", ButtonKind::Danger).clicked() {
+            action = Some(Action::EmptyTrash);
+        }
+        ui.add_space(space::S);
+        let now = SystemTime::now();
+        let area = ScrollArea::vertical().auto_shrink(false);
+        ui.spacing_mut().item_spacing.y = 0.0;
+        area.show_rows(ui, height::CONTROL, trashed.len(), |ui, rows| {
+            for trashed in &trashed[rows] {
+                let folder = trashed.original.parent().unwrap_or(Path::new(""));
+                let columns = [
+                    (&*folder.to_string_lossy(), DATE_WIDTH),
+                    (
+                        &*format!("deleted {}", ago(trashed.deleted, now)),
+                        2.0 * SIZE_WIDTH + space::XL,
+                    ),
+                ];
+                let name = name(&trashed.path);
+                let row = ui.push_id(&trashed.path, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            let restore = button(ui, theme, "Restore", ButtonKind::Secondary);
+                            table_row(ui, theme, &name, &columns, false);
+                            restore.clicked()
+                        })
+                        .inner
+                    })
+                    .inner
+                });
+                if row.inner {
+                    action = Some(Action::Restore(trashed.clone()));
+                }
+            }
+        });
+        action
     }
 
     fn looks(&mut self, ui: &mut Ui, theme: &Theme) {
