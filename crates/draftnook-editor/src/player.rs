@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use draftnook_doc::kurbo::{Point, Rect, Size};
 use draftnook_doc::{
-    Action, Document, Interaction, NodeId, Overlay, OverlayPlace, PageId, Trigger,
+    Action, Document, Interaction, NodeId, Overlay, OverlayPlace, PageId, Trigger, web_link,
 };
 use draftnook_scene::{Scene, SceneItem, build_layers};
 use draftnook_text::Fonts;
@@ -21,6 +21,10 @@ pub struct Player {
     /// `None` makes the stage as large as the screen.
     device: Option<Size>,
     state: State,
+    /// The layers under the pointer.
+    under: Vec<NodeId>,
+    /// What ends when the pointer leaves or lets go.
+    held: Vec<Held>,
     /// The layers under the pointer when the button was pressed, as long as it is down.
     pressed: Option<(Point, Vec<NodeId>)>,
 }
@@ -42,6 +46,8 @@ struct Sheet {
     scene: Arc<Scene>,
     /// The visible part of the scene.
     area: Rect,
+    /// Milliseconds since it appeared.
+    clock: f64,
 }
 
 /// An overlay that is open.
@@ -51,6 +57,14 @@ struct Opened {
     overlay: Overlay,
     /// Where its top left corner is on the stage.
     at: Point,
+}
+
+/// An action that lasts only as long as the pointer stays, or as the button is down.
+struct Held {
+    by_press: bool,
+    /// Where the layer is that started it.
+    area: Rect,
+    before: State,
 }
 
 /// Something to draw on the stage.
@@ -65,11 +79,18 @@ pub struct Shown {
     pub dims: bool,
 }
 
+/// A shorter movement is still a click, on the stage.
+const DRAG_DISTANCE: f64 = 4.0;
+
 /// All points count from the top left corner of the stage.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum PlayerEvent {
+    /// Can also be outside of the stage.
+    Move(Point),
     Press(Point),
     Release(Point),
+    /// Written like in `Trigger::Key`.
+    Key(String),
 }
 
 /// What the window has to do after an event.
@@ -78,6 +99,18 @@ pub enum Reaction {
     None,
     /// The click was beside everything that can be clicked.
     Missed,
+    /// Somebody wants to open this web page.
+    Open(String),
+}
+
+impl Reaction {
+    /// Only a click can miss.
+    fn or_nothing(self) -> Self {
+        match self {
+            Self::Missed => Self::None,
+            other => other,
+        }
+    }
 }
 
 impl Player {
@@ -98,6 +131,8 @@ impl Player {
                 overlays: vec![],
                 history: vec![],
             },
+            under: vec![],
+            held: vec![],
             pressed: None,
         })
     }
@@ -136,28 +171,141 @@ impl Player {
 
     pub fn handle(&mut self, event: PlayerEvent) -> Reaction {
         match event {
+            PlayerEvent::Move(at) => self.move_to(at),
             PlayerEvent::Press(at) => {
-                self.pressed = Some((at, self.path(at)));
-                Reaction::None
+                let path = self.path(at);
+                self.pressed = Some((at, path.clone()));
+                self.fire(&path, |trigger| *trigger == Trigger::Press)
+                    .or_nothing()
             }
-            PlayerEvent::Release(at) => {
-                let Some((from, pressed)) = self.pressed.take() else {
-                    return Reaction::None;
-                };
-                if let Some(top) = self.state.overlays.last()
-                    && top.overlay.closes_outside
-                    && ![from, at].iter().any(|at| top.area().contains(*at))
+            PlayerEvent::Release(at) => self.release(at),
+            PlayerEvent::Key(key) => {
+                let mut layers = vec![];
+                for (sheet, _, dims) in self.sheets() {
+                    if dims {
+                        layers.clear();
+                    }
+                    layers.extend(sheet.scene.items.iter().map(|item| item.node));
+                }
+                self.fire(
+                    &layers,
+                    |trigger| matches!(trigger, Trigger::Key(wanted) if *wanted == key),
+                )
+                .or_nothing()
+            }
+        }
+    }
+
+    /// Lets time pass, in milliseconds.
+    pub fn tick(&mut self, time: f64) -> Reaction {
+        let mut due = vec![];
+        let overlays = self.state.overlays.iter_mut().map(|open| &mut open.sheet);
+        for sheet in [&mut self.state.screen].into_iter().chain(overlays) {
+            let before = sheet.clock;
+            sheet.clock += time;
+            let is_due = |delay: &f64| (before..sheet.clock).contains(delay);
+            for item in &sheet.scene.items {
+                let node = self.document.node(item.node);
+                for interaction in node.map_or(&[][..], |node| &node.interactions) {
+                    if let Trigger::Delay(delay) = interaction.trigger
+                        && is_due(&delay)
+                    {
+                        due.push((item.node, delay));
+                    }
+                }
+            }
+        }
+        let mut reaction = Reaction::None;
+        for (layer, delay) in due {
+            // One of the actions before can have left the screen.
+            if self.area_of(layer).is_some() {
+                let result = self.fire(&[layer], |trigger| *trigger == Trigger::Delay(delay));
+                if result != Reaction::Missed {
+                    reaction = result;
+                }
+            }
+        }
+        reaction
+    }
+
+    /// How long until something happens without an event, in milliseconds.
+    pub fn next_delay(&self) -> Option<f64> {
+        let mut next: Option<f64> = None;
+        for (sheet, ..) in self.sheets() {
+            let items = sheet.scene.items.iter();
+            for interaction in items.flat_map(|item| self.interactions(item.node)) {
+                if let Trigger::Delay(delay) = interaction.trigger
+                    && delay >= sheet.clock
                 {
-                    self.state.overlays.pop();
-                    return Reaction::None;
+                    let left = delay - sheet.clock;
+                    next = Some(next.map_or(left, |next| next.min(left)));
                 }
-                let mut path = self.path(at);
-                // What the pointer left meanwhile was not clicked.
-                path.retain(|layer| pressed.contains(layer));
-                match self.fire(&path, |trigger| *trigger == Trigger::Click) {
-                    true => Reaction::None,
-                    false => Reaction::Missed,
-                }
+            }
+        }
+        next
+    }
+
+    fn move_to(&mut self, at: Point) -> Reaction {
+        if let Some((from, path)) = &self.pressed
+            && from.distance(at) > DRAG_DISTANCE
+        {
+            let path = path.clone();
+            let reaction = self.fire(&path, |trigger| *trigger == Trigger::Drag);
+            if reaction != Reaction::Missed {
+                // It was a drag, so letting go is not a click anymore.
+                self.pressed = None;
+                self.under = self.path(at);
+                return reaction;
+            }
+        }
+        let is_left = |held: &Held| !held.by_press && !held.area.contains(at);
+        self.end_held(is_left);
+        let now = self.path(at);
+        let before = mem::replace(&mut self.under, now.clone());
+        let mut reaction = Reaction::None;
+        let mut fire = |player: &mut Self, layer, is_wanted: fn(&Trigger) -> bool| {
+            let result = player.fire(&[layer], is_wanted);
+            if result != Reaction::Missed {
+                reaction = result;
+                // Another screen at the same place does not count as entered. Otherwise, two
+                // screens could show each other forever.
+                player.under = player.path(at);
+            }
+        };
+        for layer in before.iter().filter(|layer| !now.contains(layer)) {
+            fire(self, *layer, |trigger| *trigger == Trigger::MouseLeave);
+        }
+        for layer in now.iter().filter(|layer| !before.contains(layer)) {
+            fire(self, *layer, |trigger| *trigger == Trigger::MouseEnter);
+            fire(self, *layer, |trigger| *trigger == Trigger::Hover);
+        }
+        reaction
+    }
+
+    fn release(&mut self, at: Point) -> Reaction {
+        self.end_held(|held| held.by_press);
+        let Some((from, pressed)) = self.pressed.take() else {
+            return Reaction::None;
+        };
+        if let Some(top) = self.state.overlays.last()
+            && top.overlay.closes_outside
+            && ![from, at].iter().any(|at| top.area().contains(*at))
+        {
+            self.state.overlays.pop();
+            return Reaction::None;
+        }
+        let mut path = self.path(at);
+        // What the pointer left meanwhile was not clicked.
+        path.retain(|layer| pressed.contains(layer));
+        self.fire(&path, |trigger| *trigger == Trigger::Click)
+    }
+
+    /// Goes back to how it was before the first of these started.
+    fn end_held(&mut self, is_over: impl Fn(&Held) -> bool) {
+        if let Some(first) = self.held.iter().position(is_over) {
+            let mut ended = self.held.drain(first..);
+            if let Some(held) = ended.next() {
+                self.state = held.before;
             }
         }
     }
@@ -206,23 +354,38 @@ impl Player {
         node.map_or(&[], |node| &node.interactions)
     }
 
-    /// Runs what the deepest of these layers does after such a trigger. Returns whether there
-    /// was one.
-    fn fire(&mut self, path: &[NodeId], is_wanted: impl Fn(&Trigger) -> bool) -> bool {
+    /// Runs what the deepest of these layers does after such a trigger. `Missed` means that
+    /// there is none.
+    fn fire(&mut self, path: &[NodeId], is_wanted: impl Fn(&Trigger) -> bool) -> Reaction {
         let found = path.iter().rev().find_map(|layer| {
             let mut interactions = self.interactions(*layer).iter();
             let wanted = interactions.find(|interaction| is_wanted(&interaction.trigger))?;
-            Some((*layer, wanted.actions.clone()))
+            Some((*layer, wanted.clone()))
         });
-        let Some((layer, actions)) = found else {
-            return false;
+        let Some((layer, interaction)) = found else {
+            return Reaction::Missed;
         };
         // The first action can already remove the layer.
         let from = self.area_of(layer).unwrap_or_default();
-        for action in actions {
+        match interaction.trigger {
+            Trigger::Hover | Trigger::Press => self.held.push(Held {
+                by_press: interaction.trigger == Trigger::Press,
+                area: from,
+                before: self.state.clone(),
+            }),
+            // This stays, so nothing may take it back later.
+            _ => self.held.clear(),
+        }
+        let mut reaction = Reaction::None;
+        for action in interaction.actions {
+            if let Action::OpenLink { url } = &action
+                && let Some(url) = web_link(url)
+            {
+                reaction = Reaction::Open(url.to_owned());
+            }
             self.run(&action, from);
         }
-        true
+        reaction
     }
 
     /// `from` is the area of the layer that the action belongs to.
@@ -245,7 +408,7 @@ impl Player {
                 if self.state.overlays.pop().is_none()
                     && let Some(last) = self.state.history.pop()
                 {
-                    self.state.screen = last;
+                    self.state.screen = Sheet { clock: 0.0, ..last };
                 }
             }
             (Action::OpenOverlay { overlay, .. }, Some(sheet)) => {
@@ -313,6 +476,7 @@ fn sheet(document: &Document, node: NodeId, device: Option<Size>, fonts: &Fonts)
         node,
         scene: Arc::new(scene),
         area,
+        clock: 0.0,
     })
 }
 
@@ -441,6 +605,96 @@ mod tests {
         player.run(&Action::Back, from);
         player.run(&Action::Back, from);
         assert_eq!((player.view().len(), player.screen()), (1, first));
+    }
+
+    #[test]
+    fn hovering_and_pressing_end_again() {
+        let (mut document, page, [first, second, button]) = example();
+        let go = document.node(button).unwrap().interactions[0].actions[0].clone();
+        let mut with = |trigger| {
+            let prop = Prop::Interactions(vec![on(trigger, go.clone())]);
+            let set = Op::Set { node: button, prop };
+            document.apply(set).unwrap();
+            play(&document, page, first)
+        };
+        let at = |x: f64| Point::new(x, 20.0);
+
+        let mut player = with(Trigger::Hover);
+        player.handle(PlayerEvent::Move(at(20.0)));
+        assert_eq!(player.screen(), second);
+        player.handle(PlayerEvent::Move(at(30.0)));
+        assert_eq!(player.screen(), second);
+        player.handle(PlayerEvent::Move(at(80.0)));
+        assert_eq!(player.screen(), first);
+
+        let mut player = with(Trigger::Press);
+        player.handle(PlayerEvent::Press(at(20.0)));
+        assert_eq!(player.screen(), second);
+        player.handle(PlayerEvent::Release(at(20.0)));
+        assert_eq!(player.screen(), first);
+
+        let mut player = with(Trigger::MouseLeave);
+        player.handle(PlayerEvent::Move(at(20.0)));
+        assert_eq!(player.screen(), first);
+        player.handle(PlayerEvent::Move(at(80.0)));
+        assert_eq!(player.screen(), second);
+
+        let mut player = with(Trigger::Drag);
+        player.handle(PlayerEvent::Press(at(20.0)));
+        player.handle(PlayerEvent::Move(at(22.0)));
+        assert_eq!(player.screen(), first);
+        player.handle(PlayerEvent::Move(at(40.0)));
+        assert_eq!(player.screen(), second);
+
+        let mut player = with(Trigger::Key("Ctrl+K".to_owned()));
+        player.handle(PlayerEvent::Key("K".to_owned()));
+        assert_eq!(player.screen(), first);
+        player.handle(PlayerEvent::Key("Ctrl+K".to_owned()));
+        assert_eq!(player.screen(), second);
+    }
+
+    #[test]
+    fn a_delay_belongs_to_its_screen() {
+        let (mut document, page, [first, second, button]) = example();
+        let press = document.node(button).unwrap().interactions[0].clone();
+        let delay = on(Trigger::Delay(100.0), press.actions[0].clone());
+        let prop = Prop::Interactions(vec![press, delay]);
+        document.apply(Op::Set { node: button, prop }).unwrap();
+
+        let mut player = play(&document, page, first);
+        player.tick(99.0);
+        assert_eq!(player.next_delay(), Some(1.0));
+        assert_eq!(player.screen(), first);
+        player.tick(2.0);
+        assert_eq!(player.screen(), second);
+        assert_eq!(player.next_delay(), None);
+
+        // Somebody was faster, and is back before the time would be over.
+        let mut player = play(&document, page, first);
+        player.tick(90.0);
+        click(&mut player, (20.0, 20.0));
+        player.tick(50.0);
+        click(&mut player, (20.0, 20.0));
+        player.tick(50.0);
+        assert_eq!(player.screen(), first);
+    }
+
+    #[test]
+    fn only_web_pages_can_be_opened() {
+        let (mut document, page, [first, _, button]) = example();
+        for (address, expected) in [
+            (
+                "https://example.com",
+                Reaction::Open("https://example.com".to_owned()),
+            ),
+            ("file:///C:/Windows/notepad.exe", Reaction::None),
+        ] {
+            let url = address.to_owned();
+            let prop = Prop::Interactions(vec![on(Trigger::Click, Action::OpenLink { url })]);
+            document.apply(Op::Set { node: button, prop }).unwrap();
+            let mut player = play(&document, page, first);
+            assert_eq!(click(&mut player, (20.0, 20.0)), expected);
+        }
     }
 
     #[test]

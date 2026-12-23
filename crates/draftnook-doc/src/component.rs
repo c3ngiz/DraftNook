@@ -46,9 +46,11 @@ pub struct Override {
 /// is not one of a web page can start a program.
 pub fn web_link(text: &str) -> Option<&str> {
     let text = text.trim();
-    let start = text.get(..8)?;
     let is_plain = |letter: char| !letter.is_whitespace() && !letter.is_control();
-    let is_web = start.eq_ignore_ascii_case("https://") && text.len() > 8;
+    let is_web = ["https://", "http://"].iter().any(|start| {
+        let found = text.get(..start.len());
+        found.is_some_and(|found| found.eq_ignore_ascii_case(start)) && text.len() > start.len()
+    });
     (is_web && text.chars().all(is_plain)).then_some(text)
 }
 
@@ -423,13 +425,17 @@ mod tests {
 
     #[test]
     fn only_web_pages_are_links() {
-        for link in ["https://example.com/a?b=c", " HTTPS://example.com "] {
+        for link in [
+            "https://example.com/a?b=c",
+            " HTTPS://example.com ",
+            "http://example.com",
+        ] {
             assert_eq!(web_link(link), Some(link.trim()));
         }
         let refused = [
             "",
             "https://",
-            "http://example.com",
+            "http://",
             "file:///C:/Windows/notepad.exe",
             "javascript:alert(1)",
             "https://example.com & calc",

@@ -4,7 +4,7 @@ use std::mem;
 
 use draftnook_doc::{
     Action, Device, Flow, Interaction, NodeId, Op, Overlay, OverlayPlace, Page, PageProp, Prop,
-    Transition, Trigger,
+    Transition, Trigger, web_link,
 };
 use draftnook_editor::{Edit, Editor, Layers};
 use draftnook_ui::{ButtonKind, Theme, button, checkbox, dropdown, section, text_field};
@@ -12,6 +12,7 @@ use eframe::egui::{RichText, ScrollArea, Ui};
 
 use super::paints::list;
 use super::{Number, named_row};
+use crate::shortcuts;
 
 const DEVICES: [(Device, &str); 4] = [
     (Device::None, "No device"),
@@ -184,7 +185,10 @@ fn trigger(ui: &mut Ui, theme: &Theme, trigger: &mut Trigger) {
     ];
     kind(ui, theme, "Trigger", trigger, &triggers);
     if let Trigger::Key(key) = trigger {
-        text_field(ui, theme, "Key", key, None);
+        let mut typed = key.clone();
+        text_field(ui, theme, "Key, like Ctrl+K", &mut typed, None);
+        // What is no key is forgotten, and the field shows the old one again.
+        *key = shortcuts::normal(&typed).unwrap_or(mem::take(key));
     }
 }
 
@@ -237,7 +241,10 @@ fn action_rows(ui: &mut Ui, theme: &Theme, editor: &Editor, action: &mut Action)
     ];
     kind(ui, theme, "Action", action, &actions);
     if let Action::OpenLink { url } = action {
-        text_field(ui, theme, "Address", url, None);
+        let error = web_link(url)
+            .is_none()
+            .then_some("Needs https:// or http://");
+        text_field(ui, theme, "Address", url, error);
     }
     let Some(layer) = editor.selection().first() else {
         return;
