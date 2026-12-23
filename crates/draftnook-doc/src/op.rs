@@ -8,8 +8,9 @@ use serde::{Deserialize, Serialize};
 use crate::node::is_length;
 use crate::validate::{MAX_DEPTH, check_tree};
 use crate::{
-    AssetId, AutoLayout, Collection, Color, Component, Document, Effect, ExportSetting, Fill,
-    Limits, Node, NodeId, NodeKind, Page, PageId, Parent, Sizing, Stroke, Transform,
+    AssetId, AutoLayout, BindTarget, Collection, Color, Component, Document, Effect, ExportSetting,
+    Fill, Limits, Node, NodeId, NodeKind, Page, PageId, Parent, Sizing, Stroke, Transform,
+    VariableId,
 };
 
 /// A change of the document. There is no other way to change one, so undo, saving and
@@ -87,6 +88,8 @@ pub enum Prop {
     Opacity(f64),
     Visible(bool),
     Locked(bool),
+    /// Connects a property to a variable, or separates them.
+    Binding(BindTarget, Option<VariableId>),
 }
 
 /// A layer together with everything inside it.
@@ -404,6 +407,13 @@ impl Prop {
             Self::Opacity(new) => Self::Opacity(mem::replace(&mut node.opacity, new)),
             Self::Visible(new) => Self::Visible(mem::replace(&mut node.visible, new)),
             Self::Locked(new) => Self::Locked(mem::replace(&mut node.locked, new)),
+            Self::Binding(target, new) => {
+                let old = match new {
+                    Some(new) => node.bindings.insert(target, new),
+                    None => node.bindings.remove(&target),
+                };
+                Self::Binding(target, old)
+            }
         }
     }
 
@@ -431,7 +441,8 @@ impl Prop {
             | Self::Sizing(_)
             | Self::Name(_)
             | Self::Visible(_)
-            | Self::Locked(_) => true,
+            | Self::Locked(_)
+            | Self::Binding(..) => true,
             Self::Transform(transform) => transform.is_valid(),
             Self::Size(size) => is_length(size.width) && is_length(size.height),
             Self::Fills(fills) => fills.iter().all(Fill::is_valid),

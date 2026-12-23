@@ -1,7 +1,7 @@
 //! How frames arrange their content, and how layers get their size.
 
 use draftnook_doc::{
-    Align, AutoLayout, Direction, Gap, Limits, MAX_LENGTH, Node, NodeKind, Prop, Sizing,
+    Align, AutoLayout, BindTarget, Direction, Gap, Limits, MAX_LENGTH, Node, NodeKind, Prop, Sizing,
 };
 use draftnook_editor::{Command, Edit, Editor, Layers, sizing_of};
 use draftnook_ui::tokens::{height, space};
@@ -12,6 +12,7 @@ use draftnook_ui::{
 use eframe::egui::{self, Id, Layout, Ui, vec2};
 
 use super::Number;
+use super::variables::bindable;
 
 const ALIGNS: [Align; 3] = [Align::Start, Align::Center, Align::End];
 /// As high as two fields below each other.
@@ -140,8 +141,10 @@ fn main_gap(ui: &mut Ui, theme: &Theme, layers: &Layers) -> Option<Edit> {
                 Gap::Fixed(gap) => gap,
                 Gap::Auto => 0.0,
             };
-            number(ui, theme, layers, "Gap", get, |layout, gap| {
-                layout.gap = Gap::Fixed(gap);
+            bindable(ui, theme, layers, &[BindTarget::Gap], "Gap", |ui| {
+                number(ui, theme, layers, "Gap", get, |layout, gap| {
+                    layout.gap = Gap::Fixed(gap);
+                })
             })
         });
         field.inner
@@ -156,10 +159,16 @@ fn padding(ui: &mut Ui, theme: &Theme, layers: &Layers, separate: bool) -> Optio
     type Side = (&'static str, &'static [usize]);
     let field = |ui: &mut Ui, (label, sides): Side| {
         let get = |layout: &AutoLayout| layout.padding[sides[0]];
-        number(ui, theme, layers, label, get, |layout, padding| {
-            for side in sides {
-                layout.padding[*side] = padding;
-            }
+        let targets: Vec<_> = sides
+            .iter()
+            .map(|side| BindTarget::PADDING[*side])
+            .collect();
+        bindable(ui, theme, layers, &targets, label, |ui| {
+            number(ui, theme, layers, label, get, |layout, padding| {
+                for side in sides {
+                    layout.padding[*side] = padding;
+                }
+            })
         })
     };
     let row = |ui: &mut Ui, left: Side, right: Side| {

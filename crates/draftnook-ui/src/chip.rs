@@ -1,6 +1,6 @@
 //! Named values: a row in a list of them, and a chip in place of a field.
 
-use egui::{Align2, Rect, Response, Role, Sense, Ui, WidgetInfo, pos2, vec2};
+use egui::{Align2, Color32, Rect, Response, Role, Sense, Ui, WidgetInfo, pos2, vec2};
 
 use crate::color::Rgba;
 use crate::color_picker::swatch;
@@ -70,26 +70,54 @@ pub fn chip(ui: &mut Ui, theme: &Theme, label: &str, name: &str, action: &str) -
             .text(place, Align2::LEFT_CENTER, label, font, theme.text_muted);
         area.min.x = label.right() + space::S;
     }
-    let mut button = rect;
-    button.min.x = rect.right() - height::CONTROL;
+    let button = right_end(rect);
     area.max.x = button.left();
     list::draw_text_in(ui, area, name, theme.text_primary);
     let remove = ui.interact(button, response.id.with("remove"), Sense::click());
-    remove.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, action));
-    paint::ring(ui, theme, button.shrink(3.0), remove.has_focus());
-    let color = match remove.hovered() {
-        true => theme.text_primary,
-        false => theme.text_muted,
-    };
-    ui.painter().text(
-        button.center(),
-        Align2::CENTER_CENTER,
-        char::from(Icon::Unlink),
-        fonts::icon_font(fonts::size::BODY),
-        color,
-    );
+    inner_button(ui, theme, &remove, Icon::Unlink, action);
     ChipResponse {
         response: response.on_hover_text(name),
         removed: remove.on_hover_text(action).clicked(),
     }
+}
+
+/// A button on the right end of a field that is already drawn. To keep the field calm, it
+/// is only visible while the pointer is over the field, or with the keyboard focus.
+pub fn field_button(ui: &Ui, theme: &Theme, field: Rect, icon: Icon, name: &str) -> Response {
+    let id = ui.scope_id().with(name);
+    let button = right_end(field);
+    let response = ui.interact(button, id, Sense::click());
+    if ui.rect_contains_pointer(field) || response.has_focus() {
+        paint::frame(
+            ui,
+            button.shrink(1.0),
+            theme.surface_field,
+            Color32::TRANSPARENT,
+        );
+        inner_button(ui, theme, &response, icon, name);
+    }
+    response.on_hover_text(name)
+}
+
+fn right_end(field: Rect) -> Rect {
+    let mut button = field;
+    button.min.x = field.right() - height::CONTROL;
+    button
+}
+
+fn inner_button(ui: &Ui, theme: &Theme, response: &Response, icon: Icon, name: &str) {
+    let enabled = ui.is_enabled();
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, name));
+    paint::ring(ui, theme, response.rect.shrink(3.0), response.has_focus());
+    let color = match response.hovered() {
+        true => theme.text_primary,
+        false => theme.text_muted,
+    };
+    ui.painter().text(
+        response.rect.center(),
+        Align2::CENTER_CENTER,
+        char::from(icon),
+        fonts::icon_font(fonts::size::BODY),
+        color,
+    );
 }

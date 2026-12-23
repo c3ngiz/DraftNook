@@ -5,7 +5,7 @@ use std::mem;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Color, Document, Node, OpError};
+use crate::{Color, Document, Node, NodeId, NodeKind, OpError};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct CollectionId(pub(crate) u64);
@@ -137,6 +137,14 @@ impl Document {
         let collections = mem::take(&mut self.collections);
         let variables = Variables::new(&collections);
         let modes = Modes::new();
+        for node in self.nodes.values_mut() {
+            for (target, id) in node.bindings.clone() {
+                let value = variables.resolve(id, &modes);
+                if let Some(prop) = value.and_then(|value| target.prop(node, value)) {
+                    prop.swap(node);
+                }
+            }
+        }
         let nodes = self.nodes.values_mut().flat_map(Node::colors_mut);
         let pages = self.pages.iter_mut().map(|page| &mut page.background);
         for color in nodes.chain(pages) {
@@ -150,6 +158,15 @@ impl Document {
             }
         }
         self.collections = collections;
+    }
+
+    /// Texts whose size or content can depend on a variable. Those of instances only exist
+    /// in a resolved document.
+    pub fn bound_texts(&self) -> Vec<NodeId> {
+        let texts = self.nodes.iter().filter(|(_, node)| {
+            matches!(node.kind, NodeKind::Text(_)) && !node.bindings.is_empty()
+        });
+        texts.map(|(id, _)| *id).collect()
     }
 
     pub fn collections(&self) -> &[Collection] {

@@ -30,7 +30,7 @@ mod tree;
 
 pub use button::{ButtonKind, button, icon_button, tool_button};
 pub use check::{checkbox, toggle};
-pub use chip::{ChipResponse, ValueRow, chip, value_row};
+pub use chip::{ChipResponse, ValueRow, chip, field_button, value_row};
 pub use choice::{segmented_control, tabs};
 pub use color::{Rgba, parse_hex, to_hex};
 pub use color_picker::{ColorEdit, arrow_keys, color_button, color_choice, paint_button};
