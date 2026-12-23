@@ -79,7 +79,7 @@ A local, open-source interface design tool written in Rust. This file defines ev
 | `draftnook-export` | PNG, JPG, SVG, PDF, code | doc, text, scene, render |
 | `draftnook-library` | Managed library, search, trash, shared libraries | doc, file |
 | `draftnook-editor` | Tools, selection, snapping, commands, prototype playback. No egui | doc, text, vector, scene |
-| `draftnook-mcp` | Local MCP server | doc, editor, export |
+| `draftnook-mcp` | Local MCP server | doc, editor, export, scene |
 | `draftnook-ui` | Tokens, icons and widgets. Knows nothing about documents | none of ours |
 | `draftnook-app` | Window, panels and wiring. The only binary | all |
 
@@ -130,7 +130,7 @@ Node
 ├─ fills, strokes, effects, corner radii            (always lists), corner smoothing
 ├─ bindings: property → variable, styles, and modes for everything inside
 ├─ component: makes a frame a component
-├─ interactions, export settings, dev annotations
+├─ interactions, export settings, dev annotations, ready status
 └─ kind: Frame | Group | Section | Rectangle | Ellipse | Line | Polygon | Star
          | Path | Boolean | Text | ComponentSet | Instance
          | Sticky | Connector | Stamp | Table | CodeBlock
