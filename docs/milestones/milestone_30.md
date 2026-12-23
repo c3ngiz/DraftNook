@@ -1,6 +1,6 @@
 # Milestone 30: ready to share
 
-**Status:** built  
+**Status:** done, merged on 2026-12-24  
 **Branch:** `m30-ready-to-share`  
 **Based on:** [MVP.md](../../MVP.md), section 9, M30  
 **Features:** CMD-4, S-12  
@@ -177,8 +177,8 @@ Code and names in this plan are a design, not finished code. Compare them with t
 - [ ] A person who does not know the project can install the app and draw a screen
 - [x] All features of MVP.md section 6 are built or intentionally removed there
 - [x] MVP.md section 11 is fulfilled: old files open, gallery and command list are up to date, MVP.md matches the result
-- [ ] You have read the commits, tried the app and agreed to merge
-- [ ] `m30-ready-to-share` is merged into `main` with `git merge --no-ff`
+- [ ] You have read the commits and tried the app (merged before that, as you asked)
+- [x] `m30-ready-to-share` is merged into `main` with `git merge --no-ff`
 
 ## Questions to check your understanding
 
