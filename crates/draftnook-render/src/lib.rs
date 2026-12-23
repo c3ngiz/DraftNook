@@ -1,5 +1,6 @@
 //! Draws a scene into pixels.
 
+mod behind;
 mod blur;
 mod cache;
 mod glass;
@@ -10,17 +11,15 @@ mod merge;
 mod pattern;
 mod shadow;
 
-use blur::{Outside, blurred_part, draw_blurred, reach};
-use draftnook_doc::kurbo::{Affine, BezPath, Line, PathEl, Point, Rect, Shape, Size};
+use blur::draw_blurred;
+use draftnook_doc::kurbo::{Affine, BezPath, PathEl, Point, Rect, Shape, Size};
 use draftnook_doc::{
-    Blur, Color, EffectKind, Fill, GradientKind, ImageMode, LineCap, LineJoin, MaskMode, Paint,
-    Stroke,
+    Color, EffectKind, Fill, GradientKind, ImageMode, LineCap, LineJoin, MaskMode, Paint, Stroke,
 };
 use draftnook_scene::{Scene, SceneItem, Siblings, StrokePart, StrokeShape};
 use merge::{Merge, draw_apart, draw_cut};
 use tiny_skia::{
-    FillRule, FilterQuality, Mask, MaskType, Path, PathBuilder, Pattern, PixmapPaint, SpreadMode,
-    Transform,
+    FillRule, FilterQuality, Mask, MaskType, Path, PathBuilder, Pattern, SpreadMode, Transform,
 };
 
 /// The picture type. Its colors are already multiplied by their alpha.
@@ -120,7 +119,7 @@ fn draw_layer(pixmap: &mut Pixmap, scene: &Scene, index: usize, item: &SceneItem
     if !extent.overlaps(visible(pixmap)) || item.opacity <= 0.0 {
         return;
     }
-    draw_behind(pixmap, item, view);
+    behind::draw_behind(pixmap, item, view);
     let blur = item.layer_blur();
     if item.opacity >= 1.0 && item.blend.is_none() && blur.is_none() {
         return draw_item(pixmap, scene, index, item, view);
@@ -137,71 +136,11 @@ fn draw_layer(pixmap: &mut Pixmap, scene: &Scene, index: usize, item: &SceneItem
         };
         let extent = view.transform_rect_bbox(item.extent);
         let deviation = blur.deviation() * view.determinant().abs().sqrt();
-        let strength = (deviation, blur_line(item, &blur, view));
+        let strength = (deviation, behind::blur_line(item, &blur, view));
         draw_blurred(layer, extent, strength, view, |picture, view| {
             draw_item(picture, scene, index, item, view);
         });
     });
-}
-
-/// Blurs what is already in the picture, but only inside of the shape of the layer.
-fn draw_behind(pixmap: &mut Pixmap, item: &SceneItem, view: Affine) {
-    let effects = item.effects.iter().filter(|effect| effect.visible);
-    let blurs = effects.filter_map(|effect| match effect.kind {
-        EffectKind::BackgroundBlur(blur) if blur.blur > 0.0 => Some((blur, None)),
-        EffectKind::Glass(glass) => Some((glass.blur, Some(glass))),
-        _ => None,
-    });
-    for (blur, glass) in blurs {
-        let shape = (view * item.transform).transform_rect_bbox(item.painted().bounding_box());
-        let area = shape.intersect(visible(pixmap));
-        let scale = view.determinant().abs().sqrt();
-        let deviation = blur.deviation() * scale;
-        let reach = reach(deviation);
-        let around = area.inflate(reach, reach);
-        let around = around.intersect(visible(pixmap)).expand();
-        let line = blur_line(item, &blur, view);
-        let part = blurred_part(pixmap, around, deviation, line, Outside::Unknown);
-        let Some(mut blurred) = part else {
-            continue;
-        };
-        if let Some(glass) = glass.filter(|glass| glass.strength > 0.0 && glass.depth > 0.0)
-            && let Some(path) = outline(item.painted(), view * item.transform)
-            && let Some(bent) =
-                glass::bend(&blurred, around, (&path, fill_rule(item)), &glass, scale)
-        {
-            blurred = bent;
-        }
-        draw_cut(pixmap, area, view, |layer, view| {
-            let to_layer =
-                (view * item.transform).transform_rect_bbox(item.painted().bounding_box());
-            let offset = (to_layer.origin() - shape.origin()).round();
-            let paint = PixmapPaint {
-                blend_mode: tiny_skia::BlendMode::Source,
-                ..Default::default()
-            };
-            let transform = Transform::identity();
-            let place = around.origin() + offset;
-            let (x, y) = (place.x as i32, place.y as i32);
-            layer.draw_pixmap(x, y, blurred.as_ref(), &paint, transform, None);
-            let path = outline(item.painted(), view * item.transform)?;
-            let mut mask = Mask::new(layer.width(), layer.height())?;
-            mask.fill_path(&path, fill_rule(item), true, transform);
-            for value in mask.data_mut() {
-                *value = (f64::from(*value) * item.opacity).round() as u8;
-            }
-            Some(mask)
-        });
-    }
-}
-
-/// Where a progressive blur starts and ends, in pixels.
-fn blur_line(item: &SceneItem, blur: &Blur, view: Affine) -> Option<Line> {
-    let progress = blur.progress?;
-    let to_pixels = view * item.transform;
-    let size = item.size;
-    let place = to_pixels * Affine::scale_non_uniform(size.width, size.height);
-    Some(Line::new(place * progress.start, place * progress.end))
 }
 
 fn visible(pixmap: &Pixmap) -> Rect {

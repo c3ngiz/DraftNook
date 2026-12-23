@@ -239,6 +239,29 @@ fn glass() {
 }
 
 #[test]
+fn glass_shows_what_is_behind_it_now() {
+    let mut document = pane(EffectKind::BackgroundBlur(Blur::new(3.0)));
+    let page = document.pages()[0].clone();
+    let picture = |document: &Document| {
+        let scene = draftnook_scene::build(document, page.id, &Fonts::new());
+        render(&scene, Affine::IDENTITY, 120, 90).unwrap()
+    };
+    let before = picture(&document);
+    // The second time, the blurry picture comes from the cache.
+    assert_eq!(before.data(), picture(&document).data());
+    let fills = Prop::Fills(vec![Fill::solid(Color::hex(0))]);
+    let stripe = page.children[5];
+    let change = Op::Set {
+        node: stripe,
+        prop: fills,
+    };
+    document.apply(change).unwrap();
+    let after = picture(&document);
+    assert_ne!(before.pixel(55, 45), after.pixel(55, 45));
+    assert_eq!(before.pixel(90, 45), after.pixel(90, 45));
+}
+
+#[test]
 fn blurs() {
     let mut document = Document::new();
     let page = Parent::Page(document.add_page("Page 1"));
