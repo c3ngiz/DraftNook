@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use draftnook_doc::kurbo::{Rect, Size};
-use draftnook_doc::{Document, History, NodeId, Op, PageId, Prop};
+use draftnook_doc::{Document, History, NodeId, Op, PageId, Parent, Prop};
 use draftnook_scene::{Scene, SceneItem};
 use draftnook_text::Fonts;
 
@@ -92,12 +92,29 @@ impl Editor {
         if let Some(index) = self.selection.iter().position(|id| *id == node) {
             self.selection.remove(index);
         } else {
-            let inside = self.document.with_descendants(node);
-            let around = |id: &NodeId| self.document.with_descendants(*id).contains(&node);
-            self.selection
-                .retain(|id| !inside.contains(id) && !around(id));
-            self.selection.push(node);
+            self.add_to_selection(node);
         }
+    }
+
+    pub(crate) fn add_to_selection(&mut self, node: NodeId) {
+        let mut selection = std::mem::take(&mut self.selection);
+        selection.retain(|id| {
+            *id != node && !self.is_inside(*id, &[node]) && !self.is_inside(node, &[*id])
+        });
+        selection.push(node);
+        self.selection = selection;
+    }
+
+    /// Whether one of the layers around this one is in `parents`.
+    pub(crate) fn is_inside(&self, node: NodeId, parents: &[NodeId]) -> bool {
+        let mut node = self.document.node(node);
+        while let Some(Parent::Node(parent)) = node.map(|node| node.parent) {
+            if parents.contains(&parent) {
+                return true;
+            }
+            node = self.document.node(parent);
+        }
+        false
     }
 
     /// An empty name changes nothing.

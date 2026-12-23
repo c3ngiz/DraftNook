@@ -115,3 +115,37 @@ fn a_layer_and_its_parent_are_never_selected_together() {
     test.editor.toggle(test.b);
     assert_eq!(test.editor.selection(), [test.a, test.b]);
 }
+
+#[test]
+fn a_marquee_selects_what_it_touches() {
+    let mut test = test();
+    let (a, b) = (test.a, test.b);
+    let frame = test.editor.document().pages()[0].children[1];
+    // Touches both, but does not surround the frame.
+    test.drag((-10.0, -10.0), (210.0, 110.0), Modifiers::NONE);
+    assert_eq!(test.editor.selection(), [a, b]);
+    // Surrounds the frame.
+    test.drag((170.0, 70.0), (510.0, 410.0), Modifiers::NONE);
+    assert_eq!(test.editor.selection(), [frame]);
+    test.drag((-10.0, 50.0), (10.0, 60.0), SHIFT);
+    assert_eq!(test.editor.selection(), [frame, a]);
+    test.editor.set_locked(&[a], true);
+    test.drag((-10.0, -10.0), (210.0, 110.0), Modifiers::NONE);
+    assert_eq!(test.editor.selection(), [b]);
+    // A click beside everything selects nothing.
+    test.click((-50.0, -50.0), Modifiers::NONE);
+    assert!(test.editor.selection().is_empty());
+}
+
+#[test]
+fn canceling_a_marquee_brings_back_the_selection() {
+    let mut test = test();
+    test.click((50.0, 50.0), Modifiers::NONE);
+    test.editor
+        .pointer_down(Point::new(1.0, 1.0), Modifiers::NONE);
+    test.editor
+        .pointer_move(Point::new(5.0, 5.0), Modifiers::NONE);
+    assert!(test.editor.marquee().is_some());
+    test.editor.cancel();
+    assert_eq!(test.editor.selection(), [test.a]);
+}

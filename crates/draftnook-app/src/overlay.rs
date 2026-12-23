@@ -10,12 +10,23 @@ use eframe::egui::{Color32, CornerRadius, Pos2, Rect, Stroke, StrokeKind, Ui, Ve
 const HANDLE_SIZE: f32 = 8.0;
 
 pub fn show(ui: &Ui, theme: &Theme, editor: &Editor) {
+    if let Some(area) = editor.marquee() {
+        let corners = [(area.x0, area.y0), (area.x1, area.y1)];
+        let [min, max] = corners.map(|corner| position(ui, editor, corner.into()));
+        let color = theme.canvas_selection;
+        ui.painter().rect(
+            Rect::from_min_max(min, max),
+            CornerRadius::ZERO,
+            color.gamma_multiply(0.1),
+            Stroke::new(1.0, color),
+            StrokeKind::Inside,
+        );
+        return selected(ui, theme, editor);
+    }
     if let Some(frame) = editor.drop_target() {
         outline(ui, theme, editor, frame.transform, frame.size, 3.0);
     }
-    for item in editor.selected_items() {
-        outline(ui, theme, editor, item.transform, item.size, 1.0);
-    }
+    selected(ui, theme, editor);
     let Some(area) = editor.selection_box().filter(|_| !editor.is_typing()) else {
         return;
     };
@@ -26,6 +37,13 @@ pub fn show(ui: &Ui, theme: &Theme, editor: &Editor) {
         handles(ui, theme, editor, &area);
     }
     size_label(ui, theme, editor, &area);
+}
+
+/// An outline around every selected layer.
+fn selected(ui: &Ui, theme: &Theme, editor: &Editor) {
+    for item in editor.selected_items() {
+        outline(ui, theme, editor, item.transform, item.size, 1.0);
+    }
 }
 
 /// Our colors are independent of the user interface library.
