@@ -10,11 +10,11 @@ use std::path::Path;
 
 use draftnook_doc::kurbo::{Affine, BezPath, Rect, Shape, Size, Vec2};
 use draftnook_doc::{
-    Action, Align, AutoLayout, Collection, Color, Component, Constraint, Device, Direction,
-    Document, Easing, Effect, EffectKind, Fill, FillRule, Flow, Gap, Gradient, GradientKind,
-    GradientStop, Instance, Interaction, LineCap, LineJoin, Mode, ModeId, Modes, Node, NodeId,
-    NodeKind, Op, Outline, Overlay, OverlayPlace, PageProp, Paint, Parent, Prop, Property,
-    PropertyKind, PropertyValue, Scroll, Shadow, Side, Sizing, Stroke, Style, StyleKind,
+    Action, Align, AutoLayout, BindTarget, Branch, Collection, Color, Component, Constraint,
+    Device, Direction, Document, Easing, Effect, EffectKind, Fill, FillRule, Flow, Gap, Gradient,
+    GradientKind, GradientStop, Instance, Interaction, LineCap, LineJoin, Mode, ModeId, Modes,
+    Node, NodeId, NodeKind, Op, Outline, Overlay, OverlayPlace, PageProp, Paint, Parent, Prop,
+    Property, PropertyKind, PropertyValue, Scroll, Shadow, Side, Sizing, Stroke, Style, StyleKind,
     TextContent, TextSizing, Transition, TransitionKind, Trigger, Variable, VariableKind,
     VariableValue, Variant,
 };
@@ -462,13 +462,8 @@ impl Drawing {
             self.add(icon, at(line, bounds.x0, bounds.y0));
         }
 
-        let [card, tile, on_accent, page] = [
-            "surface/card",
-            "surface/tile",
-            "text/on accent",
-            "surface/page",
-        ]
-        .map(|name| self.colors[name]);
+        let [card, tile, page] =
+            ["surface/card", "surface/tile", "surface/page"].map(|name| self.colors[name]);
         self.buttons();
 
         let action = centered(column("Action", 8.0, [0.0; 4]));
@@ -543,15 +538,7 @@ impl Drawing {
         let battery = shape("Battery", NodeKind::Rectangle, 24.0, 12.0, ink);
         self.add(status, rounded(battery, 4.0));
 
-        let switch = row("Switch", 0.0, [3.0; 4]);
-        let switch = rounded(filled(switch, self.colors["accent/fill"]), 15.0);
-        let mut switch = fixed(switch, 48.0, 28.0);
-        switch.layout.as_mut().unwrap().align.horizontal = Align::End;
-        let switch = self.component("Switch", 880.0, 140.0, switch);
-        self.add(
-            switch,
-            shape("Knob", NodeKind::FULL_ELLIPSE, 22.0, 22.0, on_accent),
-        );
+        self.switch();
 
         let avatar = centered(fixed(row("Avatar", 0.0, [0.0; 4]), 44.0, 44.0));
         let avatar = self.styled(rounded(avatar, 22.0), "Accent");
@@ -575,6 +562,51 @@ impl Drawing {
             prop,
         };
         self.document.apply(op).unwrap();
+    }
+
+    /// A click changes it, and its knob moves to the other side.
+    fn switch(&mut self) {
+        let set = self.component(
+            "Switches",
+            880.0,
+            130.0,
+            frame("Switch", Direction::Column, 10.0, [10.0; 4]),
+        );
+        for prop in [
+            Prop::Name("Switch".to_owned()),
+            Prop::Component(None),
+            Prop::ComponentSet(Some(Component::default())),
+        ] {
+            self.document.apply(Op::Set { node: set, prop }).unwrap();
+        }
+        let knob = self.colors["text/on accent"];
+        let variants = [
+            ("State=On", "accent/fill", Align::End),
+            ("State=Off", "text/muted", Align::Start),
+        ];
+        let [on, off] = variants.map(|(name, color, side)| {
+            let variant = rounded(row(name, 0.0, [3.0; 4]), 15.0);
+            let mut variant = fixed(filled(variant, self.colors[color]), 48.0, 28.0);
+            variant.layout.as_mut().unwrap().align.horizontal = side;
+            variant.component = Some(Component::default());
+            let variant = self.add(set, variant);
+            self.add(
+                variant,
+                shape("Knob", NodeKind::FULL_ELLIPSE, 22.0, 22.0, knob),
+            );
+            variant
+        });
+        for (variant, target) in [(on, off), (off, on)] {
+            let action = Action::ChangeTo {
+                target: Some(target),
+                transition: Transition {
+                    kind: TransitionKind::Smart,
+                    ..Transition::default()
+                },
+            };
+            self.on_click(variant, action);
+        }
+        self.components.insert("Switch", on);
     }
 
     /// A set with 3 sizes and 2 types. All of them have the same three properties.
@@ -1002,6 +1034,73 @@ impl Drawing {
         self.document.apply(Op::Set { node: layer, prop }).unwrap();
     }
 
+    /// The values that only change while playing. On Settings, "Linked accounts" counts up to
+    /// five, and "Appearance" makes the other screens dark and light again.
+    fn state(&mut self, settings: NodeId) {
+        let mode = self.document.reserve_mode_id();
+        let mut variable = |name: &str, value: VariableValue| Variable {
+            id: self.document.reserve_variable_id(),
+            name: name.to_owned(),
+            kind: value.kind().unwrap(),
+            values: [(mode, value)].into(),
+        };
+        let variables = vec![
+            variable("accounts", VariableValue::Number(3.0)),
+            variable("accounts_text", VariableValue::Text("3".to_owned())),
+            variable("is_dark", VariableValue::Boolean(false)),
+        ];
+        let [accounts, text, is_dark] = [0, 1, 2].map(|index: usize| variables[index].id);
+        let mut collections = self.document.collections().to_vec();
+        let theme = collections[0].clone();
+        collections.push(Collection {
+            id: self.document.reserve_collection_id(),
+            name: "State".to_owned(),
+            modes: vec![Mode {
+                id: mode,
+                name: "Start".to_owned(),
+            }],
+            variables,
+        });
+        self.document
+            .apply(Op::SetCollections(collections))
+            .unwrap();
+
+        let set = |variable, formula: &str, document: &Document| Action::SetVariable {
+            variable: Some(variable),
+            to: document.stored_formula(formula),
+        };
+        let branch = |condition: &str, actions, document: &Document| Branch {
+            condition: document.stored_formula(condition),
+            actions,
+        };
+        let row = self.find(Some(settings), "Linked accounts");
+        let mut node = self.document.node(row).unwrap().clone();
+        let value = self.part("Row", "Value");
+        node.change(&[value], Prop::Binding(BindTarget::Content, Some(text)));
+        let prop = Prop::Kind(node.kind);
+        self.document.apply(Op::Set { node: row, prop }).unwrap();
+        let document = &self.document;
+        let count = vec![
+            set(accounts, "accounts + 1", document),
+            set(text, "'' + accounts", document),
+        ];
+        let count = Action::If {
+            branches: vec![branch("accounts < 5", count, document)],
+            otherwise: vec![],
+        };
+        let turn = |mode: usize, formula| {
+            let mode = Some((theme.id, theme.modes[mode].id));
+            vec![Action::SetMode { mode }, set(is_dark, formula, document)]
+        };
+        let appearance = Action::If {
+            branches: vec![branch("is_dark", turn(0, "false"), document)],
+            otherwise: turn(1, "true"),
+        };
+        self.on_click(row, count);
+        let row = self.find(Some(settings), "Appearance");
+        self.on_click(row, appearance);
+    }
+
     /// What opens when somebody wants to do more.
     fn sheet(&mut self) -> NodeId {
         let sheet = column("More actions", 0.0, [12.0, 0.0, 28.0, 0.0]);
@@ -1030,6 +1129,7 @@ impl Drawing {
                 ..Transition::default()
             },
         };
+        self.state(settings);
         let start = self.find(Some(welcome), "Button");
         self.on_click(start, go(home, TransitionKind::Push));
         let all = self.find(Some(home), "See all");
