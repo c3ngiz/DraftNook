@@ -229,12 +229,24 @@ impl Editor {
 
     /// Changes the instances in the document that show the selected layers.
     pub(crate) fn change_instances(&mut self, change: impl Fn(&Document, &mut Node, &Origin)) {
+        let ops = self.instance_ops(&self.selection, change);
+        self.commit(ops);
+    }
+
+    /// Lets an instance show another component. Changes stay where they fit.
+    pub fn swap_ops(&self, instance: NodeId, new: NodeId) -> Vec<Op> {
+        self.instance_ops(&[instance], |document, node, origin| {
+            show(document, node, origin, new);
+        })
+    }
+
+    fn instance_ops(
+        &self,
+        layers: &[NodeId],
+        change: impl Fn(&Document, &mut Node, &Origin),
+    ) -> Vec<Op> {
         let mut changed = BTreeMap::new();
-        for origin in self
-            .selection
-            .iter()
-            .filter_map(|id| self.document.origin(*id))
-        {
+        for origin in layers.iter().filter_map(|id| self.document.origin(*id)) {
             let node = changed.entry(origin.instance);
             let node = node.or_insert_with(|| self.source.node(origin.instance).cloned());
             if let Some(node) = node {
@@ -249,7 +261,7 @@ impl Editor {
                 prop: Prop::Kind(kind),
             })
         });
-        self.commit(ops.collect());
+        ops.collect()
     }
 
     /// Whether a selected layer is a part of an instance. Its structure comes from the

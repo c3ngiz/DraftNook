@@ -2,7 +2,8 @@ use std::sync::Arc;
 
 use draftnook_doc::kurbo::{Rect, Size};
 use draftnook_doc::{
-    Color, Document, History, Node, NodeId, Op, OpError, PageId, Parent, Prop, Stroke,
+    CollectionId, Color, Document, History, ModeId, Node, NodeId, Op, OpError, PageId, Parent,
+    Prop, Stroke, VariableId,
 };
 use draftnook_scene::{Scene, SceneItem};
 use draftnook_text::Fonts;
@@ -241,6 +242,18 @@ impl Editor {
 
     pub fn reserve_id(&mut self) -> NodeId {
         self.source.reserve_id()
+    }
+
+    pub fn reserve_collection_id(&mut self) -> CollectionId {
+        self.source.reserve_collection_id()
+    }
+
+    pub fn reserve_mode_id(&mut self) -> ModeId {
+        self.source.reserve_mode_id()
+    }
+
+    pub fn reserve_variable_id(&mut self) -> VariableId {
+        self.source.reserve_variable_id()
     }
 
     /// With `joins`, the change becomes part of the last undo step.

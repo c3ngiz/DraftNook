@@ -472,7 +472,11 @@ fn text_sizing(old: TextSizing, [width, height]: [Option<SizeMode>; 2]) -> TextS
 }
 
 /// `None` for "none".
-fn read_color(document: &Document, field: &str, text: &str) -> Result<Option<Color>, String> {
+pub(crate) fn read_color(
+    document: &Document,
+    field: &str,
+    text: &str,
+) -> Result<Option<Color>, String> {
     if text == "none" {
         return Ok(None);
     }

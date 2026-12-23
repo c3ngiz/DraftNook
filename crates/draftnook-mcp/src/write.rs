@@ -257,7 +257,7 @@ fn find_all(design: &Design, ids: &[String]) -> Result<Vec<NodeId>, String> {
 }
 
 /// A page or a layer that can get new children.
-fn find_holder(design: &Design, id: Option<&str>) -> Result<Parent, String> {
+pub(crate) fn find_holder(design: &Design, id: Option<&str>) -> Result<Parent, String> {
     let parent = find_parent(design, id)?;
     let document = design.editor.document();
     if let Parent::Node(id) = parent {
@@ -274,7 +274,11 @@ fn find_holder(design: &Design, id: Option<&str>) -> Result<Parent, String> {
     Ok(parent)
 }
 
-fn index_in(design: &Design, parent: Parent, index: Option<usize>) -> Result<usize, String> {
+pub(crate) fn index_in(
+    design: &Design,
+    parent: Parent,
+    index: Option<usize>,
+) -> Result<usize, String> {
     let children = design.editor.document().children(parent);
     let count = children.unwrap_or_default().len();
     match index {
@@ -284,7 +288,7 @@ fn index_in(design: &Design, parent: Parent, index: Option<usize>) -> Result<usi
 }
 
 /// The same door as for every change with the mouse.
-fn commit(design: &mut Design, ops: Vec<Op>) -> Result<(), String> {
+pub(crate) fn commit(design: &mut Design, ops: Vec<Op>) -> Result<(), String> {
     // The user can have left a text without finishing it. That is a step of its own.
     design.editor.finish_typing();
     let before = design.editor.position();

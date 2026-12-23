@@ -191,7 +191,7 @@ impl fmt::Display for OpError {
             Self::BrokenSubtree => "the new layers do not fit together",
             Self::TooDeep => "too many layers are nested inside each other",
             Self::MoveIntoItself => "a layer cannot be moved into itself",
-            Self::ContainsItself => "a component cannot contain itself",
+            Self::ContainsItself => "a component or variable cannot contain itself",
             Self::MisplacedSection => "a section must lie on the page or in another section",
             Self::MissingAsset => "an image is missing",
             Self::NameTaken => "the name of a variable is taken or empty",
