@@ -4,10 +4,13 @@ mod cells;
 mod cropping;
 mod gradients;
 mod inserting;
+mod path_editing;
+mod pen;
 mod rotating;
 mod snapping;
 
 use std::cmp::Ordering;
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use draftnook_doc::kurbo::{Affine, Point, Rect, Size, Vec2};
@@ -16,10 +19,15 @@ use draftnook_doc::{
     TextSizing, Transform,
 };
 use draftnook_scene::{Scene, SceneItem, Siblings};
+use draftnook_vector::Side;
 
 pub use cropping::Crop;
 pub(crate) use cropping::add_hidden_part;
 pub use gradients::{GradientHandles, StopPlace};
+pub(crate) use path_editing::PathEdit;
+pub use path_editing::{PointIndex, SelectedPoints, ShownPath};
+pub use pen::Drawing;
+pub(crate) use pen::Pen;
 
 use crate::Editor;
 use crate::arrange::{Order, in_page_order};
@@ -59,6 +67,9 @@ pub enum Tool {
     Arrow,
     Polygon,
     Star,
+    /// Draws a path point by point.
+    Pen,
+    Pencil,
     Text,
 }
 
@@ -119,6 +130,33 @@ enum Action {
         corner: Option<Handle>,
     },
     Gradient(gradients::Part),
+    /// Adds a point to the path that is being drawn, or connects it with the start.
+    Pen {
+        closes: bool,
+    },
+    /// A freehand line, with its points on the page.
+    Pencil {
+        points: Vec<Point>,
+    },
+    /// Moves the selected points of a path.
+    Points {
+        pressed: PointIndex,
+    },
+    CurveHandle {
+        point: PointIndex,
+        side: Side,
+    },
+    /// Moves the curve between two points.
+    Bend {
+        contour: usize,
+        index: usize,
+        /// Where it was pressed, from 0 to 1.
+        t: f64,
+    },
+    /// Selects the points in a rectangle.
+    PointMarquee {
+        before: BTreeSet<PointIndex>,
+    },
     /// Selects everything in a rectangle.
     Marquee {
         /// What was selected before.
@@ -164,6 +202,13 @@ impl Editor {
             }
             self.stop_crop();
         }
+        if self.path_edit.is_some()
+            && self.tool.selects()
+            && !self.is_on_ruler(now)
+            && let Some(action) = self.press_path(now, modifiers)
+        {
+            return self.start(action, now, modifiers);
+        }
         if let Some(line) = self.ruler_line_at(now).filter(|_| self.is_on_ruler(now)) {
             return self.start(Action::RulerLine(line), now, modifiers);
         }
@@ -196,6 +241,10 @@ impl Editor {
                     }
                 }
             }
+            Tool::Pen => self.press_pen(now, modifiers),
+            Tool::Pencil => Action::Pencil {
+                points: vec![self.view.to_page(now)],
+            },
             tool => Action::Draw {
                 tool,
                 id: self.source.reserve_id(),
@@ -232,7 +281,12 @@ impl Editor {
             self.select_around(false);
             return;
         }
-        if !self.tool.selects() || self.is_dragging() || self.cropping.is_some() {
+        if self.path_edit.is_some() && self.tool.selects() && !self.is_dragging() {
+            self.toggle_point(screen);
+            return;
+        }
+        let is_editing = self.cropping.is_some() || self.path_edit.is_some();
+        if !self.tool.selects() || self.is_dragging() || is_editing {
             return;
         }
         // On a text that is already selected, there is nothing deeper to select.
@@ -240,6 +294,9 @@ impl Editor {
         self.selection = Vec::from_iter(hit);
         if let Some(id) = hit.filter(|id| self.can_crop(*id)) {
             self.start_crop(id);
+        }
+        if let Some(id) = hit.filter(|id| self.can_edit_path(*id)) {
+            self.edit_path(id);
         }
         if let Some(id) = hit
             && self.text(id).is_some()
@@ -311,6 +368,10 @@ impl Editor {
         }
         gesture.now = now;
         gesture.modifiers = modifiers;
+        if let Action::Pencil { points } = &mut gesture.action {
+            points.push(self.view.to_page(now));
+            return;
+        }
         gesture.moved |= now.distance(gesture.start) >= DRAG_DISTANCE;
         if !gesture.moved {
             return;
@@ -322,6 +383,20 @@ impl Editor {
                 vec![]
             };
             self.select_marquee(kept);
+            return;
+        }
+        if let Action::Pen { closes } = gesture.action {
+            self.drag_pen(now, modifiers, closes);
+            return;
+        }
+        if let Action::PointMarquee { before } = &gesture.action {
+            let kept = match modifiers.shift {
+                true => before.clone(),
+                false => BTreeSet::new(),
+            };
+            if let Some(area) = self.marquee() {
+                self.select_points(area, kept);
+            }
             return;
         }
         self.prepare_copies();
@@ -386,6 +461,14 @@ impl Editor {
             Action::Move(Moving {
                 click: Some(click), ..
             }) if !gesture.moved => self.selection = click,
+            Action::Pen { closes: true } => self.finish_pen(true),
+            Action::Pencil { points } => self.finish_pencil(&points),
+            Action::Bend { contour, index, t } if !gesture.moved => {
+                self.add_point(contour, index, t);
+            }
+            Action::Points { pressed } if !gesture.moved => {
+                self.click_point(pressed, gesture.modifiers);
+            }
             Action::Move(_)
             | Action::Resize { .. }
             | Action::Scale { .. }
@@ -393,6 +476,11 @@ impl Editor {
             | Action::RulerLine(_)
             | Action::Crop { .. }
             | Action::Gradient(_)
+            | Action::Pen { .. }
+            | Action::Points { .. }
+            | Action::CurveHandle { .. }
+            | Action::Bend { .. }
+            | Action::PointMarquee { .. }
             | Action::Marquee { .. } => {}
         }
     }
@@ -406,6 +494,10 @@ impl Editor {
             self.finish_typing();
         } else if self.cropping.is_some() {
             self.stop_crop();
+        } else if self.pen.is_some() {
+            self.finish_pen(false);
+        } else if self.path_edit.is_some() {
+            self.path_edit = None;
         } else if self.tool != Tool::Move {
             self.tool = Tool::Move;
         } else if self.stop_place().is_some() {
@@ -419,6 +511,12 @@ impl Editor {
         if let Some(gesture) = self.gesture.take() {
             match gesture.action {
                 Action::Marquee { before } => self.selection = before,
+                Action::Pen { closes: false } => self.undo_pen(),
+                Action::PointMarquee { before } => {
+                    if let Some(edit) = &mut self.path_edit {
+                        edit.selected = before;
+                    }
+                }
                 Action::Move(moving) => self.selection = moving.layers,
                 _ => {}
             }
@@ -429,7 +527,10 @@ impl Editor {
     /// The rectangle on the page that is being dragged to select layers.
     pub fn marquee(&self) -> Option<Rect> {
         let gesture = self.gesture.as_ref()?;
-        let is_marquee = matches!(gesture.action, Action::Marquee { .. });
+        let is_marquee = matches!(
+            gesture.action,
+            Action::Marquee { .. } | Action::PointMarquee { .. }
+        );
         (is_marquee && gesture.moved).then(|| {
             let corner = |screen| self.view.to_page(screen);
             Rect::from_points(corner(gesture.start), corner(gesture.now))
@@ -492,7 +593,11 @@ impl Editor {
                 change.map(|(op, _)| op).into_iter().collect()
             }
             _ if !gesture.moved => vec![],
-            Action::Marquee { .. } | Action::Gradient(_) => vec![],
+            Action::Marquee { .. }
+            | Action::PointMarquee { .. }
+            | Action::Pen { .. }
+            | Action::Pencil { .. }
+            | Action::Gradient(_) => vec![],
             Action::Move(moving) => {
                 let distance = self.move_snap(gesture, moving).offset;
                 self.drag_layers(gesture, moving, distance)
@@ -501,12 +606,24 @@ impl Editor {
             Action::Scale { handle } => self.drag_scale(gesture, *handle).unwrap_or_default(),
             Action::RulerLine(line) => self.drag_ruler_line(*line, gesture.now),
             Action::Rotate => self.rotate(gesture).unwrap_or_default(),
+            Action::CurveHandle { point, side } => {
+                self.drag_handle(gesture, *point, *side).unwrap_or_default()
+            }
+            Action::Bend { contour, index, t } => {
+                let ops = self.drag_curve(gesture, *contour, *index, *t);
+                ops.unwrap_or_default()
+            }
+            Action::Points { pressed } => self.drag_points(gesture, *pressed).unwrap_or_default(),
             Action::Crop { corner } => self.drag_crop(gesture, *corner).unwrap_or_default(),
         }
     }
 
     /// The box around everything selected.
+    /// Nothing while its points are being edited.
     pub fn selection_box(&self) -> Option<SelectionBox> {
+        if self.path_edit.is_some() {
+            return None;
+        }
         self.box_in(self.scene())
     }
 
@@ -738,7 +855,10 @@ impl Editor {
         if self.is_dragging() {
             return;
         }
-        if let Some(ops) = self.nudge_cells(distance) {
+        if self.path_edit.is_some() {
+            let ops = self.move_points(distance).unwrap_or_default();
+            self.commit(ops);
+        } else if let Some(ops) = self.nudge_cells(distance) {
             self.commit(ops);
         } else if let Some(direction) = self.along_layout(distance) {
             match direction {
@@ -871,7 +991,7 @@ impl Editor {
 
     /// Inserts a layer in front of the others in its parent. Its transform is given for
     /// the page.
-    fn insert(&self, id: NodeId, node: Node) -> Option<Op> {
+    pub(super) fn insert(&self, id: NodeId, node: Node) -> Option<Op> {
         let parent = node.parent;
         let index = self.document.children(parent)?.len();
         Some(self.insert_at(Subtree::single(id, node), parent, index))
@@ -894,7 +1014,7 @@ fn new_layer(tool: Tool, parent: Parent, rect: Rect) -> Node {
     match tool {
         Tool::Frame => Node::frame(parent, "Frame", rect),
         Tool::Section => Node::shape(parent, "Section", rect, SECTION_FILL, NodeKind::Section),
-        Tool::Move | Tool::Scale | Tool::Rectangle => {
+        Tool::Move | Tool::Scale | Tool::Pen | Tool::Pencil | Tool::Rectangle => {
             Node::rectangle(parent, "Rectangle", rect, NEW_FILL)
         }
         Tool::Ellipse => Node::shape(parent, "Ellipse", rect, NEW_FILL, NodeKind::FULL_ELLIPSE),
@@ -952,7 +1072,7 @@ fn drawn_rect(start: Point, mut distance: Vec2, modifiers: Modifiers) -> Rect {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::Command;
     use draftnook_doc::Document;
@@ -964,7 +1084,7 @@ mod tests {
     };
     const ALT: Modifiers = Modifiers { alt: true, ..NONE };
 
-    fn drag(editor: &mut Editor, from: (f64, f64), to: (f64, f64), modifiers: Modifiers) {
+    pub fn drag(editor: &mut Editor, from: (f64, f64), to: (f64, f64), modifiers: Modifiers) {
         editor.pointer_down(from.into(), modifiers);
         editor.pointer_move(to.into(), modifiers);
         editor.pointer_up();

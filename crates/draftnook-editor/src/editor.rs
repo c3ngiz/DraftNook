@@ -7,7 +7,7 @@ use draftnook_text::Fonts;
 
 use crate::arrange::in_page_order;
 use crate::clipboard::Duplicated;
-use crate::gesture::{Gesture, Tool};
+use crate::gesture::{Gesture, PathEdit, Pen, Tool};
 use crate::pages::OtherPages;
 use crate::typing::Typing;
 use crate::view::View;
@@ -33,10 +33,16 @@ pub struct Editor {
     pub view: View,
     pub(crate) selection: Vec<NodeId>,
     pub tool: Tool,
+    /// How much the pencil smooths a line, as the distance in pixels on the screen
+    /// by which the result may miss it.
+    pub smoothness: f64,
     pub(crate) gesture: Option<Gesture>,
     pub(crate) typing: Option<Typing>,
     /// The layer whose picture is being moved behind its frame.
     pub(crate) cropping: Option<NodeId>,
+    pub(crate) path_edit: Option<PathEdit>,
+    /// The path that is being drawn.
+    pub(crate) pen: Option<Pen>,
     /// The gradient that the canvas shows, and its layer.
     pub(crate) stop_place: Option<(NodeId, crate::StopPlace)>,
     /// The layers that were copied last.
@@ -77,9 +83,12 @@ impl Editor {
             view: View::default(),
             selection: vec![],
             tool: Tool::default(),
+            smoothness: 2.0,
             gesture: None,
             typing: None,
             cropping: None,
+            path_edit: None,
+            pen: None,
             stop_place: None,
             copied: vec![],
             copied_text_hash: 0,
@@ -198,6 +207,8 @@ impl Editor {
     /// The app calls this for every frame. The first time, everything is zoomed to fit.
     pub fn set_canvas_size(&mut self, size: Size) {
         self.check_crop();
+        self.check_path_edit();
+        self.check_pen();
         if self.canvas_size.replace(size).is_none() {
             self.zoom_to_fit();
         }

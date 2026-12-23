@@ -64,6 +64,7 @@ pub enum Command {
     ToggleVisible,
     ToggleLocked,
     SelectChildren,
+    JoinPoints,
     SelectParent,
     SelectSameFill,
     SelectSameStroke,
@@ -82,6 +83,8 @@ pub enum Command {
     ScaleTool,
     FrameTool,
     SectionTool,
+    PenTool,
+    PencilTool,
     RectangleTool,
     EllipseTool,
     LineTool,
@@ -211,6 +214,7 @@ pub const COMMANDS: &[CommandInfo] = &[
     info(Command::ToggleVisible, "Show or hide", &["Ctrl+Shift+H"]),
     info(Command::ToggleLocked, "Lock or unlock", &["Ctrl+Shift+L"]),
     info(Command::SelectChildren, "Select children", &["Enter"]),
+    info(Command::JoinPoints, "Join points", &["Ctrl+J"]),
     info(Command::SelectParent, "Select parent", &["Shift+Enter"]),
     info(
         Command::SelectSameFill,
@@ -254,6 +258,8 @@ pub const COMMANDS: &[CommandInfo] = &[
     info(Command::ScaleTool, "Scale", &["K"]),
     info(Command::FrameTool, "Frame", &["F"]),
     info(Command::SectionTool, "Section", &["Shift+S"]),
+    info(Command::PenTool, "Pen", &["P"]),
+    info(Command::PencilTool, "Pencil", &["Shift+P"]),
     info(Command::RectangleTool, "Rectangle", &["R"]),
     info(Command::EllipseTool, "Ellipse", &["O"]),
     info(Command::LineTool, "Line", &["L"]),
@@ -332,7 +338,7 @@ impl Editor {
             Command::Undo | Command::Redo if self.is_typing() => {
                 self.can_undo_typing(command == Command::Redo)
             }
-            Command::Undo => self.history.can_undo(),
+            Command::Undo => self.history.can_undo() || self.pen.is_some(),
             Command::Redo => self.history.can_redo(),
             Command::Palette
             | Command::Variables
@@ -362,6 +368,8 @@ impl Editor {
             | Command::ScaleTool
             | Command::FrameTool
             | Command::SectionTool
+            | Command::PenTool
+            | Command::PencilTool
             | Command::RectangleTool
             | Command::EllipseTool
             | Command::LineTool
@@ -369,11 +377,12 @@ impl Editor {
             | Command::TextTool
             | Command::PolygonTool
             | Command::StarTool => true,
+            Command::SelectChildren if self.pen.is_some() => true,
             Command::SelectChildren => {
                 let is_text = |node: &Node| matches!(node.kind, NodeKind::Text(_));
                 self.selected_nodes().any(is_text)
                     || !self.selected_children().is_empty()
-                    || matches!(self.selection[..], [id] if self.can_crop(id))
+                    || matches!(self.selection[..], [id] if self.can_crop(id) || self.can_edit_path(id))
             }
             Command::FillWithPattern => self.pattern_pair().is_some(),
             Command::PasteProperties => self.copied_look.is_some() && !self.selection.is_empty(),
@@ -411,11 +420,13 @@ impl Editor {
                 let mut ids = self.selection.iter();
                 self.has_auto_layout() && ids.all(|id| self.document.instance(*id).is_none())
             }
+            Command::JoinPoints => self.can_join_points(),
             Command::SelectParent => !self.selected_parents().is_empty(),
             Command::SelectSameFill
             | Command::SelectSameStroke
             | Command::SelectSameStyle
             | Command::SelectSameComponent => !self.similar(command).is_empty(),
+            Command::Delete if self.pen.is_some() => true,
             Command::Cut
             | Command::Copy
             | Command::CopyAsPng
@@ -439,10 +450,38 @@ impl Editor {
         }
     }
 
+    /// Whether the command was only about the path that is being drawn. All commands that
+    /// need a finished path get one.
+    fn run_for_pen(&mut self, command: Command) -> bool {
+        if self.pen.is_none() {
+            return false;
+        }
+        match command {
+            Command::Undo | Command::Delete => self.undo_pen(),
+            Command::SelectChildren => self.finish_pen(false),
+            Command::Redo | Command::PenTool => {}
+            Command::ZoomActual
+            | Command::ZoomFit
+            | Command::ZoomSelection
+            | Command::ToggleGuides
+            | Command::ToggleRulers
+            | Command::TogglePixels
+            | Command::ToggleOutlines => return false,
+            _ => {
+                self.finish_pen(false);
+                return false;
+            }
+        }
+        true
+    }
+
     /// Does nothing if the command is not possible at the moment.
     pub fn run(&mut self, command: Command) {
         // During a gesture, the document must not change under it.
         if self.is_dragging() || !self.is_enabled(command) {
+            return;
+        }
+        if self.run_for_pen(command) {
             return;
         }
         match command {
@@ -466,6 +505,7 @@ impl Editor {
             Command::CopyProperties => self.copy_properties(),
             Command::PasteProperties => self.paste_properties(),
             Command::Delete if self.delete_stop() => {}
+            Command::Delete if self.path_edit.is_some() => self.delete_points(),
             Command::Cut | Command::Delete => {
                 let ids = self.top_selection().into_iter();
                 self.commit(ids.map(|node| Op::Remove { node }).collect());
@@ -530,8 +570,11 @@ impl Editor {
                 let all_locked = self.selected_nodes().all(|node| node.locked);
                 self.set_locked(&self.selection.clone(), !all_locked);
             }
+            Command::JoinPoints => self.join_points(),
             Command::SelectChildren => match self.selection[..] {
                 _ if self.cropping.is_some() => self.stop_crop(),
+                _ if self.path_edit.is_some() => self.path_edit = None,
+                [id] if self.can_edit_path(id) => self.edit_path(id),
                 [id] if self.selected_children().is_empty() && self.can_crop(id) => {
                     self.start_crop(id);
                 }
@@ -560,6 +603,8 @@ impl Editor {
             Command::ScaleTool => self.tool = Tool::Scale,
             Command::FrameTool => self.tool = Tool::Frame,
             Command::SectionTool => self.tool = Tool::Section,
+            Command::PenTool => self.tool = Tool::Pen,
+            Command::PencilTool => self.tool = Tool::Pencil,
             Command::RectangleTool => self.tool = Tool::Rectangle,
             Command::EllipseTool => self.tool = Tool::Ellipse,
             Command::LineTool => self.tool = Tool::Line,
