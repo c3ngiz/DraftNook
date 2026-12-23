@@ -11,7 +11,7 @@ use eframe::egui::{self, ColorImage, Id, RichText, TextureHandle, Ui};
 
 use super::Number;
 use super::paints::list;
-use crate::exporter::{self, File};
+use crate::exporter::{self, Content, File};
 
 const PREVIEW_HEIGHT: f64 = 120.0;
 const QUALITY: u8 = 90;
@@ -140,7 +140,10 @@ fn quality(
 
 /// The name of the file and its size, or why it will fail.
 fn info(ui: &mut Ui, theme: &Theme, preview: &Preview, file: &File) {
-    let size = |factor: f64| match file.setting.format {
+    let Content::Layers(_, setting) = &file.content else {
+        return;
+    };
+    let size = |factor: f64| match setting.format {
         // Has no pixels, so it also has no limit.
         ExportFormat::Svg { .. } | ExportFormat::Pdf => {
             let size = preview.layer.bounds().unwrap_or_default().size() * factor;
@@ -151,7 +154,7 @@ fn info(ui: &mut Ui, theme: &Theme, preview: &Preview, file: &File) {
             Ok(format!("{width} × {height} pixels"))
         }
     };
-    let size = draftnook_export::factor(&preview.layer, file.setting.scale).and_then(size);
+    let size = draftnook_export::factor(&preview.layer, setting.scale).and_then(size);
     let (text, color) = match size {
         Ok(size) => (format!("{}\n{size}", file.name), theme.text_muted),
         Err(error) => (error.to_string(), theme.status_danger),

@@ -1,0 +1,22 @@
+{
+  "State": {
+    "$extensions": {
+      "org.draftnook": {
+        "collection": "State",
+        "mode": "Start"
+      }
+    },
+    "accounts": {
+      "$type": "number",
+      "$value": 3.0
+    },
+    "accounts_text": {
+      "$type": "string",
+      "$value": "3"
+    },
+    "is_dark": {
+      "$type": "boolean",
+      "$value": false
+    }
+  }
+}

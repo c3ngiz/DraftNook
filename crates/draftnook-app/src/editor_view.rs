@@ -88,12 +88,13 @@ const FRAME_PRESETS: [(&str, f64, f64); 3] = [
 ];
 
 /// Commands that make sense while something else is in the place of the canvas.
-const WITHOUT_CANVAS: [Command; 16] = [
+const WITHOUT_CANVAS: [Command; 17] = [
     Command::Present,
     Command::Palette,
     Command::Variables,
     Command::PublishLibrary,
     Command::Libraries,
+    Command::ExportVariables,
     Command::NewFile,
     Command::NewBoard,
     Command::NewDeck,
@@ -324,6 +325,10 @@ impl EditorApp {
             Command::Export => {
                 let files = exporter::all_files(self.editor.document());
                 self.exporter.choose(files);
+            }
+            Command::ExportVariables => {
+                self.exporter
+                    .start(exporter::tokens(self.editor.document()));
             }
             Command::ExportPdf => {
                 let document = self.editor.document();

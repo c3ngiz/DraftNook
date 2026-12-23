@@ -1,0 +1,58 @@
+{
+  "Theme": {
+    "$extensions": {
+      "org.draftnook": {
+        "collection": "Theme",
+        "mode": "Light"
+      }
+    },
+    "surface": {
+      "page": {
+        "$type": "color",
+        "$value": "{Primitives.ink.50}"
+      },
+      "card": {
+        "$type": "color",
+        "$value": "{Primitives.white}"
+      },
+      "tile": {
+        "$type": "color",
+        "$value": "{Primitives.indigo.100}"
+      }
+    },
+    "text": {
+      "primary": {
+        "$type": "color",
+        "$value": "{Primitives.ink.900}"
+      },
+      "muted": {
+        "$type": "color",
+        "$value": "{Primitives.ink.500}"
+      },
+      "on accent": {
+        "$type": "color",
+        "$value": "{Primitives.white}"
+      }
+    },
+    "accent": {
+      "fill": {
+        "$type": "color",
+        "$value": "{Primitives.indigo.600}"
+      },
+      "text": {
+        "$type": "color",
+        "$value": "{Primitives.indigo.600}"
+      },
+      "end": {
+        "$type": "color",
+        "$value": "{Primitives.violet.500}"
+      }
+    },
+    "positive": {
+      "text": {
+        "$type": "color",
+        "$value": "{Primitives.green.700}"
+      }
+    }
+  }
+}
