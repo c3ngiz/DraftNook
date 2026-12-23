@@ -84,7 +84,7 @@ fn write_with(
         write_json(&mut zip, LIBRARY, library)?;
     }
     let mut document = document.clone();
-    document.remove_unused_components();
+    document.remove_unused_items();
     document.remove_unused_assets();
     write_json(&mut zip, DOCUMENT, &document)?;
     for id in document.used_assets() {

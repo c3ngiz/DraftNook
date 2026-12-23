@@ -40,7 +40,8 @@ impl Editor {
     /// Whether this component was deleted while instances still use it.
     pub fn is_removed(&self, component: NodeId) -> bool {
         let place = self.source.place(component);
-        place.is_some_and(|(parent, _)| parent == Parent::Page(PageId::REMOVED))
+        let is_hidden = |(parent, _)| parent == Parent::Page(PageId::REMOVED);
+        place.is_some_and(is_hidden) && !component.is_shared()
     }
 
     pub(crate) fn can_create_component(&self) -> bool {
@@ -111,7 +112,11 @@ impl Editor {
 
     /// The selected instances show another component.
     pub fn swap_component(&mut self, new: NodeId) {
-        self.change_instances(|document, node, origin| show(document, node, origin, new));
+        let document = self.source_with(new);
+        let ops = self.instance_ops(&document, &self.selection, |document, node, origin| {
+            show(document, node, origin, new);
+        });
+        self.commit(ops);
     }
 
     /// What this layer, as a part of an instance, shows differently than the component.
@@ -205,6 +210,9 @@ impl Editor {
 
     /// The deleted layer that is or contains this component.
     pub(crate) fn removed_layer(&self, component: NodeId) -> Option<NodeId> {
+        if component.is_shared() {
+            return None;
+        }
         let mut layer = component;
         loop {
             match self.source.node(layer)?.parent {
@@ -233,19 +241,24 @@ impl Editor {
 
     /// Changes the instances in the document that show the selected layers.
     pub(crate) fn change_instances(&mut self, change: impl Fn(&Document, &mut Node, &Origin)) {
-        let ops = self.instance_ops(&self.selection, change);
+        let ops = self.instance_ops(&self.source, &self.selection, change);
         self.commit(ops);
     }
 
     /// Lets an instance show another component. Changes stay where they fit.
     pub fn swap_ops(&self, instance: NodeId, new: NodeId) -> Vec<Op> {
-        self.instance_ops(&[instance], |document, node, origin| {
-            show(document, node, origin, new);
-        })
+        self.instance_ops(
+            &self.source_with(new),
+            &[instance],
+            |document, node, origin| {
+                show(document, node, origin, new);
+            },
+        )
     }
 
     fn instance_ops(
         &self,
+        document: &Document,
         layers: &[NodeId],
         change: impl Fn(&Document, &mut Node, &Origin),
     ) -> Vec<Op> {
@@ -254,7 +267,7 @@ impl Editor {
             let node = changed.entry(origin.instance);
             let node = node.or_insert_with(|| self.source.node(origin.instance).cloned());
             if let Some(node) = node {
-                change(&self.source, node, origin);
+                change(document, node, origin);
             }
         }
         let ops = changed.into_iter().filter_map(|(id, node)| {
