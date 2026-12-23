@@ -15,6 +15,7 @@ mod page_list;
 mod renderer;
 mod saver;
 mod shortcuts;
+mod typing;
 
 use std::path::PathBuf;
 

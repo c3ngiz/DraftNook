@@ -3,6 +3,7 @@
 //! Other crates only see `TextLayout`, never a type of cosmic-text. An update of that
 //! library then changes this crate alone.
 
+pub mod caret;
 mod fonts;
 mod layout;
 
