@@ -212,7 +212,7 @@ pub enum NodeKind {
     },
     Path(Outline),
     Text(TextContent),
-    /// Shows a component. It has no children in the document.
+    /// Shows a component. It has no children in the document, see `Document::resolved`.
     Instance(Instance),
 }
 

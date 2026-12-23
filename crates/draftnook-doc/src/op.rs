@@ -235,7 +235,7 @@ impl Document {
     }
 
     /// How many layers are around the content of this parent, itself included.
-    fn depth(&self, mut parent: Parent) -> usize {
+    pub(crate) fn depth(&self, mut parent: Parent) -> usize {
         let mut depth = 0;
         while let Parent::Node(id) = parent
             && let Some(node) = self.nodes.get(&id)
