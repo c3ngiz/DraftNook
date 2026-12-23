@@ -72,7 +72,10 @@ pub fn show(ui: &Ui, theme: &Theme, editor: &Editor, pointer: Option<Point>) {
         ctrl: input.modifiers.ctrl,
     });
     if let Some(drawing) = editor.drawing(pointer, modifiers) {
-        let stroke = Stroke::new(1.0, theme.canvas_selection);
+        let stroke = match editor.ink() {
+            Some(ink) => Stroke::new((ink.width * editor.view.zoom()) as f32, color32(ink.color)),
+            None => Stroke::new(1.0, theme.canvas_selection),
+        };
         curve(ui, editor, &drawing.line, stroke);
         for line in &drawing.snap.guides {
             guide(ui, theme, editor, *line);
@@ -91,6 +94,9 @@ pub fn show(ui: &Ui, theme: &Theme, editor: &Editor, pointer: Option<Point>) {
     }
     selected(ui, theme, editor);
     connections(ui, theme, editor);
+    for shown in pointer.into_iter().flat_map(|pointer| editor.dots(pointer)) {
+        dot(ui, theme, editor, shown.at, shown.is_active);
+    }
     let Some(area) = editor.selection_box().filter(|_| !editor.is_typing()) else {
         return;
     };
@@ -100,7 +106,11 @@ pub fn show(ui: &Ui, theme: &Theme, editor: &Editor, pointer: Option<Point>) {
     if !editor.is_dragging() && !area.is_locked && !editor.is_dev_mode() {
         handles(ui, theme, editor, &area);
     }
-    if editor.shown_angle().is_none() {
+    if let Some(ends) = editor.connector_ends() {
+        for end in ends {
+            dot(ui, theme, editor, end, false);
+        }
+    } else if editor.shown_angle().is_none() {
         size_label(ui, theme, editor, &area);
     }
     if let Some(handles) = editor.gradient_handles() {
@@ -305,9 +315,27 @@ fn gradient(ui: &Ui, theme: &Theme, handles: &GradientHandles) {
 }
 
 /// An outline around every selected layer.
+/// Where a connector ends or could end.
+fn dot(ui: &Ui, theme: &Theme, editor: &Editor, at: Point, is_active: bool) {
+    let line = theme.canvas_selection;
+    let (size, fill) = match is_active {
+        true => (1.5 * HANDLE_SIZE, line),
+        false => (HANDLE_SIZE, theme.canvas_background),
+    };
+    let center = position(ui, editor, at);
+    let stroke = Stroke::new(1.0, line);
+    ui.painter().circle(center, size / 2.0, fill, stroke);
+}
+
 fn selected(ui: &Ui, theme: &Theme, editor: &Editor) {
     for item in editor.selected_items() {
-        outline(ui, theme, editor, item.transform, item.size, 1.0);
+        let node = editor.document().node(item.node);
+        if node.is_some_and(|node| node.connector().is_some()) {
+            let line = item.transform * &item.path;
+            curve(ui, editor, &line, Stroke::new(1.0, theme.canvas_selection));
+        } else {
+            outline(ui, theme, editor, item.transform, item.size, 1.0);
+        }
     }
 }
 

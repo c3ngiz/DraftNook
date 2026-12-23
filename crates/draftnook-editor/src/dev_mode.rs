@@ -14,6 +14,7 @@ impl Command {
                 | Self::DevMode
                 | Self::Present
                 | Self::NewFile
+                | Self::NewBoard
                 | Self::ShowLibrary
                 | Self::NewWindow
                 | Self::Settings

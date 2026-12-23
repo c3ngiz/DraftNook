@@ -12,6 +12,7 @@ pub enum Command {
     Present,
     DevMode,
     NewFile,
+    NewBoard,
     ShowLibrary,
     NewWindow,
     Settings,
@@ -107,6 +108,25 @@ pub enum Command {
     ArrowTool,
     TextTool,
     PolygonTool,
+    StickyTool,
+    RoundedTool,
+    DiamondTool,
+    ConnectorTool,
+    MarkerTool,
+    HighlighterTool,
+    EraserTool,
+    StampTool,
+    TableTool,
+    CodeTool,
+    // These work while someone types into a cell.
+    AddRow,
+    AddColumn,
+    MoveRowUp,
+    MoveRowDown,
+    MoveColumnLeft,
+    MoveColumnRight,
+    RemoveRow,
+    RemoveColumn,
     StarTool,
 }
 
@@ -120,7 +140,8 @@ pub struct CommandInfo {
 /// The only place where names and shortcuts are written down.
 pub const COMMANDS: &[CommandInfo] = &[
     info(Command::Palette, "Actions", &["Ctrl+K"]),
-    info(Command::NewFile, "New", &["Ctrl+N"]),
+    info(Command::NewFile, "New design", &["Ctrl+N"]),
+    info(Command::NewBoard, "New board", &[]),
     info(Command::OpenFile, "Open…", &["Ctrl+O"]),
     info(Command::ShowLibrary, "Back to library", &[]),
     info(Command::NewWindow, "New window", &["Ctrl+Shift+N"]),
@@ -297,6 +318,24 @@ pub const COMMANDS: &[CommandInfo] = &[
     info(Command::ArrowTool, "Arrow", &["Shift+L"]),
     info(Command::TextTool, "Text", &["T"]),
     info(Command::PolygonTool, "Polygon", &[]),
+    info(Command::StickyTool, "Sticky note", &["S"]),
+    info(Command::RoundedTool, "Rounded rectangle", &[]),
+    info(Command::DiamondTool, "Diamond", &[]),
+    info(Command::ConnectorTool, "Connector", &["X"]),
+    info(Command::MarkerTool, "Marker", &["M"]),
+    info(Command::HighlighterTool, "Highlighter", &["Shift+M"]),
+    info(Command::EraserTool, "Eraser", &["Shift+E"]),
+    info(Command::StampTool, "Stamp", &["E"]),
+    info(Command::TableTool, "Table", &["Shift+T"]),
+    info(Command::CodeTool, "Code", &["C"]),
+    info(Command::AddRow, "Add row", &[]),
+    info(Command::AddColumn, "Add column", &[]),
+    info(Command::MoveRowUp, "Move row up", &[]),
+    info(Command::MoveRowDown, "Move row down", &[]),
+    info(Command::MoveColumnLeft, "Move column left", &[]),
+    info(Command::MoveColumnRight, "Move column right", &[]),
+    info(Command::RemoveRow, "Remove row", &[]),
+    info(Command::RemoveColumn, "Remove column", &[]),
     info(Command::StarTool, "Star", &[]),
 ];
 
@@ -373,6 +412,7 @@ impl Command {
 impl Editor {
     pub fn is_enabled(&self, command: Command) -> bool {
         match command {
+            _ if !command.works_on(self.document.kind()) => false,
             _ if self.dev_mode && !command.works_in_dev_mode() => false,
             _ if command.changes_structure() && self.is_structure_fixed() => false,
             Command::Undo | Command::Redo if self.is_typing() => {
@@ -385,6 +425,7 @@ impl Editor {
             | Command::DevMode
             | Command::Present
             | Command::NewFile
+            | Command::NewBoard
             | Command::ShowLibrary
             | Command::NewWindow
             | Command::Settings
@@ -420,11 +461,21 @@ impl Editor {
             | Command::ArrowTool
             | Command::TextTool
             | Command::PolygonTool
+            | Command::StickyTool
+            | Command::RoundedTool
+            | Command::DiamondTool
+            | Command::ConnectorTool
+            | Command::MarkerTool
+            | Command::HighlighterTool
+            | Command::EraserTool
+            | Command::StampTool
+            | Command::TableTool
+            | Command::CodeTool
             | Command::StarTool => true,
             Command::SelectChildren if self.pen.is_some() => true,
             Command::SelectChildren if self.dev_mode => !self.selected_children().is_empty(),
             Command::SelectChildren => {
-                let is_text = |node: &Node| matches!(node.kind, NodeKind::Text(_));
+                let is_text = |node: &Node| !node.kind.texts().is_empty();
                 self.selected_nodes().any(is_text)
                     || !self.selected_children().is_empty()
                     || matches!(self.selection[..], [id] if self.can_crop(id) || self.can_edit_path(id))
@@ -441,6 +492,17 @@ impl Editor {
                 self.selection.len() > 2
             }
             Command::TidyUp => self.selection.len() > 1,
+            Command::AddRow
+            | Command::AddColumn
+            | Command::MoveRowUp
+            | Command::MoveRowDown
+            | Command::MoveColumnLeft
+            | Command::MoveColumnRight
+            | Command::RemoveRow
+            | Command::RemoveColumn => {
+                let edit = command.table_edit();
+                edit.is_some_and(|edit| self.edited_table(edit).is_some())
+            }
             Command::DeletePage => self.document.pages().len() > 1,
             Command::Ungroup => self.can_ungroup(),
             Command::CreateComponent => self.can_create_component(),
@@ -539,6 +601,10 @@ impl Editor {
         if self.run_for_pen(command) {
             return;
         }
+        // It needs to know the cell, so typing goes on.
+        if let Some(edit) = command.table_edit() {
+            return self.edit_table(edit);
+        }
         match command {
             Command::Undo | Command::Redo if self.is_typing() => {
                 self.undo_typing(command == Command::Redo);
@@ -604,11 +670,21 @@ impl Editor {
             Command::AddPage => self.add_page(),
             Command::DuplicatePage => self.duplicate_page(self.page),
             Command::DeletePage => self.delete_page(self.page),
+            // Handled above.
+            Command::AddRow
+            | Command::AddColumn
+            | Command::MoveRowUp
+            | Command::MoveRowDown
+            | Command::MoveColumnLeft
+            | Command::MoveColumnRight
+            | Command::RemoveRow
+            | Command::RemoveColumn => {}
             // The app handles files and the clipboard, shows the palette and picks colors.
             // For a new name, it opens a text field and then calls `Editor::rename`.
             Command::Palette
             | Command::Variables
             | Command::NewFile
+            | Command::NewBoard
             | Command::ShowLibrary
             | Command::NewWindow
             | Command::Settings
@@ -648,7 +724,7 @@ impl Editor {
                 [id] if self.selected_children().is_empty() && self.can_crop(id) => {
                     self.start_crop(id);
                 }
-                [id] if self.text(id).is_some() => {
+                [id] if self.text_part(id, 0).is_some() => {
                     self.type_into(id, false);
                     self.select_all_text();
                 }
@@ -682,6 +758,16 @@ impl Editor {
             Command::ArrowTool => self.tool = Tool::Arrow,
             Command::TextTool => self.tool = Tool::Text,
             Command::PolygonTool => self.tool = Tool::Polygon,
+            Command::StickyTool => self.tool = Tool::Sticky,
+            Command::RoundedTool => self.tool = Tool::Rounded,
+            Command::DiamondTool => self.tool = Tool::Diamond,
+            Command::ConnectorTool => self.tool = Tool::Connector,
+            Command::MarkerTool => self.tool = Tool::Marker,
+            Command::HighlighterTool => self.tool = Tool::Highlighter,
+            Command::EraserTool => self.tool = Tool::Eraser,
+            Command::StampTool => self.tool = Tool::Stamp,
+            Command::TableTool => self.tool = Tool::Table,
+            Command::CodeTool => self.tool = Tool::Code,
             Command::StarTool => self.tool = Tool::Star,
         }
     }

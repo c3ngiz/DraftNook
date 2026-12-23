@@ -40,6 +40,9 @@ impl Document {
             }
         }
         check_tree(&self.nodes, roots, 0)?;
+        for node in self.nodes.values() {
+            self.check_belongs(node)?;
+        }
         match self.has_loop() {
             true => Err(OpError::ContainsItself),
             false => Ok(()),

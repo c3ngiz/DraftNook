@@ -2,6 +2,7 @@ use std::cmp::Reverse;
 use std::path::Path;
 use std::time::SystemTime;
 
+use draftnook_doc::DocumentKind;
 use draftnook_library::{Entry, Listing, Trashed, matches, name};
 use draftnook_ui::tokens::{height, space};
 use draftnook_ui::{
@@ -108,7 +109,10 @@ impl LibraryScreen {
             action = self.path(ui, theme, root);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if button(ui, theme, "New design", ButtonKind::Primary).clicked() {
-                    action = Some(Action::Ask(Request::New));
+                    action = Some(Action::Ask(Request::New(DocumentKind::Design)));
+                }
+                if button(ui, theme, "New board", ButtonKind::Secondary).clicked() {
+                    action = Some(Action::Ask(Request::New(DocumentKind::Board)));
                 }
                 if button(ui, theme, "Open other file…", ButtonKind::Secondary).clicked() {
                     action = Some(Action::Ask(Request::OpenOther));

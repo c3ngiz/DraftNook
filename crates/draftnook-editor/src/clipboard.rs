@@ -74,9 +74,10 @@ impl Editor {
     /// The selected layers as text for the clipboard.
     pub fn copy(&mut self) -> Option<String> {
         let nodes = in_page_order(&self.document, self.page, &self.top_selection());
+        let copied = self.document.with_all_descendants(&nodes);
         let layers: Vec<_> = nodes
             .iter()
-            .filter_map(|id| self.copied_for_clipboard(*id))
+            .filter_map(|id| self.copied_for_clipboard(*id, &copied))
             .collect();
         if layers.is_empty() {
             return None;
@@ -102,9 +103,33 @@ impl Editor {
 
     /// A copy with new IDs. A copied component is an instance.
     pub fn copy_of(&mut self, id: NodeId) -> Option<Subtree> {
+        let (_, copy) = self.copies_of(&[id]).pop()?;
+        Some(copy)
+    }
+
+    /// The same for several layers, together with their old IDs. Links between them lead to
+    /// the copies.
+    pub(crate) fn copies_of(&mut self, nodes: &[NodeId]) -> Vec<(NodeId, Subtree)> {
         let name = |id| self.document.component_name(id).map(str::to_owned);
-        let subtree = self.document.collapsed(id)?.with_instances(name);
-        self.source.renumber(&subtree).ok()
+        let copied = self.document.with_all_descendants(nodes);
+        let subtrees = nodes.iter().filter_map(|id| {
+            let mut subtree = self.document.collapsed(*id)?;
+            self.release_copy(&mut subtree, &copied);
+            Some((*id, subtree.with_instances(name)))
+        });
+        let (ids, subtrees): (Vec<_>, Vec<_>) = subtrees.unzip();
+        let copies = self.source.renumber_all(&subtrees).unwrap_or_default();
+        ids.into_iter().zip(copies).collect()
+    }
+
+    /// A copied connector only stays at shapes that are copied with it.
+    fn release_copy(&self, subtree: &mut Subtree, copied: &BTreeSet<NodeId>) {
+        for (id, node) in &mut subtree.nodes {
+            let released = self.document.released(*id, |id| !copied.contains(&id));
+            if let Some((connector, new)) = node.connector_mut().zip(released) {
+                *connector = new;
+            }
+        }
     }
 
     /// Puts a copy of this layer directly on the page, at the same place.
@@ -124,8 +149,9 @@ impl Editor {
     }
 
     /// With the old IDs, to find the components again when pasting.
-    fn copied_for_clipboard(&self, id: NodeId) -> Option<Copied> {
-        let subtree = self.document.collapsed(id)?;
+    fn copied_for_clipboard(&self, id: NodeId, copied: &BTreeSet<NodeId>) -> Option<Copied> {
+        let mut subtree = self.document.collapsed(id)?;
+        self.release_copy(&mut subtree, copied);
         let has_instances = subtree.nodes.values().any(|node| node.instance().is_some());
         let plain = has_instances.then(|| self.document.subtree(id)).flatten();
         self.copied(id, subtree, plain)
@@ -147,9 +173,12 @@ impl Editor {
         };
         // The text could have been changed, or come from anywhere.
         let is_ours = hash(text) == self.copied_text_hash;
+        // A component that was cut keeps its ID. `insert_new` moves it back.
+        let is_back =
+            |editor: &Self, layer: &Copied| is_ours && editor.is_removed(layer.subtree.root);
+        let mut subtrees = vec![];
         for layer in &mut layers {
-            if is_ours && self.is_removed(layer.subtree.root) {
-                // A component that was cut. `insert_new` moves it back.
+            if is_back(self, layer) {
                 continue;
             }
             if is_ours {
@@ -161,10 +190,17 @@ impl Editor {
                 }
                 remove_foreign_links(&mut layer.subtree);
             }
-            let Ok(subtree) = self.source.renumber(&layer.subtree) else {
+            let Some(adapted) = self.source.adapted(layer.subtree.clone()) else {
                 return;
             };
-            layer.subtree = subtree;
+            subtrees.push(adapted);
+        }
+        let Ok(copies) = self.source.renumber_all(&subtrees) else {
+            return;
+        };
+        let new = layers.iter_mut().filter(|layer| !is_back(self, layer));
+        for (layer, copy) in new.zip(copies) {
+            layer.subtree = copy;
         }
         let has_section = layers.iter().any(|layer| {
             let root = layer.subtree.nodes.get(&layer.subtree.root);
@@ -338,10 +374,8 @@ impl Editor {
 
     /// Copies layers without inserting them, together with the IDs of the originals.
     pub(crate) fn copy_layers(&mut self, nodes: &[NodeId]) -> Vec<(NodeId, Copied)> {
-        let copies = nodes.iter().filter_map(|id| {
-            let subtree = self.copy_of(*id)?;
-            Some((*id, self.copied(*id, subtree, None)?))
-        });
+        let copies = self.copies_of(nodes).into_iter();
+        let copies = copies.filter_map(|(id, subtree)| Some((id, self.copied(id, subtree, None)?)));
         copies.collect()
     }
 

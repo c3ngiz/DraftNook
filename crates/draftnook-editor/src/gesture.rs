@@ -5,11 +5,13 @@ mod cells;
 mod connecting;
 mod cropping;
 mod gradients;
+mod ink;
 mod inserting;
 mod path_editing;
 mod pen;
 mod rotating;
 mod snapping;
+mod wiring;
 
 use std::cmp::Ordering;
 use std::collections::BTreeSet;
@@ -17,8 +19,8 @@ use std::sync::Arc;
 
 use draftnook_doc::kurbo::{Affine, Point, Rect, Size, Vec2};
 use draftnook_doc::{
-    Color, LineEnd, Node, NodeId, NodeKind, Op, Parent, Prop, Stroke, Subtree, TextContent,
-    TextSizing, Transform,
+    Color, DocumentKind, LineEnd, Node, NodeId, NodeKind, Op, Parent, Prop, Stroke, Subtree,
+    TextContent, TextSizing, Transform,
 };
 use draftnook_scene::{Scene, SceneItem, Siblings};
 use draftnook_vector::Side;
@@ -27,13 +29,18 @@ pub use connecting::{Connection, DraggedConnection};
 pub use cropping::Crop;
 pub(crate) use cropping::add_hidden_part;
 pub use gradients::{GradientHandles, StopPlace};
+pub(crate) use ink::Inks;
+pub use ink::{INK_COLORS, Ink, Stamp};
 pub(crate) use path_editing::{PathEdit, with_contours};
 pub use path_editing::{PointIndex, SelectedPoints, ShownPath};
 pub use pen::Drawing;
 pub(crate) use pen::{Pen, fitted};
+pub use wiring::Dot;
+pub(crate) use wiring::place_connector;
 
 use crate::Editor;
 use crate::arrange::{Order, in_page_order};
+use crate::board::{board_layer, click_size};
 use crate::clipboard::{Copied, copied_ids};
 use crate::group::{place, stretch};
 use crate::pick::{PickMode, pick};
@@ -53,7 +60,7 @@ const CLICK_SIZE: Size = Size::new(100.0, 100.0);
 pub const NEW_FILL: Color = Color::hex(0xBDB8AE);
 const SECTION_FILL: Color = Color::hex(0xF1EFEA);
 /// For new text and lines.
-const INK: Color = Color::hex(0x1B1A18);
+pub(crate) const INK: Color = Color::hex(0x1B1A18);
 pub const NEW_STROKE: Stroke = Stroke::border(INK, 1.0);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -76,6 +83,17 @@ pub enum Tool {
     /// Fills the areas between the lines of a path.
     Bucket,
     Text,
+    Sticky,
+    Rounded,
+    Diamond,
+    Connector,
+    Marker,
+    Highlighter,
+    Stamp,
+    Table,
+    Code,
+    /// Removes lines that were drawn by hand.
+    Eraser,
 }
 
 impl Tool {
@@ -131,6 +149,8 @@ enum Action {
     Rotate,
     /// Leads from a layer to a screen of a prototype.
     Connect(connecting::Connecting),
+    /// Draws or changes a connector of a board.
+    Wire(wiring::Wiring),
     RulerLine(DraggedLine),
     /// Moves the picture behind its frame, or scales it at a corner.
     Crop {
@@ -148,6 +168,10 @@ enum Action {
     /// A freehand line, with its points on the page.
     Pencil {
         points: Vec<Point>,
+    },
+    /// The lines that the eraser has touched.
+    Erase {
+        lines: Vec<NodeId>,
     },
     /// Moves the selected points of a path.
     Points {
@@ -205,7 +229,7 @@ impl Editor {
             return self.press_in_dev_mode(now, modifiers);
         }
         if self.is_typing() {
-            if self.click_text(now, modifiers.shift) {
+            if self.click_text(now, modifiers.shift) || self.click_cell(now) {
                 return;
             }
             self.finish_typing();
@@ -238,6 +262,9 @@ impl Editor {
         if let Some(connecting) = self.press_connection(now) {
             return self.start(Action::Connect(connecting), now, modifiers);
         }
+        if let Some(wiring) = self.press_wire(now) {
+            return self.start(Action::Wire(wiring), now, modifiers);
+        }
         let handle = self.handle_at(now);
         let action = match self.tool {
             Tool::Move if let Some(handle) = handle => Action::Resize { handle },
@@ -265,7 +292,8 @@ impl Editor {
                 }
             }
             Tool::Pen => self.press_pen(now, modifiers),
-            Tool::Pencil => Action::Pencil {
+            Tool::Eraser => Action::Erase { lines: vec![] },
+            Tool::Pencil | Tool::Marker | Tool::Highlighter => Action::Pencil {
                 points: vec![self.view.to_page(now)],
             },
             tool => Action::Draw {
@@ -274,6 +302,7 @@ impl Editor {
             },
         };
         self.start(action, now, modifiers);
+        self.erase(now);
     }
 
     /// Selects what is under the pointer, so that it can be moved at once. Returns the
@@ -325,9 +354,9 @@ impl Editor {
             self.edit_path(id);
         }
         if let Some(id) = hit
-            && self.text(id).is_some()
+            && let Some(part) = self.part_at(id, screen)
         {
-            self.type_into(id, false);
+            self.type_into_part(id, part, false);
             self.click_text(screen, false);
             self.stop_text_drag();
         }
@@ -395,6 +424,9 @@ impl Editor {
         };
         if (gesture.now, gesture.modifiers) == (now, modifiers) {
             return;
+        }
+        if let Action::Erase { .. } = gesture.action {
+            return self.erase(now);
         }
         gesture.now = now;
         gesture.modifiers = modifiers;
@@ -481,18 +513,28 @@ impl Editor {
             _ => self.commit(ops),
         }
         match gesture.action {
+            // One stamp is rarely enough.
+            Action::Draw {
+                tool: Tool::Stamp, ..
+            } => self.selection.clear(),
             Action::Draw { id, tool } => {
                 self.selection = vec![id];
                 self.tool = Tool::Move;
-                if tool == Tool::Text {
+                if matches!(tool, Tool::Text | Tool::Sticky | Tool::Table | Tool::Code) {
                     self.type_into(id, true);
                 }
+            }
+            Action::Wire(wiring::Wiring::New(id)) if gesture.moved => {
+                self.select_new(vec![id]);
             }
             Action::Move(Moving {
                 click: Some(click), ..
             }) if !gesture.moved => self.selection = click,
             Action::Pen { closes: true } => self.finish_pen(true),
-            Action::Pencil { points } => self.finish_pencil(&points),
+            Action::Pencil { points } => match self.ink() {
+                Some(ink) => self.finish_ink(ink, &points),
+                None => self.finish_pencil(&points),
+            },
             Action::Bend { contour, index, t } if !gesture.moved => {
                 self.add_point(contour, index, t);
             }
@@ -504,11 +546,13 @@ impl Editor {
             | Action::Scale { .. }
             | Action::Rotate
             | Action::Connect(_)
+            | Action::Wire(_)
             | Action::RulerLine(_)
             | Action::Crop { .. }
             | Action::Gradient(_)
             | Action::BlurEnd { .. }
             | Action::Pen { .. }
+            | Action::Erase { .. }
             | Action::Points { .. }
             | Action::CurveHandle { .. }
             | Action::Bend { .. }
@@ -624,6 +668,10 @@ impl Editor {
                 let change = self.drag_gradient(gesture, *part);
                 change.map(|(op, _)| op).into_iter().collect()
             }
+            Action::Erase { lines } => {
+                let lines = lines.iter();
+                lines.map(|id| Op::Remove { node: *id }).collect()
+            }
             _ if !gesture.moved => vec![],
             Action::BlurEnd { is_end } => self.drag_blur_end(gesture, *is_end).unwrap_or_default(),
             Action::Marquee { .. }
@@ -640,6 +688,7 @@ impl Editor {
             Action::RulerLine(line) => self.drag_ruler_line(*line, gesture.now),
             Action::Rotate => self.rotate(gesture).unwrap_or_default(),
             Action::Connect(connecting) => self.drag_connection(gesture, *connecting),
+            Action::Wire(wiring) => self.drag_wire(gesture, *wiring),
             Action::CurveHandle { point, side } => {
                 self.drag_handle(gesture, *point, *side).unwrap_or_default()
             }
@@ -669,7 +718,8 @@ impl Editor {
                 transform: item.transform,
                 size: item.size,
                 is_line: self.is_line(item.node),
-                is_locked: item.locked,
+                // Its two ends are moved in another way, see `connector_ends`.
+                is_locked: item.locked || self.is_connector(item.node),
             });
         }
         let bounds = items.iter().map(|item| item.bounds());
@@ -697,6 +747,11 @@ impl Editor {
             return Some(Handle { x: end.0, y: 0 });
         }
         Handle::at(point, area.size, reach)
+    }
+
+    pub(crate) fn is_connector(&self, id: NodeId) -> bool {
+        let node = self.document.node(id);
+        node.is_some_and(|node| node.connector().is_some())
     }
 
     fn is_line(&self, id: NodeId) -> bool {
@@ -943,23 +998,30 @@ impl Editor {
     }
 
     fn draw(&self, gesture: &Gesture, tool: Tool, id: NodeId) -> Vec<Op> {
+        if tool == Tool::Stamp {
+            return self.draw_stamp(gesture, id);
+        }
         let start = match gesture.moved {
             true => self.snap_point(gesture, gesture.start).0,
             false => self.page_point(gesture.start),
         };
         let end = self.draw_snap(gesture).0;
+        let is_board = self.document.kind() == DocumentKind::Board;
         let rect = if gesture.moved {
             let distance = end - start;
             drawn_rect(start, distance, gesture.modifiers)
         } else if tool == Tool::Text {
             // The first line is centered on the pointer.
             Rect::from_origin_size(start - Vec2::new(0.0, 10.0), Size::ZERO)
+        } else if let Some(size) = click_size(tool).filter(|_| is_board) {
+            Rect::from_center_size(start, size)
         } else {
             Rect::from_origin_size(start, CLICK_SIZE)
         };
         let is_section = tool == Tool::Section;
         let parent = self.container_at(&gesture.before, start, &[], is_section);
-        let mut node = new_layer(tool, parent, rect);
+        let node = is_board.then(|| board_layer(tool, parent, rect)).flatten();
+        let mut node = node.unwrap_or_else(|| new_layer(tool, parent, rect));
         if let NodeKind::Line { .. } = node.kind {
             let end = if gesture.moved {
                 end
@@ -1050,9 +1112,6 @@ fn new_layer(tool: Tool, parent: Parent, rect: Rect) -> Node {
     match tool {
         Tool::Frame => Node::frame(parent, "Frame", rect),
         Tool::Section => Node::shape(parent, "Section", rect, SECTION_FILL, NodeKind::Section),
-        Tool::Move | Tool::Scale | Tool::Pen | Tool::Pencil | Tool::Bucket | Tool::Rectangle => {
-            Node::rectangle(parent, "Rectangle", rect, NEW_FILL)
-        }
         Tool::Ellipse => Node::shape(parent, "Ellipse", rect, NEW_FILL, NodeKind::FULL_ELLIPSE),
         Tool::Polygon => {
             let kind = NodeKind::Polygon { points: 3 };
@@ -1077,6 +1136,7 @@ fn new_layer(tool: Tool, parent: Parent, rect: Rect) -> Node {
         }
         Tool::Line => new_line(parent, "Line", LineEnd::Plain),
         Tool::Arrow => new_line(parent, "Arrow", LineEnd::Arrow),
+        _ => Node::rectangle(parent, "Rectangle", rect, NEW_FILL),
     }
 }
 

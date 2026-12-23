@@ -10,7 +10,7 @@ use draftnook_text::Fonts;
 
 use crate::arrange::in_page_order;
 use crate::clipboard::Duplicated;
-use crate::gesture::{Gesture, PathEdit, Pen, Tool};
+use crate::gesture::{Gesture, Inks, PathEdit, Pen, Stamp, Tool};
 use crate::handoff::ReadyFrame;
 use crate::pages::OtherPages;
 use crate::typing::Typing;
@@ -40,6 +40,9 @@ pub struct Editor {
     /// How much the pencil smooths a line, as the distance in pixels on the screen
     /// by which the result may miss it.
     pub smoothness: f64,
+    pub(crate) inks: Inks,
+    /// What the stamp tool puts on a board.
+    pub stamp: Option<Stamp>,
     pub(crate) gesture: Option<Gesture>,
     pub(crate) typing: Option<Typing>,
     /// The layer whose picture is being moved behind its frame.
@@ -93,6 +96,8 @@ impl Editor {
             selection: vec![],
             tool: Tool::default(),
             smoothness: 2.0,
+            inks: Inks::default(),
+            stamp: None,
             gesture: None,
             typing: None,
             cropping: None,

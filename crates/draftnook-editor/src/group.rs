@@ -13,6 +13,8 @@ use crate::arrange::in_page_order;
 use crate::gesture::NEW_FILL;
 use crate::resize::scaled;
 
+use crate::gesture::place_connector;
+
 impl Editor {
     /// Puts the selection into a new group or frame, which takes the place of the
     /// selected layer in front.
@@ -197,6 +199,11 @@ fn is_container(document: &Document, id: NodeId) -> bool {
 /// The operations that give a layer a new box. For a group, they stretch what is inside.
 pub(crate) fn place(document: &Document, id: NodeId, transform: Transform, size: Size) -> Vec<Op> {
     let set = |prop| Op::Set { node: id, prop };
+    if let Some(node) = document.node(id).filter(|node| node.connector().is_some()) {
+        let old = document.measured(id);
+        let prop = old.and_then(|old| place_connector(node, &old, transform, size));
+        return prop.map(set).into_iter().collect();
+    }
     let Some(group) = document.node(id).filter(|node| node.kind.is_group()) else {
         return vec![set(Prop::Transform(transform)), set(Prop::Size(size))];
     };

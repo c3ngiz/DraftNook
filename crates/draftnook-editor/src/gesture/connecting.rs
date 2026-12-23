@@ -215,15 +215,7 @@ fn sides(from: Rect, to: Rect) -> [Side; 2] {
 
 /// A curve that leaves and arrives at a right angle.
 fn connect(from: Rect, to: Rect) -> CubicBez {
-    let end = |place: Rect, side| {
-        let center = place.center();
-        match side {
-            Side::Left => (Point::new(place.x0, center.y), Vec2::new(-1.0, 0.0)),
-            Side::Right => (Point::new(place.x1, center.y), Vec2::new(1.0, 0.0)),
-            Side::Top => (Point::new(center.x, place.y0), Vec2::new(0.0, -1.0)),
-            Side::Bottom => (Point::new(center.x, place.y1), Vec2::new(0.0, 1.0)),
-        }
-    };
+    let end = |place: Rect, side: Side| (side.middle(place), side.direction());
     let [first, last] = sides(from, to);
     let (start, away) = end(from, first);
     let (stop, before) = end(to, last);

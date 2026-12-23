@@ -4,7 +4,7 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use draftnook_doc::kurbo::{Affine, Point, Rect, Vec2};
-use draftnook_doc::{Document, NodeId, NodeKind, Op, Prop, TextContent};
+use draftnook_doc::{Document, DocumentKind, NodeId, NodeKind, Op, Prop, TextContent};
 use draftnook_scene::{Scene, SceneItem};
 use draftnook_text::{TextLayout, caret};
 
@@ -18,6 +18,8 @@ const NAME_LENGTH: usize = 40;
 #[derive(Debug, Clone)]
 pub(crate) struct Typing {
     node: NodeId,
+    /// Which text of the layer, see `NodeKind::texts`.
+    part: usize,
     /// The selected part lies between the anchor, where it started, and the caret.
     caret: usize,
     anchor: usize,
@@ -82,16 +84,30 @@ impl Editor {
         self.typing.is_some()
     }
 
+    pub(crate) fn typing_node(&self) -> Option<NodeId> {
+        self.typing.as_ref().map(|typing| typing.node)
+    }
+
+    /// Which of its texts that is, see `NodeKind::texts`.
+    pub(crate) fn typing_part(&self) -> Option<usize> {
+        self.typing.as_ref().map(|typing| typing.part)
+    }
+
     /// Starts typing at the end of the text. `is_new` is for a layer that the last undo
     /// step has created: it becomes one step with everything that is typed.
     pub(crate) fn type_into(&mut self, node: NodeId, is_new: bool) {
+        self.type_into_part(node, 0, is_new);
+    }
+
+    pub(crate) fn type_into_part(&mut self, node: NodeId, part: usize, is_new: bool) {
         self.finish_typing();
-        let Some(content) = self.text(node) else {
+        let Some(content) = self.text_part(node, part) else {
             return;
         };
         let original = content.text.clone();
         self.typing = Some(Typing {
             node,
+            part,
             caret: original.len(),
             anchor: original.len(),
             goal: None,
@@ -129,6 +145,10 @@ impl Editor {
         });
         let document = full.as_ref().unwrap_or(document);
         let mut scene = draftnook_scene::build(document, self.page, &self.fonts);
+        if document.kind() == DocumentKind::Board {
+            // The app draws it, together with dots that the picture must not cover.
+            scene.background = None;
+        }
         if let Some(id) = self.cropping {
             add_hidden_part(document, &mut scene, id);
         }
@@ -140,15 +160,18 @@ impl Editor {
         let Some(typing) = self.typing.take() else {
             return;
         };
-        let Some(text) = self.text(typing.node).map(|content| &content.text) else {
+        let text = self.text_part(typing.node, typing.part);
+        let Some(text) = text.map(|content| &content.text) else {
             return;
         };
+        // A note without text is still a note.
+        let is_text = self.text(typing.node).is_some();
         let is_shown_differently = !typing.composition.is_empty() || self.is_truncated(typing.node);
         let is_own_step = typing.step == Some(self.position());
-        if is_own_step && *text == typing.original {
+        if is_text && is_own_step && *text == typing.original {
             self.history.revert(&mut self.source);
             self.refresh();
-        } else if text.is_empty() {
+        } else if is_text && text.is_empty() {
             self.commit(vec![Op::Remove { node: typing.node }]);
         } else if is_shown_differently {
             self.refresh();
@@ -160,7 +183,7 @@ impl Editor {
         let Some(mut typing) = self.typing.take() else {
             return;
         };
-        if let Some(content) = self.text(typing.node) {
+        if let Some(content) = self.text_part(typing.node, typing.part) {
             let limit = |index| content.text.floor_char_boundary(index);
             typing.caret = limit(typing.caret);
             typing.anchor = limit(typing.anchor);
@@ -181,15 +204,15 @@ impl Editor {
         let Some((typing, content)) = self.typed() else {
             return;
         };
-        let mut content = content.clone();
+        let mut text = content.text.clone();
         if new.is_empty() {
             self.refresh();
             return;
         }
-        content.text.replace_range(typing.selected(), new);
-        let prop = Prop::Kind(NodeKind::Text(content));
+        text.replace_range(typing.selected(), new);
         let node = typing.node;
-        self.preview(vec![Op::Set { node, prop }]);
+        let ops = self.written(text).map(|prop| Op::Set { node, prop });
+        self.preview(Vec::from_iter(ops));
     }
 
     /// Replaces the selected part.
@@ -263,10 +286,8 @@ impl Editor {
 
     pub fn text_cursor(&self) -> Option<TextCursor> {
         let typing = self.typing.as_ref()?;
-        let NodeKind::Text(content) = &self.shown().node(typing.node)?.kind else {
-            return None;
-        };
-        let text = &content.text;
+        let texts = self.shown().node(typing.node)?.kind.texts();
+        let text = &texts.get(typing.part)?.text;
         let (item, layout) = self.layout()?;
         let start = typing.selected().start;
         let composed = start..start + typing.composition.len();
@@ -377,12 +398,30 @@ impl Editor {
 
     fn typed(&self) -> Option<(&Typing, &TextContent)> {
         let typing = self.typing.as_ref()?;
-        Some((typing, self.text(typing.node)?))
+        Some((typing, self.text_part(typing.node, typing.part)?))
     }
 
     fn layout(&self) -> Option<(&SceneItem, &TextLayout)> {
-        let item = self.scene().item(self.typing.as_ref()?.node)?;
+        let typing = self.typing.as_ref()?;
+        let mut items = self.scene().items.iter();
+        let item = items.find(|item| {
+            let part = item.part.or(item.text.is_some().then_some(0));
+            item.node == typing.node && part == Some(typing.part)
+        })?;
         Some((item, item.text.as_deref()?))
+    }
+
+    /// The property that gives the text that is being edited these words.
+    fn written(&self, words: String) -> Option<Prop> {
+        let typing = self.typing.as_ref()?;
+        let mut kind = self.document.node(typing.node)?.kind.clone();
+        kind.texts_mut().get_mut(typing.part)?.text = words;
+        Some(Prop::Kind(kind))
+    }
+
+    /// One of the texts of a layer, see `NodeKind::texts`.
+    pub(crate) fn text_part(&self, id: NodeId, part: usize) -> Option<&TextContent> {
+        self.document.node(id)?.kind.texts().get(part)
     }
 
     fn caret(&self) -> Option<Rect> {
@@ -455,15 +494,13 @@ impl Editor {
         let set = |prop| Op::Set { node: id, prop };
         let mut ops = vec![];
         // The name follows the text until someone changes it.
-        let name = self.document.node(id).map(|node| node.name.as_str());
-        if name == Some(&name_of(&content.text)) {
-            ops.push(set(Prop::Name(name_of(&text))));
+        if let Some(node) = self.document.node(id)
+            && node.kind.texts().len() == 1
+            && node.name == name_of(&node.kind, &content.text)
+        {
+            ops.push(set(Prop::Name(name_of(&node.kind, &text))));
         }
-        let content = TextContent {
-            text,
-            ..content.clone()
-        };
-        ops.push(set(Prop::Kind(NodeKind::Text(content))));
+        ops.extend(self.written(text).map(set));
         self.change(ops, joins);
         let position = self.position();
         if let Some(typing) = &mut self.typing {
@@ -495,10 +532,14 @@ impl Typing {
     }
 }
 
-fn name_of(text: &str) -> String {
+fn name_of(kind: &NodeKind, text: &str) -> String {
+    let empty = match kind {
+        NodeKind::Board(layer) => layer.name(),
+        _ => "Text",
+    };
     let line = text.lines().map(str::trim).find(|line| !line.is_empty());
     line.map_or_else(
-        || "Text".to_owned(),
+        || empty.to_owned(),
         |line| line.chars().take(NAME_LENGTH).collect(),
     )
 }

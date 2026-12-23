@@ -133,7 +133,7 @@ Node
 ├─ interactions, scrolling, export settings, dev annotations, ready status
 └─ kind: Frame | Group | Section | Rectangle | Ellipse | Line | Polygon | Star
          | Path | Boolean | Text | ComponentSet | Instance
-         | Sticky | Connector | Stamp | Table | CodeBlock
+         | Board: Sticky | Shape | Connector | Table | Code
 ```
 
 - `NodeId` is a number unique within a file and is never reused.
@@ -509,6 +509,8 @@ Boards and decks use the same document, renderer and file format as designs, wit
 | `Shift+R` / `Shift+G` | Rulers / layout guides | `Ctrl+Shift+3` | Outline view |
 | `Shift+S` | Section | `Shift+H` / `Shift+V` | Flip |
 | `Ctrl+J` / `Ctrl+E` / `Ctrl+Alt+O` | Join points / flatten / outline strokes | `Alt+Shift+U/S/I/E` / `Ctrl+Alt+M` | Union, subtract, intersect, exclude / use as mask |
+
+On a board, some keys choose other tools: `S` sticky note, `X` connector, `M` / `Shift+M` marker / highlighter, `Shift+E` eraser, `E` stamp, `Shift+T` table, `C` code. In a text, `Tab` creates the next sticky note or goes to the next cell.
 
 Single-letter shortcuts are off while typing. Matching follows the typed character, so German and other keyboard layouts work. Alternatives must exist for keys that need AltGr, such as `[`, `]` and `\`.
 

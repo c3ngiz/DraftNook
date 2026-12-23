@@ -30,12 +30,14 @@ impl Editor {
             Action::Scale { .. }
             | Action::Rotate
             | Action::Connect(_)
+            | Action::Wire(_)
             | Action::RulerLine(_)
             | Action::Crop { .. }
             | Action::Gradient(_)
             | Action::BlurEnd { .. }
             | Action::Pen { .. }
             | Action::Pencil { .. }
+            | Action::Erase { .. }
             | Action::CurveHandle { .. }
             | Action::Bend { .. }
             | Action::PointMarquee { .. }
