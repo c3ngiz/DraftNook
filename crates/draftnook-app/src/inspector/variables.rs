@@ -86,7 +86,7 @@ pub fn modes(
         let options: Vec<_> = [(None, "Auto")].into_iter().chain(modes).collect();
         let mut value = current(collection.id);
         let changed = named_row(ui, &collection.name, |ui| {
-            dropdown(ui, theme, "Mode", &mut value, &options)
+            dropdown(ui, theme, &collection.name, &mut value, &options)
         });
         if let Some(value) = value.filter(|_| changed) {
             chosen = Some((collection.id, value));

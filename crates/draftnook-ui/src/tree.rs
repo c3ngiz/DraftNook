@@ -125,7 +125,7 @@ pub fn tree_row(ui: &mut Ui, theme: &Theme, row: &TreeRow) -> TreeRowResponse {
             Align2::LEFT_CENTER,
             row.name,
             fonts::regular(fonts::size::BODY),
-            if row.muted {
+            if row.muted && !row.selected {
                 theme.text_muted
             } else {
                 theme.text_primary

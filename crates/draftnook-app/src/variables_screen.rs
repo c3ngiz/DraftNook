@@ -195,8 +195,8 @@ impl VariablesScreen {
                             })
                         });
                     }
-                    let name = "Delete variable";
-                    if icon_button(ui, theme, Icon::Trash2, name, None, false).clicked() {
+                    let name = format!("Delete {}", variable.name);
+                    if icon_button(ui, theme, Icon::Trash2, &name, None, false).clicked() {
                         self.deletion = Some(Deletion::Variable(variable.id));
                     }
                 });
@@ -233,8 +233,9 @@ impl VariablesScreen {
                     let row = ui.push_id(mode.id, |ui| {
                         let name = field(ui);
                         let area = ui.min_rect();
+                        let text = format!("Delete {}", mode.name);
                         let delete = !is_last
-                            && field_button(ui, theme, area, Icon::Trash2, "Delete mode").clicked();
+                            && field_button(ui, theme, area, Icon::Trash2, &text).clicked();
                         (name, delete)
                     });
                     row.inner
