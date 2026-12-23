@@ -1,6 +1,6 @@
 # Milestone 27: boards
 
-**Status:** built  
+**Status:** done, merged on 2026-12-23  
 **Branch:** `m27-boards`  
 **Based on:** [MVP.md](../../MVP.md), section 9, M27  
 **Features:** BRD-1, BRD-2, BRD-3, BRD-4, BRD-5, S-6  
@@ -163,8 +163,8 @@ Code and names in this plan are a design, not finished code. Compare them with t
 - [x] All 10 commits exist, and the app runs at each one
 - [x] A user flow with ten connected shapes stays connected when it is rearranged
 - [x] MVP.md section 11 is fulfilled: old files open, gallery and command list are up to date, MVP.md matches the result
-- [ ] You have read the commits, tried the app and agreed to merge
-- [ ] `m27-boards` is merged into `main` with `git merge --no-ff`
+- [ ] You have read the commits and tried the app (merged before that, as you asked)
+- [x] `m27-boards` is merged into `main` with `git merge --no-ff`
 
 ## Questions to check your understanding
 
