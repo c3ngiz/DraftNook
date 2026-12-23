@@ -15,10 +15,10 @@ use super::Number;
 
 const GRIP_WIDTH: f32 = 14.0;
 
-pub fn fills(ui: &mut Ui, theme: &Theme, layers: &Layers) -> Option<Edit> {
+pub fn fills(ui: &mut Ui, theme: &Theme, layers: &Layers, colors: &[Rgba]) -> Option<Edit> {
     let shown = layers.common(|node| node.fills.clone());
     let (change, done) = list(ui, theme, "Fill", shown.as_deref(), |ui, fill, _| {
-        row(ui, theme, fill)
+        row(ui, theme, fill, colors)
     })?;
     let ops = layers.change(|node| {
         let old = shown.as_ref().map(|_| node.fills.clone());
@@ -29,7 +29,7 @@ pub fn fills(ui: &mut Ui, theme: &Theme, layers: &Layers) -> Option<Edit> {
     Some(Edit { ops, done })
 }
 
-pub fn strokes(ui: &mut Ui, theme: &Theme, layers: &Layers) -> Option<Edit> {
+pub fn strokes(ui: &mut Ui, theme: &Theme, layers: &Layers, colors: &[Rgba]) -> Option<Edit> {
     let shown = layers.common(|node| node.strokes.clone());
     let mut width = None;
     let result = list(
@@ -38,7 +38,7 @@ pub fn strokes(ui: &mut Ui, theme: &Theme, layers: &Layers) -> Option<Edit> {
         "Stroke",
         shown.as_deref(),
         |ui, stroke, index| {
-            let edit = row(ui, theme, &stroke.fill).map(|(fill, done)| {
+            let edit = row(ui, theme, &stroke.fill, colors).map(|(fill, done)| {
                 let width = stroke.width;
                 (Stroke { fill, width }, done)
             });
@@ -221,11 +221,11 @@ fn reorder<T>(
 }
 
 /// The background of the page, for when no layer is selected.
-pub fn background(ui: &mut Ui, theme: &Theme, page: &Page) -> Option<Edit> {
+pub fn background(ui: &mut Ui, theme: &Theme, page: &Page, colors: &[Rgba]) -> Option<Edit> {
     let (_, edit) = section(ui, theme, "Page", None, |ui| {
         ui.horizontal(|ui| {
             let width = ui.available_width();
-            color(ui, theme, rgba(&Fill::solid(page.background)), width)
+            color(ui, theme, rgba(page.background), width, colors)
         })
         .inner
     });
@@ -242,9 +242,9 @@ pub fn background(ui: &mut Ui, theme: &Theme, page: &Page) -> Option<Edit> {
 }
 
 /// A color as a button for the picker, and as a text field.
-fn color(ui: &mut Ui, theme: &Theme, old: Rgba, width: f32) -> Option<ColorEdit> {
+fn color(ui: &mut Ui, theme: &Theme, old: Rgba, width: f32, colors: &[Rgba]) -> Option<ColorEdit> {
     let start = ui.cursor().left();
-    let picked = color_button(ui, theme, "Color", Some(old));
+    let picked = color_button(ui, theme, "Color", Some(old), colors);
     let size = vec2(start + width - ui.cursor().left(), height::CONTROL);
     let mut hex = to_hex(old);
     let typed = ui.allocate_ui(size, |ui| text_field(ui, theme, "HEX", &mut hex, None));
@@ -256,11 +256,11 @@ fn color(ui: &mut Ui, theme: &Theme, old: Rgba, width: f32) -> Option<ColorEdit>
 }
 
 /// Color, hex text and visibility of one fill.
-fn row(ui: &mut Ui, theme: &Theme, fill: &Fill) -> Option<(Fill, bool)> {
+fn row(ui: &mut Ui, theme: &Theme, fill: &Fill, colors: &[Rgba]) -> Option<(Fill, bool)> {
     let mut result = None;
     ui.horizontal(|ui| {
         let width = ui.available_width() - height::CONTROL - space::XS;
-        if let Some(edit) = color(ui, theme, rgba(fill), width) {
+        if let Some(edit) = color(ui, theme, rgba(fill.color()), width, colors) {
             result = Some((with_color(fill, edit.color), edit.done));
         }
         let (icon, name) = match fill.visible {
@@ -276,13 +276,12 @@ fn row(ui: &mut Ui, theme: &Theme, fill: &Fill) -> Option<(Fill, bool)> {
     result
 }
 
-/// The picker has one opacity, which includes both of the fill.
-fn rgba(fill: &Fill) -> Rgba {
-    let Paint::Solid(color) = &fill.paint;
-    let alpha = color.alpha * fill.opacity as f32;
-    [color.red, color.green, color.blue, alpha]
+/// For the picker, which does not know the types of the document.
+pub fn rgba(color: Color) -> Rgba {
+    [color.red, color.green, color.blue, color.alpha]
 }
 
+/// The picker has one opacity, which becomes that of the fill.
 fn with_color(fill: &Fill, [red, green, blue, alpha]: Rgba) -> Fill {
     Fill {
         paint: Paint::Solid(to_color([red, green, blue, 1.0])),
@@ -322,7 +321,7 @@ mod tests {
     fn the_picker_keeps_the_visible_color() {
         let mut fill = Fill::solid(Color::hex(0xF2A33A).with_alpha(0.5));
         fill.opacity = 0.5;
-        let same = with_color(&fill, rgba(&fill));
-        assert_eq!(rgba(&same), rgba(&fill));
+        let same = with_color(&fill, rgba(fill.color()));
+        assert_eq!(rgba(same.color()), rgba(fill.color()));
     }
 }

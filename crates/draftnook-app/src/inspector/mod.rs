@@ -25,10 +25,12 @@ pub struct Requests {
 }
 
 pub fn show(ui: &mut Ui, theme: &Theme, editor: &Editor) -> Requests {
+    let colors = editor.document().colors(editor.page());
+    let colors: Vec<_> = colors.into_iter().map(paints::rgba).collect();
     let layers = editor.layers();
     let Some(first) = layers.first() else {
         let page = editor.shown().page(editor.page());
-        let edit = page.and_then(|page| paints::background(ui, theme, page));
+        let edit = page.and_then(|page| paints::background(ui, theme, page, &colors));
         return Requests {
             edit,
             command: None,
@@ -42,8 +44,8 @@ pub fn show(ui: &mut Ui, theme: &Theme, editor: &Editor) -> Requests {
         .show(ui, |ui| {
             let position = position::show(ui, theme, &layers);
             let appearance = appearance::show(ui, theme, &layers);
-            let fills = paints::fills(ui, theme, &layers);
-            let strokes = paints::strokes(ui, theme, &layers);
+            let fills = paints::fills(ui, theme, &layers, &colors);
+            let strokes = paints::strokes(ui, theme, &layers, &colors);
             position.or(appearance).or(fills).or(strokes)
         })
         .inner;

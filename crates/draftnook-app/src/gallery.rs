@@ -4,9 +4,9 @@
 
 use draftnook_ui::tokens::space;
 use draftnook_ui::{
-    ButtonKind, Icon, MenuItem, MessageResult, Rgba, Theme, button, checkbox, color_button,
-    color_picker, dialog, dropdown, fonts, icon_button, menu_button, message, number_field,
-    segmented_control, tabs, text_field, toggle,
+    ButtonKind, Icon, MenuItem, MessageResult, Rgba, Theme, button, checkbox, color_button, dialog,
+    dropdown, fonts, icon_button, menu_button, message, number_field, segmented_control, tabs,
+    text_field, toggle,
 };
 use eframe::egui::{self, RichText, ScrollArea, Ui};
 
@@ -236,15 +236,13 @@ impl GalleryApp {
     }
 
     fn colors(&mut self, ui: &mut Ui) {
-        let edit = ui.horizontal(|ui| {
-            let edit = color_button(ui, &self.theme, "Color", Some(self.color));
-            color_button(ui, &self.theme, "Mixed colors", None);
-            edit
+        let used = [[0.0, 0.0, 0.0, 1.0], [1.0, 1.0, 1.0, 0.5]];
+        ui.horizontal(|ui| {
+            if let Some(edit) = color_button(ui, &self.theme, "Color", Some(self.color), &used) {
+                self.color = edit.color;
+            }
+            color_button(ui, &self.theme, "Mixed colors", None, &used);
         });
-        let picker = color_picker(ui, &self.theme, self.color);
-        if let Some(edit) = edit.inner.or(picker) {
-            self.color = edit.color;
-        }
     }
 
     fn tabs(&mut self, ui: &mut Ui) {

@@ -2,20 +2,24 @@
 
 use egui::epaint::Mesh;
 use egui::{
-    Align2, Color32, Key, Modifiers, Popup, PopupCloseBehavior, Rect, RectAlign, Response, Role,
-    Sense, Shape, Stroke, StrokeKind, Ui, UiBuilder, Vec2, WidgetInfo, lerp, vec2,
+    Align2, Color32, Key, Modifiers, Popup, PopupCloseBehavior, Rect, RectAlign, Response,
+    RichText, Role, Sense, Shape, Stroke, StrokeKind, Ui, UiBuilder, Vec2, WidgetInfo, lerp, vec2,
 };
 
-use crate::color::{Hsb, Rgba};
+use crate::color::{Hsb, Rgba, to_hex};
 use crate::color_fields::color_fields;
 use crate::fonts::{self, Icon};
 use crate::paint;
 use crate::tokens::{Theme, height, space};
+use crate::{ButtonKind, button, eyedropper};
 
 const WIDTH: f32 = 224.0;
 const AREA_HEIGHT: f32 = 144.0;
 const TRACK_HEIGHT: f32 = 14.0;
 const HANDLE_RADIUS: f32 = 6.0;
+const USED_SIZE: f32 = 20.0;
+/// Three rows. The most frequent colors come first.
+const MAX_USED: usize = 27;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ColorEdit {
@@ -25,12 +29,13 @@ pub struct ColorEdit {
 }
 
 /// A small field with the color, which opens the picker. `None` stands for several
-/// different colors.
+/// different colors. `used` are colors to choose from.
 pub fn color_button(
     ui: &mut Ui,
     theme: &Theme,
     name: &str,
     color: Option<Rgba>,
+    used: &[Rgba],
 ) -> Option<ColorEdit> {
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(height::CONTROL), Sense::click());
     let enabled = ui.is_enabled();
@@ -42,8 +47,41 @@ pub fn color_button(
         .align(RectAlign::LEFT_START)
         .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
         .gap(space::L);
-    let shown = popup.show(|ui| color_picker(ui, theme, color.unwrap_or([0.5, 0.5, 0.5, 1.0])));
-    shown?.inner
+    let shown = popup.show(|ui| {
+        let edit = color_picker(ui, theme, color.unwrap_or([0.5, 0.5, 0.5, 1.0]));
+        if button(ui, theme, "Pick from canvas", ButtonKind::Secondary).clicked() {
+            eyedropper::start_for(ui.ctx(), Some(response.id));
+            ui.close();
+        }
+        edit.or(used_colors(ui, theme, used))
+    });
+    let picked = eyedropper::take(ui.ctx(), response.id);
+    let picked = picked.map(|color| ColorEdit { color, done: true });
+    picked.or(shown.and_then(|shown| shown.inner))
+}
+
+fn used_colors(ui: &mut Ui, theme: &Theme, used: &[Rgba]) -> Option<ColorEdit> {
+    if used.is_empty() {
+        return None;
+    }
+    ui.label(RichText::new("On this page").color(theme.text_muted));
+    let mut chosen = None;
+    ui.set_max_width(WIDTH);
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = Vec2::splat(space::XS);
+        for color in used.iter().take(MAX_USED) {
+            let (rect, response) = ui.allocate_exact_size(Vec2::splat(USED_SIZE), Sense::click());
+            let name = to_hex(*color);
+            response.widget_info(|| WidgetInfo::labeled(Role::Button, true, &name));
+            swatch(ui, theme, rect, Some(*color));
+            paint::ring(ui, theme, rect, response.has_focus());
+            if response.on_hover_text(name).clicked() {
+                let color = *color;
+                chosen = Some(ColorEdit { color, done: true });
+            }
+        }
+    });
+    chosen
 }
 
 /// Shows a color, on a pattern that makes transparency visible.
@@ -67,7 +105,7 @@ fn swatch(ui: &Ui, theme: &Theme, rect: Rect, color: Option<Rgba>) {
         .rect_stroke(rect, 0.0, outline, StrokeKind::Inside);
 }
 
-pub fn color_picker(ui: &mut Ui, theme: &Theme, color: Rgba) -> Option<ColorEdit> {
+fn color_picker(ui: &mut Ui, theme: &Theme, color: Rgba) -> Option<ColorEdit> {
     let [red, green, blue, alpha] = color;
     // Black and gray have no hue. Without remembering the last one, the handle of the
     // slider would jump to red.

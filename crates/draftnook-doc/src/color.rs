@@ -31,6 +31,12 @@ impl Color {
         Self { alpha, ..self }
     }
 
+    /// Red, green, blue and alpha from 0 to 255.
+    pub fn to_bytes(self) -> [u8; 4] {
+        [self.red, self.green, self.blue, self.alpha]
+            .map(|part| (part.clamp(0.0, 1.0) * 255.0).round() as u8)
+    }
+
     pub(crate) fn is_finite(self) -> bool {
         let parts = [self.red, self.green, self.blue, self.alpha];
         parts.iter().all(|part| part.is_finite())
@@ -40,9 +46,8 @@ impl Color {
 impl fmt::Display for Color {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("#")?;
-        for part in [self.red, self.green, self.blue, self.alpha] {
-            let value = (part.clamp(0.0, 1.0) * 255.0).round() as u8;
-            write!(f, "{value:02X}")?;
+        for part in self.to_bytes() {
+            write!(f, "{part:02X}")?;
         }
         Ok(())
     }
