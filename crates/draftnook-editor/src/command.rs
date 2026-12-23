@@ -1,4 +1,4 @@
-use draftnook_doc::{Node, NodeId, NodeKind, Op, Parent};
+use draftnook_doc::{BooleanOperation, Node, NodeId, NodeKind, Op, Parent};
 
 use crate::arrange::Order;
 use crate::{Editor, Tool};
@@ -31,6 +31,15 @@ pub enum Command {
     Delete,
     Group,
     WrapInFrame,
+    Union,
+    Subtract,
+    Intersect,
+    Exclude,
+    ToggleMask,
+    Flatten,
+    Simplify,
+    OutlineStrokes,
+    ConvertText,
     AddAutoLayout,
     RemoveAutoLayout,
     CreateComponent,
@@ -85,6 +94,7 @@ pub enum Command {
     SectionTool,
     PenTool,
     PencilTool,
+    BucketTool,
     RectangleTool,
     EllipseTool,
     LineTool,
@@ -140,6 +150,15 @@ pub const COMMANDS: &[CommandInfo] = &[
     info(Command::Delete, "Delete", &["Delete", "Backspace"]),
     info(Command::Group, "Group", &["Ctrl+G"]),
     info(Command::WrapInFrame, "Wrap in frame", &["Ctrl+Alt+G"]),
+    info(Command::Union, "Union", &["Alt+Shift+U"]),
+    info(Command::Subtract, "Subtract", &["Alt+Shift+S"]),
+    info(Command::Intersect, "Intersect", &["Alt+Shift+I"]),
+    info(Command::Exclude, "Exclude", &["Alt+Shift+E"]),
+    info(Command::ToggleMask, "Use as mask", &["Ctrl+Alt+M"]),
+    info(Command::Flatten, "Flatten", &["Ctrl+E"]),
+    info(Command::Simplify, "Simplify path", &[]),
+    info(Command::OutlineStrokes, "Outline strokes", &["Ctrl+Alt+O"]),
+    info(Command::ConvertText, "Convert text to paths", &[]),
     info(Command::AddAutoLayout, "Add auto layout", &["Shift+A"]),
     info(
         Command::RemoveAutoLayout,
@@ -260,6 +279,7 @@ pub const COMMANDS: &[CommandInfo] = &[
     info(Command::SectionTool, "Section", &["Shift+S"]),
     info(Command::PenTool, "Pen", &["P"]),
     info(Command::PencilTool, "Pencil", &["Shift+P"]),
+    info(Command::BucketTool, "Paint bucket", &["B"]),
     info(Command::RectangleTool, "Rectangle", &["R"]),
     info(Command::EllipseTool, "Ellipse", &["O"]),
     info(Command::LineTool, "Line", &["L"]),
@@ -303,6 +323,14 @@ impl Command {
                 | Self::Duplicate
                 | Self::Group
                 | Self::WrapInFrame
+                | Self::Union
+                | Self::Subtract
+                | Self::Intersect
+                | Self::Exclude
+                | Self::ToggleMask
+                | Self::Flatten
+                | Self::OutlineStrokes
+                | Self::ConvertText
                 | Self::AddAutoLayout
                 | Self::RemoveAutoLayout
                 | Self::CreateComponent
@@ -370,6 +398,7 @@ impl Editor {
             | Command::SectionTool
             | Command::PenTool
             | Command::PencilTool
+            | Command::BucketTool
             | Command::RectangleTool
             | Command::EllipseTool
             | Command::LineTool
@@ -421,6 +450,13 @@ impl Editor {
                 self.has_auto_layout() && ids.all(|id| self.document.instance(*id).is_none())
             }
             Command::JoinPoints => self.can_join_points(),
+            Command::Flatten => self.can_flatten(),
+            Command::Simplify => self.can_simplify(),
+            Command::OutlineStrokes => self.has_strokes(),
+            Command::ConvertText => self.has_only_texts(),
+            Command::Union | Command::Subtract | Command::Intersect | Command::Exclude => {
+                self.can_combine()
+            }
             Command::SelectParent => !self.selected_parents().is_empty(),
             Command::SelectSameFill
             | Command::SelectSameStroke
@@ -444,6 +480,7 @@ impl Editor {
             | Command::FlipHorizontal
             | Command::FlipVertical
             | Command::Rename
+            | Command::ToggleMask
             | Command::ToggleVisible
             | Command::ToggleLocked
             | Command::ZoomSelection => !self.selection.is_empty(),
@@ -520,6 +557,14 @@ impl Editor {
             Command::DetachInstance => self.detach_instances(),
             Command::RestoreComponent => self.restore_component(),
             Command::WrapInFrame => self.wrap_selection(NodeKind::Frame { clip: false }),
+            Command::Union => self.combine(BooleanOperation::Union),
+            Command::Subtract => self.combine(BooleanOperation::Subtract),
+            Command::Intersect => self.combine(BooleanOperation::Intersect),
+            Command::Exclude => self.combine(BooleanOperation::Exclude),
+            Command::ToggleMask => self.toggle_mask(),
+            Command::Flatten => self.flatten(),
+            Command::OutlineStrokes => self.outline_strokes(),
+            Command::ConvertText => self.convert_texts(),
             Command::Ungroup => self.ungroup(),
             Command::FillWithPattern => self.fill_with_pattern(),
             Command::BringToFront => self.reorder(Order::Front),
@@ -560,6 +605,7 @@ impl Editor {
             | Command::PasteOver
             | Command::Rename
             | Command::RenamePage
+            | Command::Simplify
             | Command::ToggleInterface
             | Command::PickColor => {}
             Command::ToggleVisible => {
@@ -605,6 +651,7 @@ impl Editor {
             Command::SectionTool => self.tool = Tool::Section,
             Command::PenTool => self.tool = Tool::Pen,
             Command::PencilTool => self.tool = Tool::Pencil,
+            Command::BucketTool => self.tool = Tool::Bucket,
             Command::RectangleTool => self.tool = Tool::Rectangle,
             Command::EllipseTool => self.tool = Tool::Ellipse,
             Command::LineTool => self.tool = Tool::Line,

@@ -4,17 +4,36 @@ use std::collections::BTreeSet;
 
 use draftnook_doc::kurbo::{Affine, Rect, Size};
 use draftnook_doc::{
-    Document, Node, NodeId, NodeKind, Op, OpError, Parent, Prop, Subtree, Transform,
+    BooleanOperation, Document, Fill, MaskMode, Node, NodeId, NodeKind, Op, OpError, Parent, Prop,
+    StyleKind, Subtree, Transform,
 };
 
 use crate::Editor;
 use crate::arrange::in_page_order;
+use crate::gesture::NEW_FILL;
 use crate::resize::scaled;
 
 impl Editor {
     /// Puts the selection into a new group or frame, which takes the place of the
     /// selected layer in front.
     pub(crate) fn wrap_selection(&mut self, kind: NodeKind) {
+        self.wrap(kind, None);
+    }
+
+    /// Makes a single layer a mask, or a normal layer again. Of several layers, the one at
+    /// the back becomes the mask, and a group keeps it away from all other layers.
+    pub(crate) fn toggle_mask(&mut self) {
+        match self.top_selection()[..] {
+            [id] => {
+                let mask = self.document.node(id).and_then(|node| node.mask);
+                let prop = Prop::Mask(mask.is_none().then_some(MaskMode::Alpha));
+                self.commit(vec![Op::Set { node: id, prop }]);
+            }
+            _ => self.wrap(NodeKind::Group, Some(MaskMode::Alpha)),
+        }
+    }
+
+    fn wrap(&mut self, kind: NodeKind, mask: Option<MaskMode>) {
         let nodes = in_page_order(&self.document, self.page, &self.top_selection());
         let Some((parent, index)) = nodes.last().and_then(|id| self.document.place(*id)) else {
             return;
@@ -29,12 +48,36 @@ impl Editor {
         let Some(bounds) = bounds.reduce(|all, node| all.union(node)) else {
             return;
         };
-        let is_group = kind == NodeKind::Group;
-        let (name, rect) = match is_group {
-            true => ("Group", Rect::from_origin_size(bounds.origin(), Size::ZERO)),
-            false => ("Frame", bounds),
+        let (name, look) = match &kind {
+            NodeKind::Group if mask.is_some() => ("Mask group", None),
+            NodeKind::Group => ("Group", None),
+            NodeKind::Boolean { operation } => match operation {
+                BooleanOperation::Union => ("Union", nodes.last()),
+                // The layer at the back is what remains.
+                BooleanOperation::Subtract => ("Subtract", nodes.first()),
+                BooleanOperation::Intersect => ("Intersect", nodes.last()),
+                BooleanOperation::Exclude => ("Exclude", nodes.last()),
+            },
+            _ => ("Frame", None),
         };
-        let wrapper = Node::new(parent, name, rect, kind);
+        let rect = match kind.is_group() {
+            true => Rect::from_origin_size(bounds.origin(), Size::ZERO),
+            false => bounds,
+        };
+        let mut wrapper = Node::new(parent, name, rect, kind);
+        if let Some(look) = look.and_then(|id| self.document.node(*id)) {
+            wrapper.fills = look.fills.clone();
+            wrapper.strokes = look.strokes.clone();
+            let style = look.styles.get(&StyleKind::Fills);
+            wrapper.styles = style
+                .map(|id| (StyleKind::Fills, *id))
+                .into_iter()
+                .collect();
+            // A group, for example, has no color.
+            if wrapper.fills.is_empty() && wrapper.strokes.is_empty() {
+                wrapper.fills = vec![Fill::solid(NEW_FILL)];
+            }
+        }
         let to_wrapper = wrapper.transform.to_affine(wrapper.size).inverse() * from_page;
         let id = self.source.reserve_id();
         let mut ops = vec![Op::Insert {
@@ -42,6 +85,10 @@ impl Editor {
             parent,
             index: index + 1,
         }];
+        if let (Some(_), [node, ..]) = (mask, &nodes[..]) {
+            let prop = Prop::Mask(mask);
+            ops.push(Op::Set { node: *node, prop });
+        }
         for (index, node) in nodes.into_iter().enumerate() {
             ops.push(Op::Move {
                 node,
@@ -52,6 +99,29 @@ impl Editor {
         }
         self.commit(ops);
         self.select_new(vec![id]);
+    }
+
+    /// Two shapes can be combined, and a single boolean group can get another operation.
+    pub(crate) fn can_combine(&self) -> bool {
+        match self.top_selection()[..] {
+            [] => false,
+            [id] => {
+                let node = self.document.node(id);
+                node.is_some_and(|node| matches!(node.kind, NodeKind::Boolean { .. }))
+            }
+            _ => true,
+        }
+    }
+
+    pub(crate) fn combine(&mut self, operation: BooleanOperation) {
+        let kind = NodeKind::Boolean { operation };
+        match self.top_selection()[..] {
+            [node] => self.commit(vec![Op::Set {
+                node,
+                prop: Prop::Kind(kind),
+            }]),
+            _ => self.wrap_selection(kind),
+        }
     }
 
     /// Whether the selection has groups or frames that `ungroup` could remove.
@@ -117,7 +187,7 @@ fn is_container(document: &Document, id: NodeId) -> bool {
     let is_container = |node: &Node| {
         let kind = matches!(
             node.kind,
-            NodeKind::Group | NodeKind::Section | NodeKind::Frame { .. }
+            NodeKind::Group | NodeKind::Boolean { .. } | NodeKind::Section | NodeKind::Frame { .. }
         );
         kind && !node.children.is_empty() && document.instance(id).is_none()
     };
@@ -127,10 +197,7 @@ fn is_container(document: &Document, id: NodeId) -> bool {
 /// The operations that give a layer a new box. For a group, they stretch what is inside.
 pub(crate) fn place(document: &Document, id: NodeId, transform: Transform, size: Size) -> Vec<Op> {
     let set = |prop| Op::Set { node: id, prop };
-    let Some(group) = document
-        .node(id)
-        .filter(|node| node.kind == NodeKind::Group)
-    else {
+    let Some(group) = document.node(id).filter(|node| node.kind.is_group()) else {
         return vec![set(Prop::Transform(transform)), set(Prop::Size(size))];
     };
     let Some(old) = document.measured(id) else {
@@ -169,7 +236,7 @@ pub(crate) fn remove_empty(
 ) -> Result<(), OpError> {
     for mut id in parents {
         while let Some(node) = document.node(id)
-            && node.kind == NodeKind::Group
+            && node.kind.is_group()
             && node.children.is_empty()
         {
             let parent = node.parent;
@@ -191,6 +258,57 @@ mod tests {
     use crate::{Command, Modifiers};
     use draftnook_doc::Color;
     use draftnook_doc::kurbo::{Point, Vec2};
+
+    #[test]
+    fn shapes_are_combined_and_change_their_operation() {
+        let mut document = Document::new();
+        let page = Parent::Page(document.add_page("Page 1"));
+        let mut layers = vec![];
+        for (rect, color) in [
+            (Rect::new(0.0, 0.0, 20.0, 20.0), 1),
+            (Rect::new(10.0, 10.0, 30.0, 30.0), 2),
+        ] {
+            let node = Node::rectangle(page, "Rectangle", rect, Color::hex(color));
+            layers.push(document.add_node(node).unwrap());
+        }
+        let mut editor = Editor::new(document);
+        editor.selection = layers.clone();
+        editor.run(Command::Subtract);
+        let group = editor.selection[0];
+        let node = editor.document.node(group).unwrap();
+        // The color comes from the layer that is cut.
+        assert_eq!(node.fills, [Fill::solid(Color::hex(1))]);
+        assert_eq!(node.children, layers);
+        let hit = |editor: &Editor, at: f64| editor.scene().hit_test(Point::new(at, at));
+        // Its parts can still be found.
+        assert_eq!(hit(&editor, 5.0), Some(layers[0]));
+        editor.run(Command::Intersect);
+        assert_eq!(editor.selection, [group]);
+        assert_eq!(
+            editor.document.node(group).unwrap().kind,
+            NodeKind::Boolean {
+                operation: BooleanOperation::Intersect
+            }
+        );
+        editor.run(Command::Ungroup);
+        assert!(editor.document.node(group).is_none());
+        assert_eq!(editor.selection, layers);
+    }
+
+    #[test]
+    fn the_layer_at_the_back_becomes_the_mask() {
+        let (mut editor, _, layers) = editor();
+        editor.selection = layers.to_vec();
+        editor.run(Command::ToggleMask);
+        let mask = |editor: &Editor, id| editor.document.node(id).unwrap().mask;
+        let group = editor.selection[0];
+        assert_eq!(editor.document.node(group).unwrap().children, layers);
+        assert_eq!(mask(&editor, layers[0]), Some(MaskMode::Alpha));
+        assert_eq!(mask(&editor, layers[1]), None);
+        editor.selection = vec![layers[0]];
+        editor.run(Command::ToggleMask);
+        assert_eq!(mask(&editor, layers[0]), None);
+    }
 
     /// A rotated frame on the page with two layers inside, the second one rotated.
     fn editor() -> (Editor, NodeId, [NodeId; 2]) {

@@ -64,7 +64,10 @@ pub const MAIN: &[(&str, Sections)] = &[
             &[Command::Variables, Command::Palette],
         ],
     ),
-    ("Object", &[GROUPING, COMPONENT, ORDER, STATE]),
+    (
+        "Object",
+        &[GROUPING, &SHAPES, PATHS, COMPONENT, ORDER, STATE],
+    ),
     (
         "Arrange",
         &[
@@ -97,6 +100,7 @@ pub const MAIN: &[(&str, Sections)] = &[
                 Command::SectionTool,
                 Command::PenTool,
                 Command::PencilTool,
+                Command::BucketTool,
                 Command::TextTool,
             ],
             &[
@@ -118,8 +122,21 @@ const GROUPING: &[Command] = &[
     Command::AddAutoLayout,
     Command::RemoveAutoLayout,
     Command::Ungroup,
-    Command::JoinPoints,
+    Command::ToggleMask,
     Command::FillWithPattern,
+];
+pub const SHAPES: [Command; 4] = [
+    Command::Union,
+    Command::Subtract,
+    Command::Intersect,
+    Command::Exclude,
+];
+const PATHS: &[Command] = &[
+    Command::Flatten,
+    Command::OutlineStrokes,
+    Command::ConvertText,
+    Command::Simplify,
+    Command::JoinPoints,
 ];
 const COMPONENT: &[Command] = &[
     Command::CreateComponent,
@@ -155,6 +172,8 @@ pub const LAYERS: Sections = &[
     &[Command::CopyProperties, Command::PasteProperties],
     ORDER,
     GROUPING,
+    &SHAPES,
+    PATHS,
     COMPONENT,
     STATE,
 ];

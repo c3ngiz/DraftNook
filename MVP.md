@@ -103,7 +103,7 @@ Versions checked on crates.io on 2026-12-22. Each is added in the first commit t
 | `serde`, `serde_json`, `zip` | 1, 1, 9 | File format, and layers on the clipboard |
 | `rfd` | 0.18 | Windows file dialogs |
 | `krilla` | 0.8 | PDF export |
-| `linesweeper` or `i_overlay` | 0.5 / 9.4 | Boolean operations. Compare in M20: the first is for curves, the second for polygons |
+| `linesweeper` | 0.5 | Boolean operations. It keeps curves, and made no mistake with 60 pairs of icons, see [milestone 20](docs/milestones/milestone_20.md) |
 | `rmcp`, `axum`, `tokio` | 3.17, 0.8, 1 | MCP server and its local web server |
 | `sha2` | 0.11 | Naming images by their content |
 | `base64` | 0.22 | Images on the clipboard, which only takes text |
@@ -122,7 +122,7 @@ Document
 └─ assets: map content hash → image information
 
 Node
-├─ id, name, parent, visible, locked, opacity, blend mode
+├─ id, name, parent, visible, locked, opacity, mask, blend mode
 ├─ transform (position + rotation + flip), size, constraints, sizing
 ├─ fills, strokes, effects, corner radii            (always lists)
 ├─ bindings: property → variable, styles, and modes for everything inside
@@ -495,7 +495,7 @@ Boards and decks use the same document, renderer and file format as designs, wit
 | `K` | Scale | `Ctrl+Alt+G` | Frame selection |
 | `F` | Frame | `Shift+A` | Add auto layout |
 | `R` / `O` / `L` | Rectangle / ellipse / line | `Ctrl+Alt+K` | Create component |
-| `P` / `Shift+P` | Pen / pencil | `Ctrl+Alt+B` | Detach instance |
+| `P` / `Shift+P` / `B` | Pen / pencil / paint bucket | `Ctrl+Alt+B` | Detach instance |
 | `T` | Text | `Ctrl+D` | Duplicate |
 | `Ctrl+Shift+K` | Place image | `Ctrl+R` | Rename |
 | `I` | Eyedropper | `Ctrl+Shift+H` / `Ctrl+Shift+L` | Hide / lock |
@@ -505,6 +505,7 @@ Boards and decks use the same document, renderer and file format as designs, wit
 | `Ctrl+Shift+E` | Export | `Ctrl+\` or `Ctrl+.` | Hide interface |
 | `Shift+R` / `Shift+G` | Rulers / layout guides | `Ctrl+Shift+3` | Outline view |
 | `Shift+S` | Section | `Shift+H` / `Shift+V` | Flip |
+| `Ctrl+J` / `Ctrl+E` / `Ctrl+Alt+O` | Join points / flatten / outline strokes | `Alt+Shift+U/S/I/E` / `Ctrl+Alt+M` | Union, subtract, intersect, exclude / use as mask |
 
 Single-letter shortcuts are off while typing. Matching follows the typed character, so German and other keyboard layouts work. Alternatives must exist for keys that need AltGr, such as `[`, `]` and `\`.
 

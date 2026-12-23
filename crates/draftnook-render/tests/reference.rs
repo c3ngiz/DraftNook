@@ -10,10 +10,10 @@ use std::path::Path;
 
 use draftnook_doc::kurbo::{Affine, BezPath, Point, Rect, Size};
 use draftnook_doc::{
-    Asset, AssetId, Color, Dashes, Document, Effect, EffectKind, Fill, FillRule, Gradient,
-    GradientKind, GradientStop, ImageFormat, ImageMode, LineCap, LineEnd, LineJoin, Node, NodeKind,
-    Op, Outline, Paint, Parent, Prop, Shadow, Stroke, StrokePosition, TextAlign, TextCase,
-    TextContent, TextList, TextSizing, VerticalAlign, home_screens,
+    Asset, AssetId, BooleanOperation, Color, Dashes, Document, Effect, EffectKind, Fill, FillRule,
+    Gradient, GradientKind, GradientStop, ImageFormat, ImageMode, LineCap, LineEnd, LineJoin,
+    MaskMode, Node, NodeKind, Op, Outline, Paint, Parent, Prop, Shadow, Stroke, StrokePosition,
+    TextAlign, TextCase, TextContent, TextList, TextSizing, VerticalAlign, home_screens,
 };
 use draftnook_render::{Pixmap, render};
 use draftnook_text::Fonts;
@@ -34,6 +34,167 @@ fn overlapping_transparent_rectangles() {
         document.add_node(node).unwrap();
     }
     compare("overlapping", &document, Affine::IDENTITY);
+}
+
+#[test]
+fn boolean_groups() {
+    let mut document = Document::new();
+    let page = document.add_page("Page 1");
+    let group = |parent, (x, y): (f64, f64), operation| {
+        let rect = Rect::from_origin_size((x, y), (0.0, 0.0));
+        let mut node = Node::new(parent, "Group", rect, NodeKind::Boolean { operation });
+        node.fills = vec![Fill::solid(Color::hex(0x7C3AED))];
+        node.strokes = vec![Stroke::border(Color::hex(0xF2A33A), 2.0)];
+        node
+    };
+    for (operation, at) in [
+        (BooleanOperation::Union, (10.0, 5.0)),
+        (BooleanOperation::Subtract, (65.0, 5.0)),
+        (BooleanOperation::Intersect, (10.0, 45.0)),
+        (BooleanOperation::Exclude, (65.0, 45.0)),
+    ] {
+        let outer = group(Parent::Page(page), at, operation);
+        let outer = document.add_node(outer).unwrap();
+        // The first part is a ring, which is a boolean group itself.
+        let ring = group(Parent::Node(outer), (0.0, 0.0), BooleanOperation::Subtract);
+        let ring = document.add_node(ring).unwrap();
+        let round = NodeKind::FULL_ELLIPSE;
+        for (parent, rect, kind) in [
+            (ring, Rect::new(0.0, 0.0, 30.0, 30.0), round.clone()),
+            (ring, Rect::new(8.0, 8.0, 22.0, 22.0), round),
+            (
+                outer,
+                Rect::new(15.0, 12.0, 45.0, 35.0),
+                NodeKind::Rectangle,
+            ),
+        ] {
+            let node = Node::shape(Parent::Node(parent), "Part", rect, Color::hex(0), kind);
+            document.add_node(node).unwrap();
+        }
+    }
+    compare("boolean_groups", &document, Affine::IDENTITY);
+}
+
+#[test]
+fn masks() {
+    let mut document = Document::new();
+    let page = document.add_page("Page 1");
+    let mut add = |parent, (x, y): (f64, f64), size: f64, color, kind, mask| {
+        let rect = Rect::from_origin_size((x, y), (size, size));
+        let mut node = Node::shape(parent, "Layer", rect, Color::hex(color), kind);
+        node.mask = mask;
+        document.add_node(node).unwrap()
+    };
+    let round = NodeKind::FULL_ELLIPSE;
+    let mut group = |at| {
+        let group = add(Parent::Page(page), at, 0.0, 0, NodeKind::Group, None);
+        Parent::Node(group)
+    };
+    let places = [(5.0, 5.0), (45.0, 5.0), (85.0, 5.0), (5.0, 45.0)];
+    let groups = places.map(&mut group);
+    let modes = [MaskMode::Alpha, MaskMode::Outline, MaskMode::Brightness];
+    let mut masks = vec![];
+    for (group, mode) in groups.into_iter().zip(modes) {
+        masks.push(add(
+            group,
+            (0.0, 0.0),
+            30.0,
+            0x808080,
+            round.clone(),
+            Some(mode),
+        ));
+        add(group, (0.0, 0.0), 30.0, 0x7C3AED, NodeKind::Rectangle, None);
+        add(
+            group,
+            (15.0, 15.0),
+            30.0,
+            0xF2A33A,
+            NodeKind::Rectangle,
+            None,
+        );
+    }
+    // Only what is inside of both circles is visible.
+    let mode = Some(MaskMode::Alpha);
+    add(groups[3], (0.0, 0.0), 30.0, 0, round.clone(), mode);
+    add(groups[3], (15.0, 0.0), 30.0, 0, round, mode);
+    add(
+        groups[3],
+        (0.0, 0.0),
+        45.0,
+        0x7C3AED,
+        NodeKind::Rectangle,
+        None,
+    );
+    // Half transparent, which makes no difference for the outline.
+    for mask in masks {
+        let prop = Prop::Opacity(0.5);
+        document.apply(Op::Set { node: mask, prop }).unwrap();
+    }
+    compare("masks", &document, Affine::IDENTITY);
+    let scene = draftnook_scene::build(&document, page, &Fonts::new());
+    // The corner of the rectangle is cut away.
+    assert_eq!(scene.hit_test(Point::new(6.0, 6.0)), None);
+    assert!(scene.hit_test(Point::new(20.0, 20.0)).is_some());
+}
+
+/// Not a comparison with a file, but of a stroke with the area that it covers.
+#[test]
+fn outlined_strokes_look_the_same() {
+    let star = NodeKind::Star {
+        points: 5,
+        inner_ratio: 0.5,
+    };
+    let line = NodeKind::Line {
+        start: LineEnd::Plain,
+        end: LineEnd::Arrow,
+    };
+    let dashes = Some(Dashes {
+        length: 12.0,
+        gap: 9.0,
+    });
+    for kind in [NodeKind::Rectangle, NodeKind::FULL_ELLIPSE, star, line] {
+        for position in [
+            StrokePosition::Inside,
+            StrokePosition::Center,
+            StrokePosition::Outside,
+        ] {
+            for (dashes, cap, join) in [
+                (None, LineCap::Butt, LineJoin::Miter),
+                (dashes, LineCap::Round, LineJoin::Round),
+                (dashes, LineCap::Butt, LineJoin::Bevel),
+            ] {
+                let mut document = Document::new();
+                let page = document.add_page("Page 1");
+                let mut rect = Rect::new(20.0, 20.0, 100.0, 70.0);
+                if let NodeKind::Line { .. } = kind {
+                    rect.y1 = rect.y0;
+                }
+                let mut node = Node::new(Parent::Page(page), "Shape", rect, kind.clone());
+                node.transform.rotation = 8.0;
+                let mut stroke = Stroke::solid(Color::hex(0x7C3AED), 7.0);
+                (stroke.dashes, stroke.cap, stroke.join) = (dashes, cap, join);
+                stroke.position = position;
+                node.strokes = vec![stroke.clone()];
+                document.add_node(node).unwrap();
+
+                let mut scene = draftnook_scene::build(&document, page, &Fonts::new());
+                let before = render(&scene, Affine::IDENTITY, 120, 90).unwrap();
+                let item = &mut scene.items[0];
+                item.path = item.stroke_area(&stroke).unwrap();
+                item.fills = vec![stroke.fill];
+                item.strokes = vec![];
+                let after = render(&scene, Affine::IDENTITY, 120, 90).unwrap();
+                let alphas = before.pixels().iter().zip(after.pixels());
+                let differ = alphas.filter(|(a, b)| a.alpha().abs_diff(b.alpha()) > 128);
+                let differ = differ.count();
+                // Dashes on a curve may end a little earlier or later.
+                assert!(
+                    differ < if dashes.is_some() { 25 } else { 5 },
+                    "{kind:?} {position:?} {cap:?}: {differ} pixels"
+                );
+            }
+        }
+    }
 }
 
 #[test]

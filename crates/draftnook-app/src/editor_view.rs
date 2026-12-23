@@ -15,8 +15,8 @@ use draftnook_scene::Scene;
 use draftnook_text::Fonts;
 use draftnook_ui::tokens::{height, radius, space};
 use draftnook_ui::{
-    ARROW_WIDTH, ButtonKind, Icon, PaletteResult, Theme, arrow_menu, button, context_menu, fonts,
-    icon_button, main_menu, menu_button, palette, rename_field, tool_button,
+    ARROW_WIDTH, ButtonKind, Icon, PaletteResult, Theme, button, context_menu, fonts, icon_button,
+    icon_menu, main_menu, menu_button, palette, rename_field, tool_button,
 };
 use eframe::egui::{
     Align, CentralPanel, ColorImage, Context, CursorIcon, Event, Frame, Key, Layout, Margin, Panel,
@@ -39,6 +39,7 @@ use crate::renaming_dialog::RenamingDialog;
 use crate::saver::{Saver, Timer};
 use crate::settings::Settings;
 use crate::settings_dialog::SettingsDialog;
+use crate::simplify_dialog::SimplifyDialog;
 use crate::variables_screen::VariablesScreen;
 use crate::{assets, grid_handles, inspector, menus, overlay, rulers, shortcuts, tools, typing};
 use files::{CurrentFile, Message, Question};
@@ -100,6 +101,7 @@ pub struct EditorApp {
     missing_fonts: Option<MissingFonts>,
     deleting: Option<Deleting>,
     renaming_dialog: Option<RenamingDialog>,
+    simplify_dialog: Option<SimplifyDialog>,
     importer: Importer,
     exporter: Exporter,
     saver: Saver,
@@ -174,6 +176,7 @@ impl EditorApp {
             missing_fonts: None,
             deleting: None,
             renaming_dialog: None,
+            simplify_dialog: None,
             importer: Importer::new(),
             exporter: Exporter::default(),
             saver: Saver::new(ctx, Arc::clone(&fonts)),
@@ -246,6 +249,7 @@ impl EditorApp {
             Command::Rename if self.editor.selection().len() > 1 => {
                 self.renaming_dialog = Some(RenamingDialog::new());
             }
+            Command::Simplify => self.simplify_dialog = Some(SimplifyDialog::new(&self.editor)),
             Command::Rename => {
                 self.show_file_panel();
                 self.layer_tree.rename_selected(&self.editor);
@@ -562,10 +566,15 @@ impl EditorApp {
         // Between both parts is the arrow that opens the menu with the shapes.
         let right = [
             (Command::PenTool, Tool::Pen, Icon::PenTool),
-            (Command::PencilTool, Tool::Pencil, Icon::Pencil),
+            match self.editor.tool {
+                Tool::Bucket => (Command::BucketTool, Tool::Bucket, Icon::PaintBucket),
+                _ => (Command::PencilTool, Tool::Pencil, Icon::Pencil),
+            },
             (Command::TextTool, Tool::Text, Icon::Type),
         ];
-        let buttons = (left.len() + right.len()) as f32;
+        // Only there while it is of use, because the toolbar has little room.
+        let can_combine = self.editor.is_enabled(Command::Union);
+        let buttons = (left.len() + right.len() + usize::from(can_combine)) as f32;
         let width = buttons * (height::TOOLBAR_CONTROL + space::XS) + space::XS + ARROW_WIDTH;
         let size = vec2(width, height::TOOLBAR_CONTROL + 2.0 * space::XS);
         let center = ui.max_rect().center_bottom() - vec2(0.0, space::L + size.y / 2.0);
@@ -584,12 +593,23 @@ impl EditorApp {
             ui.spacing_mut().item_spacing.x = 0.0;
             let shapes = SHAPES.map(|(command, ..)| menus::item(&self.editor, command));
             let control = height::TOOLBAR_CONTROL;
-            if let Some(command) = arrow_menu(ui, &self.theme, "Shapes", control, &shapes) {
+            let size = vec2(ARROW_WIDTH, control);
+            let arrow = Icon::ChevronDown;
+            let command = icon_menu(ui, &self.theme, arrow, "Shapes", size, &shapes);
+            if let Some(command) = command {
                 self.run(ui.ctx(), command);
             }
             ui.spacing_mut().item_spacing.x = space::XS;
             for tool in right {
                 self.tool(ui, tool);
+            }
+            if can_combine {
+                let items = menus::SHAPES.map(|command| menus::item(&self.editor, command));
+                let (icon, size) = (Icon::SquaresUnite, vec2(control, control));
+                let command = icon_menu(ui, &self.theme, icon, "Combine shapes", size, &items);
+                if let Some(command) = command {
+                    self.run(ui.ctx(), command);
+                }
             }
         });
     }

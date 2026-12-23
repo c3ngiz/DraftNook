@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 
 use draftnook_doc::kurbo::{Affine, BezPath, Point, Rect, Vec2};
-use draftnook_doc::{Document, NodeId, NodeKind, Op, Prop};
+use draftnook_doc::{Document, Node, NodeId, NodeKind, Op, Prop};
 use draftnook_vector::{AnchorKind, Contour, Side, contours, join, path};
 
 use super::pen::{Continued, fitted, in_steps, on_other};
@@ -468,20 +468,25 @@ impl Editor {
     fn set_contours(&self, contours: &[Contour]) -> Option<Vec<Op>> {
         let id = self.path_edit.as_ref()?.node;
         let node = self.document.node(id)?;
-        let NodeKind::Path(old) = &node.kind else {
-            return None;
-        };
-        let (outline, area) = fitted(path(contours), old.fill_rule);
-        let size = area.size();
-        let place = node.transform.to_affine(node.size);
-        let place = place * Affine::translate(area.origin().to_vec2());
-        let props = [
-            Prop::Kind(NodeKind::Path(outline)),
-            Prop::Transform(node.transform.with_affine(place, size)),
-            Prop::Size(size),
-        ];
-        Some(props.map(|prop| Op::Set { node: id, prop }).to_vec())
+        with_contours(node, contours)
+            .map(|props| props.map(|prop| Op::Set { node: id, prop }).to_vec())
     }
+}
+
+/// The properties that give a path new points.
+pub(crate) fn with_contours(node: &Node, contours: &[Contour]) -> Option<[Prop; 3]> {
+    let NodeKind::Path(old) = &node.kind else {
+        return None;
+    };
+    let (outline, area) = fitted(path(contours), old.fill_rule);
+    let size = area.size();
+    let place = node.transform.to_affine(node.size);
+    let place = place * Affine::translate(area.origin().to_vec2());
+    Some([
+        Prop::Kind(NodeKind::Path(outline)),
+        Prop::Transform(node.transform.with_affine(place, size)),
+        Prop::Size(size),
+    ])
 }
 
 /// The path of a layer, with nothing selected.
@@ -503,7 +508,7 @@ mod tests {
     use crate::Command;
     use crate::gesture::tests::drag;
     use draftnook_doc::kurbo::{ParamCurve, PathSeg, Size};
-    use draftnook_doc::{Color, FillRule, Node, Outline, Parent};
+    use draftnook_doc::{Color, FillRule, Outline, Parent};
 
     /// An editor with this path at (0, 0), 100 x 100 in size, which is being edited.
     pub(super) fn example(path: &str, rotation: f64) -> Editor {

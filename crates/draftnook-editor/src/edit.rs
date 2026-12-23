@@ -68,8 +68,8 @@ impl Layers<'_> {
             let (mut transform, mut size) = (node.transform, node.size);
             for prop in change(node) {
                 match prop {
-                    Prop::Transform(new) if node.kind == NodeKind::Group => transform = new,
-                    Prop::Size(new) if node.kind == NodeKind::Group => size = new,
+                    Prop::Transform(new) if node.kind.is_group() => transform = new,
+                    Prop::Size(new) if node.kind.is_group() => size = new,
                     prop => ops.push(Op::Set { node: *id, prop }),
                 }
             }

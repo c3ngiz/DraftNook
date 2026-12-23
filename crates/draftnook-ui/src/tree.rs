@@ -17,6 +17,8 @@ pub struct TreeRow<'a> {
     /// `None` for rows that have nothing to open.
     pub open: Option<bool>,
     pub selected: bool,
+    /// Whether a row below cuts this one.
+    pub masked: bool,
     /// Shown in a weaker color, for example because the layer is hidden.
     pub muted: bool,
     /// Small buttons on the right.
@@ -74,8 +76,15 @@ pub fn tree_row(ui: &mut Ui, theme: &Theme, row: &TreeRow) -> TreeRowResponse {
         toggled =
             arrow.clicked() || (response.has_focus() && ui.input(|input| input.key_pressed(key)));
     }
+    let mut icon_left = left + INDENT;
+    if row.masked {
+        let size = vec2(INDENT, rect.height());
+        let mark = Rect::from_min_size(pos2(icon_left, rect.top()), size);
+        draw_icon(ui, mark, Icon::CornerLeftDown, theme.text_muted);
+        icon_left = mark.right();
+    }
     let icon = Rect::from_min_size(
-        pos2(left + INDENT, rect.top()),
+        pos2(icon_left, rect.top()),
         vec2(fonts::size::ICON, rect.height()),
     );
     draw_icon(ui, icon, row.icon, theme.text_muted);
@@ -160,6 +169,7 @@ mod tests {
                     depth: 1,
                     open: Some(open),
                     selected: false,
+                    masked: false,
                     muted: false,
                     actions: &[],
                 };

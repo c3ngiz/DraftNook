@@ -3,7 +3,7 @@
 use kurbo::{Size, Vec2};
 use serde::{Deserialize, Serialize};
 
-use crate::{Document, Node, NodeId, NodeKind, Transform};
+use crate::{Document, Node, NodeId, Transform};
 
 /// Which side of the frame a layer keeps its distance to, in one direction.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -62,7 +62,7 @@ impl Document {
         for (id, node) in children.filter_map(|id| Some((*id, self.node(*id)?))) {
             if self.layout_around(node).is_some() {
                 // The auto layout decides about this one.
-            } else if node.kind != NodeKind::Group {
+            } else if !node.kind.is_group() {
                 let (transform, size) = place(node, offset, sizes);
                 followed.push((id, transform, size));
             } else if node.transform == Transform::at(node.transform.position) {
@@ -94,6 +94,7 @@ fn place(node: &Node, offset: Vec2, [old, new]: [Size; 2]) -> (Transform, Size) 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::NodeKind;
     use crate::{Color, Parent};
     use kurbo::{Point, Rect};
 
