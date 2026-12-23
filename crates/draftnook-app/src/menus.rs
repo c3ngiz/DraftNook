@@ -30,7 +30,7 @@ pub const MAIN: &[(&str, Sections)] = &[
             ],
             &[Command::PublishLibrary, Command::Libraries],
             &[Command::ExportVariables, Command::ImportVariables],
-            &[Command::Settings],
+            &[Command::Settings, Command::Shortcuts],
         ],
     ),
     (

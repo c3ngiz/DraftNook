@@ -91,6 +91,7 @@ pub enum Command {
     JoinPoints,
     SelectParent,
     Find,
+    Shortcuts,
     SelectSameFill,
     SelectSameStroke,
     SelectSameStyle,
@@ -156,6 +157,7 @@ pub const COMMANDS: &[CommandInfo] = &[
     info(Command::ShowLibrary, "Back to library", &[]),
     info(Command::NewWindow, "New window", &["Ctrl+Shift+N"]),
     info(Command::Settings, "Settings…", &["Ctrl+,"]),
+    info(Command::Shortcuts, "Keyboard shortcuts", &["F1"]),
     info(Command::Save, "Save", &["Ctrl+S"]),
     info(Command::SaveAs, "Save as…", &["Ctrl+Shift+S"]),
     info(
@@ -456,6 +458,7 @@ impl Editor {
             | Command::ShowLibrary
             | Command::NewWindow
             | Command::Settings
+            | Command::Shortcuts
             | Command::OpenFile
             | Command::Save
             | Command::SaveAs
@@ -725,6 +728,7 @@ impl Editor {
             | Command::ShowLibrary
             | Command::NewWindow
             | Command::Settings
+            | Command::Shortcuts
             | Command::OpenFile
             | Command::Save
             | Command::SaveAs
