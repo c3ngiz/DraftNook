@@ -6,7 +6,7 @@
 use draftnook_doc::kurbo::{Point, Size};
 use draftnook_doc::{
     Align, Alignment, AutoLayout, Direction, Document, Gap, Limits, Node, NodeId, NodeKind, Op,
-    Parent, Prop, Sizing,
+    Parent, Prop, Sizing, TextContent, TextSizing,
 };
 use draftnook_text::Fonts;
 use taffy::prelude::{
@@ -63,7 +63,12 @@ fn arranged<'a>(document: &'a Document, frame: &'a Node) -> impl Iterator<Item =
 /// What decides about the size of a node. Settings without a meaning count as fixed.
 fn sizing(document: &Document, node: &Node) -> [Sizing; 2] {
     let is_inside = around(document, node).is_some();
+    // A text that fills the width breaks its lines there, and needs a new height.
+    let has_lines = matches!(&node.kind, NodeKind::Text(text) if text.sizing != TextSizing::Fixed)
+        && is_inside
+        && node.sizing[0] == Sizing::Fill;
     let axis = |axis: usize| match node.sizing[axis] {
+        Sizing::Fixed | Sizing::Hug if axis == 1 && has_lines => Sizing::Hug,
         Sizing::Hug if layout(node).is_none() => Sizing::Fixed,
         // With nothing but children that want to fill it, a frame would have no size.
         Sizing::Hug => {
@@ -96,8 +101,7 @@ fn is_root(document: &Document, id: NodeId) -> bool {
 /// What taffy calculates, and which layer each of its nodes stands for.
 struct Tree<'a> {
     fonts: &'a Fonts,
-    /// Each text knows the height of its first line.
-    taffy: TaffyTree<Baselines>,
+    taffy: TaffyTree<TextContent>,
     nodes: Vec<(NodeId, taffy::NodeId)>,
 }
 
@@ -112,12 +116,21 @@ impl Tree<'_> {
             width: AvailableSpace::MaxContent,
             height: AvailableSpace::MaxContent,
         };
+        let fonts = self.fonts;
         self.taffy
-            .compute_layout_with_measure(top, space, |input, _, baselines, style| {
-                let size = |_, _| taffy::Size::ZERO;
+            .compute_layout_with_measure(top, space, |input, _, text, style| {
+                let size = |known, space| {
+                    let text = text.as_ref();
+                    text.map_or(taffy::Size::ZERO, |text| measure(fonts, text, known, space))
+                };
                 let mut output = compute_leaf_layout(input, style, |_, _| 0.0, size);
-                // Without one, the bottom of the layer counts.
-                output.baselines = baselines.map_or(Baselines::NONE, |known| *known);
+                // Without a baseline, the bottom of the layer counts.
+                if let Some(text) = text {
+                    let size = Size::new(output.size.width.into(), output.size.height.into());
+                    let layout = fonts.layout(text, size);
+                    let first = layout.lines.first().map(|line| line.baseline as f32);
+                    output.baselines = Baselines::from_first(first);
+                }
                 output
             })?;
         let mut ops = vec![];
@@ -134,6 +147,14 @@ impl Tree<'_> {
             }
             if vertical != Sizing::Fixed {
                 size.height = new.height;
+            }
+            if let NodeKind::Text(content) = &node.kind
+                && content.sizing == TextSizing::AutoWidth
+                && horizontal == Sizing::Fill
+            {
+                let kind = NodeKind::Text(with_lines(content));
+                let prop = Prop::Kind(kind);
+                ops.push(Op::Set { node: *id, prop });
             }
             if size != node.size {
                 let prop = Prop::Size(size);
@@ -161,15 +182,48 @@ impl Tree<'_> {
             }
             self.taffy.new_with_children(style, &children)?
         } else if let NodeKind::Text(content) = &node.kind {
-            let text = self.fonts.layout(content, node.size);
-            let first = text.lines.first().map(|line| line.baseline as f32);
-            let baselines = Baselines::from_first(first);
-            self.taffy.new_leaf_with_context(style, baselines)?
+            self.taffy.new_leaf_with_context(style, content.clone())?
         } else {
             self.taffy.new_leaf(style)?
         };
         self.nodes.push((id, item));
         Ok(Some(item))
+    }
+}
+
+/// The same text, but it breaks its lines at the width of the layer.
+fn with_lines(content: &TextContent) -> TextContent {
+    TextContent {
+        sizing: TextSizing::AutoHeight,
+        ..content.clone()
+    }
+}
+
+/// The size of a text. taffy asks this several times, first without a width and then with
+/// the one that is left. The fonts remember every answer.
+fn measure(
+    fonts: &Fonts,
+    content: &TextContent,
+    known: taffy::Size<Option<f32>>,
+    space: taffy::Size<AvailableSpace>,
+) -> taffy::Size<f32> {
+    let on_one_line = || {
+        let content = TextContent {
+            sizing: TextSizing::AutoWidth,
+            ..content.clone()
+        };
+        fonts.layout(&content, Size::ZERO).size.width.ceil() as f32
+    };
+    let width = known.width.unwrap_or_else(|| match space.width {
+        AvailableSpace::Definite(width) => width,
+        AvailableSpace::MaxContent => on_one_line(),
+        AvailableSpace::MinContent => 0.0,
+    });
+    let size = Size::new(width.into(), 0.0);
+    let height = fonts.layout(&with_lines(content), size).size.height;
+    taffy::Size {
+        width,
+        height: height as f32,
     }
 }
 
@@ -293,8 +347,8 @@ fn exact(value: f32) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use draftnook_doc::Color;
     use draftnook_doc::kurbo::Rect;
-    use draftnook_doc::{Color, TextContent};
 
     fn frame(document: &mut Document, parent: Parent, direction: Direction) -> NodeId {
         let rect = Rect::new(5.0, 6.0, 205.0, 106.0);
@@ -451,6 +505,37 @@ mod tests {
         set(&mut document, a, limits(None, None));
         set(&mut document, fixed, Prop::Visible(false));
         assert_eq!(widths(&document), [200.0, 28.0, 93.0, 93.0]);
+    }
+
+    #[test]
+    fn a_text_breaks_its_lines_where_the_space_ends() {
+        let mut document = Document::new();
+        let page = Parent::Page(document.add_page("Page 1"));
+        // A card with a fixed width, and a row in it with an icon and a text.
+        let card = frame(&mut document, page, Direction::Column);
+        let row = frame(&mut document, Parent::Node(card), Direction::Row);
+        item(&mut document, row, 40.0, 20.0);
+        let label = text(&mut document, row, 16.0);
+        let line = document.node(label).unwrap().size.height;
+        let mut set = |node, prop| _ = document.apply(Op::Set { node, prop }).unwrap();
+        let long = TextContent::new("One text that does not fit in here");
+        set(label, Prop::Kind(NodeKind::Text(long)));
+        set(label, Prop::Sizing([Sizing::Fill, Sizing::Fixed]));
+        set(row, Prop::Sizing([Sizing::Fill, Sizing::Hug]));
+        set(card, Prop::Sizing([Sizing::Fixed, Sizing::Hug]));
+        let result = laid_out(&document, &Fonts::new());
+        let size = |id| result.node(id).unwrap().size;
+        // 200 without three paddings and gaps.
+        assert_eq!(size(label).width, 140.0);
+        let lines = (size(label).height / line).round();
+        assert!(lines > 1.0, "{lines}");
+        assert!((size(label).height - lines * line).abs() < 0.1);
+        assert!((size(row).height - size(label).height - 4.0).abs() < 0.01);
+        assert!((size(card).height - size(row).height - 4.0).abs() < 0.01);
+        let NodeKind::Text(content) = &result.node(label).unwrap().kind else {
+            panic!("no text");
+        };
+        assert_eq!(content.sizing, TextSizing::AutoHeight);
     }
 
     #[test]
