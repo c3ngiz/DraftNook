@@ -528,7 +528,7 @@ Single-letter shortcuts are off while typing. Matching follows the typed charact
 | Opening a file with 1,000 layers | Under 1 second |
 | Start to usable window | Under 2 seconds |
 
-These are targets for release builds. An advance test on 2026-12-22 needed about 22 ms to draw 1,000 simple layers, so drawing everything again for each frame is too slow for panning. M2 therefore moves the last image while the new one is rendered in the background, and adds the benchmark. Tiles come only if that is not enough. The measured results are in [milestone 2](docs/milestones/milestone_02.md#result).
+These are targets for release builds. An advance test on 2026-12-22 needed about 22 ms to draw 1,000 simple layers, so drawing everything again for each frame is too slow for panning. M2 therefore moves the last image while the new one is rendered in the background, and adds the benchmark. Tiles come only if that is not enough. The measured results are in [milestone 2](docs/milestones/milestone_02.md#result) and, for the finished app, in [milestone 30](docs/milestones/milestone_30.md#measured-speed).
 
 **Tests**
 

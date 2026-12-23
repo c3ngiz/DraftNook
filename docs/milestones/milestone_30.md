@@ -67,6 +67,27 @@ Result: Measure and improve
 
 **Test:** the numbers before and after are written into this file.
 
+#### Measured speed
+
+Release build on the development computer, 2026-12-23. The window is 2560x1440 and "1,000 layers" are the cards of the benchmark. Panning, zooming and dragging are the work of the window thread for one frame.
+
+| Budget | Target | Median | Slowest of 120 |
+|---|---|---|---|
+| Panning, 1,000 layers | 16 ms | 6.5 ms | 8.6 ms |
+| Zooming, 1,000 layers | 16 ms | 6.7 ms | 9.2 ms |
+| Dragging a layer, 1,000 layers | 33 ms | 10 ms | 18 ms |
+| Dragging a screen of Marlow | 33 ms | 5.8 ms | 10.6 ms |
+
+| Budget | Target | Result |
+|---|---|---|
+| Reading, layout and first picture of a file with 1,204 layers | 1 s | 33 to 42 ms |
+| Start with that file until its name is in the title bar | none | 0.5 s |
+| Start until the window has its title | 2 s | 0.5 s |
+
+All budgets are met, so nothing was improved. The canvas picture is drawn on a second thread: 8.3 ms for 1,000 layers. With 200 different soft shadows the first picture takes 97 ms and the next ones 19 ms, because the shadows are kept.
+
+Not measured: a slower computer, the first start after switching the computer on, and files with many photos.
+
 ### Commit 6: `app: add the icon and file association`
 
 Result: Double-click a design
