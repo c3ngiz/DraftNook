@@ -30,7 +30,7 @@ use crate::layer_tree::LayerTree;
 use crate::missing_fonts::MissingFonts;
 use crate::page_list::PageList;
 use crate::saver::{Saver, Timer};
-use crate::{inspector, menus, overlay, shortcuts, typing};
+use crate::{assets, inspector, menus, overlay, shortcuts, typing};
 use files::{CurrentFile, Message, Question};
 use inspector::instance;
 
@@ -89,12 +89,22 @@ pub struct EditorApp {
     recent: Vec<Command>,
     /// Runs in the next frame. Until then, the palette still blocks the clipboard.
     chosen: Option<Command>,
-    show_left_panel: bool,
+    left_panel: Option<LeftPanel>,
+    assets: assets::Assets,
+    /// A component that was dropped, and where.
+    dropped: Option<(NodeId, Pos2)>,
     page_list: PageList,
     layer_tree: LayerTree,
     renaming: Option<Renaming>,
     /// An index in `SHAPES`.
     last_shape: usize,
+}
+
+/// What the rail opens.
+#[derive(Clone, Copy, PartialEq)]
+enum LeftPanel {
+    File,
+    Assets,
 }
 
 /// The layer whose name is being typed.
@@ -129,7 +139,9 @@ impl EditorApp {
             show_palette: false,
             recent: vec![],
             chosen: None,
-            show_left_panel: true,
+            left_panel: Some(LeftPanel::File),
+            assets: assets::Assets::default(),
+            dropped: None,
             page_list: PageList::default(),
             layer_tree: LayerTree::default(),
             renaming: None,
@@ -163,11 +175,11 @@ impl EditorApp {
     fn run(&mut self, ctx: &Context, command: Command) {
         match command {
             Command::Rename => {
-                self.show_left_panel = true;
+                self.left_panel = Some(LeftPanel::File);
                 self.layer_tree.rename_selected(&self.editor);
             }
             Command::RenamePage => {
-                self.show_left_panel = true;
+                self.left_panel = Some(LeftPanel::File);
                 self.page_list.rename_current(&self.editor);
             }
             Command::NewFile
@@ -254,11 +266,29 @@ impl EditorApp {
                 self.run(ui.ctx(), command);
             }
             ui.add_space(space::S);
-            let open = self.show_left_panel;
-            if icon_button(ui, &self.theme, Icon::File, "File", None, open).clicked() {
-                self.show_left_panel = !open;
+            for (panel, icon, name) in [
+                (LeftPanel::File, Icon::File, "File"),
+                (LeftPanel::Assets, Icon::Component, "Assets"),
+            ] {
+                let is_open = self.left_panel == Some(panel);
+                if icon_button(ui, &self.theme, icon, name, None, is_open).clicked() {
+                    self.left_panel = (!is_open).then_some(panel);
+                }
             }
         });
+    }
+
+    fn assets(&mut self, ui: &mut Ui) {
+        match self.assets.show(ui, &self.theme, &self.editor) {
+            Some(assets::Request::Place(component, None)) => {
+                self.editor.place_component(component, None);
+            }
+            Some(assets::Request::Place(component, Some(at))) => {
+                self.dropped = Some((component, at));
+            }
+            Some(assets::Request::Show(component)) => self.editor.show_component(component),
+            None => {}
+        }
     }
 
     fn file_menu(&mut self, ui: &mut Ui) {
@@ -284,6 +314,12 @@ impl EditorApp {
             self.read_keys(ui);
         }
         self.place_files(ui);
+        if let Some((component, at)) = self.dropped.take()
+            && ui.max_rect().contains(at)
+        {
+            let at = canvas_point(ui, at);
+            self.editor.place_component(component, Some(at));
+        }
         let names = frame_names::layout(ui, &self.theme, &self.editor);
         let response = self.read_pointer(ui, &names, escape_is_taken);
         let pointer = response
@@ -677,7 +713,7 @@ impl eframe::App for EditorApp {
                 self.inspector(ui);
                 ui.take_available_space();
             });
-        if self.show_left_panel {
+        if let Some(open) = self.left_panel {
             Panel::left("left_panel")
                 .default_size(PANEL_WIDTH)
                 .size_range(PANEL_WIDTHS)
@@ -685,6 +721,10 @@ impl eframe::App for EditorApp {
                 .show(ui, |ui| {
                     self.file_menu(ui);
                     ui.separator();
+                    if open == LeftPanel::Assets {
+                        self.assets(ui);
+                        return;
+                    }
                     let page = self.page_list.show(ui, &self.theme, &mut self.editor);
                     ui.separator();
                     let layer = self.layer_tree.show(ui, &self.theme, &mut self.editor);
