@@ -5,7 +5,7 @@ mod image;
 mod pattern;
 
 use draftnook_doc::kurbo::{Affine, BezPath, PathEl, Point, Rect, Shape, Size};
-use draftnook_doc::{Color, Fill, ImageMode, LineCap, LineJoin, Paint};
+use draftnook_doc::{Color, Fill, GradientKind, ImageMode, LineCap, LineJoin, Paint};
 use draftnook_scene::{Scene, SceneItem, Siblings};
 use tiny_skia::{
     FillRule, FilterQuality, Mask, Path, PathBuilder, Pattern, PixmapPaint, SpreadMode, Transform,
@@ -86,12 +86,17 @@ fn draw_item(pixmap: &mut Pixmap, scene: &Scene, index: usize, item: &SceneItem,
 fn draw_paint(pixmap: &mut Pixmap, scene: &Scene, item: &SceneItem, path: &Path, view: Affine) {
     // The points are already in pixels, so nothing is left to transform.
     let transform = Transform::identity();
+    let extent = view.transform_rect_bbox(item.extent);
+    let place = Place {
+        view,
+        covered: extent.intersect(visible(pixmap)).expand(),
+    };
     let rule = match item.fill_rule {
         draftnook_doc::FillRule::NonZero => FillRule::Winding,
         draftnook_doc::FillRule::EvenOdd => FillRule::EvenOdd,
     };
     for fill in item.fills.iter().filter(|fill| fill.visible) {
-        with_paint(scene, item, fill, view, |paint, area| {
+        with_paint(scene, item, fill, &place, |paint, area| {
             let Some(area) = area.filter(|area| !covers(*area, item)) else {
                 pixmap.fill_path(path, paint, rule, transform, None);
                 return;
@@ -121,7 +126,7 @@ fn draw_paint(pixmap: &mut Pixmap, scene: &Scene, item: &SceneItem, path: &Path,
             },
             ..Default::default()
         };
-        with_paint(scene, item, &stroke.fill, view, |paint, _| {
+        with_paint(scene, item, &stroke.fill, &place, |paint, _| {
             pixmap.stroke_path(path, paint, &line, transform, None);
         });
     }
@@ -201,6 +206,14 @@ fn outline(shape: &BezPath, transform: Affine) -> Option<Path> {
     path.finish()
 }
 
+/// Where a layer appears in the picture.
+struct Place {
+    /// Leads from the page to the pixels.
+    view: Affine,
+    /// The visible part of what the layer can cover, in whole pixels.
+    covered: Rect,
+}
+
 /// Calls `draw` with the paint, unless it cannot be seen. For a picture that is not
 /// repeated, also with the area of the layer that it covers. A closure, because the paint
 /// borrows the picture, which is only kept until the end.
@@ -208,14 +221,26 @@ fn with_paint(
     scene: &Scene,
     item: &SceneItem,
     fill: &Fill,
-    view: Affine,
+    place: &Place,
     draw: impl FnOnce(&tiny_skia::Paint, Option<Rect>),
 ) {
-    let to_pixels = view * item.transform;
+    let to_pixels = place.view * item.transform;
     let (asset, mode) = match &fill.paint {
         Paint::Solid(color) => {
             if let Some(paint) = solid(*color, fill.opacity) {
                 draw(&paint, None);
+            }
+            return;
+        }
+        Paint::Gradient(gradient) if gradient.kind == GradientKind::Diamond => {
+            let area = place.covered;
+            if let Some(picture) = gradient::diamond(gradient, item.size, to_pixels, area) {
+                let transform = Affine::translate(area.origin().to_vec2());
+                let spread = SpreadMode::Pad;
+                draw(
+                    &picture_paint(&picture, spread, fill.opacity, transform),
+                    None,
+                );
             }
             return;
         }
