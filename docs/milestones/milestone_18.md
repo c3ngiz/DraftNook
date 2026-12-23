@@ -1,6 +1,6 @@
 # Milestone 18: transforms and precision
 
-**Status:** built  
+**Status:** done, merged on 2026-12-23  
 **Branch:** `m18-transforms-and-precision`  
 **Based on:** [MVP.md](../../MVP.md), section 9, M18  
 **Features:** SEL-11, SEL-12, SEL-13, CAN-4, CAN-5, LAY-7, LAY-10  
@@ -173,8 +173,8 @@ Code and names in this plan are a design, not finished code. Compare them with t
 - [x] Rotated layers can be selected, moved, resized, aligned and exported
 - [x] The benchmark has not become slower by more than 10%
 - [x] MVP.md section 11 is fulfilled: old files open, gallery and command list are up to date, MVP.md matches the result
-- [ ] You have read the commits, tried the app and agreed to merge
-- [ ] `m18-transforms-and-precision` is merged into `main` with `git merge --no-ff`
+- [ ] You have read the commits and tried the app (merged before that, as you asked)
+- [x] `m18-transforms-and-precision` is merged into `main` with `git merge --no-ff`
 
 ## Questions to check your understanding
 
