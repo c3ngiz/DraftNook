@@ -201,8 +201,19 @@ fn drag(ui: &Ui, response: &Response, name: &str, place: &mut Vec2) -> Option<bo
         }
         return Some(true);
     }
-    if !response.has_focus() {
+    let steps = arrow_keys(ui, response);
+    if steps == Vec2::ZERO {
         return None;
+    }
+    *place = (*place + steps / 100.0).clamp(Vec2::ZERO, Vec2::splat(1.0));
+    Some(true)
+}
+
+/// The arrow keys pressed while `response` has the focus: 1 per key, 10 with Shift. They
+/// no longer do anything else, like moving the focus or a layer.
+pub fn arrow_keys(ui: &Ui, response: &Response) -> Vec2 {
+    if !response.has_focus() {
+        return Vec2::ZERO;
     }
     ui.memory_mut(|memory| {
         let filter = egui::EventFilter {
@@ -212,7 +223,7 @@ fn drag(ui: &Ui, response: &Response, name: &str, place: &mut Vec2) -> Option<bo
         };
         memory.set_focus_lock_filter(response.id, filter);
     });
-    let steps = ui.input_mut(|input| {
+    ui.input_mut(|input| {
         let mut count = |key| {
             // Shift first, because the search without it also finds keys with Shift.
             10.0 * input.count_and_consume_key(Modifiers::SHIFT, key) as f32
@@ -222,12 +233,7 @@ fn drag(ui: &Ui, response: &Response, name: &str, place: &mut Vec2) -> Option<bo
             count(Key::ArrowRight) - count(Key::ArrowLeft),
             count(Key::ArrowDown) - count(Key::ArrowUp),
         )
-    });
-    if steps == Vec2::ZERO {
-        return None;
-    }
-    *place = (*place + steps / 100.0).clamp(Vec2::ZERO, Vec2::splat(1.0));
-    Some(true)
+    })
 }
 
 fn handle(ui: &Ui, theme: &Theme, rect: Rect, place: Vec2, color: Color32, response: &Response) {

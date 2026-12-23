@@ -1,0 +1,300 @@
+//! The lists of fills and strokes. The first row is in front, like in the layer tree.
+
+use draftnook_doc::{Color, Fill, MAX_LENGTH, Node, Paint, Prop, Stroke};
+use draftnook_editor::{Edit, Layers, NEW_FILL, NEW_STROKE};
+use draftnook_ui::tokens::{height, space};
+use draftnook_ui::{
+    FieldResult, Icon, Rgba, Theme, arrow_keys, color_button, fonts, icon_button, parse_hex,
+    section, text_field, to_hex,
+};
+use eframe::egui::{
+    self, Align, CursorIcon, Layout, Rect, Response, RichText, Sense, Ui, WidgetInfo, vec2,
+};
+
+use super::Number;
+
+const GRIP_WIDTH: f32 = 14.0;
+
+pub fn fills(ui: &mut Ui, theme: &Theme, layers: &Layers) -> Option<Edit> {
+    let shown = layers.common(|node| node.fills.clone());
+    let (change, done) = list(ui, theme, "Fill", shown.as_deref(), |ui, fill, _| {
+        row(ui, theme, fill)
+    })?;
+    let ops = layers.change(|node| {
+        let old = shown.as_ref().map(|_| node.fills.clone());
+        vec![Prop::Fills(
+            change.clone().apply(old, Fill::solid(NEW_FILL)),
+        )]
+    });
+    Some(Edit { ops, done })
+}
+
+pub fn strokes(ui: &mut Ui, theme: &Theme, layers: &Layers) -> Option<Edit> {
+    let shown = layers.common(|node| node.strokes.clone());
+    let mut width = None;
+    let result = list(
+        ui,
+        theme,
+        "Stroke",
+        shown.as_deref(),
+        |ui, stroke, index| {
+            let edit = row(ui, theme, &stroke.fill).map(|(fill, done)| {
+                let width = stroke.width;
+                (Stroke { fill, width }, done)
+            });
+            width = width.take().or(stroke_width(ui, theme, layers, index));
+            edit
+        },
+    );
+    let Some((change, done)) = result else {
+        return width;
+    };
+    let ops = layers.change(|node| {
+        let old = shown.as_ref().map(|_| node.strokes.clone());
+        vec![Prop::Strokes(change.clone().apply(old, NEW_STROKE))]
+    });
+    Some(Edit { ops, done })
+}
+
+fn stroke_width(ui: &mut Ui, theme: &Theme, layers: &Layers, index: usize) -> Option<Edit> {
+    let number = Number {
+        label: "Width",
+        range: 0.0..=MAX_LENGTH,
+        unit: "",
+    };
+    let get = |node: &Node| node.strokes.get(index).map_or(0.0, |stroke| stroke.width);
+    number.show(ui, theme, layers, get, |node, width| {
+        let mut strokes = node.strokes.clone();
+        if let Some(stroke) = strokes.get_mut(index) {
+            stroke.width = width;
+        }
+        vec![Prop::Strokes(strokes)]
+    })
+}
+
+#[derive(Debug, Clone, PartialEq)]
+enum Change<T> {
+    Add,
+    Set(usize, T),
+    Remove(usize),
+    Move { from: usize, to: usize },
+}
+
+impl<T: Clone> Change<T> {
+    /// `None` stands for lists that differ. Then adding replaces all of them.
+    fn apply(self, old: Option<Vec<T>>, new: T) -> Vec<T> {
+        let mut list = old.unwrap_or_default();
+        match self {
+            Self::Add => list.push(new),
+            Self::Set(index, value) if index < list.len() => list[index] = value,
+            Self::Remove(index) if index < list.len() => _ = list.remove(index),
+            Self::Move { from, to } if from < list.len() && to < list.len() => {
+                let moved = list.remove(from);
+                list.insert(to, moved);
+            }
+            // The list has changed in the meantime.
+            _ => {}
+        }
+        list
+    }
+}
+
+/// Shows a list and returns what should change, and whether that is final. `show` draws
+/// one entry and returns its new value.
+fn list<T: Clone>(
+    ui: &mut Ui,
+    theme: &Theme,
+    title: &str,
+    entries: Option<&[T]>,
+    mut show: impl FnMut(&mut Ui, &T, usize) -> Option<(T, bool)>,
+) -> Option<(Change<T>, bool)> {
+    let name = format!("Add {}", title.to_lowercase());
+    let (add, change) = section(ui, theme, title, Some((Icon::Plus, &name)), |ui| {
+        let Some(entries) = entries else {
+            ui.label(RichText::new("Mixed. Add one to replace them.").color(theme.text_muted));
+            return None;
+        };
+        let mut change = None;
+        let mut grips = vec![];
+        for (index, entry) in entries.iter().enumerate().rev() {
+            ui.push_id(index, |ui| {
+                let top = ui.cursor().top();
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = space::XS;
+                    let grip = grip(ui, theme);
+                    ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
+                        if icon_button(ui, theme, Icon::Minus, "Remove", None, false).clicked() {
+                            change = Some((Change::Remove(index), true));
+                        }
+                        let size = ui.available_size();
+                        let content =
+                            ui.allocate_ui_with_layout(size, Layout::top_down(Align::Min), |ui| {
+                                show(ui, entry, index)
+                            });
+                        if let Some((value, done)) = content.inner {
+                            change = Some((Change::Set(index, value), done));
+                        }
+                    });
+                    grips.push((index, grip, top));
+                });
+            });
+        }
+        let bottom = ui.min_rect().bottom();
+        change.or(reorder(ui, theme, &grips, bottom).map(|change| (change, true)))
+    });
+    if add {
+        Some((Change::Add, true))
+    } else {
+        change
+    }
+}
+
+fn grip(ui: &mut Ui, theme: &Theme) -> Response {
+    let size = vec2(GRIP_WIDTH, height::CONTROL);
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click_and_drag());
+    let name = "Drag, or use the arrow keys to reorder";
+    response.widget_info(|| WidgetInfo::labeled(egui::Role::Button, true, name));
+    let color = if response.hovered() || response.has_focus() {
+        theme.text_primary
+    } else {
+        theme.text_muted
+    };
+    let icon = char::from(Icon::GripVertical);
+    let font = fonts::icon_font(fonts::size::BODY);
+    ui.painter().text(
+        rect.center(),
+        egui::Align2::CENTER_CENTER,
+        icon,
+        font,
+        color,
+    );
+    response.on_hover_cursor(CursorIcon::Grab)
+}
+
+/// The rows come from front to back, so their indexes go down.
+fn reorder<T>(
+    ui: &Ui,
+    theme: &Theme,
+    grips: &[(usize, Response, f32)],
+    bottom: f32,
+) -> Option<Change<T>> {
+    let last = grips.len().checked_sub(1)?;
+    for (row, (index, grip, _)) in grips.iter().enumerate() {
+        let from = *index;
+        let keys = arrow_keys(ui, grip).y;
+        let target = match keys {
+            0.0 => None,
+            keys if keys < 0.0 => row.checked_sub(1),
+            _ => Some(row + 1),
+        };
+        if let Some((to, neighbor, _)) = target.and_then(|row| grips.get(row)) {
+            // The focus follows the entry to its new row.
+            neighbor.request_focus();
+            return Some(Change::Move { from, to: *to });
+        }
+        let Some(pointer) = grip.interact_pointer_pos() else {
+            continue;
+        };
+        if !grip.dragged() && !grip.drag_stopped() {
+            continue;
+        }
+        // The gap between two rows that is closest to the pointer.
+        let ends = grips.iter().map(|(.., top)| *top).chain([bottom]);
+        let (gap, y) = ends.enumerate().min_by(|(_, a), (_, b)| {
+            let distance = |y: f32| (y - pointer.y).abs();
+            distance(*a).total_cmp(&distance(*b))
+        })?;
+        if grip.drag_stopped() {
+            let row = last - from;
+            // Behind its old place, everything moves up by one.
+            let to_row = gap - usize::from(gap > row);
+            return (to_row != row).then_some(Change::Move {
+                from,
+                to: last - to_row,
+            });
+        }
+        ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
+        let stroke = egui::Stroke::new(2.0, theme.accent);
+        ui.painter().hline(ui.max_rect().x_range(), y, stroke);
+    }
+    None
+}
+
+/// Color, hex text and visibility of one fill.
+fn row(ui: &mut Ui, theme: &Theme, fill: &Fill) -> Option<(Fill, bool)> {
+    let mut result = None;
+    ui.horizontal(|ui| {
+        let old = rgba(fill);
+        if let Some(edit) = color_button(ui, theme, "Color", Some(old)) {
+            result = Some((with_color(fill, edit.color), edit.done));
+        }
+        let (icon, name) = match fill.visible {
+            true => (Icon::Eye, "Hide"),
+            false => (Icon::EyeOff, "Show"),
+        };
+        let free = ui.available_width() - height::CONTROL - space::XS;
+        let text = Rect::from_min_size(ui.cursor().min, vec2(free, height::CONTROL));
+        let mut hex = to_hex(old);
+        let typed = ui.allocate_ui(text.size(), |ui| {
+            text_field(ui, theme, "HEX", &mut hex, None)
+        });
+        if typed.inner == FieldResult::Committed
+            && let Some(color) = parse_hex(&hex, old)
+        {
+            result = Some((with_color(fill, color), true));
+        }
+        if icon_button(ui, theme, icon, name, None, false).clicked() {
+            let mut fill = fill.clone();
+            fill.visible = !fill.visible;
+            result = Some((fill, true));
+        }
+    });
+    result
+}
+
+/// The picker has one opacity, which includes both of the fill.
+fn rgba(fill: &Fill) -> Rgba {
+    let Paint::Solid(color) = &fill.paint;
+    let alpha = color.alpha * fill.opacity as f32;
+    [color.red, color.green, color.blue, alpha]
+}
+
+fn with_color(fill: &Fill, [red, green, blue, alpha]: Rgba) -> Fill {
+    Fill {
+        paint: Paint::Solid(Color {
+            red,
+            green,
+            blue,
+            alpha: 1.0,
+        }),
+        opacity: f64::from(alpha),
+        visible: fill.visible,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn changes_of_a_list() {
+        let list = || Some(vec!['a', 'b', 'c']);
+        assert_eq!(Change::Add.apply(list(), 'd'), ['a', 'b', 'c', 'd']);
+        assert_eq!(Change::Set(1, 'x').apply(list(), 'd'), ['a', 'x', 'c']);
+        assert_eq!(Change::Remove(0).apply(list(), 'd'), ['b', 'c']);
+        assert_eq!(
+            Change::Move { from: 0, to: 2 }.apply(list(), 'd'),
+            ['b', 'c', 'a']
+        );
+        assert_eq!(Change::Remove(3).apply(list(), 'd'), ['a', 'b', 'c']);
+        assert_eq!(Change::Add.apply(None, 'd'), ['d']);
+    }
+
+    #[test]
+    fn the_picker_keeps_the_visible_color() {
+        let mut fill = Fill::solid(Color::hex(0xF2A33A).with_alpha(0.5));
+        fill.opacity = 0.5;
+        let same = with_color(&fill, rgba(&fill));
+        assert_eq!(rgba(&same), rgba(&fill));
+    }
+}

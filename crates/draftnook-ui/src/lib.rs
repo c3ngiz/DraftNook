@@ -26,7 +26,7 @@ pub use button::{ButtonKind, button, icon_button, tool_button};
 pub use check::{checkbox, toggle};
 pub use choice::{segmented_control, tabs};
 pub use color::{Rgba, parse_hex, to_hex};
-pub use color_picker::{ColorEdit, color_button, color_picker};
+pub use color_picker::{ColorEdit, arrow_keys, color_button, color_picker};
 pub use dialog::{MessageResult, dialog, message};
 pub use dropdown::dropdown;
 pub use expression::{ExpressionError, evaluate};

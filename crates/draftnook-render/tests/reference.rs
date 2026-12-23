@@ -96,6 +96,27 @@ fn a_transparent_layer_is_drawn_as_one() {
 }
 
 #[test]
+fn later_fills_and_strokes_are_in_front() {
+    let mut document = Document::new();
+    let page = Parent::Page(document.add_page("Page 1"));
+    let rect = Rect::new(20.0, 20.0, 100.0, 70.0);
+    let mut node = Node::rectangle(page, "Rectangle", rect, Color::hex(0xF2A33A));
+    let mut half = Fill::solid(Color::hex(0x7C3AED));
+    half.opacity = 0.5;
+    let mut hidden = Fill::solid(Color::hex(0));
+    hidden.visible = false;
+    node.fills.extend([half, hidden]);
+    node.strokes = [(0x1B1A18, 16.0), (0xF2A33A, 4.0)]
+        .map(|(color, width)| Stroke {
+            fill: Fill::solid(Color::hex(color)),
+            width,
+        })
+        .to_vec();
+    document.add_node(node).unwrap();
+    compare("several_paints", &document, Affine::IDENTITY);
+}
+
+#[test]
 fn ellipses() {
     let mut document = Document::new();
     let page = document.add_page("Page 1");
