@@ -93,7 +93,7 @@ pub fn show(ui: &Ui, theme: &Theme, editor: &Editor, pointer: Option<Point>) {
     if editor.selection().len() > 1 {
         outline(ui, theme, editor, area.transform, area.size, 1.0);
     }
-    if !editor.is_dragging() && !area.is_locked {
+    if !editor.is_dragging() && !area.is_locked && !editor.is_dev_mode() {
         handles(ui, theme, editor, &area);
     }
     if editor.shown_angle().is_none() {

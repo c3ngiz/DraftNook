@@ -13,7 +13,7 @@ impl Editor {
     /// Adds the layers of these documents side by side, as one undo step. Without a
     /// point on the canvas, they go to the middle of the selected frame or the canvas.
     pub fn place(&mut self, documents: Vec<Document>, at: Option<Point>) {
-        if self.is_dragging() {
+        if self.is_dragging() || self.dev_mode {
             return;
         }
         self.finish_typing();

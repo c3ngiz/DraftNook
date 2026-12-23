@@ -8,6 +8,7 @@ mod ago;
 mod assets;
 mod canvas;
 mod deleting;
+mod dev_panel;
 mod editor_view;
 mod exporter;
 mod eyedropper;

@@ -197,6 +197,9 @@ pub struct SelectionBox {
 impl Editor {
     /// All points count from the top left corner of the canvas.
     pub fn pointer_down(&mut self, now: Point, modifiers: Modifiers) {
+        if self.dev_mode {
+            return self.press_in_dev_mode(now, modifiers);
+        }
         if self.is_typing() {
             if self.click_text(now, modifiers.shift) {
                 return;
@@ -305,6 +308,9 @@ impl Editor {
         // On a text that is already selected, there is nothing deeper to select.
         let hit = self.pick(screen, PickMode::DoubleClick);
         self.selection = Vec::from_iter(hit);
+        if self.dev_mode {
+            return;
+        }
         if let Some(id) = hit.filter(|id| self.can_crop(*id)) {
             self.start_crop(id);
         }
@@ -345,6 +351,10 @@ impl Editor {
     /// Selects this layer and starts to move it, no matter what lies in front of it.
     pub fn pick_up(&mut self, node: NodeId, now: Point, modifiers: Modifiers) {
         self.finish_typing();
+        if self.dev_mode {
+            self.selection = vec![node];
+            return;
+        }
         let click = self.press(node, modifiers.shift);
         let action = self.moving(click);
         self.start(action, now, modifiers);
@@ -664,7 +674,7 @@ impl Editor {
     }
 
     fn handle_at(&self, screen: Point) -> Option<Handle> {
-        if self.is_typing() {
+        if self.is_typing() || self.dev_mode {
             return None;
         }
         let area = self.selection_box().filter(|area| !area.is_locked)?;
@@ -689,7 +699,9 @@ impl Editor {
     pub fn resize_direction(&self, screen: Point) -> Option<Vec2> {
         let line = match &self.gesture {
             Some(gesture) if let Action::RulerLine(line) = gesture.action => Some(line),
-            None if self.handle_at(screen).is_none() => self.ruler_line_at(screen),
+            None if !self.dev_mode && self.handle_at(screen).is_none() => {
+                self.ruler_line_at(screen)
+            }
             _ => None,
         };
         if let Some(line) = line {

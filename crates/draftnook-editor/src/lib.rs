@@ -10,6 +10,7 @@ mod colors;
 mod command;
 mod constraints;
 mod deletion;
+mod dev_mode;
 mod edit;
 mod editor;
 mod find;

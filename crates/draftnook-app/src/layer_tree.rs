@@ -113,6 +113,10 @@ impl LayerTree {
                 active: !visible,
             },
         ];
+        let actions = match editor.is_dev_mode() {
+            true => &[],
+            false => &actions[..],
+        };
         let content = TreeRow {
             name: &node.name,
             icon: icon(editor.document(), row.node),
@@ -121,7 +125,7 @@ impl LayerTree {
             selected: editor.selection().contains(&row.node),
             masked: row.masked,
             muted: !visible,
-            actions: &actions,
+            actions,
         };
         let result = ui
             .push_id(row.node, |ui| tree_row(ui, theme, &content))
@@ -144,11 +148,11 @@ impl LayerTree {
             }
             return None;
         }
-        if result.response.double_clicked() {
+        if result.response.double_clicked() && editor.is_enabled(Command::Rename) {
             editor.select(row.node);
             self.rename_selected(editor);
         }
-        if result.response.drag_started() {
+        if result.response.drag_started() && !editor.is_dev_mode() {
             self.dragged = Some(row.node);
         }
         if result.response.clicked() {

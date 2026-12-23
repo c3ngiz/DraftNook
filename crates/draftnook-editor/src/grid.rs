@@ -38,7 +38,8 @@ impl Editor {
         let [id] = self.selection[..] else {
             return None;
         };
-        let is_busy = self.tool != Tool::Move || self.is_dragging() || self.is_typing();
+        let is_busy =
+            self.tool != Tool::Move || self.dev_mode || self.is_dragging() || self.is_typing();
         if is_busy || self.document.origin(id).is_some() || self.document.node(id)?.locked {
             return None;
         }
