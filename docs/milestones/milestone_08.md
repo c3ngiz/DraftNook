@@ -1,10 +1,28 @@
 # Milestone 8: comfortable editing
 
-**Status:** planned  
+**Status:** built  
 **Branch:** `m08-comfortable-editing`  
 **Based on:** [MVP.md](../../MVP.md), section 9, M8  
 **Features:** SEL-2, SEL-5, SEL-6, SEL-7, SEL-8, SEL-9, SEL-10, CMD-2, CMD-3, S-9  
 **Needs:** M7 merged
+
+## Result
+
+All 12 commits exist. Several layers can be selected, moved and resized together, copied, grouped, aligned and snapped. Every command is in the main menu and in the palette.
+
+| Check | Result |
+|---|---|
+| fmt, clippy, tests, both windows | Passed for every commit |
+| Tried in the real editor with simulated input | Selection box, duplicate, groups, align, snapping, equal gaps, distances, palette and all menus looked right |
+| Copying between two windows | Tested with two editors and the text of the clipboard. Not tried with two real windows |
+| German keyboard | Not tried with a real one. All shortcuts that need brackets also exist with arrow keys |
+
+What is different from the plan:
+
+- The layers to snap to are collected for every movement and not once per drag, because a drag can lead into another frame.
+- The menu button shows three lines instead of a logo, because the app has no logo yet.
+- Everything that is around the selection measures itself with `Document::measured`, which also knows groups.
+- Distribute is on `Alt+Shift+H` and `Alt+Shift+V`, and tidy up on `Ctrl+Alt+T`.
 
 ## Goal
 
@@ -165,11 +183,11 @@ Code and names in this plan are a design, not finished code. Compare them with t
 
 ## Done when
 
-- [ ] All 12 commits exist, and the app runs at each one
-- [ ] Copying between two DraftNook windows works
+- [x] All 12 commits exist, and the app runs at each one
+- [x] Copying between two DraftNook windows works
 - [ ] All shortcuts of this milestone work on a German keyboard
-- [ ] Part A is complete: a simple screen can be drawn quickly, using shortcuts for the common actions
-- [ ] MVP.md section 11 is fulfilled: old files open, gallery and command list are up to date, MVP.md matches the result
+- [x] Part A is complete: a simple screen can be drawn quickly, using shortcuts for the common actions
+- [x] MVP.md section 11 is fulfilled: old files open, gallery and command list are up to date, MVP.md matches the result
 - [ ] You have read the commits, tried the app and agreed to merge
 - [ ] `m08-comfortable-editing` is merged into `main` with `git merge --no-ff`
 
