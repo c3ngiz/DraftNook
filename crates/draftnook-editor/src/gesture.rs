@@ -1,5 +1,6 @@
 //! What happens between pressing and releasing the mouse button.
 
+mod blur_ends;
 mod cells;
 mod cropping;
 mod gradients;
@@ -132,6 +133,10 @@ enum Action {
         corner: Option<Handle>,
     },
     Gradient(gradients::Part),
+    /// Moves one end of a progressive blur.
+    BlurEnd {
+        is_end: bool,
+    },
     /// Adds a point to the path that is being drawn, or connects it with the start.
     Pen {
         closes: bool,
@@ -219,6 +224,9 @@ impl Editor {
         }
         if self.tool == Tool::Bucket {
             return self.pour(now);
+        }
+        if let Some(action) = self.press_blur_end(now) {
+            return self.start(action, now, modifiers);
         }
         let handle = self.handle_at(now);
         let action = match self.tool {
@@ -481,6 +489,7 @@ impl Editor {
             | Action::RulerLine(_)
             | Action::Crop { .. }
             | Action::Gradient(_)
+            | Action::BlurEnd { .. }
             | Action::Pen { .. }
             | Action::Points { .. }
             | Action::CurveHandle { .. }
@@ -598,6 +607,7 @@ impl Editor {
                 change.map(|(op, _)| op).into_iter().collect()
             }
             _ if !gesture.moved => vec![],
+            Action::BlurEnd { is_end } => self.drag_blur_end(gesture, *is_end).unwrap_or_default(),
             Action::Marquee { .. }
             | Action::PointMarquee { .. }
             | Action::Pen { .. }

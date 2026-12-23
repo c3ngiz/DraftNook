@@ -1,8 +1,8 @@
 //! Making a layer larger together with everything that has a length.
 
 use crate::{
-    BindTarget, Effect, Fill, Gap, GuideKind, GuideTracks, ImageMode, LayoutGuide, Node, NodeKind,
-    Paint, StyleKind, TextContent, Track,
+    BindTarget, Effect, EffectKind, Fill, Gap, GuideKind, GuideTracks, ImageMode, LayoutGuide,
+    Node, NodeKind, Paint, StyleKind, TextContent, Track,
 };
 
 /// What keeps its length, because another place decides about it.
@@ -114,10 +114,23 @@ fn scale_fill(fill: &mut Fill, factor: f64) {
 }
 
 fn scale_effect(effect: &mut Effect, factor: f64) {
-    let shadow = effect.kind.shadow_mut();
-    shadow.offset *= factor;
-    shadow.blur *= factor;
-    shadow.spread *= factor;
+    match &mut effect.kind {
+        EffectKind::DropShadow(shadow) | EffectKind::InnerShadow(shadow) => {
+            shadow.offset *= factor;
+            shadow.blur *= factor;
+            shadow.spread *= factor;
+        }
+        EffectKind::LayerBlur(blur) | EffectKind::BackgroundBlur(blur) => blur.blur *= factor,
+        EffectKind::Glass(glass) => {
+            glass.blur.blur *= factor;
+            glass.depth *= factor;
+        }
+        EffectKind::Noise(noise) => noise.size *= factor,
+        EffectKind::Texture(texture) => {
+            texture.size *= factor;
+            texture.depth *= factor;
+        }
+    }
 }
 
 fn scale_guide(guide: &mut LayoutGuide, factor: f64) {

@@ -5,10 +5,11 @@ use std::collections::BTreeSet;
 
 use draftnook_doc::kurbo::{Affine, BezPath, Point, Rect, Shape, Size};
 use draftnook_doc::{
-    Color, Dashes, Document, Fill, FillRule, Gradient, GradientKind, GradientStop, ImageMode,
-    LineCap, LineJoin, MaskMode, Node, NodeId, NodeKind, Outline, Paint, Parent, Stroke,
-    StrokePosition,
+    BlendMode, Blur, Color, Dashes, Document, Effect, EffectKind, Fill, FillRule, Gradient,
+    GradientKind, GradientStop, ImageMode, LineCap, LineJoin, MaskMode, Node, NodeId, NodeKind,
+    Outline, Paint, Parent, Shadow, Stroke, StrokePosition,
 };
+use filtra_types::{Input, Primitive};
 use usvg::tiny_skia_path::PathSegment;
 use usvg::{FontdbResolver, ImageHrefResolver, ImageKind, Options, PaintOrder, Resolvers, Tree};
 
@@ -97,7 +98,6 @@ impl Converter {
     /// Most groups are there for technical reasons, for example to move something. They
     /// become a layer only if they have a name or change how their content looks.
     fn group(&mut self, group: &usvg::Group, mut place: Place) {
-        self.check_group(group);
         place.opacity *= f64::from(group.opacity().get());
         if let Some(mask) = group.mask() {
             let mode = match mask.kind() {
@@ -138,7 +138,9 @@ impl Converter {
                     transform: Affine::translate(-rect.origin().to_vec2()) * place.transform,
                     opacity: 1.0,
                 };
-                return self.children(group, place);
+                if group.filters().is_empty() {
+                    return self.children(group, place);
+                }
             }
         }
         self.group_content(group, place);
@@ -173,11 +175,15 @@ impl Converter {
     }
 
     fn group_content(&mut self, group: &usvg::Group, mut place: Place) {
+        let blend = blend(group.blend_mode());
+        let effects = self.effects(group, place.transform);
         let has_reason = place.opacity < 1.0 || !group.id().is_empty();
-        if has_reason && group.children().len() > 1 {
+        if blend.is_some() || !effects.is_empty() || (has_reason && group.children().len() > 1) {
             let name = name(group.id(), "Group");
             let mut layer = Node::new(place.parent, name, Rect::ZERO, NodeKind::Group);
             layer.opacity = place.opacity;
+            layer.blend = blend;
+            layer.effects = effects;
             let Some(layer) = self.add(layer) else {
                 return;
             };
@@ -204,13 +210,40 @@ impl Converter {
         self.unsupported.insert(what);
     }
 
-    fn check_group(&mut self, group: &usvg::Group) {
-        if !group.filters().is_empty() {
-            self.miss("filters");
+    /// Filters can do much more. We only have an effect for blurs and shadows.
+    fn effects(&mut self, group: &usvg::Group, transform: Affine) -> Vec<Effect> {
+        let transform = transform * affine(group.abs_transform());
+        let scale = transform.determinant().abs().sqrt();
+        // Ours is twice the standard deviation, as in CSS.
+        let length = |deviation: f32| 2.0 * f64::from(deviation) * scale;
+        let mut effects = vec![];
+        for filter in group.filters() {
+            let kind = match filter.nodes() {
+                [node] if node.inputs == [Input::SourceGraphic] => match &node.primitive {
+                    Primitive::GaussianBlur(blur) if blur.std_dev_x == blur.std_dev_y => {
+                        Some(EffectKind::LayerBlur(Blur::new(length(blur.std_dev_x))))
+                    }
+                    Primitive::DropShadow(shadow) if shadow.std_dev_x == shadow.std_dev_y => {
+                        let offset = Point::new(shadow.dx.into(), shadow.dy.into());
+                        let filtra_types::Color { r, g, b, a } = shadow.color;
+                        let color = Color::new([r, g, b, a * shadow.opacity]);
+                        Some(EffectKind::DropShadow(Shadow {
+                            offset: transform * offset - transform.translation().to_point(),
+                            blur: length(shadow.std_dev_x),
+                            spread: 0.0,
+                            color,
+                        }))
+                    }
+                    _ => None,
+                },
+                _ => None,
+            };
+            match kind {
+                Some(kind) => effects.push(Effect::new(kind)),
+                None => self.miss("some filters"),
+            }
         }
-        if group.blend_mode() != usvg::BlendMode::Normal {
-            self.miss("blend modes");
-        }
+        effects
     }
 
     fn path(&mut self, path: &usvg::Path, place: Place) {
@@ -281,8 +314,7 @@ impl Converter {
                 asset: self.document.add_asset(asset),
                 mode: ImageMode::Fill,
             },
-            opacity: 1.0,
-            visible: true,
+            ..Fill::solid(Color::hex(0))
         }];
         self.add(node);
     }
@@ -337,7 +369,7 @@ impl Converter {
         Some(Fill {
             paint,
             opacity: f64::from(opacity.get()),
-            visible: true,
+            ..Fill::solid(Color::hex(0))
         })
     }
 
@@ -379,6 +411,28 @@ impl Converter {
             sides: None,
         })
     }
+}
+
+fn blend(mode: usvg::BlendMode) -> Option<BlendMode> {
+    Some(match mode {
+        usvg::BlendMode::Normal => return None,
+        usvg::BlendMode::Multiply => BlendMode::Multiply,
+        usvg::BlendMode::Screen => BlendMode::Screen,
+        usvg::BlendMode::Overlay => BlendMode::Overlay,
+        usvg::BlendMode::Darken => BlendMode::Darken,
+        usvg::BlendMode::Lighten => BlendMode::Lighten,
+        usvg::BlendMode::ColorDodge => BlendMode::ColorDodge,
+        usvg::BlendMode::ColorBurn => BlendMode::ColorBurn,
+        usvg::BlendMode::HardLight => BlendMode::HardLight,
+        usvg::BlendMode::SoftLight => BlendMode::SoftLight,
+        usvg::BlendMode::Difference => BlendMode::Difference,
+        usvg::BlendMode::Exclusion => BlendMode::Exclusion,
+        usvg::BlendMode::Hue => BlendMode::Hue,
+        usvg::BlendMode::Saturation => BlendMode::Saturation,
+        usvg::BlendMode::Color => BlendMode::Color,
+        usvg::BlendMode::Luminosity => BlendMode::Luminosity,
+        usvg::BlendMode::PlusLighter => BlendMode::LinearDodge,
+    })
 }
 
 fn name<'a>(id: &'a str, default: &'a str) -> &'a str {
@@ -526,12 +580,35 @@ mod tests {
     }
 
     #[test]
+    fn blurs_and_shadows_become_effects() {
+        let content = r##"<filter id="b"><feGaussianBlur stdDeviation="2"/></filter><filter id="s"><feDropShadow dx="1" dy="3" stdDeviation="1" flood-color="#FF0000" flood-opacity=".5"/></filter><g transform="scale(2)"><rect width="9" height="9" filter="url(#b)"/><rect width="9" height="9" filter="url(#s)"/></g>"##;
+        let import = import(content);
+        assert!(import.unsupported.is_empty());
+        let document = import.document;
+        let frame = document.node(document.pages()[0].children[0]).unwrap();
+        let effect = |index: usize| {
+            let layer = document.node(frame.children[index]).unwrap();
+            assert_eq!(layer.effects.len(), 1);
+            layer.effects[0].kind
+        };
+        assert_eq!(effect(0), EffectKind::LayerBlur(Blur::new(8.0)));
+        let EffectKind::DropShadow(shadow) = effect(1) else {
+            panic!("no shadow");
+        };
+        assert_eq!(
+            (shadow.offset.x, shadow.offset.y, shadow.blur),
+            (2.0, 6.0, 4.0)
+        );
+        assert_eq!(shadow.color, Color::hex(0xFF0000).with_alpha(0.5));
+    }
+
+    #[test]
     fn missing_parts_are_named() {
-        let blurred = r#"<filter id="f"><feGaussianBlur stdDeviation="2"/></filter><rect width="9" height="9" filter="url(#f)" stroke="red" stroke-dasharray="2 1 3 1"/>"#;
+        let blurred = r#"<filter id="f"><feMorphology radius="2"/></filter><rect width="9" height="9" filter="url(#f)" stroke="red" stroke-dasharray="2 1 3 1"/>"#;
         let unsupported = import(blurred).unsupported;
         assert_eq!(
             Vec::from_iter(unsupported),
-            ["dashes of different lengths", "filters"]
+            ["dashes of different lengths", "some filters"]
         );
     }
 

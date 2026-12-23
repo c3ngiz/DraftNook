@@ -56,6 +56,11 @@ const PICTURES: &[(&str, u8, &str)] = &[
         r##"<linearGradient id="a" gradientTransform="rotate(30)"><stop stop-color="#7C3AED"/><stop offset=".6" stop-color="#F2A33A"/><stop offset="1" stop-color="teal" stop-opacity=".3"/></linearGradient><rect x="2" y="4" width="20" height="12" fill="url(#a)" stroke="none"/>"##,
     ),
     (
+        "blur and shadow",
+        16,
+        r##"<filter id="b" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="1"/></filter><filter id="s" x="-50%" y="-50%" width="200%" height="200%"><feDropShadow dx="1" dy="1" stdDeviation="1" flood-color="#7C3AED"/></filter><rect x="4" y="4" width="6" height="6" fill="teal" stroke="none" filter="url(#b)"/><rect x="12" y="12" width="6" height="6" fill="#F2A33A" stroke="none" filter="url(#s)"/>"##,
+    ),
+    (
         "radial gradient",
         16,
         r##"<radialGradient id="a" gradientUnits="userSpaceOnUse" cx="10" cy="8" r="9"><stop stop-color="white"/><stop offset="1" stop-color="#7C3AED"/></radialGradient><g transform="scale(1 1.2)"><rect x="2" y="4" width="20" height="12" fill="url(#a)" stroke="none"/></g>"##,
@@ -92,6 +97,11 @@ const PICTURES: &[(&str, u8, &str)] = &[
         "alpha mask with a clip path",
         32,
         r##"<clipPath id="c"><circle cx="9" cy="12" r="8"/></clipPath><mask id="m" mask-type="alpha" maskUnits="userSpaceOnUse" x="0" y="0" width="24" height="24"><circle cx="15" cy="12" r="8" fill-opacity=".5"/></mask><path d="M2 2h20v20H2z" fill="green" mask="url(#m)" clip-path="url(#c)"/>"##,
+    ),
+    (
+        "blend modes",
+        16,
+        r##"<g stroke="none"><path d="M2 2h20v20H2z" fill="#F2A33A"/><g style="mix-blend-mode:multiply"><path d="M4 4h8v8H4z" fill="teal"/></g><path d="M12 12h8v8h-8z" fill="teal" style="mix-blend-mode:difference"/></g>"##,
     ),
 ];
 

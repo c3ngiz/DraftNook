@@ -8,10 +8,11 @@ use serde::{Deserialize, Serialize};
 use crate::node::is_length;
 use crate::validate::{MAX_DEPTH, check_tree};
 use crate::{
-    AssetId, AutoLayout, BindTarget, Collection, CollectionId, Color, Component, Constraint,
-    Document, Effect, ExportSetting, Fill, GridPlacement, LayoutGuide, Limits, MaskMode, ModeId,
-    Modes, Node, NodeId, NodeKind, Page, PageId, Parent, PropertyId, PropertyKind, PropertyValue,
-    RulerLines, Sizing, Stroke, Style, StyleId, StyleKind, Transform, VariableId,
+    AssetId, AutoLayout, BindTarget, BlendMode, Collection, CollectionId, Color, Component,
+    Constraint, Document, Effect, ExportSetting, Fill, GridPlacement, LayoutGuide, Limits,
+    MaskMode, ModeId, Modes, Node, NodeId, NodeKind, Page, PageId, Parent, PropertyId,
+    PropertyKind, PropertyValue, RulerLines, Sizing, Stroke, Style, StyleId, StyleKind, Transform,
+    VariableId,
 };
 
 /// A change of the document. There is no other way to change one, so undo, saving and
@@ -89,6 +90,7 @@ pub enum Prop {
     Grid(Option<GridPlacement>),
     Absolute(bool),
     CornerRadii([f64; 4]),
+    CornerSmoothing(f64),
     Kind(NodeKind),
     /// What a text layer says. `Kind` also contains it.
     Text(String),
@@ -101,6 +103,7 @@ pub enum Prop {
     /// The value of a property in an instance. Only an override can contain it.
     Value(PropertyId, PropertyValue),
     Opacity(f64),
+    Blend(Option<BlendMode>),
     Mask(Option<MaskMode>),
     Visible(bool),
     Locked(bool),
@@ -485,6 +488,9 @@ impl Prop {
             Self::Layout(new) => Self::Layout(mem::replace(&mut node.layout, new)),
             Self::Exports(new) => Self::Exports(mem::replace(&mut node.exports, new)),
             Self::CornerRadii(new) => Self::CornerRadii(mem::replace(&mut node.corner_radii, new)),
+            Self::CornerSmoothing(new) => {
+                Self::CornerSmoothing(mem::replace(&mut node.corner_smoothing, new))
+            }
             Self::Kind(new) => Self::Kind(mem::replace(&mut node.kind, new)),
             Self::Text(new) => match &mut node.kind {
                 NodeKind::Text(content) => Self::Text(mem::replace(&mut content.text, new)),
@@ -509,6 +515,7 @@ impl Prop {
             }
             Self::Value(..) => self,
             Self::Opacity(new) => Self::Opacity(mem::replace(&mut node.opacity, new)),
+            Self::Blend(new) => Self::Blend(mem::replace(&mut node.blend, new)),
             Self::Mask(new) => Self::Mask(mem::replace(&mut node.mask, new)),
             Self::Visible(new) => Self::Visible(mem::replace(&mut node.visible, new)),
             Self::Locked(new) => Self::Locked(mem::replace(&mut node.locked, new)),
@@ -559,6 +566,7 @@ impl Prop {
             | Self::Value(..)
             | Self::Sizing(_)
             | Self::Name(_)
+            | Self::Blend(_)
             | Self::Mask(_)
             | Self::Visible(_)
             | Self::Locked(_)
@@ -577,7 +585,7 @@ impl Prop {
             Self::Layout(layout) => layout.as_ref().is_none_or(AutoLayout::is_valid),
             Self::Exports(exports) => exports.iter().all(ExportSetting::is_valid),
             Self::Kind(kind) => kind.is_valid(),
-            Self::Opacity(opacity) => (0.0..=1.0).contains(opacity),
+            Self::Opacity(share) | Self::CornerSmoothing(share) => (0.0..=1.0).contains(share),
             Self::CornerRadii(radii) => radii.iter().copied().all(is_length),
         };
         if valid {
@@ -604,6 +612,7 @@ impl Node {
         Prop::Grid(self.grid).check()?;
         Prop::Guides(self.guides.clone()).check()?;
         Prop::RulerLines(self.ruler_lines.clone()).check()?;
+        Prop::CornerSmoothing(self.corner_smoothing).check()?;
         Prop::CornerRadii(self.corner_radii).check()
     }
 }
@@ -697,8 +706,10 @@ mod tests {
             set(Prop::Fills(vec![])),
             set(Prop::Strokes(vec![Stroke::solid(Color::hex(0), 2.0)])),
             set(Prop::CornerRadii([1.0, 2.0, 3.0, 4.0])),
+            set(Prop::CornerSmoothing(0.6)),
             set(Prop::Kind(NodeKind::FULL_ELLIPSE)),
             set(Prop::Opacity(0.5)),
+            set(Prop::Blend(Some(BlendMode::Multiply))),
             set(Prop::Mask(Some(MaskMode::Outline))),
             set(Prop::Exports(vec![ExportSetting::new(2.0)])),
             set(Prop::Layout(Some(AutoLayout::new(Direction::Row)))),

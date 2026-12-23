@@ -1,6 +1,6 @@
 use draftnook_doc::Document;
 use draftnook_doc::kurbo::Affine;
-use draftnook_render::{on_color, render};
+use draftnook_render::render_page;
 use draftnook_scene::{build, laid_out};
 use draftnook_text::Fonts;
 
@@ -22,8 +22,7 @@ pub fn thumbnail(document: &Document, fonts: &Fonts) -> Option<Vec<u8>> {
     let view = Affine::translate((width / 2.0, height / 2.0))
         * Affine::scale(zoom)
         * Affine::translate(-bounds.center().to_vec2());
-    let picture = render(&scene, view, WIDTH, HEIGHT)?;
-    on_color(&picture, page.background)?.encode_png().ok()
+    render_page(&scene, view, WIDTH, HEIGHT)?.encode_png().ok()
 }
 
 #[cfg(test)]
