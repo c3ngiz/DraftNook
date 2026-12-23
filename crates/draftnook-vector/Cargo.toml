@@ -8,6 +8,7 @@ publish.workspace = true
 
 [dependencies]
 draftnook-doc.workspace = true
+linesweeper.workspace = true
 
 [dev-dependencies]
 lucide-icons.workspace = true

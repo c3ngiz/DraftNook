@@ -37,6 +37,22 @@ Result: A decision with evidence
 
 **Test:** the area of the result is compared with counted pixels of the rendered shapes.
 
+**Measured** with `cargo run --release -p draftnook-vector --example boolean_compare`: 60 pairs of
+Lucide icons and 12 special cases, such as touching edges, equal shapes and a star that crosses
+itself, each with all four operations. For each result, 22,500 points were checked to be on the
+right side. The curves were cut into lines with 0.01 px accuracy for `i_overlay`.
+
+| | `linesweeper` 0.5 | `i_overlay` 9.4 |
+|---|---|---|
+| Failed of 288 results | 0 | 0 |
+| Points on the wrong side, at most | 0% | 0.32% |
+| Curves or lines per icon, on average | 153 | 280 |
+| Time per pair of icons, on average | 0.84 ms | 0.13 ms |
+| Longest time | 1.51 ms | 0.29 ms |
+
+**Decision:** `linesweeper`. It is slower, but fast enough, because a result is only calculated
+again when a part changes. Its curves stay curves, so they can be edited afterwards.
+
 ### Commit 2: `doc: add boolean groups`
 
 Result: Union, subtract, intersect, exclude
