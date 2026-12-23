@@ -82,6 +82,8 @@ impl Editor {
     pub fn with_fonts(mut document: Document, fonts: Arc<Fonts>) -> Self {
         let first = document.pages().first().map(|page| page.id);
         let page = first.unwrap_or_else(|| document.add_page("Page 1"));
+        // Only fails for a file that somebody changed by hand. Its slides stay where they are.
+        let _ = document.tidy_slides();
         let mut editor = Self {
             source: document,
             document: Document::new(),
@@ -248,7 +250,8 @@ impl Editor {
 
     /// The same for changes that come from outside. They can be impossible in any way.
     pub fn try_commit(&mut self, ops: Vec<Op>) -> Result<(), OpError> {
-        let (_, ops) = self.settle(ops)?;
+        let (settled, ops) = self.settle(ops)?;
+        self.source.reserve_ids_of(&settled);
         let result = self.history.commit(&mut self.source, ops);
         self.refresh();
         result
@@ -275,9 +278,12 @@ impl Editor {
         if self.dev_mode {
             return;
         }
-        let result = self.settle(ops).and_then(|(_, ops)| match joins {
-            true => self.history.amend(&mut self.source, ops),
-            false => self.history.commit(&mut self.source, ops),
+        let result = self.settle(ops).and_then(|(settled, ops)| {
+            self.source.reserve_ids_of(&settled);
+            match joins {
+                true => self.history.amend(&mut self.source, ops),
+                false => self.history.commit(&mut self.source, ops),
+            }
         });
         if let Err(error) = result {
             debug_assert!(
@@ -321,7 +327,7 @@ impl Editor {
 mod tests {
     use super::*;
     use crate::{Command, Modifiers};
-    use draftnook_doc::{AutoLayout, Color, Direction, Gap, sample};
+    use draftnook_doc::{AutoLayout, Color, Direction, DocumentKind, Gap, sample};
 
     const NONE: Modifiers = Modifiers::NONE;
 
@@ -401,5 +407,33 @@ mod tests {
         assert_ne!(fitted, View::default());
         editor.set_canvas_size(Size::new(400.0, 300.0));
         assert_eq!(editor.view, fitted);
+    }
+
+    #[test]
+    fn a_deck_always_has_a_slide() {
+        let mut deck = Editor::new(Document::of_kind(DocumentKind::Deck));
+        let first = deck.document().slides()[0];
+        let place = |deck: &Editor, index: usize| {
+            let slide = deck.document().slides()[index];
+            deck.document().node(slide).unwrap().transform.position.x
+        };
+        deck.selection = vec![first];
+        deck.run(Command::Duplicate);
+        assert_eq!(deck.document().slides().len(), 2);
+        assert_eq!(place(&deck, 1), 2120.0);
+
+        // The second one takes the place of the first one.
+        deck.selection = vec![first];
+        deck.run(Command::Delete);
+        assert_eq!(place(&deck, 0), 0.0);
+        let second = deck.document().slides()[0];
+        deck.selection = vec![second];
+        deck.run(Command::Delete);
+        let slides = deck.document().slides();
+        assert!(slides.len() == 1 && slides[0] != second);
+        deck.run(Command::Undo);
+        assert_eq!(deck.document().slides(), [second]);
+        assert!(!deck.is_enabled(Command::AddPage));
+        assert!(!deck.is_enabled(Command::StickyTool));
     }
 }

@@ -124,6 +124,7 @@ impl EditorApp {
             Some(Command::NewBoard) => {
                 self.leave(Next::New(DocumentKind::Board), ctx, frame);
             }
+            Some(Command::NewDeck) => self.leave(Next::New(DocumentKind::Deck), ctx, frame),
             Some(Command::OpenFile) => self.leave(Next::Open, ctx, frame),
             Some(Command::ShowLibrary) => self.leave(Next::Library, ctx, frame),
             Some(Command::NewWindow) => self.open_window(None),

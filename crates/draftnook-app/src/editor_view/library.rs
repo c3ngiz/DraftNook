@@ -50,6 +50,7 @@ impl EditorApp {
         let allowed = [
             Command::NewFile,
             Command::NewBoard,
+            Command::NewDeck,
             Command::OpenFile,
             Command::NewWindow,
             Command::Settings,
@@ -143,7 +144,7 @@ impl EditorApp {
             page,
             prop: PageProp::Background(self.settings.canvas),
         };
-        if let Err(error) = document.apply(op) {
+        if let Err(error) = document.apply(op).and_then(|_| document.tidy_slides()) {
             self.message = Some(Message::new(error.to_string()));
             return;
         }

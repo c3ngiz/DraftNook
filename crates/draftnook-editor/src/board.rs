@@ -99,9 +99,21 @@ impl Command {
                 | Self::CodeTool
         );
         let is_for_board = is_for_board || self.table_edit().is_some();
+        // A deck has one page, and nobody builds an app from it.
+        let is_not_for_deck = matches!(
+            self,
+            Self::AddPage
+                | Self::DuplicatePage
+                | Self::DeletePage
+                | Self::RenamePage
+                | Self::DevMode
+                | Self::CopyAsCss
+                | Self::Present
+        );
         match kind {
             DocumentKind::Design => !is_for_board,
             DocumentKind::Board => !is_for_design,
+            DocumentKind::Deck => !is_for_board && !is_not_for_deck,
         }
     }
 }
