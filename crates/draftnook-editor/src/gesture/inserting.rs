@@ -31,8 +31,12 @@ impl Editor {
         Some(self.insertion(gesture, moving)?.line)
     }
 
-    /// `None` if the pointer is not inside of an auto layout.
+    /// `None` if the pointer is not inside of an auto layout, or if the layers ignore it.
     pub(super) fn insertion(&self, gesture: &Gesture, moving: &Moving) -> Option<Insertion> {
+        let first = self.document.node(*moving.layers.first()?)?;
+        if first.absolute {
+            return None;
+        }
         let parent = self.container(gesture, moving, gesture.now);
         let Parent::Node(id) = parent else {
             return None;
@@ -44,6 +48,10 @@ impl Editor {
         // Hidden layers are not in the scene.
         let children = node.children.iter().enumerate().filter_map(|(index, id)| {
             let item = gesture.before.item(*id)?;
+            let node = self.document.node(*id)?;
+            if node.absolute {
+                return None;
+            }
             let transform = to_frame * item.transform;
             Some((index, transform.transform_rect_bbox(item.size.to_rect())))
         });
@@ -98,6 +106,13 @@ fn place(
     frame: Rect,
     pointer: Point,
 ) -> (usize, Line) {
+    let row;
+    let children = if layout.wrap.is_some() && layout.direction == Direction::Row {
+        row = nearest_row(children, pointer);
+        &row
+    } else {
+        children
+    };
     let main = |point| main(layout.direction, point);
     let is_after = |(_, child): &&(usize, Rect)| main(child.center()) > main(pointer);
     let next = children.iter().find(is_after);
@@ -121,12 +136,28 @@ fn place(
     (index, line)
 }
 
+/// The children next to each other at the height of the pointer.
+fn nearest_row(children: &[(usize, Rect)], pointer: Point) -> Vec<(usize, Rect)> {
+    let distance = |(_, child): &&(usize, Rect)| {
+        let above = child.y0 - pointer.y;
+        above.max(pointer.y - child.y1).max(0.0)
+    };
+    let nearest = children
+        .iter()
+        .min_by(|a, b| distance(a).total_cmp(&distance(b)));
+    let Some((_, nearest)) = nearest else {
+        return vec![];
+    };
+    let is_next_to = |(_, child): &&(usize, Rect)| child.y0 < nearest.y1 && child.y1 > nearest.y0;
+    children.iter().filter(is_next_to).copied().collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::{Command, Modifiers};
     use draftnook_doc::kurbo::Size;
-    use draftnook_doc::{Color, Document, Gap, Node, NodeId};
+    use draftnook_doc::{Color, Document, Gap, Node, NodeId, Prop};
 
     fn layout(direction: Direction) -> AutoLayout {
         AutoLayout {
@@ -153,6 +184,19 @@ mod tests {
         ] {
             let expected = (index, Line::new((line, 5.0), (line, 45.0)));
             assert_eq!(place(&children, &row, frame, Point::new(x, 90.0)), expected);
+        }
+        let wrapped = AutoLayout {
+            wrap: Some(10.0),
+            ..row
+        };
+        let children = [
+            (0, Rect::new(5.0, 5.0, 25.0, 25.0)),
+            (1, Rect::new(35.0, 5.0, 55.0, 25.0)),
+            (2, Rect::new(5.0, 35.0, 25.0, 55.0)),
+        ];
+        for (y, index, x) in [(20.0, 2, 59.0), (40.0, 3, 29.0)] {
+            let place = place(&children, &wrapped, frame, Point::new(90.0, y));
+            assert_eq!((place.0, place.1.p0.x), (index, x));
         }
         let column = layout(Direction::Column);
         let line = Line::new((5.0, 5.0), (195.0, 5.0));
@@ -202,6 +246,23 @@ mod tests {
         editor.nudge(Vec2::new(0.0, 1.0));
         editor.nudge(Vec2::new(-10.0, 0.0));
         assert_eq!(order(&editor), [a, b, c]);
+    }
+
+    #[test]
+    fn an_absolute_layer_moves_freely() {
+        let (mut editor, frame, [a, b, _]) = row();
+        let bounds = |editor: &Editor, id| editor.scene().item(id).unwrap().bounds();
+        let old = bounds(&editor, b);
+        editor.commit(vec![Op::Set {
+            node: b,
+            prop: Prop::Absolute(true),
+        }]);
+        assert_eq!(bounds(&editor, b), old);
+        drag(&mut editor, b, (145.0, 115.0), (155.0, 110.0));
+        assert!(editor.insertion_line().is_none());
+        editor.pointer_up();
+        assert_eq!(editor.document.node(frame).unwrap().children[..2], [a, b]);
+        assert_eq!(bounds(&editor, b), old + Vec2::new(10.0, -5.0));
     }
 
     #[test]

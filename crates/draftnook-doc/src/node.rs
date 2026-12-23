@@ -34,6 +34,9 @@ pub struct Node {
     pub sizing: [Sizing; 2],
     #[serde(default)]
     pub limits: [Limits; 2],
+    /// Inside of an auto layout, this layer keeps its own place and takes no space.
+    #[serde(default)]
+    pub absolute: bool,
     /// The files that an export writes.
     #[serde(default)]
     pub exports: Vec<ExportSetting>,
@@ -116,6 +119,7 @@ impl Node {
             layout: None,
             sizing: [Sizing::Fixed; 2],
             limits: Default::default(),
+            absolute: false,
             exports: vec![],
             corner_radii: [0.0; 4],
             kind,

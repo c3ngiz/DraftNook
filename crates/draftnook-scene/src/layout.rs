@@ -10,8 +10,8 @@ use draftnook_doc::{
 };
 use draftnook_text::Fonts;
 use taffy::prelude::{
-    AlignItems, AlignSelf, AvailableSpace, Display, FlexDirection, JustifyContent,
-    LengthPercentage, TaffyTree, auto, length,
+    AlignContent, AlignItems, AlignSelf, AvailableSpace, Display, FlexDirection, FlexWrap,
+    JustifyContent, LengthPercentage, TaffyTree, auto, length,
 };
 use taffy::{Baselines, Rect, Style, TaffyResult, compute_leaf_layout};
 
@@ -43,7 +43,7 @@ pub fn laid_out(document: &Document, fonts: &Fonts) -> Document {
 /// The visible children that a layout arranges.
 fn arranged<'a>(document: &'a Document, frame: &'a Node) -> impl Iterator<Item = &'a Node> {
     let children = frame.children.iter().filter_map(|id| document.node(*id));
-    children.filter(|node| node.visible)
+    children.filter(|node| node.visible && !node.absolute)
 }
 
 /// What decides about the size of a node. Settings without a meaning count as fixed.
@@ -160,7 +160,10 @@ impl Tree<'_> {
             arrange(&mut style, layout);
             let mut children = vec![];
             for child in &node.children {
-                children.extend(self.add(document, *child)?);
+                let is_absolute = document.node(*child).is_some_and(|child| child.absolute);
+                if !is_absolute {
+                    children.extend(self.add(document, *child)?);
+                }
             }
             self.taffy.new_with_children(style, &children)?
         } else if let NodeKind::Text(content) = &node.kind {
@@ -283,6 +286,16 @@ fn arrange(style: &mut Style, layout: &AutoLayout) {
         width: gap,
         height: gap,
     };
+    if let (Some(gap), Direction::Row) = (layout.wrap, layout.direction) {
+        style.flex_wrap = FlexWrap::Wrap;
+        style.gap.height = to_length(gap);
+        // The rows stay together, and all of them get the alignment.
+        style.align_content = match cross {
+            Align::Start => AlignContent::START,
+            Align::Center => AlignContent::CENTER,
+            Align::End => AlignContent::END,
+        };
+    }
     style.padding = Rect {
         left,
         right,
@@ -520,6 +533,34 @@ mod tests {
             panic!("no text");
         };
         assert_eq!(content.sizing, TextSizing::AutoHeight);
+    }
+
+    #[test]
+    fn a_row_continues_below_and_ignores_absolute_layers() {
+        let mut document = Document::new();
+        let page = Parent::Page(document.add_page("Page 1"));
+        // Without the padding, it is 194 wide.
+        let row = frame(&mut document, page, Direction::Row);
+        let items = [90.0, 90.0, 90.0].map(|width| item(&mut document, row, width, 20.0));
+        let badge = frame(&mut document, Parent::Node(row), Direction::Row);
+        let label = item(&mut document, badge, 500.0, 500.0);
+        let mut layout = document.node(row).unwrap().layout.clone().unwrap();
+        layout.wrap = Some(5.0);
+        let set = |node, prop| Op::Set { node, prop };
+        for op in [
+            set(row, Prop::Layout(Some(layout))),
+            set(row, Prop::Sizing([Sizing::Fixed, Sizing::Hug])),
+            set(badge, Prop::Absolute(true)),
+        ] {
+            document.apply(op).unwrap();
+        }
+        let result = laid_out(&document, &Fonts::new());
+        let places = items.map(|id| origin(&result, id));
+        assert_eq!(places, [(4.0, 1.0), (102.0, 1.0), (4.0, 26.0)]);
+        assert_eq!(result.node(row).unwrap().size, Size::new(200.0, 49.0));
+        assert_eq!(origin(&result, badge), (5.0, 6.0));
+        // It still arranges its own content.
+        assert_eq!(origin(&result, label), (4.0, 1.0));
     }
 
     #[test]

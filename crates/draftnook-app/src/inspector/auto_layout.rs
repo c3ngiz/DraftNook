@@ -6,7 +6,8 @@ use draftnook_doc::{
 use draftnook_editor::{Command, Edit, Editor, Layers, sizing_of};
 use draftnook_ui::tokens::{height, space};
 use draftnook_ui::{
-    FieldResult, Icon, Theme, dropdown, icon_button, nine_places, pair, section, text_field,
+    FieldResult, Icon, Theme, checkbox, dropdown, icon_button, nine_places, pair, section,
+    text_field,
 };
 use eframe::egui::{self, Id, Layout, Ui, vec2};
 
@@ -62,7 +63,17 @@ fn directions(ui: &mut Ui, theme: &Theme, layers: &Layers, separate: &mut bool) 
                 edit = Some(change(layers, |layout| layout.direction = new));
             }
         }
-        if direction == Some(Some(Direction::Row)) {
+        if is_row(layers) {
+            let is_on = all(layers, |layout| layout.wrap.is_some());
+            if icon_button(ui, theme, Icon::WrapText, "Wrap", None, is_on).clicked() {
+                edit = Some(change(layers, |layout| {
+                    let gap = match layout.gap {
+                        Gap::Fixed(gap) => gap,
+                        Gap::Auto => 0.0,
+                    };
+                    layout.wrap = (!is_on).then_some(gap);
+                }));
+            }
             let is_on = all(layers, |layout| layout.align.baseline);
             let name = "Align text baselines";
             if icon_button(ui, theme, Icon::Baseline, name, None, is_on).clicked() {
@@ -95,6 +106,22 @@ fn places(ui: &mut Ui, theme: &Theme, layers: &Layers) -> Option<Edit> {
 }
 
 fn gap(ui: &mut Ui, theme: &Theme, layers: &Layers) -> Option<Edit> {
+    let gap = main_gap(ui, theme, layers);
+    if !all(layers, |layout| layout.wrap.is_some()) || !is_row(layers) {
+        return gap;
+    }
+    let get = |layout: &AutoLayout| layout.wrap.unwrap_or_default();
+    let wrap = number(ui, theme, layers, "Rows", get, |layout, gap| {
+        layout.wrap = Some(gap);
+    });
+    gap.or(wrap)
+}
+
+fn is_row(layers: &Layers) -> bool {
+    all(layers, |layout| layout.direction == Direction::Row)
+}
+
+fn main_gap(ui: &mut Ui, theme: &Theme, layers: &Layers) -> Option<Edit> {
     let content = |ui: &mut Ui| {
         ui.spacing_mut().item_spacing.x = space::XS;
         let is_auto = all(layers, |layout| layout.gap == Gap::Auto);
@@ -180,6 +207,20 @@ fn changed(node: &Node, change: impl Fn(&mut AutoLayout)) -> Vec<Prop> {
     let mut layout = node.layout.clone();
     layout.as_mut().map(change);
     vec![Prop::Layout(layout)]
+}
+
+/// Takes layers out of the auto layout around them.
+pub fn absolute(ui: &mut Ui, theme: &Theme, editor: &Editor, layers: &Layers) -> Option<Edit> {
+    if !layers.all(|node| editor.document().layout_of_parent(node).is_some()) {
+        return None;
+    }
+    let mut absolute = layers.common(|node| node.absolute);
+    let changed = checkbox(ui, theme, "Ignore auto layout", &mut absolute);
+    let absolute = absolute.filter(|_| changed)?;
+    Some(Edit {
+        ops: layers.change(|_| vec![Prop::Absolute(absolute)]),
+        done: true,
+    })
 }
 
 /// How the layers get their width and height. Nothing is shown if both can only be fixed.

@@ -63,7 +63,7 @@ impl Editor {
             .children
             .iter()
             .filter_map(|id| {
-                let node = self.document.measured(*id)?;
+                let node = self.document.measured(*id).filter(|node| !node.absolute)?;
                 let affine = node.transform.to_affine(node.size);
                 Some((*id, affine.transform_rect_bbox(node.size.to_rect())))
             })
@@ -156,8 +156,9 @@ impl Editor {
         };
         let fills = |id: &NodeId| {
             let node = self.document.node(*id);
+            let is_arranged = |node: &Node| node.visible && !node.absolute;
             self.selection.contains(id)
-                || node.is_some_and(|node| !node.visible || node.sizing[axis] == Sizing::Fill)
+                || node.is_some_and(|node| !is_arranged(node) || node.sizing[axis] == Sizing::Fill)
         };
         if frame.sizing[axis] != Sizing::Hug || !frame.children.iter().all(fills) {
             return vec![];
@@ -212,7 +213,10 @@ pub(crate) fn keep_places(document: &Document, ops: &[Op]) -> Vec<Op> {
         let (leaving, stays_inside) = match op {
             Op::Move { node, parent, .. } => {
                 let old = document.node(*node).map(|node| node.parent);
-                let leaves = old.is_some_and(|old| old != *parent && layout_of(old).is_some());
+                let leaves = old != Some(*parent)
+                    && document
+                        .node(*node)
+                        .is_some_and(|node| document.layout_around(node).is_some());
                 let leaving = if leaves { vec![*node] } else { vec![] };
                 (leaving, layout_of(*parent).is_some())
             }
@@ -222,7 +226,18 @@ pub(crate) fn keep_places(document: &Document, ops: &[Op]) -> Vec<Op> {
             } => {
                 let node = document.node(*node);
                 let node = node.filter(|node| node.auto_layout().is_some());
-                (node.map_or(vec![], |node| node.children.clone()), false)
+                let children = node.map_or(vec![], |node| node.children.clone());
+                let is_arranged =
+                    |id: &NodeId| document.node(*id).is_some_and(|node| !node.absolute);
+                (children.into_iter().filter(is_arranged).collect(), false)
+            }
+            Op::Set {
+                node,
+                prop: Prop::Absolute(true),
+            } => {
+                let old = document.node(*node);
+                let leaves = old.is_some_and(|old| document.layout_around(old).is_some());
+                (if leaves { vec![*node] } else { vec![] }, false)
             }
             _ => continue,
         };

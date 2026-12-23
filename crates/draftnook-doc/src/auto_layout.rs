@@ -12,6 +12,10 @@ pub struct AutoLayout {
     /// Between the border and the children: top, right, bottom, left.
     pub padding: [f64; 4],
     pub align: Alignment,
+    /// Children without enough space continue in another row, this far below. Only for
+    /// rows.
+    #[serde(default)]
+    pub wrap: Option<f64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -87,6 +91,7 @@ impl AutoLayout {
                 vertical: Align::Start,
                 baseline: false,
             },
+            wrap: None,
         }
     }
 
@@ -95,6 +100,6 @@ impl AutoLayout {
             Gap::Fixed(gap) => gap,
             Gap::Auto => 0.0,
         };
-        is_length(gap) && self.padding.into_iter().all(is_length)
+        is_length(gap) && self.wrap.is_none_or(is_length) && self.padding.into_iter().all(is_length)
     }
 }
