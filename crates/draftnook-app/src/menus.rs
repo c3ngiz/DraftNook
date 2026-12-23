@@ -218,7 +218,10 @@ pub const CANVAS: Sections = &[
     &[Command::ZoomActual, Command::ZoomFit],
 ];
 
+pub const SLIDE: Sections = &[&[Command::AddSlide, Command::Duplicate, Command::Delete]];
+
 pub const PAGE: Sections = &[
+    &[Command::AddSlide],
     &[Command::AddPage, Command::DuplicatePage],
     &[Command::RenamePage, Command::DeletePage],
 ];

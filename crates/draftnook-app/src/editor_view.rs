@@ -46,6 +46,7 @@ use crate::saver::{Saver, Timer};
 use crate::settings::Settings;
 use crate::settings_dialog::SettingsDialog;
 use crate::simplify_dialog::SimplifyDialog;
+use crate::slide_list::SlideList;
 use crate::variables_screen::VariablesScreen;
 use crate::{
     assets, board, grid_handles, handoff, inspector, menus, overlay, rulers, shortcuts, tools,
@@ -148,6 +149,9 @@ pub struct EditorApp {
     /// A component that was dropped, and where.
     dropped: Option<(NodeId, Pos2)>,
     page_list: PageList,
+    slide_list: SlideList,
+    /// Whether a deck shows its layers in the place of its slides.
+    shows_layers: bool,
     layer_tree: LayerTree,
     dev_panel: DevPanel,
     renaming: Option<Renaming>,
@@ -220,6 +224,8 @@ impl EditorApp {
             variables: None,
             dropped: None,
             page_list: PageList::default(),
+            slide_list: SlideList::default(),
+            shows_layers: false,
             layer_tree: LayerTree::default(),
             dev_panel: DevPanel::default(),
             renaming: None,
@@ -276,6 +282,7 @@ impl EditorApp {
             Command::Simplify => self.simplify_dialog = Some(SimplifyDialog::new(&self.editor)),
             Command::Rename => {
                 self.show_file_panel();
+                self.shows_layers = true;
                 self.layer_tree.rename_selected(&self.editor);
             }
             Command::RenamePage => {
@@ -475,6 +482,28 @@ impl EditorApp {
             }
             Some(assets::Request::Show(component)) => self.editor.show_component(component),
             None => {}
+        }
+    }
+
+    /// The pages and layers, or for a deck its slides or its layers.
+    fn file_panel(&mut self, ui: &mut Ui) -> Option<Command> {
+        let (theme, editor) = (&self.theme, &mut self.editor);
+        if editor.document().kind() != DocumentKind::Deck {
+            let page = self.page_list.show(ui, theme, editor);
+            ui.separator();
+            return page.or(self.layer_tree.show(ui, theme, editor));
+        }
+        let mut shown = Some(self.shows_layers);
+        segmented_control(
+            ui,
+            theme,
+            &mut shown,
+            &[(false, "Slides"), (true, "Layers")],
+        );
+        self.shows_layers = shown.unwrap_or_default();
+        match self.shows_layers {
+            true => self.layer_tree.show(ui, theme, editor),
+            false => self.slide_list.show(ui, theme, editor, &mut self.previews),
         }
     }
 
@@ -1136,17 +1165,7 @@ impl eframe::App for EditorApp {
                         LeftPanel::Tools => return tools::show(ui, &self.theme, &mut self.editor),
                         LeftPanel::File => {}
                     }
-                    let page = match self.is(DocumentKind::Deck) {
-                        // A deck has only one page.
-                        true => None,
-                        false => {
-                            let page = self.page_list.show(ui, &self.theme, &mut self.editor);
-                            ui.separator();
-                            page
-                        }
-                    };
-                    let layer = self.layer_tree.show(ui, &self.theme, &mut self.editor);
-                    if let Some(command) = page.or(layer) {
+                    if let Some(command) = self.file_panel(ui) {
                         self.run(ui.ctx(), command);
                     }
                 });

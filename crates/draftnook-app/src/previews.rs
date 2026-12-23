@@ -28,6 +28,8 @@ struct Preview {
     seen: Option<Arc<Scene>>,
     scene: Scene,
     texture: Option<TextureHandle>,
+    /// How large it was drawn, in pixels. Only for slides.
+    size: [u32; 2],
 }
 
 impl Previews {
@@ -44,6 +46,24 @@ impl Previews {
         }
         ui.painter()
             .rect_filled(area, radius::CONTROL, theme.canvas_background);
+        if let Some(texture) = &preview.texture {
+            ui.painter()
+                .image(texture.id(), area, WHOLE, Color32::WHITE);
+        }
+    }
+
+    /// Fills the area with the slide.
+    pub fn draw_slide(&mut self, ui: &Ui, editor: &Editor, id: NodeId, area: Rect) {
+        let preview = self.0.entry(id).or_default();
+        let size = area.size() * ui.pixels_per_point();
+        let size = [size.x, size.y].map(|side| side.round().max(1.0) as u32);
+        // Both must happen.
+        let is_new = preview.update(editor, id) | (preview.size != size);
+        if is_new {
+            preview.size = size;
+            let load = |picture| ui.ctx().load_texture("slide", picture, Default::default());
+            preview.texture = preview.draw_whole(id, size).map(load);
+        }
         if let Some(texture) = &preview.texture {
             ui.painter()
                 .image(texture.id(), area, WHOLE, Color32::WHITE);
@@ -71,6 +91,20 @@ impl Preview {
         let is_new = self.scene != scene;
         self.scene = scene;
         is_new
+    }
+
+    /// A slide with other sides than usual keeps free space beside it.
+    fn draw_whole(&self, id: NodeId, size: [u32; 2]) -> Option<ColorImage> {
+        let slide = self.scene.item(id)?;
+        let [width, height] = size.map(f64::from);
+        let zoom = (width / slide.size.width).min(height / slide.size.height);
+        let view = Affine::translate((width / 2.0, height / 2.0))
+            * Affine::scale(zoom)
+            * Affine::translate(-slide.size.to_rect().center().to_vec2())
+            * slide.transform.inverse();
+        let pixmap = draftnook_render::render(&self.scene, view, size[0], size[1])?;
+        let size = size.map(|side| side as usize);
+        Some(ColorImage::from_rgba_premultiplied(size, pixmap.data()))
     }
 
     fn draw(&self, scale: f32) -> Option<ColorImage> {

@@ -110,9 +110,10 @@ impl Command {
                 | Self::CopyAsCss
                 | Self::Present
         );
+        let is_for_deck = self == Self::AddSlide;
         match kind {
-            DocumentKind::Design => !is_for_board,
-            DocumentKind::Board => !is_for_design,
+            DocumentKind::Design => !is_for_board && !is_for_deck,
+            DocumentKind::Board => !is_for_design && !is_for_deck,
             DocumentKind::Deck => !is_for_board && !is_not_for_deck,
         }
     }
