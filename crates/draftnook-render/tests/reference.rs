@@ -12,7 +12,7 @@ use draftnook_doc::kurbo::{Affine, BezPath, Point, Rect, Size};
 use draftnook_doc::{
     Asset, AssetId, BlendMode, Blur, BooleanOperation, Color, Dashes, Document, Effect, EffectKind,
     Fill, FillRule, Gradient, GradientKind, GradientStop, ImageFormat, ImageMode, LineCap, LineEnd,
-    LineJoin, MaskMode, Node, NodeKind, Op, Outline, Paint, Parent, Prop, Shadow, Stroke,
+    LineJoin, MaskMode, Node, NodeKind, Op, Outline, Paint, Parent, Progress, Prop, Shadow, Stroke,
     StrokePosition, TextAlign, TextCase, TextContent, TextList, TextSizing, VerticalAlign,
     home_screens,
 };
@@ -160,15 +160,54 @@ fn blurs() {
     }
     let white = Color::hex(0xFFFFFF);
     let ink = Color::hex(0);
-    let glass = EffectKind::BackgroundBlur(Blur { blur: 12.0 });
+    let glass = EffectKind::BackgroundBlur(Blur::new(12.0));
     let card = Rect::new(10.0, 10.0, 80.0, 50.0);
     // What is inside of the glass stays sharp.
     let card = add(page, card, white.with_alpha(0.3), Some(glass));
     add(card, Rect::new(10.0, 10.0, 40.0, 14.0), ink, None);
-    let soft = EffectKind::LayerBlur(Blur { blur: 5.0 });
+    let soft = EffectKind::LayerBlur(Blur::new(5.0));
     let soft = add(page, Rect::new(90.0, 20.0, 112.0, 80.0), white, Some(soft));
     add(soft, Rect::new(5.0, 5.0, 17.0, 55.0), ink, None);
     compare("blurs", &document, Affine::IDENTITY);
+}
+
+#[test]
+fn progressive_blurs() {
+    let mut document = Document::new();
+    let page = Parent::Page(document.add_page("Page 1"));
+    let mut add = |parent, rect, color, effect: Option<EffectKind>| {
+        let mut node = Node::frame(parent, "Layer", rect);
+        node.fills = vec![Fill::solid(color)];
+        node.effects = effect.into_iter().map(Effect::new).collect();
+        Parent::Node(document.add_node(node).unwrap())
+    };
+    let (white, ink) = (Color::hex(0xFFFFFF), Color::hex(0));
+    // Sharp on the left, blurry on the right.
+    let progress = Progress {
+        start: Point::new(0.3, 0.5),
+        end: Point::new(0.9, 0.5),
+    };
+    for (y, is_background) in [(10.0, false), (50.0, true)] {
+        let blur = Blur {
+            progress: Some(progress),
+            ..Blur::new(8.0)
+        };
+        let row = Rect::new(20.0, y, 100.0, y + 30.0);
+        let row = match is_background {
+            false => add(page, row, white, Some(EffectKind::LayerBlur(blur))),
+            true => add(page, row, white, None),
+        };
+        for column in 0..8 {
+            let x = f64::from(column) * 10.0;
+            add(row, Rect::new(x, 0.0, x + 5.0, 30.0), ink, None);
+        }
+        if is_background {
+            let glass = EffectKind::BackgroundBlur(blur);
+            let rect = Rect::new(20.0, y, 100.0, y + 30.0);
+            add(page, rect, white.with_alpha(0.0), Some(glass));
+        }
+    }
+    compare("progressive_blurs", &document, Affine::IDENTITY);
 }
 
 #[test]

@@ -1,4 +1,4 @@
-use kurbo::Vec2;
+use kurbo::{Point, Vec2};
 use serde::{Deserialize, Serialize};
 
 use crate::Color;
@@ -25,6 +25,27 @@ pub enum EffectKind {
 pub struct Blur {
     /// Measured like the blur of a shadow.
     pub blur: f64,
+    /// From sharp to blurry, instead of the same everywhere.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub progress: Option<Progress>,
+}
+
+/// The line along which a blur becomes stronger. From (0, 0) to (1, 1) is the box of the
+/// layer, so both points follow its size.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Progress {
+    /// Up to here, everything stays sharp.
+    pub start: Point,
+    /// From here on, the blur is complete.
+    pub end: Point,
+}
+
+impl Progress {
+    /// Down, and a little inside, where the handles are easy to reach.
+    pub const DOWN: Self = Self {
+        start: Point::new(0.5, 0.1),
+        end: Point::new(0.5, 0.9),
+    };
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -54,7 +75,12 @@ impl Effect {
                     && is_length(shadow.blur)
                     && numbers.iter().all(|number| is_length(number.abs()))
             }
-            EffectKind::LayerBlur(blur) | EffectKind::BackgroundBlur(blur) => is_length(blur.blur),
+            EffectKind::LayerBlur(blur) | EffectKind::BackgroundBlur(blur) => {
+                let points = blur.progress.into_iter();
+                let mut points = points.flat_map(|progress| [progress.start, progress.end]);
+                is_length(blur.blur)
+                    && points.all(|point| is_length(point.x.abs()) && is_length(point.y.abs()))
+            }
         }
     }
 }
@@ -91,6 +117,13 @@ fn reach(blur: f64) -> f64 {
 }
 
 impl Blur {
+    pub const fn new(blur: f64) -> Self {
+        Self {
+            blur,
+            progress: None,
+        }
+    }
+
     pub fn deviation(&self) -> f64 {
         deviation(self.blur)
     }

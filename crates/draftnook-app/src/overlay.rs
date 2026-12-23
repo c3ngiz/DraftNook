@@ -101,6 +101,15 @@ pub fn show(ui: &Ui, theme: &Theme, editor: &Editor, pointer: Option<Point>) {
     }
     if let Some(handles) = editor.gradient_handles() {
         gradient(ui, theme, &handles);
+    } else if let Some(line) = editor.blur_ends() {
+        // Like a gradient without colors.
+        let handles = GradientHandles {
+            line,
+            width: None,
+            stops: vec![],
+            selected: 0,
+        };
+        gradient(ui, theme, &handles);
     }
     if let Some(crop) = editor.crop() {
         let origin = crop.area.origin().to_vec2();
