@@ -41,4 +41,5 @@ pub use gesture::{
 };
 pub use snap::Snap;
 pub use typing::{Motion, TextCursor};
+pub use variants::{VariantChoice, VariantEdit};
 pub use view::View;
