@@ -69,6 +69,7 @@ pub enum Tool {
     Star,
     /// Draws a path point by point.
     Pen,
+    Pencil,
     Text,
 }
 
@@ -132,6 +133,10 @@ enum Action {
     /// Adds a point to the path that is being drawn, or connects it with the start.
     Pen {
         closes: bool,
+    },
+    /// A freehand line, with its points on the page.
+    Pencil {
+        points: Vec<Point>,
     },
     /// Moves the selected points of a path.
     Points {
@@ -237,6 +242,9 @@ impl Editor {
                 }
             }
             Tool::Pen => self.press_pen(now, modifiers),
+            Tool::Pencil => Action::Pencil {
+                points: vec![self.view.to_page(now)],
+            },
             tool => Action::Draw {
                 tool,
                 id: self.source.reserve_id(),
@@ -360,6 +368,10 @@ impl Editor {
         }
         gesture.now = now;
         gesture.modifiers = modifiers;
+        if let Action::Pencil { points } = &mut gesture.action {
+            points.push(self.view.to_page(now));
+            return;
+        }
         gesture.moved |= now.distance(gesture.start) >= DRAG_DISTANCE;
         if !gesture.moved {
             return;
@@ -450,6 +462,7 @@ impl Editor {
                 click: Some(click), ..
             }) if !gesture.moved => self.selection = click,
             Action::Pen { closes: true } => self.finish_pen(true),
+            Action::Pencil { points } => self.finish_pencil(&points),
             Action::Bend { contour, index, t } if !gesture.moved => {
                 self.add_point(contour, index, t);
             }
@@ -583,6 +596,7 @@ impl Editor {
             Action::Marquee { .. }
             | Action::PointMarquee { .. }
             | Action::Pen { .. }
+            | Action::Pencil { .. }
             | Action::Gradient(_) => vec![],
             Action::Move(moving) => {
                 let distance = self.move_snap(gesture, moving).offset;
@@ -1000,7 +1014,7 @@ fn new_layer(tool: Tool, parent: Parent, rect: Rect) -> Node {
     match tool {
         Tool::Frame => Node::frame(parent, "Frame", rect),
         Tool::Section => Node::shape(parent, "Section", rect, SECTION_FILL, NodeKind::Section),
-        Tool::Move | Tool::Scale | Tool::Pen | Tool::Rectangle => {
+        Tool::Move | Tool::Scale | Tool::Pen | Tool::Pencil | Tool::Rectangle => {
             Node::rectangle(parent, "Rectangle", rect, NEW_FILL)
         }
         Tool::Ellipse => Node::shape(parent, "Ellipse", rect, NEW_FILL, NodeKind::FULL_ELLIPSE),

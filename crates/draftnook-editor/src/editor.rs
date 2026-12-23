@@ -33,6 +33,9 @@ pub struct Editor {
     pub view: View,
     pub(crate) selection: Vec<NodeId>,
     pub tool: Tool,
+    /// How much the pencil smooths a line, as the distance in pixels on the screen
+    /// by which the result may miss it.
+    pub smoothness: f64,
     pub(crate) gesture: Option<Gesture>,
     pub(crate) typing: Option<Typing>,
     /// The layer whose picture is being moved behind its frame.
@@ -80,6 +83,7 @@ impl Editor {
             view: View::default(),
             selection: vec![],
             tool: Tool::default(),
+            smoothness: 2.0,
             gesture: None,
             typing: None,
             cropping: None,

@@ -33,6 +33,7 @@ impl Editor {
             | Action::Crop { .. }
             | Action::Gradient(_)
             | Action::Pen { .. }
+            | Action::Pencil { .. }
             | Action::CurveHandle { .. }
             | Action::Bend { .. }
             | Action::PointMarquee { .. }

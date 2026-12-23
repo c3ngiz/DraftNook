@@ -25,9 +25,11 @@ mod variants;
 use std::ops::RangeInclusive;
 
 use draftnook_doc::{Color, Node, NodeKind, Prop};
-use draftnook_editor::{Command, Edit, Editor, Layers, StopPlace};
+use draftnook_editor::{Command, Edit, Editor, Layers, StopPlace, Tool};
 use draftnook_ui::tokens::{height, space};
-use draftnook_ui::{Icon, Theme, fonts, icon_button, number_field, pair};
+use draftnook_ui::{
+    Icon, Theme, fonts, icon_button, number_field, pair, section, segmented_control,
+};
 use eframe::egui::{Align, Label, Layout, RichText, ScrollArea, Ui, vec2};
 
 use crate::exporter::File;
@@ -43,6 +45,8 @@ pub struct Requests {
     pub stop: Option<StopPlace>,
     /// Selects the layers with this color.
     pub color: Option<Color>,
+    /// Of the pencil.
+    pub smoothness: Option<f64>,
     pub export: Option<Vec<File>>,
     pub instance: Option<instance::Request>,
     pub style: Option<styles::Request>,
@@ -60,6 +64,7 @@ pub fn show(ui: &mut Ui, theme: &Theme, editor: &Editor, previews: &mut Previews
         request: None,
         edited: None,
     };
+    let smoothness = pencil(ui, theme, editor);
     let layers = editor.layers();
     let Some(first) = layers.first() else {
         let page = editor.shown().page(editor.page());
@@ -71,6 +76,7 @@ pub fn show(ui: &mut Ui, theme: &Theme, editor: &Editor, previews: &mut Previews
         return Requests {
             edit: edit.inner,
             style: look.request,
+            smoothness,
             ..Requests::default()
         };
     };
@@ -139,10 +145,26 @@ pub fn show(ui: &mut Ui, theme: &Theme, editor: &Editor, previews: &mut Previews
         command,
         stop,
         color,
+        smoothness,
         export,
         instance,
         style,
     }
+}
+
+/// Only while the pencil is chosen.
+fn pencil(ui: &mut Ui, theme: &Theme, editor: &Editor) -> Option<f64> {
+    if editor.tool != Tool::Pencil {
+        return None;
+    }
+    let mut smoothness = Some(editor.smoothness);
+    let options = [(0.5, "Low"), (2.0, "Mid"), (6.0, "High")];
+    let (_, changed) = section(ui, theme, "Pencil", None, |ui| {
+        named_row(ui, "Smoothness", |ui| {
+            segmented_control(ui, theme, &mut smoothness, &options)
+        })
+    });
+    smoothness.filter(|_| changed)
 }
 
 /// A name on the left and its control on the right.
