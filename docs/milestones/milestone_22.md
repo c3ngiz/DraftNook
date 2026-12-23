@@ -1,10 +1,29 @@
 # Milestone 22: sVG and PDF
 
-**Status:** planned  
+**Status:** built  
 **Branch:** `m22-svg-and-pdf`  
 **Based on:** [MVP.md](../../MVP.md), section 9, M22  
 **Features:** EXP-2, EXP-3  
 **Needs:** M21 merged
+
+## Result
+
+A screen of `examples/marlow.dnk` looked the same as SVG in the browser, as PDF in the viewer of Chrome, and as PNG. Exporting a screen as SVG takes 2 ms, and all 32 frames of the file as one PDF 120 ms and 200 KB.
+
+What turned out differently from the plan:
+
+- Both formats share one tree of simple parts (`drawing.rs`), so what a layer needs is decided only once.
+- `hayro` draws PDF files in tests, like `resvg` does for SVG files. All cases run through both.
+- "Export frames as PDF…" in the menu writes all frames of a page into one file, in reading order.
+- Linear burn becomes multiply and linear dodge becomes screen, because neither format knows them.
+
+Limits:
+
+- Inside a clipped frame or a mask, blend modes only mix with what is in there. The canvas also mixes with what is behind it. The message after the export says so.
+- Under glass, the sharp original stays visible where nothing opaque is behind the layer.
+- "Editable text" in SVG looks different where the font is missing, and does not keep the lines under and through a text in one element.
+
+Not checked: Firefox and Acrobat Reader, and a font that forbids to be embedded.
 
 ## Goal
 
@@ -105,10 +124,10 @@ Code and names in this plan are a design, not finished code. Compare them with t
 
 ## Done when
 
-- [ ] All 6 commits exist, and the app runs at each one
-- [ ] A Marlow screen looks the same in a browser (SVG), a PDF viewer and on the canvas
-- [ ] No feature disappears silently. Everything replaced is listed
-- [ ] MVP.md section 11 is fulfilled: old files open, gallery and command list are up to date, MVP.md matches the result
+- [x] All 6 commits exist, and the app runs at each one
+- [x] A Marlow screen looks the same in a browser (SVG), a PDF viewer and on the canvas
+- [x] No feature disappears silently. Everything replaced is listed
+- [x] MVP.md section 11 is fulfilled: old files open, gallery and command list are up to date, MVP.md matches the result
 - [ ] You have read the commits, tried the app and agreed to merge
 - [ ] `m22-svg-and-pdf` is merged into `main` with `git merge --no-ff`
 
