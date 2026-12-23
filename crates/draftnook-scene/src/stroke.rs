@@ -4,19 +4,26 @@ use draftnook_doc::kurbo::{BezPath, Ellipse, Rect, RoundedRectRadii, Shape, Size
 use draftnook_doc::{
     BooleanOperation, FillRule, LineCap, LineJoin, Node, NodeKind, Stroke, StrokePosition, kurbo,
 };
-use draftnook_vector::combine;
+use draftnook_vector::{combine, smooth_corners};
 
 use crate::{SceneItem, TOLERANCE, closed};
 
 /// What matters for the strokes of a layer.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum ShapeKind {
-    /// With the radii of its corners, as far as there is room for them.
-    Rectangle(RoundedRectRadii),
+    Rectangle(Corners),
     Ellipse,
     /// Has ends, so it has no inside.
     Open,
     Other,
+}
+
+/// The corners of a rectangle.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Corners {
+    /// As far as there is room for them.
+    radii: RoundedRectRadii,
+    smoothing: f64,
 }
 
 /// How to draw a stroke.
@@ -39,13 +46,36 @@ pub enum StrokePart {
     Area,
 }
 
+impl Corners {
+    pub(crate) fn of(node: &Node) -> Self {
+        let [top_left, top_right, bottom_right, bottom_left] = node.corner_radii;
+        let radii = RoundedRectRadii::new(top_left, top_right, bottom_right, bottom_left);
+        Self {
+            radii: node.size.to_rounded_rect(radii).radii(),
+            smoothing: node.corner_smoothing,
+        }
+    }
+
+    pub(crate) fn path(self, rect: Rect) -> BezPath {
+        let radii = self.radii;
+        if self.smoothing == 0.0 {
+            return rect.to_rounded_rect(radii).to_path(TOLERANCE);
+        }
+        let radii = [
+            radii.top_left,
+            radii.top_right,
+            radii.bottom_right,
+            radii.bottom_left,
+        ];
+        smooth_corners(rect, radii, self.smoothing)
+    }
+}
+
 impl ShapeKind {
     pub(crate) fn of(node: &Node, path: &BezPath) -> Self {
         match &node.kind {
             NodeKind::Frame { .. } | NodeKind::Section | NodeKind::Rectangle => {
-                let [top_left, top_right, bottom_right, bottom_left] = node.corner_radii;
-                let radii = RoundedRectRadii::new(top_left, top_right, bottom_right, bottom_left);
-                Self::Rectangle(node.size.to_rounded_rect(radii).radii())
+                Self::Rectangle(Corners::of(node))
             }
             kind if *kind == NodeKind::FULL_ELLIPSE => Self::Ellipse,
             NodeKind::Line { .. } => Self::Open,
@@ -70,9 +100,9 @@ impl ShapeKind {
 
 impl SceneItem {
     pub fn stroke_shape(&self, stroke: &Stroke) -> StrokeShape<'_> {
-        if let (ShapeKind::Rectangle(radii), Some(sides)) = (self.kind, stroke.sides) {
+        if let (ShapeKind::Rectangle(corners), Some(sides)) = (self.kind, stroke.sides) {
             return StrokeShape {
-                path: Cow::Owned(self.ring(radii, sides, stroke.position)),
+                path: Cow::Owned(self.ring(corners, sides, stroke.position)),
                 width: 0.0,
                 part: StrokePart::Area,
             };
@@ -149,8 +179,8 @@ impl SceneItem {
         }
         match self.kind {
             // Corners that are cut off in another way cannot be described by a radius.
-            ShapeKind::Rectangle(radii) if join == LineJoin::Miter => {
-                Some(rounded(rect, radii, [distance; 4]))
+            ShapeKind::Rectangle(corners) if join == LineJoin::Miter => {
+                Some(rounded(rect, corners, [distance; 4]))
             }
             // Only almost right for long ellipses, but nobody sees that for thin lines.
             ShapeKind::Ellipse if distance.abs() < rect.width().min(rect.height()) / 8.0 => {
@@ -161,7 +191,7 @@ impl SceneItem {
     }
 
     /// Between two rectangles, whose distance is different on each side.
-    fn ring(&self, radii: RoundedRectRadii, sides: [f64; 4], position: StrokePosition) -> BezPath {
+    fn ring(&self, shape: Corners, sides: [f64; 4], position: StrokePosition) -> BezPath {
         let outwards = match position {
             StrokePosition::Inside => 0.0,
             StrokePosition::Center => 0.5,
@@ -182,10 +212,10 @@ impl SceneItem {
             (rect, corners)
         };
         let (rect, corners) = edge(outwards);
-        let mut ring = rounded(rect, radii, corners);
+        let mut ring = rounded(rect, shape, corners);
         let (rect, corners) = edge(outwards - 1.0);
         if rect.width() > 0.0 && rect.height() > 0.0 {
-            ring.extend(rounded(rect, radii, corners));
+            ring.extend(rounded(rect, shape, corners));
         }
         ring
     }
@@ -208,7 +238,8 @@ impl SceneItem {
 
 /// Sharp corners stay sharp. The radius of the others changes by the values of `grow`,
 /// clockwise from the top left.
-fn rounded(rect: Rect, radii: RoundedRectRadii, grow: [f64; 4]) -> BezPath {
+fn rounded(rect: Rect, corners: Corners, grow: [f64; 4]) -> BezPath {
+    let Corners { radii, smoothing } = corners;
     let grown = |radius: f64, by: f64| match radius > 0.0 {
         true => (radius + by).max(0.0),
         false => 0.0,
@@ -219,7 +250,7 @@ fn rounded(rect: Rect, radii: RoundedRectRadii, grow: [f64; 4]) -> BezPath {
         grown(radii.bottom_right, grow[2]),
         grown(radii.bottom_left, grow[3]),
     );
-    rect.to_rounded_rect(radii).to_path(TOLERANCE)
+    Corners { radii, smoothing }.path(rect)
 }
 
 #[cfg(test)]

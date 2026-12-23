@@ -90,6 +90,7 @@ pub enum Prop {
     Grid(Option<GridPlacement>),
     Absolute(bool),
     CornerRadii([f64; 4]),
+    CornerSmoothing(f64),
     Kind(NodeKind),
     /// What a text layer says. `Kind` also contains it.
     Text(String),
@@ -487,6 +488,9 @@ impl Prop {
             Self::Layout(new) => Self::Layout(mem::replace(&mut node.layout, new)),
             Self::Exports(new) => Self::Exports(mem::replace(&mut node.exports, new)),
             Self::CornerRadii(new) => Self::CornerRadii(mem::replace(&mut node.corner_radii, new)),
+            Self::CornerSmoothing(new) => {
+                Self::CornerSmoothing(mem::replace(&mut node.corner_smoothing, new))
+            }
             Self::Kind(new) => Self::Kind(mem::replace(&mut node.kind, new)),
             Self::Text(new) => match &mut node.kind {
                 NodeKind::Text(content) => Self::Text(mem::replace(&mut content.text, new)),
@@ -581,7 +585,7 @@ impl Prop {
             Self::Layout(layout) => layout.as_ref().is_none_or(AutoLayout::is_valid),
             Self::Exports(exports) => exports.iter().all(ExportSetting::is_valid),
             Self::Kind(kind) => kind.is_valid(),
-            Self::Opacity(opacity) => (0.0..=1.0).contains(opacity),
+            Self::Opacity(share) | Self::CornerSmoothing(share) => (0.0..=1.0).contains(share),
             Self::CornerRadii(radii) => radii.iter().copied().all(is_length),
         };
         if valid {
@@ -608,6 +612,7 @@ impl Node {
         Prop::Grid(self.grid).check()?;
         Prop::Guides(self.guides.clone()).check()?;
         Prop::RulerLines(self.ruler_lines.clone()).check()?;
+        Prop::CornerSmoothing(self.corner_smoothing).check()?;
         Prop::CornerRadii(self.corner_radii).check()
     }
 }
@@ -701,6 +706,7 @@ mod tests {
             set(Prop::Fills(vec![])),
             set(Prop::Strokes(vec![Stroke::solid(Color::hex(0), 2.0)])),
             set(Prop::CornerRadii([1.0, 2.0, 3.0, 4.0])),
+            set(Prop::CornerSmoothing(0.6)),
             set(Prop::Kind(NodeKind::FULL_ELLIPSE)),
             set(Prop::Opacity(0.5)),
             set(Prop::Blend(Some(BlendMode::Multiply))),

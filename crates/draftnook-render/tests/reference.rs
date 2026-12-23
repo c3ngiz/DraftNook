@@ -143,6 +143,30 @@ fn layers_see_the_colors_behind_their_frame() {
 }
 
 #[test]
+fn smooth_corners() {
+    let mut document = Document::new();
+    let page = Parent::Page(document.add_page("Page 1"));
+    for (column, smoothing) in [0.0, 0.6, 1.0].into_iter().enumerate() {
+        let x = 5.0 + 38.0 * column as f64;
+        for (y, height, position) in [
+            (5.0, 34.0, StrokePosition::Inside),
+            (46.0, 34.0, StrokePosition::Outside),
+        ] {
+            let rect = Rect::new(x, y, x + 34.0, y + height);
+            let mut node = Node::rectangle(page, "Icon", rect, Color::hex(0x7C3AED));
+            node.corner_radii = [9.0; 4];
+            node.corner_smoothing = smoothing;
+            node.strokes = vec![Stroke {
+                position,
+                ..Stroke::solid(Color::hex(0xF2A33A), 3.0)
+            }];
+            document.add_node(node).unwrap();
+        }
+    }
+    compare("smooth_corners", &document, Affine::IDENTITY);
+}
+
+#[test]
 fn blurs() {
     let mut document = Document::new();
     let page = Parent::Page(document.add_page("Page 1"));

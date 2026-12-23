@@ -5,8 +5,7 @@ use std::slice;
 use std::sync::Arc;
 
 use draftnook_doc::kurbo::{
-    Affine, BezPath, Ellipse, ParamCurveNearest, PathEl, Point, Rect, RoundedRectRadii, Shape,
-    Size, Vec2,
+    Affine, BezPath, Ellipse, ParamCurveNearest, PathEl, Point, Rect, Shape, Size, Vec2,
 };
 use draftnook_doc::{
     Asset, AssetId, BlendMode, Blur, BooleanOperation, Color, Document, Effect, EffectKind, Fill,
@@ -22,7 +21,7 @@ mod text;
 
 pub use grid::{GridPlaces, grid_places};
 pub use layout::laid_out;
-pub use stroke::{ShapeKind, StrokePart, StrokeShape};
+pub use stroke::{Corners, ShapeKind, StrokePart, StrokeShape};
 pub use text::fitted;
 
 /// How far curves may differ from the exact shape. At the largest zoom of 6400% this is
@@ -567,10 +566,7 @@ fn path(node: &Node) -> BezPath {
             rect.to_path(TOLERANCE)
         }
         NodeKind::Frame { .. } | NodeKind::Section | NodeKind::Rectangle => {
-            let [top_left, top_right, bottom_right, bottom_left] = node.corner_radii;
-            let radii = RoundedRectRadii::new(top_left, top_right, bottom_right, bottom_left);
-            // This also limits radii that are too large for the rectangle.
-            rect.to_rounded_rect(radii).to_path(TOLERANCE)
+            Corners::of(node).path(rect)
         }
     }
 }

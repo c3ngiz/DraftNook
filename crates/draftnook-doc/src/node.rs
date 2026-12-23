@@ -58,6 +58,9 @@ pub struct Node {
     /// Top left, top right, bottom right, bottom left. They may be larger than the layer
     /// has room for. Drawing limits them, so they return when the layer grows.
     pub corner_radii: [f64; 4],
+    /// From 0 to 1. More lets round corners begin softly.
+    #[serde(default)]
+    pub corner_smoothing: f64,
     pub kind: NodeKind,
     /// Only for frames.
     #[serde(default)]
@@ -188,6 +191,7 @@ impl Node {
             constraints: Default::default(),
             exports: vec![],
             corner_radii: [0.0; 4],
+            corner_smoothing: 0.0,
             kind,
             component: None,
             component_set: None,
