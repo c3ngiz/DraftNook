@@ -1,6 +1,6 @@
 # Milestone 14: variables and styles
 
-**Status:** built  
+**Status:** done, merged on 2026-12-23  
 **Branch:** `m14-variables-and-styles`  
 **Based on:** [MVP.md](../../MVP.md), section 9, M14  
 **Features:** VAR-1, VAR-2, VAR-3, VAR-4, VAR-5, VAR-6, VAR-8, S-3  
@@ -169,8 +169,8 @@ Code and names in this plan are a design, not finished code. Compare them with t
 - [x] The Marlow example opens and looks like the reference
 - [ ] **Checkpoint:** you have designed one of your own apps in DraftNook. Your list of problems is in `docs/checkpoint.md`, and the order of the milestones from M15 on has been reviewed
 - [x] MVP.md section 11 is fulfilled: old files open, gallery and command list are up to date, MVP.md matches the result
-- [ ] You have read the commits, tried the app and agreed to merge
-- [ ] `m14-variables-and-styles` is merged into `main` with `git merge --no-ff`
+- [ ] You have read the commits and tried the app (merged before that, as you asked)
+- [x] `m14-variables-and-styles` is merged into `main` with `git merge --no-ff`
 
 ## Questions to check your understanding
 
