@@ -17,9 +17,11 @@ use draftnook_vector::{closed, combine};
 
 mod between;
 mod board;
+mod connector;
 mod grid;
 mod layout;
 mod stroke;
+mod table;
 mod text;
 
 use board::Part;
@@ -437,12 +439,14 @@ impl Builder<'_> {
             let transform = parent * node.transform.to_affine(node.size);
             let index = scene.items.len();
             let is_combined = combined.is_some();
-            let line = board::line(document, *id, &node, fonts);
-            let label = line.as_ref().map(|line| line.label);
-            let path = match (combined, line) {
-                (Some(path), _) => transform.inverse() * inside * path,
-                (None, Some(line)) => line.path,
-                (None, None) => path(&node),
+            let mut parts = vec![];
+            let path = if let Some(path) = combined {
+                transform.inverse() * inside * path
+            } else if let Some(look) = board::look(document, *id, &node, fonts) {
+                parts = look.parts;
+                look.path
+            } else {
+                path(&node)
             };
             let kind = ShapeKind::of(&node, &path);
             let reach = SceneItem::stroke_reach(kind, &node.strokes);
@@ -498,7 +502,7 @@ impl Builder<'_> {
                 end: 0,
                 extent,
             });
-            for part in board::parts(&node, label, fonts) {
+            for part in parts {
                 let item = self.part(&scene.items[index], part, scene.items.len());
                 scene.items.push(item);
             }
@@ -615,8 +619,8 @@ fn path(node: &Node) -> BezPath {
         NodeKind::Path(outline) => outline.stretched(node.size),
         // Its component is missing. This way, it can still be found and removed.
         NodeKind::Instance(_) => Rect::from_origin_size(Point::ZERO, node.size).to_path(0.1),
-        NodeKind::Text(_) => rect.to_path(TOLERANCE),
-        NodeKind::Board(layer) => board::path(layer, node.size),
+        // See `board::look`.
+        NodeKind::Text(_) | NodeKind::Board(_) => rect.to_path(TOLERANCE),
         NodeKind::Frame { .. } | NodeKind::Section | NodeKind::Rectangle
             if node.corner_radii == [0.0; 4] =>
         {

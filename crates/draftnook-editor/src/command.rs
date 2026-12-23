@@ -116,6 +116,16 @@ pub enum Command {
     HighlighterTool,
     EraserTool,
     StampTool,
+    TableTool,
+    // These work while someone types into a cell.
+    AddRow,
+    AddColumn,
+    MoveRowUp,
+    MoveRowDown,
+    MoveColumnLeft,
+    MoveColumnRight,
+    RemoveRow,
+    RemoveColumn,
     StarTool,
 }
 
@@ -315,6 +325,15 @@ pub const COMMANDS: &[CommandInfo] = &[
     info(Command::HighlighterTool, "Highlighter", &["Shift+M"]),
     info(Command::EraserTool, "Eraser", &["Shift+E"]),
     info(Command::StampTool, "Stamp", &["E"]),
+    info(Command::TableTool, "Table", &["Shift+T"]),
+    info(Command::AddRow, "Add row", &[]),
+    info(Command::AddColumn, "Add column", &[]),
+    info(Command::MoveRowUp, "Move row up", &[]),
+    info(Command::MoveRowDown, "Move row down", &[]),
+    info(Command::MoveColumnLeft, "Move column left", &[]),
+    info(Command::MoveColumnRight, "Move column right", &[]),
+    info(Command::RemoveRow, "Remove row", &[]),
+    info(Command::RemoveColumn, "Remove column", &[]),
     info(Command::StarTool, "Star", &[]),
 ];
 
@@ -448,6 +467,7 @@ impl Editor {
             | Command::HighlighterTool
             | Command::EraserTool
             | Command::StampTool
+            | Command::TableTool
             | Command::StarTool => true,
             Command::SelectChildren if self.pen.is_some() => true,
             Command::SelectChildren if self.dev_mode => !self.selected_children().is_empty(),
@@ -469,6 +489,17 @@ impl Editor {
                 self.selection.len() > 2
             }
             Command::TidyUp => self.selection.len() > 1,
+            Command::AddRow
+            | Command::AddColumn
+            | Command::MoveRowUp
+            | Command::MoveRowDown
+            | Command::MoveColumnLeft
+            | Command::MoveColumnRight
+            | Command::RemoveRow
+            | Command::RemoveColumn => {
+                let edit = command.table_edit();
+                edit.is_some_and(|edit| self.edited_table(edit).is_some())
+            }
             Command::DeletePage => self.document.pages().len() > 1,
             Command::Ungroup => self.can_ungroup(),
             Command::CreateComponent => self.can_create_component(),
@@ -567,6 +598,10 @@ impl Editor {
         if self.run_for_pen(command) {
             return;
         }
+        // It needs to know the cell, so typing goes on.
+        if let Some(edit) = command.table_edit() {
+            return self.edit_table(edit);
+        }
         match command {
             Command::Undo | Command::Redo if self.is_typing() => {
                 self.undo_typing(command == Command::Redo);
@@ -632,6 +667,15 @@ impl Editor {
             Command::AddPage => self.add_page(),
             Command::DuplicatePage => self.duplicate_page(self.page),
             Command::DeletePage => self.delete_page(self.page),
+            // Handled above.
+            Command::AddRow
+            | Command::AddColumn
+            | Command::MoveRowUp
+            | Command::MoveRowDown
+            | Command::MoveColumnLeft
+            | Command::MoveColumnRight
+            | Command::RemoveRow
+            | Command::RemoveColumn => {}
             // The app handles files and the clipboard, shows the palette and picks colors.
             // For a new name, it opens a text field and then calls `Editor::rename`.
             Command::Palette
@@ -719,6 +763,7 @@ impl Editor {
             Command::HighlighterTool => self.tool = Tool::Highlighter,
             Command::EraserTool => self.tool = Tool::Eraser,
             Command::StampTool => self.tool = Tool::Stamp,
+            Command::TableTool => self.tool = Tool::Table,
             Command::StarTool => self.tool = Tool::Star,
         }
     }

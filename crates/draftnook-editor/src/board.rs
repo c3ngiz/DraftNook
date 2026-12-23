@@ -3,8 +3,10 @@
 use draftnook_doc::kurbo::{Affine, Point, Rect, Size, Vec2};
 use draftnook_doc::{
     BoardLayer, BoardShape, Color, Document, DocumentKind, Node, NodeId, NodeKind, Op, OpError,
-    Parent, Prop, Stroke, Subtree,
+    Parent, Prop, Stroke, StrokePosition, Subtree, Table, TableEdit,
 };
+
+use draftnook_scene::SceneItem;
 
 use crate::gesture::{INK, Tool};
 use crate::{Command, Editor};
@@ -27,6 +29,20 @@ pub const NOTE_COLORS: [(&str, Color); 8] = [
 ];
 
 impl Command {
+    pub(crate) fn table_edit(self) -> Option<TableEdit> {
+        Some(match self {
+            Self::AddRow => TableEdit::AddRow,
+            Self::AddColumn => TableEdit::AddColumn,
+            Self::MoveRowUp => TableEdit::MoveRowUp,
+            Self::MoveRowDown => TableEdit::MoveRowDown,
+            Self::MoveColumnLeft => TableEdit::MoveColumnLeft,
+            Self::MoveColumnRight => TableEdit::MoveColumnRight,
+            Self::RemoveRow => TableEdit::RemoveRow,
+            Self::RemoveColumn => TableEdit::RemoveColumn,
+            _ => return None,
+        })
+    }
+
     /// Whether it exists in this kind of document. Menus leave out all others.
     pub fn works_on(self, kind: DocumentKind) -> bool {
         let is_for_design = matches!(
@@ -76,7 +92,9 @@ impl Command {
                 | Self::HighlighterTool
                 | Self::EraserTool
                 | Self::StampTool
+                | Self::TableTool
         );
+        let is_for_board = is_for_board || self.table_edit().is_some();
         match kind {
             DocumentKind::Design => !is_for_board,
             DocumentKind::Board => !is_for_design,
@@ -88,6 +106,7 @@ impl Command {
 pub(crate) fn click_size(tool: Tool) -> Option<Size> {
     match tool {
         Tool::Sticky => Some(Size::new(NOTE_SIZE, NOTE_SIZE)),
+        Tool::Table => Some(Size::new(480.0, 120.0)),
         Tool::Rectangle | Tool::Rounded => Some(Size::new(140.0, 80.0)),
         Tool::Ellipse | Tool::Diamond | Tool::Polygon => Some(Size::new(160.0, 120.0)),
         _ => None,
@@ -96,6 +115,23 @@ pub(crate) fn click_size(tool: Tool) -> Option<Size> {
 
 /// What this tool draws on a board. `None` if it is the same as in a design.
 pub(crate) fn board_layer(tool: Tool, parent: Parent, area: Rect) -> Option<Node> {
+    if tool == Tool::Table {
+        let layer = BoardLayer::Table(Table::new(3, 3));
+        return Some(Node {
+            strokes: vec![Stroke {
+                // The lines between the cells have two sides.
+                position: StrokePosition::Center,
+                ..Stroke::border(INK, 1.0)
+            }],
+            ..Node::shape(
+                parent,
+                layer.name(),
+                area,
+                SHAPE_FILL,
+                NodeKind::Board(layer),
+            )
+        });
+    }
     let shape = match tool {
         // A square, unless the area is much wider than high.
         Tool::Sticky => {
@@ -129,12 +165,78 @@ impl Editor {
     pub(crate) fn part_at(&self, id: NodeId, screen: Point) -> Option<usize> {
         let last = self.document.node(id)?.kind.texts().len().checked_sub(1)?;
         let page = self.view.to_page(screen);
-        let mut items = self.scene().items.iter().filter(|item| item.node == id);
-        let hit = items.find(|item| {
+        let items = self.scene().items.iter().filter(|item| item.node == id);
+        // Between two cells, the closer one counts.
+        let distance = |item: &SceneItem| {
             let point = item.transform.inverse() * page;
-            item.part.is_some() && item.size.to_rect().contains(point)
-        });
+            let area = item.size.to_rect();
+            let nearest = Point::new(
+                point.x.clamp(area.x0, area.x1),
+                point.y.clamp(area.y0, area.y1),
+            );
+            point.distance(nearest)
+        };
+        let parts = items.filter(|item| item.part.is_some());
+        let hit = parts.min_by(|a, b| distance(a).total_cmp(&distance(b)));
         Some(hit.and_then(|item| item.part).unwrap_or(0).min(last))
+    }
+
+    /// While someone types into a table, one click is enough to go to another cell.
+    pub(crate) fn click_cell(&mut self, screen: Point) -> bool {
+        let typing = self.typing_node();
+        let Some(id) = typing.filter(|id| self.table(*id).is_some()) else {
+            return false;
+        };
+        let page = self.view.to_page(screen);
+        let is_inside = self.scene().item(id).is_some_and(|item| {
+            let point = item.transform.inverse() * page;
+            item.size.to_rect().contains(point)
+        });
+        let Some(part) = self.part_at(id, screen).filter(|_| is_inside) else {
+            return false;
+        };
+        self.type_into_part(id, part, false);
+        self.click_text(screen, false);
+        true
+    }
+
+    fn table(&self, id: NodeId) -> Option<&Table> {
+        match &self.document.node(id)?.kind {
+            NodeKind::Board(BoardLayer::Table(table)) => Some(table),
+            _ => None,
+        }
+    }
+
+    /// The table after a change around the cell that someone types into, and the cell to
+    /// type into then.
+    pub(crate) fn edited_table(&self, edit: TableEdit) -> Option<(Table, usize)> {
+        let mut table = self.table(self.typing_node()?)?.clone();
+        let cell = table.edit(self.typing_part()?, edit)?;
+        Some((table, cell))
+    }
+
+    pub(crate) fn edit_table(&mut self, edit: TableEdit) {
+        let Some(id) = self.typing_node() else {
+            return;
+        };
+        let (Some((new, cell)), Some(node)) = (self.edited_table(edit), self.document.node(id))
+        else {
+            return;
+        };
+        // The other columns keep their width.
+        let columns = self.table(id).map_or(1, Table::columns);
+        let mut size = node.size;
+        size.width *= new.columns() as f64 / columns as f64;
+        let place = node.transform.to_affine(node.size);
+        let props = [
+            Prop::Kind(NodeKind::Board(BoardLayer::Table(new))),
+            Prop::Size(size),
+            Prop::Transform(node.transform.with_affine(place, size)),
+        ];
+        let ops = props.map(|prop| Op::Set { node: id, prop });
+        self.finish_typing();
+        self.commit(ops.to_vec());
+        self.type_into_part(id, cell, false);
     }
 
     /// When a shape is removed, its connectors end at the point where it was.
@@ -161,12 +263,25 @@ impl Editor {
     }
 
     /// The Tab key while someone types.
-    pub fn press_tab(&mut self, _backwards: bool) {
-        let Some(node) = self.typing_node() else {
+    pub fn press_tab(&mut self, backwards: bool) {
+        let (Some(node), Some(part)) = (self.typing_node(), self.typing_part()) else {
             return;
         };
         match self.document.node(node).map(|node| &node.kind) {
             Some(NodeKind::Board(BoardLayer::Sticky { .. })) => self.next_note(node),
+            Some(NodeKind::Board(BoardLayer::Table(table))) => {
+                let last = table.cells().len() - 1;
+                match backwards {
+                    // The first cell stays.
+                    true => self.type_into_part(node, part.saturating_sub(1), false),
+                    false if part < last => self.type_into_part(node, part + 1, false),
+                    false => {
+                        let first = part + 1;
+                        self.edit_table(TableEdit::AddRow);
+                        self.type_into_part(node, first, false);
+                    }
+                }
+            }
             _ => self.insert_text("\t"),
         }
     }
@@ -389,5 +504,41 @@ mod tests {
         let connector = board.document().node(line).unwrap().connector().unwrap();
         let side = Side::Bottom;
         assert_eq!(connector.ends[1], Anchor::Layer { node: first, side });
+    }
+
+    #[test]
+    fn a_table_is_filled_with_the_keyboard() {
+        let mut board = board();
+        board.run(Command::TableTool);
+        click(&mut board, (500.0, 300.0));
+        let id = board.selection()[0];
+        let height = |board: &Editor| board.document().node(id).unwrap().size.height;
+        let empty = height(&board);
+        for word in ["Name", "Role", "City"] {
+            board.insert_text(word);
+            board.press_tab(false);
+        }
+        board.insert_text("A name that needs more than one line in this column");
+        // A row is as high as its longest text.
+        assert!(height(&board) > empty + 20.0);
+        board.press_tab(true);
+        board.insert_text(" and country");
+        let cells = |board: &Editor| board.table(id).unwrap().cells().len();
+        for _ in 2..9 {
+            board.press_tab(false);
+        }
+        assert_eq!(cells(&board), 12);
+        board.insert_text("last");
+        let words = texts(&board);
+        assert_eq!(words[..3], ["Name", "Role", "City and country"]);
+        assert_eq!(words[9], "last");
+
+        let width = |board: &Editor| board.document().node(id).unwrap().size.width;
+        board.run(Command::RemoveColumn);
+        assert_eq!((cells(&board), width(&board)), (8, 320.0));
+        assert!(board.is_typing());
+        assert!(!board.is_enabled(Command::MoveColumnLeft));
+        board.finish_typing();
+        assert!(!board.is_enabled(Command::AddRow));
     }
 }

@@ -3,14 +3,13 @@
 
 use std::f64::consts::FRAC_1_SQRT_2;
 
-use draftnook_doc::kurbo::{self, BezPath, Ellipse, ParamCurve, Point, Rect, Shape, Size};
+use draftnook_doc::kurbo::{BezPath, Ellipse, Point, Rect, Shape, Size};
 use draftnook_doc::{
-    BoardLayer, BoardShape, Color, Document, Fill, LineEnd, Node, NodeId, NodeKind, TextContent,
-    TextSizing,
+    BoardLayer, BoardShape, Color, Document, Fill, Node, NodeId, NodeKind, TextContent, TextSizing,
 };
 use draftnook_text::Fonts;
 
-use crate::{TOLERANCE, widest};
+use crate::{TOLERANCE, connector, table};
 
 /// The room between the edge of a note and its text.
 const NOTE_PADDING: f64 = 16.0;
@@ -18,10 +17,6 @@ const NOTE_PADDING: f64 = 16.0;
 const SHAPE_PADDING: f64 = 8.0;
 /// How round the corners of a rounded rectangle are.
 const SHAPE_RADIUS: f64 = 16.0;
-/// How round the corners of a connector are.
-const CORNER_RADIUS: f64 = 8.0;
-/// Between a connector and its text.
-const LABEL_GAP: f64 = 6.0;
 /// How much the text of a note shrinks in one step.
 const SHRINK: f64 = 2.0;
 const DARK_INK: Color = Color::hex(0x1B1A18);
@@ -37,130 +32,63 @@ pub(crate) struct Part {
     pub fills: Vec<Fill>,
 }
 
-/// What is drawn for a connector.
-pub(crate) struct Line {
+/// How a layer looks.
+pub(crate) struct Look {
     pub path: BezPath,
-    /// Around its text.
-    pub label: Rect,
+    pub parts: Vec<Part>,
 }
 
-/// `node` is the measured layer, and the result is in its coordinates.
-pub(crate) fn line(document: &Document, id: NodeId, node: &Node, fonts: &Fonts) -> Option<Line> {
-    let connector = node.connector()?;
-    let saved = document.node(id)?.transform.to_affine(Size::ZERO);
-    let to_box = node.transform.to_affine(node.size).inverse() * saved;
-    let points: Vec<_> = document
-        .route(id)?
-        .into_iter()
-        .map(|p| to_box * p)
-        .collect();
-    let segments = points
-        .windows(2)
-        .map(|ends| kurbo::Line::new(ends[0], ends[1]));
-    let segments: Vec<_> = segments.collect();
-    let longest = segments
-        .iter()
-        .max_by(|a, b| a.length().total_cmp(&b.length()));
-    let size = fonts.layout(&connector.text, Size::ZERO).size;
-    let label = Rect::from_center_size(longest?.midpoint(), size);
-    let gap = match connector.text.text.is_empty() {
-        true => Rect::ZERO,
-        false => label.inflate(LABEL_GAP, 0.0),
-    };
-    let mut path = BezPath::new();
-    path.move_to(segments.first()?.p0);
-    for (index, segment) in segments.iter().enumerate() {
-        // Every corner takes a part of the lines at both of its sides.
-        let rounded = |other: Option<&kurbo::Line>| {
-            other.map_or(0.0, |other| {
-                let shorter = segment.length().min(other.length());
-                CORNER_RADIUS.min(shorter / 2.0) / segment.length()
-            })
-        };
-        let next = segments.get(index + 1);
-        let before = index.checked_sub(1).and_then(|index| segments.get(index));
-        let straight = segment.subsegment(rounded(before)..1.0 - rounded(next));
-        for (from, to) in outside(straight, gap) {
-            if from > 0.0 {
-                path.move_to(straight.eval(from));
-            }
-            path.line_to(straight.eval(to));
-        }
-        if let Some(next) = next {
-            // The text can hide the end of this line.
-            path.move_to(straight.p1);
-            let radius = CORNER_RADIUS.min(segment.length().min(next.length()) / 2.0);
-            path.quad_to(segment.p1, next.eval(radius / next.length()));
-        }
-    }
-    let head = 4.0 * widest(&node.strokes);
-    let ends = [segments.first()?.reversed(), *segments.last()?];
-    for (cap, line) in connector.caps.iter().zip(ends) {
-        let length = line.length();
-        if *cap == LineEnd::Arrow && length > 0.0 {
-            let back = (line.p0 - line.p1) / length * head;
-            path.move_to(line.p1 + back + back.turn_90());
-            path.line_to(line.p1);
-            path.line_to(line.p1 + back - back.turn_90());
-        }
-    }
-    Some(Line { path, label })
-}
-
-/// The parts of a line that do not cross the area, from 0 to 1.
-fn outside(line: kurbo::Line, area: Rect) -> Vec<(f64, f64)> {
-    let mut inside = (0.0_f64, 1.0_f64);
-    let direction = line.p1 - line.p0;
-    for (start, direction, min, max) in [
-        (line.p0.x, direction.x, area.x0, area.x1),
-        (line.p0.y, direction.y, area.y0, area.y1),
-    ] {
-        if direction != 0.0 {
-            let (a, b) = ((min - start) / direction, (max - start) / direction);
-            inside = (inside.0.max(a.min(b)), inside.1.min(a.max(b)));
-        } else if !(min..=max).contains(&start) {
-            return vec![(0.0, 1.0)];
-        }
-    }
-    if inside.0 >= inside.1 {
-        return vec![(0.0, 1.0)];
-    }
-    let rest = [(0.0, inside.0), (inside.1, 1.0)].into_iter();
-    rest.filter(|(from, to)| from < to).collect()
-}
-
-/// `label` is the place for the text of a connector.
-pub(crate) fn parts(node: &Node, label: Option<Rect>, fonts: &Fonts) -> Vec<Part> {
+/// `node` is the measured layer, and the result is in its coordinates. `None` for layers
+/// that are not only for boards.
+pub(crate) fn look(document: &Document, id: NodeId, node: &Node, fonts: &Fonts) -> Option<Look> {
     let NodeKind::Board(layer) = &node.kind else {
-        return vec![];
+        return None;
     };
-    match layer {
+    let ink = ink_on(&node.fills);
+    let part = |index, area, content, ink| Part {
+        index,
+        area,
+        content,
+        fills: vec![Fill::solid(ink)],
+    };
+    Some(match layer {
         BoardLayer::Sticky { text, .. } => {
             let area = node.size.to_rect().inset(-NOTE_PADDING);
-            vec![Part {
-                index: 0,
-                area,
-                content: shrunk(fonts, text, area.size()),
-                fills: vec![Fill::solid(ink_on(&node.fills))],
-            }]
+            let content = shrunk(fonts, text, area.size());
+            Look {
+                path: node.size.to_rect().to_path(TOLERANCE),
+                parts: vec![part(0, area, content, ink)],
+            }
         }
-        BoardLayer::Shape { shape, text } => vec![Part {
-            index: 0,
-            area: text_area(*shape, node.size).inset(-SHAPE_PADDING),
-            content: text.clone(),
-            fills: vec![Fill::solid(ink_on(&node.fills))],
-        }],
-        BoardLayer::Connector(connector) => vec![Part {
-            index: 0,
-            area: label.unwrap_or_default(),
-            content: connector.text.clone(),
-            fills: vec![Fill::solid(DARK_INK)],
-        }],
-    }
+        BoardLayer::Shape { shape, text } => {
+            let area = text_area(*shape, node.size).inset(-SHAPE_PADDING);
+            Look {
+                path: outline(*shape, node.size),
+                parts: vec![part(0, area, text.clone(), ink)],
+            }
+        }
+        BoardLayer::Connector(connector) => {
+            let line = connector::line(document, id, node, fonts)?;
+            let text = connector.text.clone();
+            Look {
+                path: line.path,
+                // The line has no fill, so this stands on whatever is behind it.
+                parts: vec![part(0, line.label, text, DARK_INK)],
+            }
+        }
+        BoardLayer::Table(table) => {
+            let areas = table::cells(table, node.size.width, fonts).into_iter();
+            let cells = areas.zip(table.cells()).enumerate();
+            let parts = cells.map(|(index, (area, cell))| part(index, area, cell.clone(), ink));
+            Look {
+                path: table::path(table, node.size, fonts),
+                parts: parts.collect(),
+            }
+        }
+    })
 }
 
-/// The outline in the coordinates of the layer.
-pub(crate) fn path(layer: &BoardLayer, size: Size) -> BezPath {
+fn outline(shape: BoardShape, size: Size) -> BezPath {
     let rect = size.to_rect();
     let points = |points: &[(f64, f64)]| {
         let mut path = BezPath::new();
@@ -174,20 +102,15 @@ pub(crate) fn path(layer: &BoardLayer, size: Size) -> BezPath {
         path.close_path();
         path
     };
-    match layer {
-        BoardLayer::Shape { shape, .. } => match shape {
-            BoardShape::Rectangle => rect.to_path(TOLERANCE),
-            BoardShape::Rounded => {
-                let radius = SHAPE_RADIUS.min(rect.width().min(rect.height()) / 2.0);
-                rect.to_rounded_rect(radius).to_path(TOLERANCE)
-            }
-            BoardShape::Ellipse => Ellipse::from_rect(rect).to_path(TOLERANCE),
-            BoardShape::Diamond => points(&[(0.5, 0.0), (1.0, 0.5), (0.5, 1.0), (0.0, 0.5)]),
-            BoardShape::Triangle => points(&[(0.5, 0.0), (1.0, 1.0), (0.0, 1.0)]),
-        },
-        BoardLayer::Sticky { .. } => rect.to_path(TOLERANCE),
-        // See `line`.
-        BoardLayer::Connector(_) => BezPath::new(),
+    match shape {
+        BoardShape::Rectangle => rect.to_path(TOLERANCE),
+        BoardShape::Rounded => {
+            let radius = SHAPE_RADIUS.min(rect.width().min(rect.height()) / 2.0);
+            rect.to_rounded_rect(radius).to_path(TOLERANCE)
+        }
+        BoardShape::Ellipse => Ellipse::from_rect(rect).to_path(TOLERANCE),
+        BoardShape::Diamond => points(&[(0.5, 0.0), (1.0, 0.5), (0.5, 1.0), (0.0, 0.5)]),
+        BoardShape::Triangle => points(&[(0.5, 0.0), (1.0, 1.0), (0.0, 1.0)]),
     }
 }
 
@@ -227,6 +150,10 @@ pub fn board_size(fonts: &Fonts, size: Size, layer: &BoardLayer) -> Size {
             Size::new(size.width, size.height.max((needed / part).ceil()))
         }
         BoardLayer::Connector(_) => size,
+        BoardLayer::Table(table) => {
+            let heights = table::row_heights(table, size.width, fonts);
+            Size::new(size.width, heights.iter().sum())
+        }
     }
 }
 
@@ -273,6 +200,7 @@ fn ink_on(fills: &[Fill]) -> Color {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use draftnook_doc::{DocumentKind, Parent};
 
     fn with_text(layer: BoardLayer, text: &str) -> BoardLayer {
         let mut kind = NodeKind::Board(layer);
@@ -288,10 +216,16 @@ mod tests {
         let layer = with_text(BoardLayer::sticky(false), text);
         let size = board_size(&fonts, Size::new(160.0, 160.0), &layer);
         let rect = size.to_rect();
-        let page = draftnook_doc::Document::new().add_page("Page 1");
-        let parent = draftnook_doc::Parent::Page(page);
+        let mut document = Document::of_kind(DocumentKind::Board);
+        let parent = Parent::Page(document.add_page("Page 1"));
         let node = Node::new(parent, "Note", rect, NodeKind::Board(layer));
-        (size, parts(&node, None, &fonts)[0].content.size)
+        let id = document.add_node(node.clone()).unwrap();
+        (
+            size,
+            look(&document, id, &node, &fonts).unwrap().parts[0]
+                .content
+                .size,
+        )
     }
 
     #[test]
@@ -329,7 +263,7 @@ mod tests {
                 continue;
             };
             let text = fonts.layout(text, area.size()).bounds + area.origin().to_vec2();
-            let path = path(&layer, size);
+            let path = outline(shape, size);
             for corner in [
                 (text.x0, text.y0),
                 (text.x1, text.y0),
