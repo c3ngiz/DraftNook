@@ -6,7 +6,8 @@ use std::collections::BTreeSet;
 use draftnook_doc::kurbo::{Affine, BezPath, Point, Rect, Shape, Size};
 use draftnook_doc::{
     Color, Dashes, Document, Fill, FillRule, Gradient, GradientKind, GradientStop, ImageMode,
-    LineCap, LineJoin, Node, NodeId, NodeKind, Outline, Paint, Parent, Stroke, StrokePosition,
+    LineCap, LineJoin, MaskMode, Node, NodeId, NodeKind, Outline, Paint, Parent, Stroke,
+    StrokePosition,
 };
 use usvg::tiny_skia_path::PathSegment;
 use usvg::{FontdbResolver, ImageHrefResolver, ImageKind, Options, PaintOrder, Resolvers, Tree};
@@ -98,10 +99,30 @@ impl Converter {
     fn group(&mut self, group: &usvg::Group, mut place: Place) {
         self.check_group(group);
         place.opacity *= f64::from(group.opacity().get());
+        if let Some(mask) = group.mask() {
+            let mode = match mask.kind() {
+                usvg::MaskType::Luminance => MaskMode::Brightness,
+                usvg::MaskType::Alpha => MaskMode::Alpha,
+            };
+            if mask.mask().is_some() {
+                self.miss("masks of masks");
+            }
+            let area = affine(group.abs_transform());
+            let Some(inside) = self.mask(mask.root(), area, mode, place) else {
+                return;
+            };
+            place = inside;
+        }
         if let Some(clip) = group.clip_path() {
             let Some(rect) = clip_rect(group, clip, place.transform) else {
-                self.miss("clip paths that are not a rectangle");
-                return self.group_content(group, place);
+                if clip.clip_path().is_some() {
+                    self.miss("clip paths of clip paths");
+                }
+                let area = affine(group.abs_transform()) * affine(clip.transform());
+                if let Some(inside) = self.mask(clip.root(), area, MaskMode::Outline, place) {
+                    self.group_content(group, inside);
+                }
+                return;
             };
             let content = group.abs_stroke_bounding_box().map(to_rect);
             let content = content.map(|content| place.transform.transform_rect_bbox(content));
@@ -121,6 +142,34 @@ impl Converter {
             }
         }
         self.group_content(group, place);
+    }
+
+    /// Adds a group with a mask, and returns the place for what the mask cuts. `area` leads
+    /// from the mask to the file.
+    fn mask(
+        &mut self,
+        mask: &usvg::Group,
+        area: Affine,
+        mode: MaskMode,
+        place: Place,
+    ) -> Option<Place> {
+        let group = |parent, name| Node::new(parent, name, Rect::ZERO, NodeKind::Group);
+        let mut outer = group(place.parent, "Mask group");
+        outer.opacity = place.opacity;
+        let inside = Place {
+            parent: Parent::Node(self.add(outer)?),
+            transform: place.transform,
+            opacity: 1.0,
+        };
+        let mut layer = group(inside.parent, "Mask");
+        layer.mask = Some(mode);
+        let content = Place {
+            parent: Parent::Node(self.add(layer)?),
+            transform: place.transform * area,
+            opacity: 1.0,
+        };
+        self.children(mask, content);
+        Some(inside)
     }
 
     fn group_content(&mut self, group: &usvg::Group, mut place: Place) {
@@ -156,9 +205,6 @@ impl Converter {
     }
 
     fn check_group(&mut self, group: &usvg::Group) {
-        if group.mask().is_some() {
-            self.miss("masks");
-        }
         if !group.filters().is_empty() {
             self.miss("filters");
         }
