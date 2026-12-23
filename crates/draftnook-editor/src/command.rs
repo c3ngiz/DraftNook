@@ -10,6 +10,7 @@ pub enum Command {
     Variables,
     NewFile,
     ShowLibrary,
+    NewWindow,
     OpenFile,
     Save,
     SaveAs,
@@ -88,6 +89,7 @@ pub const COMMANDS: &[CommandInfo] = &[
     info(Command::NewFile, "New", &["Ctrl+N"]),
     info(Command::OpenFile, "Open…", &["Ctrl+O"]),
     info(Command::ShowLibrary, "Back to library", &[]),
+    info(Command::NewWindow, "New window", &["Ctrl+Shift+N"]),
     info(Command::Save, "Save", &["Ctrl+S"]),
     info(Command::SaveAs, "Save as…", &["Ctrl+Shift+S"]),
     info(
@@ -278,6 +280,7 @@ impl Editor {
             | Command::Variables
             | Command::NewFile
             | Command::ShowLibrary
+            | Command::NewWindow
             | Command::OpenFile
             | Command::Save
             | Command::SaveAs
@@ -427,6 +430,7 @@ impl Editor {
             | Command::Variables
             | Command::NewFile
             | Command::ShowLibrary
+            | Command::NewWindow
             | Command::OpenFile
             | Command::Save
             | Command::SaveAs

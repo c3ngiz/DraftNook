@@ -45,7 +45,7 @@ impl EditorApp {
     }
 
     pub(super) fn library(&mut self, ui: &mut Ui) {
-        let allowed = [Command::NewFile, Command::OpenFile];
+        let allowed = [Command::NewFile, Command::OpenFile, Command::NewWindow];
         let mut commands = shortcuts::pressed(ui).into_iter();
         self.file_command = commands.find(|command| allowed.contains(command));
         if let Some(library) = &mut self.library {
@@ -57,6 +57,7 @@ impl EditorApp {
     pub(super) fn handle_library(&mut self, ctx: &Context, frame: &eframe::Frame) {
         match self.library_request.take() {
             Some(Request::Open(path)) => self.open(path),
+            Some(Request::OpenInNewWindow(path)) => self.open_window(Some(path)),
             Some(Request::New) => self.go_on(Next::New, ctx, frame),
             Some(Request::OpenOther) => self.go_on(Next::Open, ctx, frame),
             Some(Request::UseFolder(folder)) => self.use_library(ctx, folder),
@@ -67,6 +68,16 @@ impl EditorApp {
             }
             Some(Request::Tell(text)) => self.message = Some(Message::new(text)),
             None => {}
+        }
+    }
+
+    /// Each window is a program of its own. So a crash affects only one design.
+    pub(super) fn open_window(&mut self, path: Option<PathBuf>) {
+        let started = std::env::current_exe()
+            .and_then(|program| std::process::Command::new(program).args(path).spawn());
+        if let Err(error) = started {
+            let text = format!("The window could not be opened. {error}");
+            self.message = Some(Message::new(text));
         }
     }
 

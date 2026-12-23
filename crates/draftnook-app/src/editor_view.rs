@@ -64,12 +64,13 @@ const FRAME_PRESETS: [(&str, f64, f64); 3] = [
 ];
 
 /// Commands that make sense while something else is in the place of the canvas.
-const WITHOUT_CANVAS: [Command; 9] = [
+const WITHOUT_CANVAS: [Command; 10] = [
     Command::Palette,
     Command::Variables,
     Command::NewFile,
     Command::OpenFile,
     Command::ShowLibrary,
+    Command::NewWindow,
     Command::Save,
     Command::SaveAs,
     Command::Undo,
@@ -233,6 +234,7 @@ impl EditorApp {
             Command::NewFile
             | Command::OpenFile
             | Command::ShowLibrary
+            | Command::NewWindow
             | Command::Save
             | Command::SaveAs
             | Command::PlaceImage => {

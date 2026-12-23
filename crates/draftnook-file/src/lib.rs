@@ -2,6 +2,7 @@
 
 mod disk;
 mod error;
+mod lock;
 mod recovery;
 
 use std::io::{Read, Seek, Write};
@@ -16,6 +17,7 @@ use zip::{ZipArchive, ZipWriter};
 
 pub use disk::{Stamp, open, save, save_copy, save_json, stamp, thumbnail};
 pub use error::FileError;
+pub use lock::{InUse, Lock, is_in_use};
 pub use recovery::{Leftover, Recovery};
 
 /// Increase this when old versions of DraftNook could misunderstand new files, and add a

@@ -9,6 +9,7 @@ use std::time::SystemTime;
 use draftnook_file::save_json;
 use serde::{Deserialize, Serialize};
 
+use crate::actions::check_closed;
 use crate::{LibraryError, free_path};
 
 const TRASH: &str = ".trash";
@@ -33,6 +34,7 @@ pub struct Trashed {
 
 /// Moves a file or folder of the library into the trash.
 pub fn discard(root: &Path, path: &Path) -> Result<(), LibraryError> {
+    check_closed(path)?;
     let now = SystemTime::now();
     let time = now
         .duration_since(SystemTime::UNIX_EPOCH)

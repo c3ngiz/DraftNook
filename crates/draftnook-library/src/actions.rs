@@ -4,7 +4,10 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::{fmt, io};
 
+use draftnook_file::is_in_use;
+
 use crate::names::{check_name, free_path};
+use crate::scan;
 
 #[derive(Debug)]
 pub enum LibraryError {
@@ -12,6 +15,8 @@ pub enum LibraryError {
     Name(&'static str),
     /// Something else has the name already.
     Taken(String),
+    /// It is open in a window. For a folder, something inside of it is.
+    InUse(String),
     /// A folder cannot go into itself.
     IntoItself,
     Io(io::Error),
@@ -22,6 +27,7 @@ impl fmt::Display for LibraryError {
         match self {
             Self::Name(reason) => f.write_str(reason),
             Self::Taken(name) => write!(f, "“{name}” exists already. Choose another name."),
+            Self::InUse(name) => write!(f, "“{name}” is open. Close it first."),
             Self::IntoItself => f.write_str("A folder cannot be moved into itself."),
             Self::Io(error) => write!(f, "{error}"),
         }
@@ -33,6 +39,22 @@ impl std::error::Error for LibraryError {}
 impl From<io::Error> for LibraryError {
     fn from(error: io::Error) -> Self {
         Self::Io(error)
+    }
+}
+
+/// A window would go on saving to the old place, and so bring the design back there.
+pub(crate) fn check_closed(path: &Path) -> Result<(), LibraryError> {
+    let files = match path.is_dir() {
+        true => scan(path)?
+            .files
+            .into_iter()
+            .map(|entry| entry.path)
+            .collect(),
+        false => vec![path.to_owned()],
+    };
+    match files.iter().find(|file| is_in_use(file)) {
+        Some(file) => Err(LibraryError::InUse(crate::name(file))),
+        None => Ok(()),
     }
 }
 
@@ -59,6 +81,7 @@ pub fn rename(path: &Path, name: &str) -> Result<PathBuf, LibraryError> {
     if !is_same && target.try_exists()? {
         return Err(LibraryError::Taken(name.to_owned()));
     }
+    check_closed(path)?;
     fs::rename(path, &target)?;
     Ok(target)
 }
@@ -73,6 +96,7 @@ pub fn move_into(path: &Path, folder: &Path) -> Result<PathBuf, LibraryError> {
     }
     let name = path.file_name().unwrap_or_default().to_string_lossy();
     let target = free_path(folder, &name);
+    check_closed(path)?;
     fs::rename(path, &target)?;
     Ok(target)
 }
@@ -116,6 +140,25 @@ mod tests {
         assert_eq!(fs::read(&moved).unwrap(), b"mine");
         assert_eq!(fs::read(bank.join("App.dnk")).unwrap(), b"test");
         assert_eq!(move_into(&moved, &bank).unwrap(), moved);
+    }
+
+    #[test]
+    fn open_designs_stay_where_they_are() {
+        let folder = Folder::new("open");
+        let file = folder.write("Bank/App.dnk");
+        let bank = folder.path.join("Bank");
+        let lock = draftnook_file::Lock::take(&file).unwrap();
+        for result in [
+            rename(&file, "New"),
+            move_into(&file, &folder.path),
+            rename(&bank, "Money"),
+            crate::discard(&folder.path, &bank).map(|()| bank.clone()),
+        ] {
+            assert!(matches!(result, Err(LibraryError::InUse(_))));
+        }
+        assert!(folder.has("Bank/App.dnk"));
+        drop(lock);
+        rename(&bank, "Money").unwrap();
     }
 
     #[test]
