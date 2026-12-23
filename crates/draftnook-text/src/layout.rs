@@ -115,8 +115,7 @@ fn add_paragraph(
     lines: &mut Vec<Line>,
     glyphs: &mut Vec<Glyph>,
 ) {
-    let automatic = TextContent::LINE_HEIGHT * content.size;
-    let height = content.line_height.unwrap_or(automatic);
+    let height = content.used_line_height();
     let top = lines
         .last()
         .map_or(0.0, |line| line.rect.y1 + content.paragraph_spacing);
