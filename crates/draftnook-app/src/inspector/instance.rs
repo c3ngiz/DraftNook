@@ -1,17 +1,18 @@
 //! The component that an instance shows, and what the instance changes about it.
 
 use draftnook_doc::{NodeId, NodeKind, Override, Prop};
-use draftnook_editor::{Command, Editor, VariantEdit};
+use draftnook_editor::{Command, Editor, PropertyEdit, VariantEdit};
 use draftnook_ui::tokens::{height, space};
 use draftnook_ui::{Icon, Theme, fonts, icon_button, search_dropdown, section};
 use eframe::egui::{Align, Align2, Label, Layout, Rect, Ui, vec2};
 
-use super::variants;
+use super::{properties, variants};
 
 pub enum Request {
     /// Show this component instead.
     Swap(NodeId),
     Variant(VariantEdit),
+    Property(PropertyEdit),
     Reset(Override),
     Run(Command),
 }
@@ -33,12 +34,16 @@ pub fn show(ui: &mut Ui, theme: &Theme, editor: &Editor) -> Option<Request> {
             .then(|| variants::choose(ui, theme, editor))
             .flatten()
             .map(Request::Variant);
+        let property = is_instance
+            .then(|| properties::fill_in(ui, theme, editor))
+            .flatten()
+            .map(Request::Property);
         let command = commands(ui, theme, editor).map(Request::Run);
         let reset = match ids {
             [id] => changes(ui, theme, editor, *id).map(Request::Reset),
             _ => None,
         };
-        chosen.or(variant).or(command).or(reset)
+        chosen.or(variant).or(property).or(command).or(reset)
     });
     request
 }
@@ -105,7 +110,11 @@ fn changes(ui: &mut Ui, theme: &Theme, editor: &Editor, id: NodeId) -> Option<Ov
         let layer = editor.changed_layer(id, change);
         // Such a change has no effect, but it can be removed.
         let layer = layer.map_or("Deleted layer", |node| node.name.as_str());
-        let label = format!("{layer}: {}", name(&change.prop));
+        let what = match &change.prop {
+            Prop::Value(id, _) => editor.property_name(*id).unwrap_or("deleted property"),
+            prop => name(prop),
+        };
+        let label = format!("{layer}: {what}");
         let size = vec2(ui.available_width(), height::CONTROL);
         let layout = Layout::right_to_left(Align::Center);
         let row = |ui: &mut Ui| {
@@ -149,5 +158,6 @@ fn name(prop: &Prop) -> &'static str {
         Prop::Binding(..) => "variable",
         Prop::Mode(..) => "mode",
         Prop::Style(..) => "style",
+        Prop::Link(..) | Prop::Value(..) => "property",
     }
 }

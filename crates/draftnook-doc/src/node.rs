@@ -7,8 +7,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     AssetId, AutoLayout, BindTarget, Color, Component, Effect, ExportSetting, Gradient, ImageMode,
-    Instance, Limits, Modes, NodeId, Outline, PageId, Prop, Sizing, StyleId, StyleKind,
-    TextContent, VariableId,
+    Instance, Limits, Modes, NodeId, Outline, PageId, Prop, PropertyId, PropertyKind, Sizing,
+    StyleId, StyleKind, TextContent, VariableId,
 };
 
 /// One layer. Its ID is not stored here, because the document already files it there.
@@ -49,6 +49,9 @@ pub struct Node {
     /// Only for frames.
     #[serde(default)]
     pub component: Option<Component>,
+    /// The properties of the component around this layer that decide about it.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub links: BTreeMap<PropertyKind, PropertyId>,
     /// Makes a frame a set. The components directly inside are its variants, and what they
     /// have in common is stored here.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -161,6 +164,7 @@ impl Node {
             kind,
             component: None,
             component_set: None,
+            links: BTreeMap::new(),
             bindings: BTreeMap::new(),
             styles: BTreeMap::new(),
             modes: Modes::new(),

@@ -4,11 +4,12 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use draftnook_doc::{
     BindTarget, Component, Document, Node, NodeId, NodeKind, Op, Origin, Override, Page, PageId,
-    Parent, Prop, Sizing, TextContent,
+    Parent, Prop, PropertyValue, Sizing, TextContent,
 };
 
 use crate::Editor;
 use crate::deletion::hide_linked_colors;
+use crate::properties::change_properties;
 
 impl Editor {
     /// Frames become components. Everything else gets a frame first.
@@ -263,7 +264,13 @@ impl Editor {
                     Some(origin) if !is_whole && (!origin.path.is_empty() || !prop.is_own()) => {
                         Vec::from_iter(self.overridden(document, node, prop))
                     }
-                    _ => vec![Op::Set { node, prop }],
+                    _ => {
+                        let default = default_change(document, node, &prop);
+                        default
+                            .into_iter()
+                            .chain([Op::Set { node, prop }])
+                            .collect()
+                    }
                 }
             }
             op => vec![op],
@@ -276,8 +283,9 @@ impl Editor {
         let old = document.node(origin.instance)?;
         let mut new = old.clone();
         for prop in split(shown, prop, origin.path.is_empty()) {
-            new.change(&origin.path, prop.clone());
-            forget_same(document, &mut new, &origin.path, &prop);
+            let (path, prop) = document.as_value(&origin.path, prop);
+            new.change(&path, prop.clone());
+            forget_same(document, &mut new, &path, &prop);
         }
         (new != *old).then_some(Op::Set {
             node: origin.instance,
@@ -286,10 +294,33 @@ impl Editor {
     }
 }
 
+/// A property decides about this layer of a component, so its default has to change.
+fn default_change(document: &Document, node: NodeId, prop: &Prop) -> Option<Op> {
+    let value = match prop {
+        Prop::Kind(NodeKind::Text(content)) => PropertyValue::Text(content.text.clone()),
+        prop => PropertyValue::from_prop(prop)?,
+    };
+    let (owner, property) = document.linked(node, value.kind())?;
+    let id = property.id;
+    change_properties(document.node(owner)?, owner, |properties| {
+        let property = properties.iter_mut().find(|property| property.id == id);
+        if let Some(property) = property {
+            property.default = value;
+        }
+    })
+}
+
 /// What is the same as in the component should follow it again.
 pub(crate) fn forget_same(document: &Document, node: &mut Node, path: &[NodeId], prop: &Prop) {
     let mut plain = node.clone();
     plain.reset(path, prop);
+    if let Prop::Value(id, _) = prop {
+        let value = |node: &Node| document.value_in(node, path, *id);
+        if value(node) == value(&plain) {
+            *node = plain;
+        }
+        return;
+    }
     let shown = |node: &Node| {
         let mut shown = document.shown_in(node, path)?;
         hide_linked_colors(&mut shown);
@@ -385,7 +416,8 @@ fn split(shown: &Node, prop: Prop, is_root: bool) -> Vec<Prop> {
         | Prop::Sizing(_)
         | Prop::Limits(_)
         | Prop::Component(_)
-        | Prop::ComponentSet(_) => vec![],
+        | Prop::ComponentSet(_)
+        | Prop::Link(..) => vec![],
         prop => vec![prop],
     }
 }

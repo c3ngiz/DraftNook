@@ -22,6 +22,10 @@ impl Document {
         if !self.nodes.keys().all(|id| self.is_reserved(*id)) {
             return Err(OpError::InvalidId);
         }
+        let mut properties = self.nodes.values().flat_map(Node::properties);
+        if !properties.all(|property| self.is_reserved_number(property.id.0)) {
+            return Err(OpError::InvalidId);
+        }
         self.check_assets(self.used_assets().into_iter())?;
         self.check_collections(&self.collections)?;
         self.check_styles(&self.styles)?;

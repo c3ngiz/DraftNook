@@ -404,7 +404,10 @@ pub(crate) fn copied_ids(copies: &[(NodeId, Copied)]) -> Vec<NodeId> {
 fn remove_foreign_links(subtree: &mut Subtree) {
     let ids: BTreeSet<_> = subtree.nodes.keys().copied().collect();
     let is_known = |fill: &Fill| fill.pattern().is_none_or(|source| ids.contains(&source));
+    let properties = subtree.nodes.values().flat_map(Node::properties);
+    let properties: BTreeSet<_> = properties.map(|property| property.id).collect();
     for node in subtree.nodes.values_mut() {
+        node.links.retain(|_, id| properties.contains(id));
         node.fills.retain(&is_known);
         node.strokes.retain(|stroke| is_known(&stroke.fill));
         // The same number is another variable here.

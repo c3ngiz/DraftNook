@@ -15,6 +15,7 @@ mod home_screen;
 mod node;
 mod op;
 mod outline;
+mod property;
 mod resolve;
 pub mod sample;
 mod style;
@@ -39,6 +40,7 @@ pub use node::{
     StrokePosition, Transform,
 };
 pub use op::{Op, OpError, PageProp, Prop, Subtree};
+pub use property::{Property, PropertyId, PropertyKind, PropertyValue};
 pub use variant::{Variant, combined_names, parse_variant, variant_name};
 
 pub use outline::{FillRule, Outline};

@@ -260,6 +260,9 @@ impl Document {
         self.check_assets(subtree.nodes.values().flat_map(Node::assets))?;
         let ids = subtree.ids();
         let new_ids: BTreeMap<_, _> = ids.map(|id| (id, self.reserve_id())).collect();
+        let old = subtree.nodes.values().flat_map(Node::properties);
+        let properties = old.map(|old| (old.id, self.reserve_property_id()));
+        let properties: BTreeMap<_, _> = properties.collect();
         // The check makes sure that every ID in the layers is one of theirs.
         let nodes = subtree.nodes.iter().map(|(id, node)| {
             let mut node = node.clone();
@@ -273,6 +276,7 @@ impl Document {
             }
             // What was not copied, like the source of a pattern, keeps its ID.
             node.change_links(|id| new_ids.get(&id).copied().unwrap_or(id));
+            node.change_property_ids(&properties);
             (new_ids[id], node)
         });
         Ok(Subtree {
