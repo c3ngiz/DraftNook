@@ -1,6 +1,6 @@
 # Milestone 6: the inspector
 
-**Status:** built  
+**Status:** done, merged on 2026-12-23  
 **Branch:** `m06-inspector`  
 **Based on:** [MVP.md](../../MVP.md), section 9, M6  
 **Features:** SEL-14, APP-1, APP-2  
@@ -137,8 +137,8 @@ Code and names in this plan are a design, not finished code. Compare them with t
 - [x] Every value can be set by typing, dragging and with arrow keys
 - [x] Changing three layers is one undo step
 - [x] MVP.md section 11 is fulfilled: old files open, gallery and command list are up to date, MVP.md matches the result
-- [ ] You have read the commits, tried the app and agreed to merge
-- [ ] `m06-inspector` is merged into `main` with `git merge --no-ff`
+- [ ] You have read the commits and tried the app (merged before that, as you asked)
+- [x] `m06-inspector` is merged into `main` with `git merge --no-ff`
 
 ## Questions to check your understanding
 
