@@ -12,11 +12,14 @@ mod pattern;
 mod shadow;
 
 use blur::draw_blurred;
+use draftnook_doc::Shadow;
 use draftnook_doc::kurbo::{Affine, BezPath, PathEl, Point, Rect, Shape, Size};
 use draftnook_doc::{
     Color, EffectKind, Fill, GradientKind, ImageMode, LineCap, LineJoin, MaskMode, Paint, Stroke,
 };
 use draftnook_scene::{Scene, SceneItem, Siblings, StrokePart, StrokeShape};
+pub use shadow::Caster;
+
 use merge::{Merge, draw_apart, draw_cut};
 use tiny_skia::{
     FillRule, FilterQuality, Mask, MaskType, Path, PathBuilder, Pattern, SpreadMode, Transform,
@@ -58,6 +61,19 @@ pub fn render_page(scene: &Scene, view: Affine, width: u32, height: u32) -> Opti
 pub fn render(scene: &Scene, view: Affine, width: u32, height: u32) -> Option<Pixmap> {
     let mut pixmap = Pixmap::new(width, height)?;
     draw(&mut pixmap, scene, scene.top_items(), view);
+    Some(pixmap)
+}
+
+/// Only one drop shadow of an item, for files that cannot describe it in another way.
+pub fn render_drop_shadow(
+    scene: &Scene,
+    index: usize,
+    shadow: &Shadow,
+    view: Affine,
+    [width, height]: [u32; 2],
+) -> Option<Pixmap> {
+    let mut pixmap = Pixmap::new(width, height)?;
+    shadow::drop_shadow(&mut pixmap, scene, index, shadow, view);
     Some(pixmap)
 }
 

@@ -1,10 +1,10 @@
 //! Small documents that every vector format has to write.
 
-use draftnook_doc::kurbo::Rect;
+use draftnook_doc::kurbo::{Rect, Vec2};
 use draftnook_doc::{
-    Asset, BlendMode, Color, Dashes, Document, Fill, Gradient, GradientKind, GradientStop,
-    ImageFormat, ImageMode, LineCap, LineEnd, LineJoin, MaskMode, Node, NodeKind, Paint, Parent,
-    Stroke, StrokePosition, TextContent,
+    Asset, BlendMode, Blur, Color, Dashes, Document, Effect, EffectKind, Fill, Glass, Gradient,
+    GradientKind, GradientStop, ImageFormat, ImageMode, LineCap, LineEnd, LineJoin, MaskMode, Node,
+    NodeKind, Noise, Paint, Parent, Progress, Shadow, Stroke, StrokePosition, TextContent, Texture,
 };
 use resvg::tiny_skia::{ColorU8, Pixmap};
 
@@ -64,6 +64,10 @@ pub fn cases() -> Vec<Case> {
         gradients(),
         pictured_gradients(),
         images(),
+        soft_effects(),
+        pictured_effects(),
+        glass(),
+        blend_in_a_frame(),
     ]
 }
 
@@ -299,5 +303,125 @@ fn images() -> Case {
     // resvg smooths the edge of a clipped image once more.
     let mut case = builder.case("images", 80);
     case.notes = vec!["repeated images and images in strokes are one picture"];
+    case
+}
+
+fn shadow(spread: f64) -> Shadow {
+    Shadow {
+        offset: Vec2::new(4.0, 6.0),
+        blur: 8.0,
+        spread,
+        color: Color::hex(0).with_alpha(0.5),
+    }
+}
+
+fn blur(blur: f64) -> Blur {
+    Blur {
+        blur,
+        progress: None,
+    }
+}
+
+/// Everything that a blur can describe.
+fn soft_effects() -> Case {
+    let mut builder = Builder::new();
+    let changes: [fn(&mut Node); 4] = [
+        |node| node.effects = vec![Effect::new(EffectKind::DropShadow(shadow(3.0)))],
+        |node| {
+            node.effects = vec![Effect::new(EffectKind::DropShadow(shadow(0.0)))];
+            node.fills[0].opacity = 0.4;
+            node.transform.rotation = 30.0;
+        },
+        |node| {
+            node.effects = vec![Effect::new(EffectKind::LayerBlur(blur(6.0)))];
+            node.opacity = 0.7;
+        },
+        |node| {
+            node.kind = NodeKind::Polygon { points: 5 };
+            node.effects = vec![Effect::new(EffectKind::DropShadow(shadow(4.0)))];
+        },
+    ];
+    for (index, change) in changes.into_iter().enumerate() {
+        builder.shape(NodeKind::Rectangle, 70.0 * index as f64, change);
+    }
+    builder.case("soft effects", 0)
+}
+
+fn pictured_effects() -> Case {
+    let mut builder = Builder::new();
+    let noise = Noise {
+        size: 3.0,
+        density: 0.4,
+        color: Color::hex(0),
+    };
+    let progress = Blur {
+        progress: Some(Progress::DOWN),
+        ..blur(10.0)
+    };
+    let texture = Texture {
+        size: 6.0,
+        depth: 3.0,
+    };
+    let kinds = [
+        EffectKind::InnerShadow(shadow(0.0)),
+        EffectKind::Noise(noise),
+        EffectKind::LayerBlur(progress),
+        EffectKind::Texture(texture),
+        EffectKind::DropShadow(shadow(0.0)),
+    ];
+    for (index, kind) in kinds.into_iter().enumerate() {
+        builder.shape(NodeKind::Rectangle, 70.0 * index as f64, |node| {
+            node.effects = vec![Effect::new(kind)];
+            node.strokes = vec![Stroke::solid(ORANGE, 2.0)];
+            if matches!(kind, EffectKind::DropShadow(_)) {
+                node.fills.clear();
+            }
+        });
+    }
+    let mut case = builder.case("pictured effects", 0);
+    case.notes = vec![
+        "blurred layers are pictures",
+        "inner shadows are pictures",
+        "layers with a texture are pictures",
+        "noise is a picture",
+        "some shadows are pictures",
+    ];
+    case
+}
+
+fn glass() -> Case {
+    let mut builder = Builder::new();
+    let mut below = Node::frame(builder.page, "Frame", Rect::new(-10.0, -10.0, 80.0, 60.0));
+    below.fills = vec![gradient(GradientKind::Linear), Fill::solid(ORANGE)];
+    builder.add(below);
+    builder.shape(NodeKind::Rectangle, 0.0, |_| {});
+    let rect = Rect::new(20.0, 10.0, 60.0, 40.0);
+    let color = Color::hex(0xFFFFFF).with_alpha(0.2);
+    let mut node = Node::rectangle(builder.page, "Glass", rect, color);
+    node.corner_radii = [8.0; 4];
+    node.effects = vec![Effect::new(EffectKind::Glass(Glass {
+        blur: blur(6.0),
+        depth: 8.0,
+        strength: 0.6,
+        angle: 0.0,
+    }))];
+    builder.add(node);
+    let mut case = builder.case("glass", 0);
+    case.notes = vec!["what is behind glass and background blurs is a picture"];
+    case
+}
+
+/// The child is multiplied with the frame, although the frame cuts it.
+fn blend_in_a_frame() -> Case {
+    let mut builder = Builder::new();
+    let mut frame = Node::frame(builder.page, "Frame", Rect::new(0.0, 0.0, 40.0, 40.0));
+    frame.fills = vec![Fill::solid(VIOLET)];
+    let frame = builder.add(frame);
+    let rect = Rect::new(20.0, 20.0, 60.0, 60.0);
+    let mut child = Node::rectangle(frame, "Child", rect, ORANGE);
+    child.blend = Some(BlendMode::Multiply);
+    builder.add(child);
+    let mut case = builder.case("blend in a frame", 0);
+    case.notes = vec!["blend modes do not mix with what is behind a mask or a clipped frame"];
     case
 }

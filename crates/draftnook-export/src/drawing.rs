@@ -6,10 +6,10 @@ use std::sync::Arc;
 
 use draftnook_doc::kurbo::{Affine, BezPath, Rect, Shape as _, Size};
 use draftnook_doc::{
-    BlendMode, Color, Fill, FillRule, GradientKind, GradientStop, ImageMode, LineCap, LineJoin,
-    MaskMode, Paint, Stroke,
+    BlendMode, Blur, Color, Effect, EffectKind, Fill, FillRule, GradientKind, GradientStop,
+    ImageMode, LineCap, LineJoin, MaskMode, Paint, Shadow, Stroke,
 };
-use draftnook_render::render;
+use draftnook_render::{Caster, Pixmap, render, render_drop_shadow};
 use draftnook_scene::{Scene, SceneItem, ShapeKind, Siblings, StrokePart};
 use draftnook_text::TextLayout;
 
@@ -35,6 +35,8 @@ pub enum Part {
 pub struct Abilities {
     /// Text with letters instead of shapes.
     pub text: bool,
+    /// Blurry groups. Otherwise, these become pictures.
+    pub blurs: bool,
 }
 
 /// One layer with everything inside it, or something that is cut.
@@ -46,7 +48,15 @@ pub struct Group {
     /// Only what is inside one of these shapes is visible.
     pub clip: Vec<(BezPath, FillRule)>,
     pub mask: Option<Mask>,
+    /// Before it is cut and becomes transparent.
+    pub blur: Option<Softness>,
     pub parts: Vec<Part>,
+}
+
+/// A blur, and everything that it can reach.
+pub struct Softness {
+    pub deviation: f64,
+    pub area: Rect,
 }
 
 pub struct Mask {
@@ -111,6 +121,7 @@ impl Group {
             blend: None,
             clip: vec![],
             mask: None,
+            blur: None,
             parts,
         }
     }
@@ -122,6 +133,7 @@ pub fn drawing(scene: &Scene, can: Abilities) -> Option<Drawing> {
     let mut drawer = Drawer {
         scene,
         can,
+        size: area.size(),
         to_file: Affine::translate(-area.origin().to_vec2()),
         notes: BTreeSet::new(),
     };
@@ -135,6 +147,7 @@ pub fn drawing(scene: &Scene, can: Abilities) -> Option<Drawing> {
 struct Drawer<'a> {
     scene: &'a Scene,
     can: Abilities,
+    size: Size,
     /// Leads from the page to the file.
     to_file: Affine,
     notes: BTreeSet<&'static str>,
@@ -145,19 +158,18 @@ impl Drawer<'_> {
         let mut parts = vec![];
         while let Some((index, item)) = items.next() {
             let Some(mode) = item.mask else {
-                parts.extend(self.layer(index, item).map(Part::Group));
+                self.layer(index, item, &mut parts);
                 continue;
             };
+            self.note_blends(items.clone().map(|(_, item)| item));
             let mut group = Group::plain(self.siblings(items));
             if mode == MaskMode::Outline {
                 self.outlines(index, item, &mut group.clip);
             } else {
+                let mut mask = vec![];
+                self.layer(index, item, &mut mask);
                 group.mask = Some(Mask {
-                    parts: self
-                        .layer(index, item)
-                        .map(Part::Group)
-                        .into_iter()
-                        .collect(),
+                    parts: mask,
                     mode,
                     area: self.to_file.transform_rect_bbox(item.extent),
                 });
@@ -179,29 +191,234 @@ impl Drawer<'_> {
         }
     }
 
-    fn layer(&mut self, index: usize, item: &SceneItem) -> Option<Group> {
+    fn layer(&mut self, index: usize, item: &SceneItem, parts: &mut Vec<Part>) {
         if item.opacity <= 0.0 {
-            return None;
+            return;
         }
-        let mut parts = self.own(item);
-        if !item.is_combined {
-            parts.extend(self.content(index, item));
+        parts.extend(self.behind(index, item));
+        let blur = item.layer_blur();
+        let can_blur = self.can.blurs;
+        let is_soft = |blur: &Blur| can_blur && blur.progress.is_none();
+        let inside = match blur {
+            Some(blur) if !is_soft(&blur) => {
+                self.notes.insert("blurred layers are pictures");
+                let picture = self.whole(index, item);
+                picture.map(Part::Picture).into_iter().collect()
+            }
+            _ => {
+                let mut inside = self.shadows(index, item);
+                inside.extend(self.own(item));
+                if !item.is_combined {
+                    inside.extend(self.content(index, item));
+                }
+                inside
+            }
+        };
+        if inside.is_empty() {
+            return;
         }
-        (!parts.is_empty()).then(|| Group {
+        let blur = blur.filter(is_soft).map(|blur| Softness {
+            deviation: blur.deviation(),
+            area: self.to_file.transform_rect_bbox(item.extent),
+        });
+        parts.push(Part::Group(Group {
             name: item.name.clone(),
             opacity: item.opacity,
-            blend: item.blend,
+            blend: item.blend.map(|mode| self.blend(mode)),
+            blur,
+            ..Group::plain(inside)
+        }));
+    }
+
+    /// The closest one that all formats know.
+    fn blend(&mut self, mode: BlendMode) -> BlendMode {
+        match mode {
+            BlendMode::LinearBurn => {
+                self.notes.insert("linear burn is multiply");
+                BlendMode::Multiply
+            }
+            BlendMode::LinearDodge => {
+                self.notes.insert("linear dodge is screen");
+                BlendMode::Screen
+            }
+            mode => mode,
+        }
+    }
+
+    /// What glass and a background blur make of everything behind the layer.
+    ///
+    /// shortcut: the picture lies on top of the sharp original, which is still visible where
+    /// nothing opaque is behind the layer. Cut a hole into the original if that matters.
+    fn behind(&mut self, index: usize, item: &SceneItem) -> Option<Part> {
+        let changes = |effect: &Effect| {
+            let kind = effect.kind;
+            effect.visible && matches!(kind, EffectKind::BackgroundBlur(_) | EffectKind::Glass(_))
+        };
+        let blurs = item.effects.iter().filter(|effect| changes(effect));
+        let reach = blurs.filter_map(|effect| match effect.kind {
+            EffectKind::BackgroundBlur(blur) => Some(blur.reach()),
+            EffectKind::Glass(glass) => Some(glass.blur.reach()),
+            _ => None,
+        });
+        let reach = reach.reduce(f64::max)?;
+        let mut items = self.scene.items[..=index].to_vec();
+        for around in items.iter_mut().filter(|around| around.end > index) {
+            around.end = index + 1;
+            // The picture lies inside of these layers, so they change it later.
+            around.opacity = 1.0;
+            around.blend = None;
+            let is_blur = |effect: &Effect| matches!(effect.kind, EffectKind::LayerBlur(_));
+            around.effects.retain(|effect| !is_blur(effect));
+        }
+        let last = items.last_mut()?;
+        last.opacity = item.opacity;
+        last.fills.clear();
+        last.strokes.clear();
+        last.mask = None;
+        last.effects.retain(changes);
+        last.text = item.text.as_ref().map(|text| without_emoji(text));
+        let scene = self.with_items(items);
+        let shape = item.painted().bounding_box();
+        let area = item.transform.transform_rect_bbox(shape);
+        // The blur also needs what is around the layer.
+        let picture = self.drawn(area.inflate(reach, reach), |view, width, height| {
+            render(&scene, view, width, height)
+        })?;
+        self.notes
+            .insert("what is behind glass and background blurs is a picture");
+        let path = self.to_file * item.transform * item.painted();
+        Some(Part::Group(Group {
+            clip: vec![(path, item.fill_rule)],
+            ..Group::plain(vec![Part::Picture(picture)])
+        }))
+    }
+
+    /// A picture of a layer together with everything inside it.
+    fn whole(&self, index: usize, item: &SceneItem) -> Option<Picture> {
+        let mut items = self.scene.items[index..item.end].to_vec();
+        for item in &mut items {
+            item.end -= index;
+        }
+        let first = items.first_mut()?;
+        first.opacity = 1.0;
+        first.blend = None;
+        first.mask = None;
+        let scene = self.with_items(items);
+        self.drawn(item.extent, |view, width, height| {
+            render(&scene, view, width, height)
+        })
+    }
+
+    fn shadows(&mut self, index: usize, item: &SceneItem) -> Vec<Part> {
+        let mut parts = vec![];
+        for effect in item.effects.iter().filter(|effect| effect.visible) {
+            let EffectKind::DropShadow(shadow) = &effect.kind else {
+                continue;
+            };
+            let soft = self.can.blurs.then(|| self.soft_shadow(item, shadow));
+            if let Some(group) = soft.flatten() {
+                parts.push(Part::Group(group));
+                continue;
+            }
+            let picture = self.drawn(item.extent, |view, width, height| {
+                render_drop_shadow(self.scene, index, shadow, view, [width, height])
+            });
+            parts.extend(picture.map(Part::Picture));
+            self.notes.insert("some shadows are pictures");
+        }
+        parts
+    }
+
+    /// The blurred shape of the layer. `None` if the shadow needs more than that.
+    fn soft_shadow(&self, item: &SceneItem, shadow: &Shadow) -> Option<Group> {
+        let caster = Caster::of(item);
+        if caster == Caster::Content {
+            return None;
+        }
+        let to_file = self.to_file * item.transform;
+        let grown = |distance: f64| match distance {
+            0.0 => Some(item.painted().clone()),
+            distance => item.grown(distance, LineJoin::Miter),
+        };
+        let outwards = item.outwards();
+        let distance = outwards + shadow.spread;
+        let place = to_file * Affine::translate(shadow.offset);
+        let shape = |path: BezPath, line| {
+            Part::Shape(Shape {
+                path: place * path,
+                simple: None,
+                fill_rule: item.fill_rule,
+                ink: Ink::Solid(shadow.color.with_alpha(1.0)),
+                line,
+                blend: BlendMode::Normal,
+            })
+        };
+        let parts = match grown(distance) {
+            Some(path) => vec![shape(path, None)],
+            None if distance > 0.0 => {
+                let edge = Line {
+                    width: 2.0 * distance,
+                    cap: LineCap::Round,
+                    join: LineJoin::Round,
+                    dashes: None,
+                };
+                let path = item.painted();
+                vec![shape(path.clone(), None), shape(path.clone(), Some(edge))]
+            }
+            None => return None,
+        };
+        let reach = distance.max(0.0) + shadow.reach() - shadow.spread + 1.0;
+        let area = item.painted().bounding_box().inflate(reach, reach);
+        let area = place.transform_rect_bbox(area);
+        let mut clip = vec![];
+        if caster == Caster::Transparent {
+            // Everything but the layer, through which the shadow would be visible.
+            let mut around = area.to_path(0.1);
+            around.extend(to_file * grown(outwards)?);
+            clip.push((around, FillRule::EvenOdd));
+        }
+        let deviation = shadow.deviation();
+        Some(Group {
+            opacity: shadow.color.alpha.into(),
+            clip,
+            blur: (deviation > 0.0).then_some(Softness { deviation, area }),
             ..Group::plain(parts)
         })
+    }
+
+    /// A blend mode only mixes with what is in the same group, and a cut makes a group.
+    fn note_blends<'b>(&mut self, mut items: impl Iterator<Item = &'b SceneItem>) -> bool {
+        let is_mixed = |mode: BlendMode| !mode.is_normal();
+        let mixes = items.any(|item| {
+            let strokes = item.strokes.iter().map(|stroke| &stroke.fill);
+            item.blend.is_some_and(is_mixed)
+                || item
+                    .fills
+                    .iter()
+                    .chain(strokes)
+                    .any(|fill| is_mixed(fill.blend))
+        });
+        if mixes {
+            self.notes
+                .insert("blend modes do not mix with what is behind a mask or a clipped frame");
+        }
+        mixes
     }
 
     fn content(&mut self, index: usize, item: &SceneItem) -> Vec<Part> {
         let children = self.scene.children(index);
         let sticks_out = |extent: Rect| !item.surrounds(extent);
         let is_cut = item.clip && children.clone().any(|(_, child)| sticks_out(child.extent));
-        let parts = self.siblings(children);
+        let mut parts = self.siblings(children);
         if !is_cut || parts.is_empty() {
             return parts;
+        }
+        if self.note_blends(self.scene.items[index + 1..item.end].iter()) {
+            // At least the frame itself is there to mix with.
+            let mut all = vec![];
+            self.fills(item, &mut all);
+            all.append(&mut parts);
+            parts = all;
         }
         let path = self.to_file * item.transform * &item.path;
         vec![Part::Group(Group {
@@ -214,19 +431,18 @@ impl Drawer<'_> {
     fn own(&mut self, item: &SceneItem) -> Vec<Part> {
         let mut parts = vec![];
         let to_file = self.to_file * item.transform;
-        for fill in item.fills.iter().filter(|fill| fill.visible) {
-            let shape = Shape {
-                path: to_file * item.painted(),
-                simple: simple(item, to_file),
-                fill_rule: item.fill_rule,
-                ink: Ink::Solid(Color::hex(0)),
-                line: None,
-                blend: fill.blend,
-            };
-            self.paint(item, shape, fill, &mut parts);
-        }
-        for stroke in item.strokes.iter().filter(|stroke| stroke.fill.visible) {
-            self.stroke(item, stroke, to_file, &mut parts);
+        if item.texture().is_some() {
+            self.notes.insert("layers with a texture are pictures");
+            let mut only = item.clone();
+            let is_shadow = |effect: &Effect| matches!(effect.kind, EffectKind::DropShadow(_));
+            only.effects.retain(|effect| !is_shadow(effect));
+            parts.extend(self.picture(only).map(Part::Picture));
+        } else {
+            self.fills(item, &mut parts);
+            self.inner_effects(item, &mut parts);
+            for stroke in item.strokes.iter().filter(|stroke| stroke.fill.visible) {
+                self.stroke(item, stroke, to_file, &mut parts);
+            }
         }
         let colored = item.text.iter().flat_map(|text| &text.colored);
         // As text, an emoji is one of the letters.
@@ -240,10 +456,38 @@ impl Drawer<'_> {
                 blend: BlendMode::Normal,
             }));
         }
-        if item.effects.iter().any(|effect| effect.visible) {
-            self.notes.insert("effects are missing");
-        }
         parts
+    }
+
+    /// Inner shadows and noise.
+    fn inner_effects(&mut self, item: &SceneItem, parts: &mut Vec<Part>) {
+        for effect in item.effects.iter().filter(|effect| effect.visible) {
+            self.notes.insert(match effect.kind {
+                EffectKind::InnerShadow(_) => "inner shadows are pictures",
+                EffectKind::Noise(_) => "noise is a picture",
+                _ => continue,
+            });
+            let mut only = item.clone();
+            only.fills.clear();
+            only.strokes.clear();
+            only.effects = vec![*effect];
+            parts.extend(self.picture(only).map(Part::Picture));
+        }
+    }
+
+    fn fills(&mut self, item: &SceneItem, parts: &mut Vec<Part>) {
+        let to_file = self.to_file * item.transform;
+        for fill in item.fills.iter().filter(|fill| fill.visible) {
+            let shape = Shape {
+                path: to_file * item.painted(),
+                simple: simple(item, to_file),
+                fill_rule: item.fill_rule,
+                ink: Ink::Solid(Color::hex(0)),
+                line: None,
+                blend: fill.blend,
+            };
+            self.paint(item, shape, fill, parts);
+        }
     }
 
     /// Fills `shape`, whose own color does not matter.
@@ -252,10 +496,16 @@ impl Drawer<'_> {
             return;
         }
         let to_file = self.to_file * item.transform;
+        let mode = self.blend(fill.blend);
+        let blend = Some(mode).filter(|mode| !mode.is_normal());
         if let Some(ink) = ink(fill, item.size, to_file) {
             let text = item.text.as_ref().filter(|_| self.can.text);
             let Some(layout) = text.filter(|_| shape.line.is_none()) else {
-                parts.push(Part::Shape(Shape { ink, ..shape }));
+                parts.push(Part::Shape(Shape {
+                    ink,
+                    blend: mode,
+                    ..shape
+                }));
                 return;
             };
             let mut text = vec![Part::Text(Text {
@@ -274,12 +524,11 @@ impl Drawer<'_> {
                 }));
             }
             parts.push(Part::Group(Group {
-                blend: Some(fill.blend).filter(|blend| !blend.is_normal()),
+                blend,
                 ..Group::plain(text)
             }));
             return;
         }
-        let blend = Some(fill.blend).filter(|blend| !blend.is_normal());
         let picture = match &fill.paint {
             Paint::Image { asset, mode } if shape.line.is_none() => {
                 let Some(asset) = self.scene.assets.get(asset) else {
@@ -336,32 +585,46 @@ impl Drawer<'_> {
 
     /// One layer without what lies inside it, drawn like on the canvas.
     fn picture(&self, item: SceneItem) -> Option<Picture> {
-        let reach = item.outwards();
+        let reach = item.outwards() + item.texture().map_or(0.0, |texture| texture.depth);
         let painted = item.painted().bounding_box().inflate(reach, reach);
         let extent = item.transform.transform_rect_bbox(painted);
-        let scene = Scene {
+        let scene = self.with_items(vec![SceneItem {
+            opacity: 1.0,
+            blend: None,
+            mask: None,
+            is_combined: true,
+            end: 1,
+            extent,
+            text: item.text.as_ref().map(|text| without_emoji(text)),
+            ..item
+        }]);
+        self.drawn(extent, |view, width, height| {
+            render(&scene, view, width, height)
+        })
+    }
+
+    fn with_items(&self, items: Vec<SceneItem>) -> Scene {
+        Scene {
             background: None,
-            items: vec![SceneItem {
-                opacity: 1.0,
-                blend: None,
-                mask: None,
-                is_combined: true,
-                end: 1,
-                extent,
-                text: item.text.map(|text| {
-                    Arc::new(TextLayout {
-                        colored: vec![],
-                        ..Arc::unwrap_or_clone(text)
-                    })
-                }),
-                ..item
-            }],
+            items,
             assets: self.scene.assets.clone(),
             patterns: self.scene.patterns.clone(),
-        };
-        let area = self.to_file.transform_rect_bbox(extent);
+        }
+    }
+
+    /// `area` is on the page, and so is what `draw` draws.
+    fn drawn(
+        &self,
+        area: Rect,
+        draw: impl FnOnce(Affine, u32, u32) -> Option<Pixmap>,
+    ) -> Option<Picture> {
+        // Nothing outside of the file is visible.
+        let area = self
+            .to_file
+            .transform_rect_bbox(area)
+            .intersect(self.size.to_rect());
         Picture::drawn(area, |view, width, height| {
-            render(&scene, view * self.to_file, width, height)
+            draw(view * self.to_file, width, height)
         })
     }
 
@@ -455,4 +718,12 @@ fn ink(fill: &Fill, layer: Size, to_file: Affine) -> Option<Ink> {
         stops,
         place,
     }))
+}
+
+/// The colored parts are added on their own.
+fn without_emoji(text: &TextLayout) -> Arc<TextLayout> {
+    Arc::new(TextLayout {
+        colored: vec![],
+        ..text.clone()
+    })
 }
