@@ -194,7 +194,7 @@ impl EditorApp {
     }
 
     fn hand_over(&mut self, target: Target) {
-        let document = self.editor.document().clone();
+        let document = self.editor.source().clone();
         self.saver.save(document, target, self.editor.position());
     }
 

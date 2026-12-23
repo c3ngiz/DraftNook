@@ -20,6 +20,7 @@ impl Editor {
         };
         match &gesture.action {
             Action::Draw { .. } => self.draw_snap(gesture).1,
+            Action::Move(moving) if self.insertion(gesture, moving).is_some() => Snap::default(),
             Action::Move(moving) => self.move_snap(gesture, moving),
             Action::Resize { handle } => self.resize_snap(gesture, *handle),
             Action::Crop { .. } | Action::Gradient(_) | Action::Marquee { .. } => Snap::default(),
@@ -27,7 +28,7 @@ impl Editor {
     }
 
     /// How far the pointer has moved on the page.
-    fn distance(&self, gesture: &Gesture) -> Vec2 {
+    pub(super) fn distance(&self, gesture: &Gesture) -> Vec2 {
         let start = self.view.to_page(gesture.start);
         (self.view.to_page(gesture.now) - start).round()
     }

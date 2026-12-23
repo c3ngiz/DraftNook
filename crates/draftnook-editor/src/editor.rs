@@ -15,6 +15,10 @@ use crate::view::View;
 /// The single owner of everything that is being edited. The app shows it and passes
 /// input on to it.
 pub struct Editor {
+    /// What the user decided. Operations change it, and files contain it.
+    pub(crate) source: Document,
+    /// The source with the results of auto layout, renewed after every change. Everything
+    /// that needs a position or a size reads it here.
     pub(crate) document: Document,
     pub(crate) history: History,
     pub(crate) page: PageId,
@@ -56,7 +60,8 @@ impl Editor {
         let first = document.pages().first().map(|page| page.id);
         let page = first.unwrap_or_else(|| document.add_page("Page 1"));
         let mut editor = Self {
-            document,
+            source: document,
+            document: Document::new(),
             history: History::default(),
             page,
             fonts,
@@ -81,6 +86,12 @@ impl Editor {
         editor
     }
 
+    /// What a file contains. Layers inside of an auto layout have no useful position here.
+    pub fn source(&self) -> &Document {
+        &self.source
+    }
+
+    /// The document with the results of auto layout. For everything that is shown.
     pub fn document(&self) -> &Document {
         &self.document
     }
@@ -190,8 +201,8 @@ impl Editor {
     /// With `joins`, the change becomes part of the last undo step.
     pub(crate) fn change(&mut self, ops: Vec<Op>, joins: bool) {
         let result = self.settle(ops).and_then(|(_, ops)| match joins {
-            true => self.history.amend(&mut self.document, ops),
-            false => self.history.commit(&mut self.document, ops),
+            true => self.history.amend(&mut self.source, ops),
+            false => self.history.commit(&mut self.source, ops),
         });
         if let Err(error) = result {
             debug_assert!(
@@ -206,6 +217,7 @@ impl Editor {
     pub(crate) fn preview(&mut self, ops: Vec<Op>) {
         match self.settle(ops) {
             Ok((document, _)) => {
+                let document = draftnook_scene::laid_out(&document, &self.fonts);
                 self.scene = self.build_scene(&document);
                 self.preview = Some(document);
             }
@@ -216,6 +228,7 @@ impl Editor {
 
     /// Everything that depends on the document is updated here.
     pub(crate) fn refresh(&mut self) {
+        self.document = draftnook_scene::laid_out(&self.source, &self.fonts);
         self.leave_missing_page();
         self.preview = None;
         self.scene = self.build_scene(&self.document);
@@ -230,9 +243,37 @@ impl Editor {
 mod tests {
     use super::*;
     use crate::{Command, Modifiers};
-    use draftnook_doc::sample;
+    use draftnook_doc::{AutoLayout, Color, Direction, Gap, sample};
 
     const NONE: Modifiers = Modifiers::NONE;
+
+    #[test]
+    fn calculated_positions_are_not_saved() {
+        let mut document = Document::new();
+        let page = Parent::Page(document.add_page("Page 1"));
+        let mut frame = Node::frame(page, "Frame", Rect::new(10.0, 0.0, 200.0, 100.0));
+        frame.layout = Some(AutoLayout {
+            gap: Gap::Fixed(5.0),
+            ..AutoLayout::new(Direction::Row)
+        });
+        let frame = document.add_node(frame).unwrap();
+        let rect = Rect::new(0.0, 0.0, 20.0, 20.0);
+        let item = Node::rectangle(Parent::Node(frame), "Item", rect, Color::hex(0));
+        document.add_node(item.clone()).unwrap();
+        let second = document.add_node(item).unwrap();
+        let mut editor = Editor::new(document.clone());
+        let left = |editor: &Editor| editor.document.node(second).unwrap().transform.position.x;
+        assert_eq!(left(&editor), 25.0);
+        assert_eq!(editor.scene.item(second).unwrap().bounds().x0, 35.0);
+        assert_eq!(editor.source, document);
+
+        // What leaves the layout starts from the place where it was shown.
+        editor.move_layers(&[second], page, 1);
+        assert_eq!(left(&editor), 35.0);
+        editor.run(Command::Undo);
+        assert_eq!(left(&editor), 25.0);
+        assert_eq!(editor.source.pages(), document.pages());
+    }
 
     #[test]
     fn undo_and_redo_update_the_scene() {

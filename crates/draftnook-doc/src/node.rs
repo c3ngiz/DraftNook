@@ -5,8 +5,8 @@ use kurbo::{Affine, Point, Rect, Size, Vec2};
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    AssetId, Color, Effect, ExportSetting, Gradient, ImageMode, NodeId, Outline, PageId,
-    TextContent,
+    AssetId, AutoLayout, Color, Effect, ExportSetting, Gradient, ImageMode, Limits, NodeId,
+    Outline, PageId, Sizing, TextContent,
 };
 
 /// One layer. Its ID is not stored here, because the document already files it there.
@@ -25,6 +25,18 @@ pub struct Node {
     /// From back to front.
     #[serde(default)]
     pub effects: Vec<Effect>,
+    /// Only frames use it.
+    #[serde(default)]
+    pub layout: Option<AutoLayout>,
+    /// In the horizontal and the vertical direction. Unless it is fixed, `size` is only
+    /// a rest from before.
+    #[serde(default)]
+    pub sizing: [Sizing; 2],
+    #[serde(default)]
+    pub limits: [Limits; 2],
+    /// Inside of an auto layout, this layer keeps its own place and takes no space.
+    #[serde(default)]
+    pub absolute: bool,
     /// The files that an export writes.
     #[serde(default)]
     pub exports: Vec<ExportSetting>,
@@ -104,6 +116,10 @@ impl Node {
             fills: vec![],
             strokes: vec![],
             effects: vec![],
+            layout: None,
+            sizing: [Sizing::Fixed; 2],
+            limits: Default::default(),
+            absolute: false,
             exports: vec![],
             corner_radii: [0.0; 4],
             kind,
@@ -128,6 +144,12 @@ impl Node {
             fills: vec![Fill::solid(color)],
             ..Self::new(parent, name, rect, kind)
         }
+    }
+
+    /// How this layer arranges its children, if it does.
+    pub fn auto_layout(&self) -> Option<&AutoLayout> {
+        let is_frame = matches!(self.kind, NodeKind::Frame { .. });
+        self.layout.as_ref().filter(|_| is_frame)
     }
 
     /// Whether the corners can be round.

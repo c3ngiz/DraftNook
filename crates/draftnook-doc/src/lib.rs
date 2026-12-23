@@ -1,6 +1,7 @@
 //! The saved document: nodes, pages, styles, variables, operations and undo.
 
 mod asset;
+mod auto_layout;
 mod color;
 mod document;
 mod effect;
@@ -8,6 +9,7 @@ mod export;
 mod gradient;
 mod group;
 mod history;
+mod home_screen;
 mod node;
 mod op;
 mod outline;
@@ -16,12 +18,14 @@ mod text;
 mod validate;
 
 pub use asset::{Asset, AssetId, ImageFormat, ImageMode, MAX_IMAGE_PIXELS};
+pub use auto_layout::{Align, Alignment, AutoLayout, Direction, Gap, Limits, Sizing};
 pub use color::{Color, InvalidColor};
 pub use document::{Document, NodeId, Page, PageId};
 pub use effect::{Effect, EffectKind, Shadow};
 pub use export::{ExportFormat, ExportScale, ExportSetting, InvalidScale};
 pub use gradient::{Gradient, GradientKind, GradientStop};
 pub use history::History;
+pub use home_screen::home_screens;
 pub use node::{
     Dashes, Fill, LineCap, LineEnd, LineJoin, MAX_LENGTH, Node, NodeKind, Paint, Parent, Stroke,
     StrokePosition, Transform,
