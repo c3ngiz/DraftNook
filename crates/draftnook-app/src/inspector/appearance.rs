@@ -126,7 +126,7 @@ const fn degrees(label: &str) -> Number<'_> {
     }
 }
 
-const fn percent(label: &str) -> Number<'_> {
+pub const fn percent(label: &str) -> Number<'_> {
     Number {
         label,
         range: 0.0..=100.0,

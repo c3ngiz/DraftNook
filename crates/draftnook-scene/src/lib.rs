@@ -9,7 +9,8 @@ use draftnook_doc::kurbo::{
 };
 use draftnook_doc::{
     Asset, AssetId, BlendMode, Blur, BooleanOperation, Color, Document, Effect, EffectKind, Fill,
-    FillRule, LineEnd, MAX_LENGTH, MaskMode, Node, NodeId, NodeKind, PageId, Stroke, kurbo,
+    FillRule, LineEnd, MAX_LENGTH, MaskMode, Node, NodeId, NodeKind, PageId, Stroke, Texture,
+    kurbo,
 };
 use draftnook_text::{Fonts, TextLayout};
 use draftnook_vector::{closed, combine};
@@ -91,8 +92,17 @@ impl SceneItem {
             let reach = shadow.reach().max(0.0);
             all = all.union(self.extent.inflate(reach, reach) + offset);
         }
-        let reach = self.layer_blur().map_or(0.0, |blur| blur.reach());
+        let blur = self.layer_blur().map_or(0.0, |blur| blur.reach());
+        let reach = blur + self.texture().map_or(0.0, |texture| texture.depth);
         all.inflate(reach, reach)
+    }
+
+    pub fn texture(&self) -> Option<Texture> {
+        let mut effects = self.effects.iter().filter(|effect| effect.visible);
+        effects.find_map(|effect| match effect.kind {
+            EffectKind::Texture(texture) => Some(texture),
+            _ => None,
+        })
     }
 
     /// The strongest one. Two would look like one that is only a little stronger.

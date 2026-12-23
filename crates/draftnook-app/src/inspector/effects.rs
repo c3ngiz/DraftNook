@@ -4,14 +4,15 @@ use std::cell::RefCell;
 use std::mem::discriminant;
 
 use draftnook_doc::{
-    Blur, Color, Effect, EffectKind, MAX_LENGTH, Node, NodeKind, Progress, Prop, Shadow, StyleKind,
-    kurbo::Vec2,
+    Blur, Color, Effect, EffectKind, MAX_LENGTH, Node, NodeKind, Noise, Progress, Prop, Shadow,
+    StyleKind, Texture, kurbo::Vec2,
 };
 use draftnook_editor::{Edit, Layers};
 use draftnook_ui::tokens::{height, space};
 use draftnook_ui::{Theme, checkbox, dropdown, pair, section};
 use eframe::egui::{Ui, vec2};
 
+use super::appearance::percent;
 use super::paints::{Look, color, eye, list};
 use super::{Number, styles};
 
@@ -20,6 +21,12 @@ const NEW_SHADOW: Shadow = Shadow {
     offset: Vec2::new(0.0, 4.0),
     blur: 12.0,
     spread: 0.0,
+    color: Color::hex(0).with_alpha(0.25),
+};
+
+const NEW_NOISE: Noise = Noise {
+    size: 1.0,
+    density: 0.3,
     color: Color::hex(0).with_alpha(0.25),
 };
 
@@ -65,13 +72,21 @@ pub fn show(ui: &mut Ui, look: &mut Look, layers: &Layers) -> Option<Edit> {
 }
 
 /// What a new effect of each kind looks like.
-const KINDS: [(EffectKind, &str); 4] = [
+const KINDS: [(EffectKind, &str); 6] = [
     (EffectKind::DropShadow(NEW_SHADOW), "Drop shadow"),
     (EffectKind::InnerShadow(NEW_SHADOW), "Inner shadow"),
     (EffectKind::LayerBlur(Blur::new(8.0)), "Layer blur"),
     (
         EffectKind::BackgroundBlur(Blur::new(24.0)),
         "Background blur",
+    ),
+    (EffectKind::Noise(NEW_NOISE), "Noise"),
+    (
+        EffectKind::Texture(Texture {
+            size: 8.0,
+            depth: 4.0,
+        }),
+        "Texture",
     ),
 ];
 
@@ -103,11 +118,9 @@ fn kind_and_color(
         let new = Effect { kind, visible };
         (new != *effect).then_some((new, true))
     });
-    let color = kind.shadow_mut().and_then(|shadow| {
-        let (color, done) = ui
-            .horizontal(|ui| color(ui, look, shadow.color, width))
-            .inner?;
-        shadow.color = color;
+    let color = kind.color_mut().and_then(|value| {
+        let (color, done) = ui.horizontal(|ui| color(ui, look, *value, width)).inner?;
+        *value = color;
         Some(done)
     });
     let color = color.map(|done| (Effect { kind, visible }, done));
@@ -134,6 +147,8 @@ fn changed_kind(mut old: EffectKind, mut new: EffectKind) -> EffectKind {
 
 /// A number of an effect. Kinds that do not have it return `None`.
 struct Setting {
+    /// How much of the shown number is 1 in the file.
+    scale: f64,
     number: Number<'static>,
     part: fn(&mut EffectKind) -> Option<&mut f64>,
 }
@@ -148,10 +163,14 @@ const fn length(
         range: min..=MAX_LENGTH,
         unit: "",
     };
-    Setting { number, part }
+    Setting {
+        scale: 1.0,
+        number,
+        part,
+    }
 }
 
-const SETTINGS: [Setting; 5] = [
+const SETTINGS: [Setting; 9] = [
     length("X", -MAX_LENGTH, |kind| {
         Some(&mut kind.shadow_mut()?.offset.x)
     }),
@@ -163,6 +182,14 @@ const SETTINGS: [Setting; 5] = [
         Some(&mut kind.shadow_mut()?.spread)
     }),
     length("Blur", 0.0, |kind| Some(&mut kind.blur_mut()?.blur)),
+    length("Size", 0.1, |kind| Some(&mut kind.noise_mut()?.size)),
+    Setting {
+        scale: 100.0,
+        number: percent("Density"),
+        part: |kind| Some(&mut kind.noise_mut()?.density),
+    },
+    length("Size", 0.1, |kind| Some(&mut kind.texture_mut()?.size)),
+    length("Depth", 0.0, |kind| Some(&mut kind.texture_mut()?.depth)),
 ];
 
 /// The settings that this kind has, two in a row.
@@ -173,16 +200,23 @@ fn settings(
     mut kind: EffectKind,
     index: usize,
 ) -> Option<Edit> {
-    let field = |ui: &mut Ui, Setting { number, part }: &Setting| {
+    let field = |ui: &mut Ui, setting: &Setting| {
+        let Setting {
+            scale,
+            number,
+            part,
+        } = setting;
         let get = |node: &Node| {
             let mut kind = node.effects.get(index).map(|effect| effect.kind);
-            kind.as_mut().and_then(part).map_or(0.0, |part| *part)
+            kind.as_mut()
+                .and_then(part)
+                .map_or(0.0, |part| *part * scale)
         };
         number.show(ui, theme, layers, get, |node, value| {
             let mut effects = node.effects.clone();
             let kind = effects.get_mut(index).map(|effect| &mut effect.kind);
             if let Some(part) = kind.and_then(part) {
-                *part = value;
+                *part = value / scale;
             }
             vec![Prop::Effects(effects)]
         })

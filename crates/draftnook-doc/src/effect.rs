@@ -19,6 +19,10 @@ pub enum EffectKind {
     LayerBlur(Blur),
     /// Makes what is behind the layer blurry, like frosted glass.
     BackgroundBlur(Blur),
+    /// Small dots on the layer.
+    Noise(Noise),
+    /// Makes the edges rough, like torn paper.
+    Texture(Texture),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -38,6 +42,23 @@ pub struct Progress {
     pub start: Point,
     /// From here on, the blur is complete.
     pub end: Point,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Noise {
+    /// Of one dot.
+    pub size: f64,
+    /// The share of the layer that dots cover, from 0 to 1.
+    pub density: f64,
+    pub color: Color,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Texture {
+    /// Of one bump along the edge.
+    pub size: f64,
+    /// How far the edge moves at most, in each direction.
+    pub depth: f64,
 }
 
 impl Progress {
@@ -81,6 +102,12 @@ impl Effect {
                 is_length(blur.blur)
                     && points.all(|point| is_length(point.x.abs()) && is_length(point.y.abs()))
             }
+            EffectKind::Noise(noise) => {
+                is_length(noise.size)
+                    && (0.0..=1.0).contains(&noise.density)
+                    && noise.color.is_finite()
+            }
+            EffectKind::Texture(texture) => is_length(texture.size) && is_length(texture.depth),
         }
     }
 }
@@ -89,20 +116,41 @@ impl EffectKind {
     pub fn shadow_mut(&mut self) -> Option<&mut Shadow> {
         match self {
             Self::DropShadow(shadow) | Self::InnerShadow(shadow) => Some(shadow),
-            Self::LayerBlur(_) | Self::BackgroundBlur(_) => None,
+            _ => None,
+        }
+    }
+
+    pub fn color_mut(&mut self) -> Option<&mut Color> {
+        match self {
+            Self::Noise(noise) => Some(&mut noise.color),
+            _ => Some(&mut self.shadow_mut()?.color),
+        }
+    }
+
+    pub fn noise_mut(&mut self) -> Option<&mut Noise> {
+        match self {
+            Self::Noise(noise) => Some(noise),
+            _ => None,
+        }
+    }
+
+    pub fn texture_mut(&mut self) -> Option<&mut Texture> {
+        match self {
+            Self::Texture(texture) => Some(texture),
+            _ => None,
         }
     }
 
     pub fn blur_mut(&mut self) -> Option<&mut Blur> {
         match self {
             Self::LayerBlur(blur) | Self::BackgroundBlur(blur) => Some(blur),
-            Self::DropShadow(_) | Self::InnerShadow(_) => None,
+            _ => None,
         }
     }
 
     /// Whether it needs the shape of the layer. A group has none.
     pub fn needs_shape(&self) -> bool {
-        matches!(self, Self::InnerShadow(_) | Self::BackgroundBlur(_))
+        !matches!(self, Self::DropShadow(_) | Self::LayerBlur(_))
     }
 }
 
