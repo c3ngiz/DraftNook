@@ -9,8 +9,12 @@ use image::{DynamicImage, ImageDecoder, ImageError, ImageReader, RgbaImage};
 
 use crate::ImportError;
 
-/// Keeps the file as it is, so nothing gets lost by converting it.
 pub fn read(name: &str, bytes: Vec<u8>) -> Result<Document, ImportError> {
+    Ok(document(name, asset(bytes)?))
+}
+
+/// Keeps the file as it is, so nothing gets lost by converting it.
+pub fn asset(bytes: Vec<u8>) -> Result<Asset, ImportError> {
     let reader = ImageReader::new(Cursor::new(&bytes)).with_guessed_format()?;
     let format = match reader.format() {
         Some(image::ImageFormat::Png) => ImageFormat::Png,
@@ -28,15 +32,12 @@ pub fn read(name: &str, bytes: Vec<u8>) -> Result<Document, ImportError> {
     }
     // The start of a file can be fine while the rest is missing.
     DynamicImage::from_decoder(decoder).map_err(damaged)?;
-    Ok(document(
-        name,
-        Asset {
-            format,
-            width,
-            height,
-            bytes: bytes.into(),
-        },
-    ))
+    Ok(Asset {
+        format,
+        width,
+        height,
+        bytes: bytes.into(),
+    })
 }
 
 /// For pictures that are not a file yet, such as a screenshot on the clipboard. `rgba` has

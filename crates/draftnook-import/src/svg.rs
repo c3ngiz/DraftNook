@@ -5,13 +5,16 @@ use std::collections::BTreeSet;
 
 use draftnook_doc::kurbo::{Affine, BezPath, Point, Rect, Shape, Size};
 use draftnook_doc::{
-    Color, Document, Fill, FillRule, LineCap, LineJoin, Node, NodeKind, Outline, Paint, Parent,
-    Stroke,
+    Color, Document, Fill, FillRule, Gradient, GradientKind, GradientStop, ImageMode, LineCap,
+    LineJoin, Node, NodeId, NodeKind, Outline, Paint, Parent, Stroke,
 };
 use usvg::tiny_skia_path::PathSegment;
-use usvg::{ImageHrefResolver, Options, PaintOrder, Resolvers, Tree};
+use usvg::{FontdbResolver, ImageHrefResolver, ImageKind, Options, PaintOrder, Resolvers, Tree};
 
-use crate::{Import, ImportError};
+use crate::{Import, ImportError, picture};
+
+/// More would make the editor slow. Such files are maps, not parts of a screen.
+const MAX_LAYERS: usize = 10_000;
 
 /// Whether this could be an SVG file. Everything else is a picture.
 pub fn is_svg(bytes: &[u8]) -> bool {
@@ -27,6 +30,7 @@ pub fn read(name: &str, bytes: &[u8]) -> Result<Import, ImportError> {
             // on this computer.
             resolve_string: Box::new(|_, _, _| None),
         },
+        font: &FontdbResolver::system(),
     };
     let tree = Tree::from_data(bytes, &Options::default(), &resolvers);
     let tree = tree.map_err(|error| ImportError::Damaged(error.to_string()))?;
@@ -40,36 +44,111 @@ pub fn read(name: &str, bytes: &[u8]) -> Result<Import, ImportError> {
     let mut converter = Converter {
         document,
         unsupported: BTreeSet::new(),
+        layers: 0,
     };
-    converter.group(tree.root(), Parent::Node(frame));
+    let place = Place {
+        parent: Parent::Node(frame),
+        transform: Affine::IDENTITY,
+        opacity: 1.0,
+    };
+    converter.children(tree.root(), place);
     Ok(Import {
         document: converter.document,
         unsupported: converter.unsupported,
     })
 }
 
+/// Where the next layers go.
+#[derive(Clone, Copy)]
+struct Place {
+    parent: Parent,
+    /// Leads from the file to the parent.
+    transform: Affine,
+    /// Of the groups around it that have no layer of their own.
+    opacity: f64,
+}
+
 struct Converter {
     document: Document,
     /// What is missing in the document, in words for the user.
     unsupported: BTreeSet<&'static str>,
+    layers: usize,
 }
 
 impl Converter {
-    /// Every layer gets its final place in the frame, so the groups of the file, which
-    /// are often there for technical reasons only, can be left out.
-    fn group(&mut self, group: &usvg::Group, parent: Parent) {
+    fn children(&mut self, group: &usvg::Group, place: Place) {
         for node in group.children() {
             match node {
-                usvg::Node::Group(group) => {
-                    self.check_group(group);
-                    self.group(group, parent);
+                usvg::Node::Group(group) => self.group(group, place),
+                usvg::Node::Path(path) if path.is_visible() => self.path(path, place),
+                usvg::Node::Image(image) if image.is_visible() => self.image(image, place),
+                usvg::Node::Path(_) | usvg::Node::Image(_) => {}
+                usvg::Node::Text(text) => {
+                    if text.flattened().children().is_empty() {
+                        self.miss("text in a font that is not installed");
+                    }
+                    self.children(text.flattened(), place);
                 }
-                usvg::Node::Path(path) if path.is_visible() => self.path(path, parent),
-                usvg::Node::Path(_) => {}
-                usvg::Node::Image(_) => self.miss("images"),
-                usvg::Node::Text(_) => self.miss("text"),
             }
         }
+    }
+
+    /// Most groups are there for technical reasons, for example to move something. They
+    /// become a layer only if they have a name or change how their content looks.
+    fn group(&mut self, group: &usvg::Group, mut place: Place) {
+        self.check_group(group);
+        place.opacity *= f64::from(group.opacity().get());
+        if let Some(clip) = group.clip_path() {
+            let Some(rect) = clip_rect(group, clip, place.transform) else {
+                self.miss("clip paths that are not a rectangle");
+                return self.group_content(group, place);
+            };
+            let content = group.abs_stroke_bounding_box().map(to_rect);
+            let content = content.map(|content| place.transform.transform_rect_bbox(content));
+            if content.is_some_and(|content| rect.union(content) != rect) {
+                let mut frame = Node::frame(place.parent, name(group.id(), "Clip"), rect);
+                frame.fills.clear();
+                frame.opacity = place.opacity;
+                let Some(frame) = self.add(frame) else {
+                    return;
+                };
+                place = Place {
+                    parent: Parent::Node(frame),
+                    transform: Affine::translate(-rect.origin().to_vec2()) * place.transform,
+                    opacity: 1.0,
+                };
+                return self.children(group, place);
+            }
+        }
+        self.group_content(group, place);
+    }
+
+    fn group_content(&mut self, group: &usvg::Group, mut place: Place) {
+        let has_reason = place.opacity < 1.0 || !group.id().is_empty();
+        if has_reason && group.children().len() > 1 {
+            let name = name(group.id(), "Group");
+            let mut layer = Node::new(place.parent, name, Rect::ZERO, NodeKind::Group);
+            layer.opacity = place.opacity;
+            let Some(layer) = self.add(layer) else {
+                return;
+            };
+            place.parent = Parent::Node(layer);
+            place.opacity = 1.0;
+        }
+        self.children(group, place);
+    }
+
+    fn add(&mut self, node: Node) -> Option<NodeId> {
+        if self.layers == MAX_LAYERS {
+            self.miss("everything after the first 10,000 layers");
+            return None;
+        }
+        self.layers += 1;
+        let id = self.document.add_node(node);
+        if id.is_none() {
+            self.miss("extremely large or deeply nested parts");
+        }
+        id
     }
 
     fn miss(&mut self, what: &'static str) {
@@ -77,12 +156,6 @@ impl Converter {
     }
 
     fn check_group(&mut self, group: &usvg::Group) {
-        if group.opacity().get() < 1.0 {
-            self.miss("transparent groups");
-        }
-        if group.clip_path().is_some() {
-            self.miss("clip paths");
-        }
         if group.mask().is_some() {
             self.miss("masks");
         }
@@ -94,8 +167,8 @@ impl Converter {
         }
     }
 
-    fn path(&mut self, path: &usvg::Path, parent: Parent) {
-        let transform = affine(path.abs_transform());
+    fn path(&mut self, path: &usvg::Path, place: Place) {
+        let transform = place.transform * affine(path.abs_transform());
         let shape = outline(path.data(), transform);
         let bounds = shape.bounding_box();
         // A layer cannot be thinner than this, so it becomes a line without a width.
@@ -110,35 +183,105 @@ impl Converter {
             },
         };
         let rect = Rect::from_origin_size(bounds.origin(), size);
-        let name = if path.id().is_empty() {
-            "Path"
-        } else {
-            path.id()
-        };
-        let mut node = Node::new(parent, name, rect, NodeKind::Path(outline));
+        let name = name(path.id(), "Path");
+        let mut node = Node::new(place.parent, name, rect, NodeKind::Path(outline));
+        node.opacity = place.opacity;
+        let to_layer = Affine::translate(-rect.origin().to_vec2()) * transform;
         if let Some(fill) = path.fill() {
-            node.fills.extend(self.fill(fill.paint(), fill.opacity()));
+            node.fills
+                .extend(self.fill(fill.paint(), fill.opacity(), to_layer, size));
         }
         if let Some(stroke) = path.stroke() {
-            node.strokes.extend(self.stroke(stroke, transform));
+            node.strokes.extend(self.stroke(stroke, to_layer, size));
         }
         if path.paint_order() == PaintOrder::StrokeAndFill && path.stroke().is_some() {
             self.miss("strokes behind fills");
         }
-        if self.document.add_node(node).is_none() {
-            self.miss("extremely large or deeply nested parts");
-        }
+        self.add(node);
     }
 
-    fn fill(&mut self, paint: &usvg::Paint, opacity: usvg::Opacity) -> Option<Fill> {
-        let paint = match paint {
-            usvg::Paint::Color(color) => {
-                let rgb = [color.red, color.green, color.blue].map(u32::from);
-                Paint::Solid(Color::hex(rgb[0] << 16 | rgb[1] << 8 | rgb[2]))
+    fn image(&mut self, image: &usvg::Image, place: Place) {
+        let transform = place.transform * affine(image.abs_transform());
+        let bytes = match image.kind() {
+            ImageKind::PNG(bytes) | ImageKind::JPEG(bytes) | ImageKind::WEBP(bytes) => bytes,
+            ImageKind::SVG(tree) => {
+                return self.children(tree.root(), Place { transform, ..place });
             }
-            usvg::Paint::LinearGradient(_) | usvg::Paint::RadialGradient(_) => {
-                self.miss("gradients");
-                return None;
+            ImageKind::GIF(_) => return self.miss("GIF images"),
+        };
+        let Ok(asset) = picture::asset(bytes.to_vec()) else {
+            return self.miss("damaged images");
+        };
+        let [a, b, c, d, ..] = transform.as_coeffs();
+        let (x, y) = (a.hypot(b), c.hypot(d));
+        // The sides of a layer are always at right angles.
+        if x == 0.0 || y == 0.0 || (a * c + b * d).abs() > 0.001 * x * y {
+            return self.miss("skewed images");
+        }
+        let size = image.size();
+        let size = Size::new(f64::from(size.width()) * x, f64::from(size.height()) * y);
+        let kind = NodeKind::Rectangle;
+        let mut node = Node::new(
+            place.parent,
+            name(image.id(), "Image"),
+            size.to_rect(),
+            kind,
+        );
+        let turned = transform * Affine::scale_non_uniform(1.0 / x, 1.0 / y);
+        node.transform = node.transform.with_affine(turned, size);
+        node.opacity = place.opacity;
+        node.fills = vec![Fill {
+            paint: Paint::Image {
+                asset: self.document.add_asset(asset),
+                mode: ImageMode::Fill,
+            },
+            opacity: 1.0,
+            visible: true,
+        }];
+        self.add(node);
+    }
+
+    /// `to_layer` leads from the shape in the file to its layer, which has this size.
+    fn fill(
+        &mut self,
+        paint: &usvg::Paint,
+        opacity: usvg::Opacity,
+        to_layer: Affine,
+        size: Size,
+    ) -> Option<Fill> {
+        let mut gradient = |base: &usvg::BaseGradient, kind, points: Affine| {
+            if base.spread_method() != usvg::SpreadMethod::Pad {
+                self.miss("repeated gradients");
+            }
+            let to_layer = to_layer * affine(base.transform()) * points;
+            let stop = |stop: &usvg::Stop| GradientStop {
+                offset: stop.offset().get().into(),
+                color: color(stop.color()).with_alpha(stop.opacity().get()),
+            };
+            Paint::Gradient(Gradient {
+                kind,
+                stops: base.stops().iter().map(stop).collect(),
+                transform: Gradient::from_layer(to_layer, size),
+            })
+        };
+        let paint = match paint {
+            usvg::Paint::Color(plain) => Paint::Solid(color(*plain)),
+            usvg::Paint::LinearGradient(linear) => {
+                let start = Point::new(linear.x1().into(), linear.y1().into());
+                let end = Point::new(linear.x2().into(), linear.y2().into());
+                let line = end - start;
+                let points = Affine::new([line.x, line.y, -line.y, line.x, start.x, start.y]);
+                gradient(linear, GradientKind::Linear, points)
+            }
+            usvg::Paint::RadialGradient(radial) => {
+                let is_centered = radial.fx() == radial.cx() && radial.fy() == radial.cy();
+                let center = (f64::from(radial.cx()), f64::from(radial.cy()));
+                let points = Affine::translate(center) * Affine::scale(radial.r().get().into());
+                let paint = gradient(radial, GradientKind::Radial, points);
+                if !is_centered || radial.fr().get() > 0.0 {
+                    self.miss("moved centers of gradients");
+                }
+                paint
             }
             usvg::Paint::Pattern(_) => {
                 self.miss("patterns");
@@ -152,18 +295,18 @@ impl Converter {
         })
     }
 
-    fn stroke(&mut self, stroke: &usvg::Stroke, transform: Affine) -> Option<Stroke> {
+    fn stroke(&mut self, stroke: &usvg::Stroke, to_layer: Affine, size: Size) -> Option<Stroke> {
         if stroke.dasharray().is_some() {
             self.miss("dashes");
         }
         // Our strokes are equally wide everywhere, even if the file stretches them.
-        let [a, b, c, d, ..] = transform.as_coeffs();
+        let [a, b, c, d, ..] = to_layer.as_coeffs();
         if (a.hypot(b) - c.hypot(d)).abs() > 0.01 * a.hypot(b) {
             self.miss("stretched strokes");
         }
         Some(Stroke {
-            fill: self.fill(stroke.paint(), stroke.opacity())?,
-            width: round(f64::from(stroke.width().get()) * transform.determinant().abs().sqrt()),
+            fill: self.fill(stroke.paint(), stroke.opacity(), to_layer, size)?,
+            width: round(f64::from(stroke.width().get()) * to_layer.determinant().abs().sqrt()),
             cap: match stroke.linecap() {
                 usvg::LineCap::Butt => LineCap::Butt,
                 usvg::LineCap::Round => LineCap::Round,
@@ -176,6 +319,46 @@ impl Converter {
             },
         })
     }
+}
+
+fn name<'a>(id: &'a str, default: &'a str) -> &'a str {
+    if id.is_empty() { default } else { id }
+}
+
+fn color(color: usvg::Color) -> Color {
+    let rgb = [color.red, color.green, color.blue].map(u32::from);
+    Color::hex(rgb[0] << 16 | rgb[1] << 8 | rgb[2])
+}
+
+fn to_rect(rect: usvg::Rect) -> Rect {
+    let [left, top] = [rect.left(), rect.top()].map(f64::from);
+    let [right, bottom] = [rect.right(), rect.bottom()].map(f64::from);
+    Rect::new(left, top, right, bottom)
+}
+
+/// The clip path, if it is a single upright rectangle. A frame can only cut off these.
+fn clip_rect(group: &usvg::Group, clip: &usvg::ClipPath, transform: Affine) -> Option<Rect> {
+    let mut root = clip.root();
+    while let [usvg::Node::Group(only)] = root.children() {
+        root = only;
+    }
+    let [usvg::Node::Path(path)] = root.children() else {
+        return None;
+    };
+    let transforms = [
+        group.abs_transform(),
+        clip.transform(),
+        path.abs_transform(),
+    ];
+    let transform = transforms
+        .map(affine)
+        .iter()
+        .fold(transform, |all, next| all * *next);
+    let shape = outline(path.data(), transform);
+    let bounds = shape.bounding_box();
+    // No other shape fills its bounds completely.
+    let is_rect = (shape.area().abs() - bounds.area()).abs() <= 1e-6 * bounds.area();
+    (is_rect && clip.clip_path().is_none()).then_some(bounds)
 }
 
 fn affine(transform: usvg::Transform) -> Affine {
@@ -236,6 +419,50 @@ mod tests {
         assert_eq!((dot.size.width, dot.size.height), (8.0, 8.0));
         assert_eq!(dot.fills, [Fill::solid(Color::hex(0xF2A33A))]);
         assert_eq!(dot.strokes, [Stroke::solid(Color::hex(0xFF0000), 2.0)]);
+    }
+
+    #[test]
+    fn groups_stay_only_if_they_mean_something() {
+        let nested = r#"<g><g transform="scale(2)"><g id="Pair"><path d="M0 0h1"/><path d="M0 0v1h1"/></g></g></g>"#;
+        let document = import(nested).document;
+        let frame = document.pages()[0].children[0];
+        let children = |id| document.node(id).unwrap().children.clone();
+        let [group] = children(frame)[..] else {
+            panic!("one group");
+        };
+        assert_eq!(document.node(group).unwrap().name, "Pair");
+        assert_eq!(children(group).len(), 2);
+    }
+
+    #[test]
+    fn hostile_files_do_no_harm() {
+        let deep = "<g opacity='.9'><path d='M0 0h9v9'/>".repeat(900) + &"</g>".repeat(900);
+        let deep = import(&deep);
+        let what = "extremely large or deeply nested parts";
+        assert_eq!(Vec::from_iter(deep.unsupported), [what]);
+
+        // Every step uses the one before ten times.
+        let mut uses = "<defs><path id='u0' d='M0 0h9v9'/>".to_owned();
+        for step in 1..=5 {
+            let link = format!("<use href='#u{}'/>", step - 1).repeat(10);
+            uses += &format!("<g id='u{step}'>{link}</g>");
+        }
+        let uses = import(&(uses + "</defs><use href='#u5'/>"));
+        let what = "everything after the first 10,000 layers";
+        assert_eq!(Vec::from_iter(uses.unsupported), [what]);
+    }
+
+    #[test]
+    fn other_files_are_never_read() {
+        let file = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../draftnook-render/tests/reference/images.png"
+        );
+        assert!(std::path::Path::new(file).exists());
+        let image = format!(r#"<image width="9" height="9" href="{file}"/>"#);
+        let document = import(&image).document;
+        let frame = document.node(document.pages()[0].children[0]).unwrap();
+        assert!(frame.children.is_empty());
     }
 
     #[test]
