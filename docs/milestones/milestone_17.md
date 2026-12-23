@@ -1,10 +1,25 @@
 # Milestone 17: responsive layout
 
-**Status:** planned  
+**Status:** built  
 **Branch:** `m17-responsive-layout`  
 **Based on:** [MVP.md](../../MVP.md), section 9, M17  
 **Features:** AUT-6, AUT-7, AUT-8  
 **Needs:** M16 merged
+
+## Result
+
+Built as planned, in 5 commits and one for the example. What is different:
+
+- `Node.constraints` is a pair of `Constraint`, one for each axis, instead of a struct.
+- A group has no constraints of its own. Its layers follow the frame around it.
+- Resizing a frame saves the new positions. Instances, filled frames and sizes from variables calculate them.
+- Layers in a turned group do not follow, and a turned layer moves without changing its size.
+- Guide columns with a fixed width start at the margin.
+- Tracks can also be typed in the inspector, such as `120 1fr auto`.
+- Dragging a layer inside a grid gives it a fixed cell. "Next free cell" removes it again. A copy always gets the next free cell.
+- Dragging below the last row can leave an empty row.
+
+Checked in the app: constraints, layout guides, dragging into a cell, the size of columns, and the welcome screen of the example at 765 px. Not checked in the app: layout guide styles, and the span handles of a layer that fills its cells (both have tests).
 
 ## Goal
 
@@ -91,9 +106,9 @@ Code and names in this plan are a design, not finished code. Compare them with t
 
 ## Done when
 
-- [ ] All 5 commits exist, and the app runs at each one
-- [ ] A phone screen can be enlarged to a tablet without layers in wrong places
-- [ ] MVP.md section 11 is fulfilled: old files open, gallery and command list are up to date, MVP.md matches the result
+- [x] All 5 commits exist, and the app runs at each one
+- [x] A phone screen can be enlarged to a tablet without layers in wrong places
+- [x] MVP.md section 11 is fulfilled: old files open, gallery and command list are up to date, MVP.md matches the result
 - [ ] You have read the commits, tried the app and agreed to merge
 - [ ] `m17-responsive-layout` is merged into `main` with `git merge --no-ff`
 
