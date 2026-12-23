@@ -4,7 +4,6 @@ use draftnook_doc::kurbo::{Affine, Vec2};
 use draftnook_doc::{Document, NodeId, Op, PageId, Parent, Prop};
 
 use crate::Editor;
-use crate::clipboard::to_page;
 
 impl Editor {
     /// Puts layers into a parent, in front of the first `index` children there. They keep
@@ -107,8 +106,8 @@ impl Editor {
                 continue;
             }
             // The same place on the page has other coordinates in the new parent.
-            let place = to_page(document, node.parent) * node.transform.to_affine(node.size);
-            let affine = to_page(document, parent).inverse() * Affine::translate(distance) * place;
+            let place = document.to_page(node.parent) * node.transform.to_affine(node.size);
+            let affine = document.to_page(parent).inverse() * Affine::translate(distance) * place;
             let transform = node.transform.with_affine(affine, node.size);
             ops.push(Op::Set {
                 node: id,

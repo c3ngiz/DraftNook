@@ -9,7 +9,6 @@ use draftnook_doc::{
 
 use crate::Editor;
 use crate::arrange::in_page_order;
-use crate::clipboard::to_page;
 use crate::resize::scaled;
 
 impl Editor {
@@ -20,10 +19,10 @@ impl Editor {
         let Some((parent, index)) = nodes.last().and_then(|id| self.document.place(*id)) else {
             return;
         };
-        let from_page = to_page(&self.document, parent).inverse();
+        let from_page = self.document.to_page(parent).inverse();
         let bounds = nodes.iter().filter_map(|id| {
             let node = self.document.measured(*id)?;
-            let place = from_page * to_page(&self.document, node.parent);
+            let place = from_page * self.document.to_page(node.parent);
             let place = place * node.transform.to_affine(node.size);
             Some(place.transform_rect_bbox(node.size.to_rect()))
         });
@@ -78,7 +77,7 @@ impl Editor {
                 children.push(id);
                 continue;
             }
-            let from_page = to_page(&self.document, parent).inverse();
+            let from_page = self.document.to_page(parent).inverse();
             let mut steps = vec![];
             for (offset, child) in node.children.iter().enumerate() {
                 steps.push(Op::Move {
@@ -105,7 +104,7 @@ impl Editor {
     /// new parent.
     fn moved_to(&self, id: NodeId, from_page: Affine) -> Option<Op> {
         let node = self.document.node(id)?;
-        let old = to_page(&self.document, node.parent) * node.transform.to_affine(node.size);
+        let old = self.document.to_page(node.parent) * node.transform.to_affine(node.size);
         let transform = node.transform.with_affine(from_page * old, node.size);
         (transform != node.transform).then_some(Op::Set {
             node: id,
