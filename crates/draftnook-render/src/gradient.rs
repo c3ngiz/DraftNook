@@ -1,5 +1,5 @@
 use draftnook_doc::kurbo::{self, Affine, Rect, Size};
-use draftnook_doc::{Color, Gradient, GradientKind};
+use draftnook_doc::{Gradient, GradientKind};
 use tiny_skia::{
     GradientStop, LinearGradient, Paint, Pixmap, Point, RadialGradient, SpreadMode, SweepGradient,
     Transform,
@@ -51,7 +51,7 @@ pub fn diamond(gradient: &Gradient, layer: Size, to_pixels: Affine, area: Rect) 
     // Without an extent, everything lies behind its end.
     let is_flat = !to_gradient.is_finite();
     let colors = (0..=STEPS).map(|step| {
-        let color = color_at(gradient, step as f64 / STEPS as f64);
+        let color = gradient.color_at(step as f64 / STEPS as f64);
         crate::color(color, 1.0).map(|color| color.premultiply().to_color_u8())
     });
     let colors = Vec::from_iter(colors);
@@ -73,23 +73,3 @@ pub fn diamond(gradient: &Gradient, layer: Size, to_pixels: Affine, area: Rect) 
 
 /// Enough that two neighbors look the same.
 const STEPS: usize = 1024;
-
-fn color_at(gradient: &Gradient, offset: f64) -> Color {
-    let stops = &gradient.stops;
-    let next = stops.partition_point(|stop| stop.offset <= offset);
-    match (next.checked_sub(1).map(|last| stops[last]), stops.get(next)) {
-        (Some(last), Some(next)) => {
-            let share = ((offset - last.offset) / (next.offset - last.offset)) as f32;
-            let mix = |from: f32, to: f32| from + (to - from) * share;
-            Color {
-                red: mix(last.color.red, next.color.red),
-                green: mix(last.color.green, next.color.green),
-                blue: mix(last.color.blue, next.color.blue),
-                alpha: mix(last.color.alpha, next.color.alpha),
-            }
-        }
-        (Some(only), None) => only.color,
-        (None, Some(only)) => only.color,
-        (None, None) => Color::hex(0),
-    }
-}

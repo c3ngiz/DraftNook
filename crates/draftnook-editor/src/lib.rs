@@ -8,7 +8,6 @@ mod edit;
 mod editor;
 mod find;
 mod gesture;
-mod gradient;
 mod group;
 mod measure;
 mod pages;
@@ -25,8 +24,9 @@ pub use clipboard::PastePlace;
 pub use command::{COMMANDS, Command, CommandInfo};
 pub use edit::{Edit, Layers};
 pub use editor::Editor;
-pub use gesture::{Crop, Modifiers, NEW_FILL, NEW_STROKE, SelectionBox, Tool};
-pub use gradient::StopPlace;
+pub use gesture::{
+    Crop, GradientHandles, Modifiers, NEW_FILL, NEW_STROKE, SelectionBox, StopPlace, Tool,
+};
 pub use snap::Snap;
 pub use typing::{Motion, TextCursor};
 pub use view::View;

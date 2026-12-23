@@ -301,15 +301,13 @@ fn row(
                 let place =
                     place.filter(|place| (place.is_stroke, place.index) == (is_stroke, index));
                 let mut stop = place.map_or(0, |place| place.stop);
-                let edit = paint(ui, look, fill, &mut stop);
-                // Also without a change, when only another stop was chosen.
-                if place.map_or(0, |place| place.stop) != stop {
-                    look.stop = Some(StopPlace {
-                        is_stroke,
-                        index,
-                        stop,
-                    });
-                }
+                let (edit, is_open) = paint(ui, look, fill, &mut stop);
+                // While the colors are open, the canvas shows the gradient.
+                look.stop = look.stop.or(is_open.then_some(StopPlace {
+                    is_stroke,
+                    index,
+                    stop,
+                }));
                 edit
             }
             Paint::Image { .. } => image(ui, theme, look.editor.shown(), layer, fill),
@@ -330,15 +328,17 @@ fn row(
 }
 
 /// The button that opens everything about a color or a gradient, and beside it the most
-/// important value as text.
-fn paint(ui: &mut Ui, look: &Look, fill: &Fill, stop: &mut usize) -> Option<(Fill, bool)> {
+/// important value as text. Also returns whether the popup is open.
+fn paint(ui: &mut Ui, look: &Look, fill: &Fill, stop: &mut usize) -> (Option<(Fill, bool)>, bool) {
+    let mut is_open = false;
     let theme = look.theme;
     let stops = stops(fill);
     let (edit, picked) = paint_button(ui, theme, "Color", &stops, |ui, button| {
+        is_open = true;
         paint_choice(ui, look, button, fill, stop)
     });
     if let Some(color) = picked {
-        return Some((with_stop_color(fill, *stop, color), true));
+        return (Some((with_stop_color(fill, *stop, color), true)), is_open);
     }
     let size = vec2(ui.available_width(), height::CONTROL);
     let typed = ui.allocate_ui(size, |ui| match fill.color() {
@@ -360,7 +360,7 @@ fn paint(ui: &mut Ui, look: &Look, fill: &Fill, stop: &mut usize) -> Option<(Fil
             Some((fill, edit.done))
         }
     });
-    edit.or(typed.inner)
+    (edit.or(typed.inner), is_open)
 }
 
 fn paint_choice(
