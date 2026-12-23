@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 
 use draftnook_doc::kurbo::{Affine, BezPath, Point, Rect, Vec2};
 use draftnook_doc::{NodeId, NodeKind, Op, Prop};
-use draftnook_vector::{Contour, Side, contours, path};
+use draftnook_vector::{AnchorKind, Contour, Side, contours, path};
 
 use super::pen::{fitted, in_steps};
 use super::{Action, Gesture, HANDLE_REACH};
@@ -20,6 +20,20 @@ pub type PointIndex = (usize, usize);
 pub(crate) struct PathEdit {
     pub node: NodeId,
     pub selected: BTreeSet<PointIndex>,
+    /// A point that the last click has added.
+    pub added: Option<PointIndex>,
+    /// Whether the last click was on a point that the one before has added.
+    pub is_second_click: bool,
+}
+
+/// The selected points as the inspector shows them. `None` where they differ.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SelectedPoints {
+    /// X and Y, as the position of the layer itself.
+    pub place: [Option<f64>; 2],
+    pub is_smooth: Option<bool>,
+    /// The end of a path cannot be smooth.
+    pub can_be_smooth: bool,
 }
 
 /// What the canvas shows of an edited path.
@@ -78,6 +92,8 @@ impl Editor {
         self.path_edit = Some(PathEdit {
             node: id,
             selected: BTreeSet::new(),
+            added: None,
+            is_second_click: false,
         });
     }
 
@@ -166,6 +182,7 @@ impl Editor {
             return Some(Action::Bend { contour, index, t });
         }
         let edit = self.path_edit.as_mut()?;
+        edit.is_second_click = point.is_some() && edit.added.take() == point;
         let Some(point) = point else {
             let before = edit.selected.clone();
             if !modifiers.shift {
@@ -264,8 +281,110 @@ impl Editor {
         self.set_contours(&shown.contours)
     }
 
+    /// Adds a point where the path was clicked.
+    pub(super) fn add_point(&mut self, contour: usize, index: usize, t: f64) {
+        let Some(mut shown) = self.path_in(&self.document) else {
+            return;
+        };
+        let all = shown.contours.get_mut(contour);
+        let Some(new) = all.and_then(|contour| contour.insert(index, t)) else {
+            return;
+        };
+        let ops = self.set_contours(&shown.contours);
+        self.commit(ops.unwrap_or_default());
+        if let Some(edit) = &mut self.path_edit {
+            edit.selected = BTreeSet::from([(contour, new)]);
+            edit.added = Some((contour, new));
+        }
+    }
+
+    /// Connects the neighbors of the selected points. A path without a line disappears.
+    pub(crate) fn delete_points(&mut self) {
+        let Some(mut shown) = self.path_in(&self.document) else {
+            return;
+        };
+        // From the last one, because each one moves those behind it.
+        for (contour, index) in shown.selected.iter().rev() {
+            shown.contours[*contour].anchors.remove(*index);
+        }
+        shown.contours.retain(|contour| contour.anchors.len() > 1);
+        let ops = match shown.contours[..] {
+            [] => Some(vec![Op::Remove {
+                node: self.selection[0],
+            }]),
+            _ if shown.selected.is_empty() => None,
+            _ => self.set_contours(&shown.contours),
+        };
+        self.commit(ops.unwrap_or_default());
+        if let Some(edit) = &mut self.path_edit {
+            edit.selected.clear();
+        }
+    }
+
+    pub fn selected_points(&self) -> Option<SelectedPoints> {
+        let shown = self.edited_path()?;
+        let node = self.shown().node(self.path_edit.as_ref()?.node)?;
+        let place = node.transform.to_affine(node.size);
+        let all = shown.selected.iter().filter_map(|(contour, index)| {
+            let contour = shown.contours.get(*contour)?;
+            let anchor = contour.anchors.get(*index)?;
+            let at = place * anchor.point;
+            // What looks the same should not be called mixed.
+            let at = [at.x, at.y].map(|value| (value * 100.0).round() / 100.0);
+            Some((
+                at,
+                anchor.kind() != AnchorKind::Corner,
+                contour.is_between(*index),
+            ))
+        });
+        let all: Vec<_> = all.collect();
+        let first = all.first()?;
+        let common = |axis: usize| all.iter().all(|other| other.0[axis] == first.0[axis]);
+        let is_smooth = all.iter().all(|other| other.1 == first.1);
+        Some(SelectedPoints {
+            place: [0, 1].map(|axis| common(axis).then_some(first.0[axis])),
+            is_smooth: is_smooth.then_some(first.1),
+            can_be_smooth: all.iter().any(|other| other.2),
+        })
+    }
+
+    /// Changes one coordinate of the selected points, 0 for X and 1 for Y.
+    pub fn place_points(&self, axis: usize, change: impl Fn(f64) -> f64) -> Option<Vec<Op>> {
+        let mut shown = self.path_in(&self.document)?;
+        let node = self.document.node(self.path_edit.as_ref()?.node)?;
+        let place = node.transform.to_affine(node.size);
+        for (contour, index) in &shown.selected {
+            let contour = shown.contours.get_mut(*contour)?;
+            let anchor = contour.anchors.get_mut(*index)?;
+            let mut at = place * anchor.point;
+            let coordinate = if axis == 0 { &mut at.x } else { &mut at.y };
+            *coordinate = change(*coordinate);
+            anchor.point = place.inverse() * at;
+        }
+        self.set_contours(&shown.contours)
+    }
+
+    pub fn smooth_points(&self, is_smooth: bool) -> Option<Vec<Op>> {
+        let mut shown = self.path_in(&self.document)?;
+        for (contour, index) in &shown.selected {
+            shown
+                .contours
+                .get_mut(*contour)?
+                .set_smooth(*index, is_smooth);
+        }
+        self.set_contours(&shown.contours)
+    }
+
     /// Switches the point here between a corner and a smooth one.
     pub(super) fn toggle_point(&mut self, screen: Point) {
+        // A double-click on the path adds a point with its first click, and that is all.
+        if self
+            .path_edit
+            .as_ref()
+            .is_some_and(|edit| edit.is_second_click)
+        {
+            return;
+        }
         let ops = self.point_at(screen).and_then(|(contour, index)| {
             let mut shown = self.path_in(&self.document)?;
             shown.contours.get_mut(contour)?.toggle_corner(index);
@@ -407,6 +526,43 @@ mod tests {
 
         editor.double_click((50.0, 0.0).into());
         assert!(handles(&editor).is_empty());
+    }
+
+    #[test]
+    fn points_are_added_and_deleted() {
+        let mut editor = example(TRIANGLE, 0.0);
+        let before = editor.document.clone();
+        // A double-click only adds a point.
+        for _ in 0..2 {
+            drag(&mut editor, (50.0, 0.0), (50.0, 0.0), Modifiers::NONE);
+        }
+        editor.double_click((50.0, 0.0).into());
+        let corners = [(0.0, 0.0), (100.0, 0.0), (100.0, 100.0)];
+        assert_eq!(
+            points(&editor),
+            [corners[0], (50.0, 0.0), corners[1], corners[2]]
+        );
+        let selected = editor.selected_points().unwrap();
+        assert_eq!(selected.place, [Some(50.0), Some(0.0)]);
+        assert_eq!(selected.is_smooth, Some(false));
+
+        editor.commit(editor.place_points(1, |y| y - 20.0).unwrap());
+        assert_eq!(points(&editor)[1], (50.0, -20.0));
+        editor.commit(editor.smooth_points(true).unwrap());
+        assert_eq!(editor.selected_points().unwrap().is_smooth, Some(true));
+        editor.run(Command::Undo);
+        editor.run(Command::Undo);
+        editor.run(Command::Delete);
+        assert_eq!(points(&editor), corners);
+
+        // Without a line, nothing is left.
+        drag(&mut editor, (50.0, -20.0), (120.0, 120.0), Modifiers::NONE);
+        editor.run(Command::Delete);
+        assert!(editor.scene().items.is_empty());
+        for _ in 0..3 {
+            editor.run(Command::Undo);
+        }
+        assert_eq!(editor.document, before);
     }
 
     #[test]

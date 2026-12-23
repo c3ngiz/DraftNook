@@ -46,8 +46,8 @@ pub use deletion::{Deletion, Uses};
 pub use edit::{Edit, Layers};
 pub use editor::Editor;
 pub use gesture::{
-    Crop, Drawing, GradientHandles, Modifiers, NEW_FILL, NEW_STROKE, PointIndex, SelectionBox,
-    ShownPath, StopPlace, Tool,
+    Crop, Drawing, GradientHandles, Modifiers, NEW_FILL, NEW_STROKE, PointIndex, SelectedPoints,
+    SelectionBox, ShownPath, StopPlace, Tool,
 };
 pub use grid::{Axis, SelectedGrid, TrackEdit};
 pub use properties::{PropertyChoice, PropertyEdit};

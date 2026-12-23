@@ -53,7 +53,8 @@ impl Anchor {
         }
         // Zero if both handles have the same direction, without the sign.
         let sine = self.before.cross(self.after) / (before * after);
-        if sine.abs() > 1e-3 || self.before.dot(self.after) > 0.0 {
+        // Icons from other programs are rounded, and nobody sees a bend of half a degree.
+        if sine.abs() > 1e-2 || self.before.dot(self.after) > 0.0 {
             return AnchorKind::Corner;
         }
         match (before - after).abs() <= 1e-3 * before.max(after) {

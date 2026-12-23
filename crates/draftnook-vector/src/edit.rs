@@ -112,27 +112,67 @@ impl Contour {
         to.set_handle(Side::Before, to.before + distance * (second / sum), false);
     }
 
-    /// Makes a corner smooth, and everything else a corner. Handles of a smooth point run
-    /// in the direction from the last to the next anchor.
+    /// Whether there is a line on both sides of this anchor.
+    pub fn is_between(&self, index: usize) -> bool {
+        self.previous(index).is_some() && self.next(index).is_some()
+    }
+
+    /// Makes a corner smooth, and everything else a corner.
     pub fn toggle_corner(&mut self, index: usize) {
+        if let Some(anchor) = self.anchors.get(index) {
+            let is_plain = anchor.before == Vec2::ZERO && anchor.after == Vec2::ZERO;
+            self.set_smooth(index, is_plain);
+        }
+    }
+
+    /// A corner has no handles. New handles of a smooth point run in the direction from the
+    /// last to the next anchor. The end of a path cannot be smooth.
+    pub fn set_smooth(&mut self, index: usize, is_smooth: bool) {
         let Some(anchor) = self.anchors.get(index).copied() else {
             return;
         };
-        let place = |index: Option<usize>| Some(self.anchors.get(index?)?.point);
-        let (previous, next) = (place(self.previous(index)), place(self.next(index)));
-        let has_handles = Side::BOTH
-            .iter()
-            .any(|side| anchor.handle(*side) != Vec2::ZERO);
         let mut new = Anchor::corner(anchor.point);
-        if !has_handles
-            && let (Some(previous), Some(next)) = (previous, next)
-            && previous.distance(next) > ACCURACY
-        {
+        if is_smooth {
+            let place = |index: Option<usize>| Some(self.anchors.get(index?)?.point);
+            let neighbors = (place(self.previous(index)), place(self.next(index)));
+            let (Some(previous), Some(next)) = neighbors else {
+                return;
+            };
+            if anchor.kind() != AnchorKind::Corner || previous.distance(next) <= ACCURACY {
+                return;
+            }
             let direction = (next - previous).normalize();
             new.before = direction * (-anchor.point.distance(previous) / 3.0);
             new.after = direction * (anchor.point.distance(next) / 3.0);
         }
         self.anchors[index] = new;
+    }
+
+    /// Adds an anchor at the place `t` after another one, without changing the shape.
+    /// Returns its index.
+    pub fn insert(&mut self, index: usize, t: f64) -> Option<usize> {
+        let next = self.next(index)?;
+        let new = match self.segment(index)? {
+            PathSeg::Line(line) => Anchor::corner(line.p0.lerp(line.p1, t)),
+            // De Casteljau: the handles of both halves come from dividing the lines between
+            // the old points in the same ratio, three times.
+            PathSeg::Cubic(CubicBez { p0, p1, p2, p3 }) => {
+                let (a, b, c) = (p0.lerp(p1, t), p1.lerp(p2, t), p2.lerp(p3, t));
+                let (before, after) = (a.lerp(b, t), b.lerp(c, t));
+                let point = before.lerp(after, t);
+                self.anchors[index].after = a - p0;
+                self.anchors[next].before = c - p3;
+                Anchor {
+                    point,
+                    before: before - point,
+                    after: after - point,
+                }
+            }
+            // `segment` never returns one of these.
+            PathSeg::Quad(_) => return None,
+        };
+        self.anchors.insert(index + 1, new);
+        Some(index + 1)
     }
 }
 
@@ -186,6 +226,29 @@ mod tests {
         let points: Vec<_> = line.anchors.iter().map(|anchor| anchor.point).collect();
         let expected = [(5.0, 5.0), (100.0, 0.0), (105.0, 105.0)];
         assert_eq!(points, expected.map(Point::from));
+    }
+
+    #[test]
+    fn a_new_point_does_not_change_the_shape() {
+        for (path, index) in [
+            ("M0 0C0 80 100 50 100 0", 0),
+            ("M0 0L100 50", 0),
+            ("M0 0L100 0C100 80 0 60 0 0Z", 1),
+        ] {
+            let old = contour(path);
+            let mut new = old.clone();
+            assert_eq!(new.insert(index, 0.3), Some(index + 1));
+            assert_eq!(new.anchors.len(), old.anchors.len() + 1);
+            for step in 0..=20 {
+                let t = f64::from(step) / 20.0;
+                let on_new = match t <= 0.3 {
+                    true => place_on(&new, index, t / 0.3),
+                    false => place_on(&new, index + 1, (t - 0.3) / 0.7),
+                };
+                let distance = place_on(&old, index, t).unwrap().distance(on_new.unwrap());
+                assert!(distance < 1e-9, "{path} at {t}: {distance}");
+            }
+        }
     }
 
     #[test]
