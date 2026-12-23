@@ -210,7 +210,7 @@ pub(super) fn fitted(path: BezPath, fill_rule: FillRule) -> (Outline, Rect) {
 }
 
 /// The closest distance along one of eight directions.
-fn in_steps(distance: Vec2) -> Vec2 {
+pub(super) fn in_steps(distance: Vec2) -> Vec2 {
     let step = std::f64::consts::FRAC_PI_4;
     let angle = (distance.atan2() / step).round() * step;
     let direction = Vec2::from_angle(angle);

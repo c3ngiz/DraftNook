@@ -19,6 +19,7 @@ use draftnook_doc::{
     TextSizing, Transform,
 };
 use draftnook_scene::{Scene, SceneItem, Siblings};
+use draftnook_vector::Side;
 
 pub use cropping::Crop;
 pub(crate) use cropping::add_hidden_part;
@@ -134,6 +135,17 @@ enum Action {
     /// Moves the selected points of a path.
     Points {
         pressed: PointIndex,
+    },
+    CurveHandle {
+        point: PointIndex,
+        side: Side,
+    },
+    /// Moves the curve between two points.
+    Bend {
+        contour: usize,
+        index: usize,
+        /// Where it was pressed, from 0 to 1.
+        t: f64,
     },
     /// Selects the points in a rectangle.
     PointMarquee {
@@ -258,6 +270,10 @@ impl Editor {
     pub fn double_click(&mut self, screen: Point) {
         if self.is_typing() {
             self.select_around(false);
+            return;
+        }
+        if self.path_edit.is_some() && self.tool.selects() && !self.is_dragging() {
+            self.toggle_point(screen);
             return;
         }
         let is_editing = self.cropping.is_some() || self.path_edit.is_some();
@@ -445,6 +461,8 @@ impl Editor {
             | Action::Gradient(_)
             | Action::Pen { .. }
             | Action::Points { .. }
+            | Action::CurveHandle { .. }
+            | Action::Bend { .. }
             | Action::PointMarquee { .. }
             | Action::Marquee { .. } => {}
         }
@@ -570,6 +588,13 @@ impl Editor {
             Action::Scale { handle } => self.drag_scale(gesture, *handle).unwrap_or_default(),
             Action::RulerLine(line) => self.drag_ruler_line(*line, gesture.now),
             Action::Rotate => self.rotate(gesture).unwrap_or_default(),
+            Action::CurveHandle { point, side } => {
+                self.drag_handle(gesture, *point, *side).unwrap_or_default()
+            }
+            Action::Bend { contour, index, t } => {
+                let ops = self.drag_curve(gesture, *contour, *index, *t);
+                ops.unwrap_or_default()
+            }
             Action::Points { pressed } => self.drag_points(gesture, *pressed).unwrap_or_default(),
             Action::Crop { corner } => self.drag_crop(gesture, *corner).unwrap_or_default(),
         }

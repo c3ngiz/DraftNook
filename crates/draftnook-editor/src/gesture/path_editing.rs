@@ -4,9 +4,9 @@ use std::collections::BTreeSet;
 
 use draftnook_doc::kurbo::{Affine, BezPath, Point, Rect, Vec2};
 use draftnook_doc::{NodeId, NodeKind, Op, Prop};
-use draftnook_vector::{Contour, contours, path};
+use draftnook_vector::{Contour, Side, contours, path};
 
-use super::pen::fitted;
+use super::pen::{fitted, in_steps};
 use super::{Action, Gesture, HANDLE_REACH};
 use crate::snap::Snap;
 use crate::{Editor, Modifiers};
@@ -43,6 +43,24 @@ impl ShownPath {
         contours.flat_map(move |(contour, all)| {
             let anchors = all.anchors.iter().enumerate();
             anchors.map(move |(index, anchor)| ((contour, index), self.transform * anchor.point))
+        })
+    }
+}
+
+impl ShownPath {
+    /// The handles of the selected points: which one it is, and the places on the page of
+    /// the point and of the handle.
+    pub fn handles(&self) -> impl Iterator<Item = (PointIndex, Side, Point, Point)> {
+        self.selected.iter().flat_map(move |(contour, index)| {
+            let anchor = self.contours.get(*contour);
+            let anchor = anchor.and_then(|contour| contour.anchors.get(*index));
+            Side::BOTH.into_iter().filter_map(move |side| {
+                let anchor = anchor?;
+                let handle = anchor.handle(side);
+                let ends = [anchor.point, anchor.point + handle];
+                let [from, to] = ends.map(|end| self.transform * end);
+                (handle != Vec2::ZERO).then_some(((*contour, *index), side, from, to))
+            })
         })
     }
 }
@@ -98,6 +116,35 @@ impl Editor {
         })
     }
 
+    /// The handle of a selected point here, unless the point itself is closer.
+    fn curve_handle_at(&self, screen: Point) -> Option<(PointIndex, Side)> {
+        let page = self.view.to_page(screen);
+        let shown = self.edited_path()?;
+        let near = shown.handles().filter_map(|(index, side, from, to)| {
+            let distance = to.distance(page);
+            let is_near = distance <= HANDLE_REACH / self.view.zoom();
+            (is_near && distance < from.distance(page)).then_some((index, side, distance))
+        });
+        near.min_by(|a, b| a.2.total_cmp(&b.2))
+            .map(|(index, side, _)| (index, side))
+    }
+
+    /// Which contour is here, the anchor before this place, and how far it is on the way
+    /// to the next one.
+    fn curve_at(&self, screen: Point) -> Option<(usize, usize, f64)> {
+        let page = self.view.to_page(screen);
+        let shown = self.edited_path()?;
+        let point = shown.transform.inverse() * page;
+        let contours = shown.contours.iter().enumerate();
+        let near = contours.filter_map(|(contour, all)| {
+            let (index, t, distance) = all.nearest(point)?;
+            let is_near = distance <= HANDLE_REACH / self.view.zoom();
+            is_near.then_some(((contour, index, t), distance))
+        });
+        near.min_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|(place, _)| place)
+    }
+
     fn point_at(&self, screen: Point) -> Option<PointIndex> {
         let page = self.view.to_page(screen);
         let reach = HANDLE_REACH / self.view.zoom();
@@ -109,7 +156,15 @@ impl Editor {
     }
 
     pub(super) fn press_path(&mut self, now: Point, modifiers: Modifiers) -> Option<Action> {
+        if let Some((point, side)) = self.curve_handle_at(now) {
+            return Some(Action::CurveHandle { point, side });
+        }
         let point = self.point_at(now);
+        if point.is_none()
+            && let Some((contour, index, t)) = self.curve_at(now)
+        {
+            return Some(Action::Bend { contour, index, t });
+        }
         let edit = self.path_edit.as_mut()?;
         let Some(point) = point else {
             let before = edit.selected.clone();
@@ -176,6 +231,51 @@ impl Editor {
         Some((distance + snap.offset, snap))
     }
 
+    /// Alt moves the handle without the other one, and Shift only in steps of 45 degrees.
+    pub(super) fn drag_handle(
+        &self,
+        gesture: &Gesture,
+        (contour, index): PointIndex,
+        side: Side,
+    ) -> Option<Vec<Op>> {
+        let mut shown = self.path_in(&self.document).filter(|_| gesture.moved)?;
+        let to_layer = shown.transform.inverse();
+        let anchor = shown.contours.get_mut(contour)?.anchors.get_mut(index)?;
+        let mut handle = to_layer * self.page_point(gesture.now) - anchor.point;
+        if gesture.modifiers.shift {
+            handle = in_steps(handle);
+        }
+        anchor.set_handle(side, handle, gesture.modifiers.alt);
+        self.set_contours(&shown.contours)
+    }
+
+    pub(super) fn drag_curve(
+        &self,
+        gesture: &Gesture,
+        contour: usize,
+        index: usize,
+        t: f64,
+    ) -> Option<Vec<Op>> {
+        let mut shown = self.path_in(&self.document).filter(|_| gesture.moved)?;
+        let to_layer = shown.transform.inverse();
+        let distance = self.distance(gesture);
+        let distance = to_layer * distance.to_point() - to_layer * Point::ZERO;
+        shown.contours.get_mut(contour)?.bend(index, t, distance);
+        self.set_contours(&shown.contours)
+    }
+
+    /// Switches the point here between a corner and a smooth one.
+    pub(super) fn toggle_point(&mut self, screen: Point) {
+        let ops = self.point_at(screen).and_then(|(contour, index)| {
+            let mut shown = self.path_in(&self.document)?;
+            shown.contours.get_mut(contour)?.toggle_corner(index);
+            self.set_contours(&shown.contours)
+        });
+        if let Some(ops) = ops {
+            self.commit(ops);
+        }
+    }
+
     /// Moves the selected points by a distance on the page.
     pub(super) fn move_points(&self, distance: Vec2) -> Option<Vec<Op>> {
         let mut shown = self.path_in(&self.document)?;
@@ -216,7 +316,7 @@ mod tests {
     use super::*;
     use crate::Command;
     use crate::gesture::tests::drag;
-    use draftnook_doc::kurbo::Size;
+    use draftnook_doc::kurbo::{ParamCurve, PathSeg, Size};
     use draftnook_doc::{Color, Document, FillRule, Node, Outline, Parent};
 
     /// An editor with this path at (0, 0), 100 x 100 in size, which is being edited.
@@ -269,6 +369,44 @@ mod tests {
             assert_eq!(editor.document, before);
             assert!(editor.path_edit.is_some());
         }
+    }
+
+    #[test]
+    fn handles_and_curves_can_be_dragged() {
+        // The middle point has two equal handles.
+        let mut editor = example("M0 100C0 50 0 0 50 0C100 0 100 50 100 100", 0.0);
+        drag(&mut editor, (50.0, 0.0), (50.0, 0.0), Modifiers::NONE);
+        drag(&mut editor, (100.0, 0.0), (90.0, 10.0), Modifiers::NONE);
+        let handles = |editor: &Editor| {
+            let shown = editor.edited_path().unwrap();
+            let ends: Vec<_> = shown.handles().map(|(.., to)| to.round()).collect();
+            ends
+        };
+        assert_eq!(
+            handles(&editor),
+            [(10.0, -10.0), (90.0, 10.0)].map(Point::from)
+        );
+
+        // The end stays where it is when the curve is dragged.
+        let before = editor.document.clone();
+        let line = editor.edited_path().unwrap();
+        let PathSeg::Cubic(curve) = line.contours[0].segment(0).unwrap() else {
+            panic!("not a curve");
+        };
+        let start = line.transform * curve.eval(0.5);
+        let end = start + Vec2::new(-20.0, 0.0);
+        drag(&mut editor, start.into(), end.into(), Modifiers::NONE);
+        assert_eq!(points(&editor)[0], (0.0, 100.0));
+        let line = editor.edited_path().unwrap();
+        let (_, _, distance) = line.contours[0]
+            .nearest(line.transform.inverse() * end)
+            .unwrap();
+        assert!(distance < 1.0, "{distance}");
+        editor.run(Command::Undo);
+        assert_eq!(editor.document, before);
+
+        editor.double_click((50.0, 0.0).into());
+        assert!(handles(&editor).is_empty());
     }
 
     #[test]
