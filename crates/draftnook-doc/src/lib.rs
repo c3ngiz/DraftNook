@@ -1,5 +1,6 @@
 //! The saved document: nodes, pages, styles, variables, operations and undo.
 
+mod asset;
 mod color;
 mod document;
 mod group;
@@ -11,10 +12,13 @@ pub mod sample;
 mod text;
 mod validate;
 
+pub use asset::{Asset, AssetId, ImageFormat};
 pub use color::{Color, InvalidColor};
 pub use document::{Document, NodeId, Page, PageId};
 pub use history::History;
-pub use node::{Fill, LineEnd, MAX_LENGTH, Node, NodeKind, Paint, Parent, Stroke, Transform};
+pub use node::{
+    Fill, ImageMode, LineEnd, MAX_LENGTH, Node, NodeKind, Paint, Parent, Stroke, Transform,
+};
 pub use op::{Op, OpError, PageProp, Prop, Subtree};
 
 pub use outline::{FillRule, Outline};

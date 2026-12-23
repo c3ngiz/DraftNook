@@ -4,7 +4,7 @@ use kurbo::{Affine, Point, Rect, Size, Vec2};
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Color, NodeId, Outline, PageId, TextContent};
+use crate::{AssetId, Color, NodeId, Outline, PageId, TextContent};
 
 /// One layer. Its ID is not stored here, because the document already files it there.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -188,6 +188,41 @@ pub struct Fill {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum Paint {
     Solid(Color),
+    /// A picture. The document knows its content by this name.
+    Image {
+        asset: AssetId,
+        mode: ImageMode,
+    },
+}
+
+/// How a picture is placed in a layer of another size.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub enum ImageMode {
+    /// Covers the layer. What sticks out is cut off, equally on both sides.
+    Fill,
+    /// Shows the entire picture. The rest of the layer stays empty.
+    Fit,
+    /// Stretches this part of the picture over the layer. (0, 0) is the top left corner of
+    /// the picture, and (1, 1) the bottom right one.
+    Crop(Rect),
+    /// Repeats the picture. At a scale of 1, one pixel is one unit.
+    Tile { scale: f64 },
+}
+
+impl ImageMode {
+    fn is_valid(self) -> bool {
+        // Tiny values would enlarge the picture without a limit.
+        match self {
+            Self::Fill | Self::Fit => true,
+            Self::Crop(area) => {
+                let sizes = [area.width(), area.height()];
+                let places = [area.x0.abs(), area.y0.abs()];
+                sizes.iter().all(|size| (0.001..=1000.0).contains(size))
+                    && places.iter().all(|place| *place <= 1000.0)
+            }
+            Self::Tile { scale } => (0.01..=100.0).contains(&scale),
+        }
+    }
 }
 
 impl Fill {
@@ -199,15 +234,20 @@ impl Fill {
         }
     }
 
-    /// With the opacity of both the color and the fill.
-    pub fn color(&self) -> Color {
-        let Paint::Solid(color) = self.paint;
-        color.with_alpha(color.alpha * self.opacity as f32)
+    /// With the opacity of both the color and the fill. A picture has no single color.
+    pub fn color(&self) -> Option<Color> {
+        match self.paint {
+            Paint::Solid(color) => Some(color.with_alpha(color.alpha * self.opacity as f32)),
+            Paint::Image { .. } => None,
+        }
     }
 
     pub(crate) fn is_valid(&self) -> bool {
-        let Paint::Solid(color) = &self.paint;
-        (0.0..=1.0).contains(&self.opacity) && color.is_finite()
+        let paint = match self.paint {
+            Paint::Solid(color) => color.is_finite(),
+            Paint::Image { mode, .. } => mode.is_valid(),
+        };
+        paint && (0.0..=1.0).contains(&self.opacity)
     }
 }
 

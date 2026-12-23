@@ -172,7 +172,9 @@ fn paint(fill: &Fill) -> Option<tiny_skia::Paint<'static>> {
     if !fill.visible || fill.opacity <= 0.0 {
         return None;
     }
-    let Paint::Solid(color) = &fill.paint;
+    let Paint::Solid(color) = &fill.paint else {
+        return None;
+    };
     let part = |value: f32| value.clamp(0.0, 1.0);
     let color = tiny_skia::Color::from_rgba(
         part(color.red),

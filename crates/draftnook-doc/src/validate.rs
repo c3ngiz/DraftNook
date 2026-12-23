@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::{Document, Node, NodeId, OpError, Parent};
+use crate::{Asset, Document, Node, NodeId, OpError, Parent};
 
 /// Drawing calls itself once for each level, and the memory for calls is limited.
 pub(crate) const MAX_DEPTH: usize = 100;
@@ -20,6 +20,11 @@ impl Document {
         }
         if !self.nodes.keys().all(|id| self.is_reserved(*id)) {
             return Err(OpError::InvalidId);
+        }
+        self.check_assets(self.used_assets().into_iter())?;
+        let has_size = |asset: &Asset| asset.width > 0 && asset.height > 0;
+        if !self.assets.values().all(has_size) {
+            return Err(OpError::InvalidNumber);
         }
         let mut roots = vec![];
         for page in &self.pages {

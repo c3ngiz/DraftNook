@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use crate::validate::check_tree;
-use crate::{Color, Node, Op, OpError, Parent, Subtree};
+use crate::{Asset, AssetId, Color, Node, Op, OpError, Parent, Subtree};
 
 /// Identifies a layer. Unique within a document and never used again after deleting.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -42,6 +42,8 @@ pub struct Document {
     // Unlike a HashMap, this always has the same order. Files and tests are repeatable.
     pub(crate) nodes: BTreeMap<NodeId, Node>,
     next_id: u64,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) assets: BTreeMap<AssetId, Asset>,
 }
 
 impl Document {
@@ -112,8 +114,9 @@ impl Document {
         for node in nodes.filter_map(|id| self.node(id)) {
             let strokes = node.strokes.iter().map(|stroke| &stroke.fill);
             for fill in node.fills.iter().chain(strokes) {
-                let color = fill.color();
-                counts.entry(color.to_bytes()).or_insert((0, color)).0 += 1;
+                if let Some(color) = fill.color() {
+                    counts.entry(color.to_bytes()).or_insert((0, color)).0 += 1;
+                }
             }
         }
         let mut counts: Vec<_> = counts.into_values().collect();
