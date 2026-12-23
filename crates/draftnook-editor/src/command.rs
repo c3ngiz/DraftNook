@@ -65,6 +65,10 @@ pub enum Command {
     ToggleLocked,
     SelectChildren,
     SelectParent,
+    SelectSameFill,
+    SelectSameStroke,
+    SelectSameStyle,
+    SelectSameComponent,
     ZoomActual,
     ZoomFit,
     ZoomSelection,
@@ -208,6 +212,26 @@ pub const COMMANDS: &[CommandInfo] = &[
     info(Command::ToggleLocked, "Lock or unlock", &["Ctrl+Shift+L"]),
     info(Command::SelectChildren, "Select children", &["Enter"]),
     info(Command::SelectParent, "Select parent", &["Shift+Enter"]),
+    info(
+        Command::SelectSameFill,
+        "Select layers with the same fill",
+        &[],
+    ),
+    info(
+        Command::SelectSameStroke,
+        "Select layers with the same stroke",
+        &[],
+    ),
+    info(
+        Command::SelectSameStyle,
+        "Select layers with the same style",
+        &[],
+    ),
+    info(
+        Command::SelectSameComponent,
+        "Select layers of the same component",
+        &[],
+    ),
     info(Command::ZoomActual, "Zoom to 100%", &["Ctrl+0"]),
     info(Command::ZoomFit, "Fit all", &["Shift+1"]),
     info(Command::ZoomSelection, "Zoom to selection", &["Shift+2"]),
@@ -388,6 +412,10 @@ impl Editor {
                 self.has_auto_layout() && ids.all(|id| self.document.instance(*id).is_none())
             }
             Command::SelectParent => !self.selected_parents().is_empty(),
+            Command::SelectSameFill
+            | Command::SelectSameStroke
+            | Command::SelectSameStyle
+            | Command::SelectSameComponent => !self.similar(command).is_empty(),
             Command::Cut
             | Command::Copy
             | Command::CopyAsPng
@@ -514,6 +542,10 @@ impl Editor {
                 _ => self.selection = self.selected_children(),
             },
             Command::SelectParent => self.selection = self.selected_parents(),
+            Command::SelectSameFill
+            | Command::SelectSameStroke
+            | Command::SelectSameStyle
+            | Command::SelectSameComponent => self.selection = self.similar(command),
             Command::ZoomActual => {
                 let center = self.canvas_size().to_rect().center();
                 self.view = self.view.zoom_at(center, 1.0 / self.view.zoom());

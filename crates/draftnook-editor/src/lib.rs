@@ -27,6 +27,7 @@ mod properties;
 mod resize;
 mod rulers;
 mod scale;
+mod similar;
 mod snap;
 mod styles;
 mod text;

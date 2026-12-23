@@ -39,6 +39,12 @@ pub const MAIN: &[(&str, Sections)] = &[
             ],
             &[Command::CopyProperties, Command::PasteProperties],
             &[Command::SelectChildren, Command::SelectParent],
+            &[
+                Command::SelectSameFill,
+                Command::SelectSameStroke,
+                Command::SelectSameStyle,
+                Command::SelectSameComponent,
+            ],
         ],
     ),
     (
