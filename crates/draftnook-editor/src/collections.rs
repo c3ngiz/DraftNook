@@ -158,7 +158,7 @@ pub fn group_of(name: &str) -> &str {
 }
 
 /// Groups stay in the order of their first variable.
-fn keep_groups_together(variables: &mut [Variable]) {
+pub fn keep_groups_together(variables: &mut [Variable]) {
     let mut groups: Vec<String> = vec![];
     for variable in variables.iter() {
         let group = group_of(&variable.name);

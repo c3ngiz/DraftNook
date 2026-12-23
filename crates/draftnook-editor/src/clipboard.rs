@@ -101,7 +101,7 @@ impl Editor {
     }
 
     /// A copy with new IDs. A copied component is an instance.
-    pub(crate) fn copy_of(&mut self, id: NodeId) -> Option<Subtree> {
+    pub fn copy_of(&mut self, id: NodeId) -> Option<Subtree> {
         let name = |id| self.document.component_name(id).map(str::to_owned);
         let subtree = self.document.collapsed(id)?.with_instances(name);
         self.source.renumber(&subtree).ok()

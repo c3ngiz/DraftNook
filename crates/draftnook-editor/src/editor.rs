@@ -1,7 +1,10 @@
 use std::sync::Arc;
 
 use draftnook_doc::kurbo::{Rect, Size};
-use draftnook_doc::{Color, Document, History, Node, NodeId, Op, PageId, Parent, Prop, Stroke};
+use draftnook_doc::{
+    CollectionId, Color, Document, History, ModeId, Node, NodeId, Op, OpError, PageId, Parent,
+    Prop, Stroke, VariableId,
+};
 use draftnook_scene::{Scene, SceneItem};
 use draftnook_text::Fonts;
 
@@ -227,6 +230,30 @@ impl Editor {
     /// Changes the document as one undo step. An impossible change does nothing.
     pub fn commit(&mut self, ops: Vec<Op>) {
         self.change(ops, false);
+    }
+
+    /// The same for changes that come from outside. They can be impossible in any way.
+    pub fn try_commit(&mut self, ops: Vec<Op>) -> Result<(), OpError> {
+        let (_, ops) = self.settle(ops)?;
+        let result = self.history.commit(&mut self.source, ops);
+        self.refresh();
+        result
+    }
+
+    pub fn reserve_id(&mut self) -> NodeId {
+        self.source.reserve_id()
+    }
+
+    pub fn reserve_collection_id(&mut self) -> CollectionId {
+        self.source.reserve_collection_id()
+    }
+
+    pub fn reserve_mode_id(&mut self) -> ModeId {
+        self.source.reserve_mode_id()
+    }
+
+    pub fn reserve_variable_id(&mut self) -> VariableId {
+        self.source.reserve_variable_id()
     }
 
     /// With `joins`, the change becomes part of the last undo step.

@@ -107,6 +107,7 @@ Versions checked on crates.io on 2026-12-22. Each is added in the first commit t
 | `hayro` | 0.10 | Draws PDF files in tests, to compare them with the canvas |
 | `linesweeper` | 0.5 | Boolean operations. It keeps curves, and made no mistake with 60 pairs of icons, see [milestone 20](docs/milestones/milestone_20.md) |
 | `rmcp`, `axum`, `tokio` | 3.17, 0.8, 1 | MCP server and its local web server |
+| `getrandom` | 0.4 | Random bytes of the system for the token of the MCP server |
 | `sha2` | 0.11 | Naming images by their content |
 | `base64` | 0.22 | Images on the clipboard and in SVG files, which only take text |
 

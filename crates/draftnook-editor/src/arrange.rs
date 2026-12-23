@@ -70,6 +70,18 @@ impl Editor {
         index: usize,
         distance: Vec2,
     ) -> Vec<Op> {
+        let nodes = in_page_order(&self.document, self.page, nodes);
+        self.move_ops(&nodes, parent, index, distance)
+    }
+
+    /// The same for layers of any page. The last one comes to the front.
+    pub fn move_ops(
+        &self,
+        nodes: &[NodeId],
+        parent: Parent,
+        index: usize,
+        distance: Vec2,
+    ) -> Vec<Op> {
         let document = &self.document;
         let Some(children) = document.children(parent) else {
             return vec![];
@@ -84,7 +96,7 @@ impl Editor {
         let before = children.iter().take(index).rev();
         let mut previous = before.copied().find(|id| !nodes.contains(id));
         let mut ops = vec![];
-        for id in in_page_order(document, self.page, nodes) {
+        for &id in nodes {
             let (Some(node), Some(old)) = (document.node(id), document.place(id)) else {
                 continue;
             };

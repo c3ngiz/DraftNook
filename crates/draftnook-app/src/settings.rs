@@ -27,6 +27,11 @@ pub struct Settings {
     pub canvas: Color,
     /// The size of the interface, in addition to the setting of Windows.
     pub scale: f32,
+    /// Whether AI agents and scripts may work on the open design.
+    pub agents: bool,
+    /// What they need to get in. Created when it is needed first.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub token: Option<String>,
     /// Entries of a newer version. They are written back, so it does not lose them.
     #[serde(flatten)]
     unknown: Map<String, Value>,
@@ -40,6 +45,8 @@ impl Default for Settings {
             large_step: 10.0,
             canvas: Color::hex(0xE4E2DD),
             scale: 1.0,
+            agents: false,
+            token: None,
             unknown: Map::new(),
         }
     }
@@ -103,6 +110,7 @@ mod tests {
         .unwrap();
         let mut settings = Settings::load(&path).unwrap();
         assert_eq!(settings.library, Some("C:/designs".into()));
+        assert!(!settings.agents);
         assert_eq!((settings.scale, settings.step), (0.8, 1.0));
         settings.library = Some("D:/designs".into());
         settings.save(&path).unwrap();

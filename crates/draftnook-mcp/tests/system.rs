@@ -1,0 +1,144 @@
+//! Components, variants and variables.
+#![allow(clippy::unwrap_used)]
+
+mod common;
+
+use common::{Client, with_server};
+use draftnook_doc::Document;
+use draftnook_editor::Editor;
+use serde_json::{Value, json};
+
+fn frame(client: &Client, name: &str) -> Value {
+    let text = json!({ "kind": "text", "props": { "text": "Label" } });
+    let frame = json!({
+        "kind": "frame",
+        "props": { "name": name, "layout": "row", "gap": 4 },
+        "children": [text],
+    });
+    let created = client.call("create_layers", json!({ "layers": [frame] }));
+    created.unwrap()[0]["id"].clone()
+}
+
+#[test]
+fn a_component_cannot_contain_itself() {
+    with_server(Editor::new(Document::new()), |client| {
+        let [inner, outer] = ["Inner", "Outer"].map(|name| frame(client, name));
+        for id in [&inner, &outer] {
+            client
+                .call("create_component", json!({ "id": id }))
+                .unwrap();
+        }
+        let again = client.call("create_component", json!({ "id": inner }));
+        assert!(again.unwrap_err().contains("only once"));
+
+        let into = |component: &Value, parent: &Value| {
+            let new = json!({ "component": component, "parent": parent });
+            client.call("create_instance", new)
+        };
+        let instance = into(&inner, &outer).unwrap();
+        assert_eq!(instance[0]["children"][0]["name"], "Label");
+        for (component, parent) in [(&outer, &inner), (&inner, &inner)] {
+            let error = into(component, parent).unwrap_err();
+            assert!(error.contains("cannot contain itself"), "{error}");
+        }
+    });
+}
+
+#[test]
+fn an_instance_gets_another_variant() {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/marlow.dnk");
+    let editor = Editor::new(draftnook_file::open(path.as_ref()).unwrap());
+    with_server(editor, |client| {
+        let all = client.call("list_components", json!({})).unwrap();
+        let all = all["items"].as_array().unwrap();
+        let variants: Vec<_> = all
+            .iter()
+            .filter(|all| all.get("variant_of").is_some())
+            .collect();
+        let pair = |component: &Value| -> (String, String) {
+            let name = component["name"].as_str().unwrap();
+            let (name, value) = name.split(", ").next().unwrap().split_once('=').unwrap();
+            (name.to_owned(), value.to_owned())
+        };
+        let first = variants[0];
+        let (name, value) = pair(first);
+        let other = variants
+            .iter()
+            .map(|other| pair(other))
+            .find(|(a, b)| *a == name && *b != value);
+        let (_, other) = other.unwrap();
+
+        let created = client.call("create_instance", json!({ "component": first["id"] }));
+        let id = created.unwrap()[0]["id"].clone();
+        let new = json!({ "id": id, "values": { &name: other } });
+        client.call("set_variant", new).unwrap();
+        let read = client.call("get_layers", json!({ "id": id })).unwrap();
+        assert_ne!(read["component"], first["id"]);
+        let wrong = json!({ "id": id, "values": { &name: "Nonsense" } });
+        let error = client.call("set_variant", wrong).unwrap_err();
+        assert!(error.contains(&value), "{error}");
+    });
+}
+
+#[test]
+fn layers_follow_variables() {
+    with_server(Editor::new(Document::new()), |client| {
+        let theme = |variables: Value| {
+            let new = json!({
+                "collection": "Theme", "modes": ["Light", "Dark"], "variables": variables,
+            });
+            client.call("set_variables", new)
+        };
+        let created = theme(json!([
+            { "name": "card", "kind": "color", "values": { "Light": "#FFFFFF", "Dark": "#111111" } },
+            { "name": "space", "kind": "number", "values": { "Light": 24 } },
+        ]));
+        let created = created.unwrap();
+        let [card, space] = [0, 1].map(|index| created[index]["id"].clone());
+        let id = frame(client, "Card");
+        let updates = json!([{ "id": id, "props": { "fill": card } }]);
+        client
+            .call("update_layers", json!({ "updates": updates }))
+            .unwrap();
+        let bind = |property: &str, variable: &Value| {
+            let new = json!({ "id": id, "property": property, "variable": variable });
+            client.call("bind_variable", new)
+        };
+        let padded = bind("padding", &space).unwrap();
+        let read = || client.call("get_layers", json!({ "id": id })).unwrap()["props"].clone();
+        assert_eq!(
+            read()["padding"],
+            json!([24.0, 24.0, 24.0, 24.0]),
+            "{padded}"
+        );
+        assert_eq!(read()["fill"], card);
+        theme(json!([{ "name": "space", "values": { "Light": 10 } }])).unwrap();
+        assert_eq!(read()["padding"][0], 10.0);
+        // Separated, it keeps the value.
+        bind("padding", &Value::Null).unwrap();
+        theme(json!([{ "name": "space", "values": { "Light": 30 } }])).unwrap();
+        assert_eq!(read()["padding"][0], 10.0);
+
+        for (error, reason) in [
+            (bind("gap", &card), "kind"),
+            (bind("font_size", &space), "does not have it"),
+            (bind("width", &space), "fixed first"),
+            (theme(json!([{ "name": "new", "values": {} }])), "kind"),
+            (
+                theme(json!([{ "name": "card", "values": { "Drak": "#000000" } }])),
+                "Dark",
+            ),
+            (
+                theme(json!([{ "name": "card", "values": { "Dark": { "alias": card } } }])),
+                "variable",
+            ),
+            (
+                theme(json!([{ "name": "space", "values": { "Dark": 1e300 } }])),
+                "variable",
+            ),
+        ] {
+            let error = error.unwrap_err();
+            assert!(error.contains(reason), "{reason}: {error}");
+        }
+    });
+}

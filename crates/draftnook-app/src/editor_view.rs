@@ -11,6 +11,7 @@ use draftnook_doc::kurbo::{Point, Size, Vec2};
 use draftnook_doc::{Document, NodeId};
 use draftnook_editor::{COMMANDS, Command, Deletion, Edit, Editor, Modifiers, PastePlace, Tool};
 use draftnook_file::Recovery;
+use draftnook_mcp::Design;
 use draftnook_scene::Scene;
 use draftnook_text::Fonts;
 use draftnook_ui::tokens::{height, radius, space};
@@ -24,6 +25,7 @@ use eframe::egui::{
     ViewportCommand, WidgetInfo, vec2,
 };
 
+use crate::agents::Agents;
 use crate::canvas::Canvas;
 use crate::deleting::Deleting;
 use crate::exporter::{self, Exporter};
@@ -109,6 +111,7 @@ pub struct EditorApp {
     /// Where copies of unsaved work go. Tests and tools run without one.
     recovery: Option<Recovery>,
     settings: Settings,
+    agents: Agents,
     settings_dialog: Option<SettingsDialog>,
     /// Tests and tools run without one, so they do not change the real settings.
     settings_path: Option<PathBuf>,
@@ -184,6 +187,7 @@ impl EditorApp {
             fonts,
             recovery: None,
             settings: Settings::default(),
+            agents: Agents::default(),
             settings_dialog: None,
             settings_path: None,
             library: None,
@@ -405,6 +409,7 @@ impl EditorApp {
             if icon_button(ui, &self.theme, Icon::Variable, name, None, is_open).clicked() {
                 self.run(ui.ctx(), Command::Variables);
             }
+            self.agents.sign(ui, &self.theme);
         });
     }
 
@@ -484,6 +489,7 @@ impl EditorApp {
         self.canvas.show(ui, &scene, self.editor.view.to_affine());
         frame_names::show(ui, &names);
         overlay::show(ui, &self.theme, &self.editor, pointer);
+        overlay::highlight(ui, &self.theme, &self.editor, self.agents.changed(ui.ctx()));
         let is_on_name = |at| frame_names::at(&names, at).is_some();
         let is_busy = self.editor.is_dragging();
         if let Some(at) = response.interact_pointer_pos().or(response.hover_pos())
@@ -889,6 +895,20 @@ fn resize_cursor(direction: Vec2) -> CursorIcon {
 }
 
 impl eframe::App for EditorApp {
+    // Before each frame, and also while the window is minimized.
+    fn logic(&mut self, ctx: &Context, _: &mut eframe::Frame) {
+        self.agents.update(ctx, &mut self.settings);
+        // Somebody who types in another program has left this text.
+        let is_here = ctx.input(|input| input.viewport().focused) != Some(false);
+        let is_typing = self.editor.is_typing() && is_here;
+        if self.editor.is_dragging() || is_typing {
+            return;
+        }
+        let name = self.file.name();
+        let design = Design::new(&mut self.editor, &name);
+        self.agents.answer((!self.in_library).then_some(design));
+    }
+
     // The order matters: each panel takes its part of the space that is left, and the
     // canvas gets the rest.
     fn ui(&mut self, ui: &mut Ui, frame: &mut eframe::Frame) {
