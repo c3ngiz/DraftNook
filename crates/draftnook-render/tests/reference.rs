@@ -10,9 +10,10 @@ use std::path::Path;
 
 use draftnook_doc::kurbo::{Affine, BezPath, Point, Rect, Size};
 use draftnook_doc::{
-    Asset, AssetId, Color, Dashes, Document, Fill, FillRule, Gradient, GradientKind, GradientStop,
-    ImageFormat, ImageMode, LineCap, LineEnd, LineJoin, Node, NodeKind, Outline, Paint, Parent,
-    Stroke, StrokePosition, TextAlign, TextCase, TextContent, TextList, TextSizing, VerticalAlign,
+    Asset, AssetId, Color, Dashes, Document, Effect, EffectKind, Fill, FillRule, Gradient,
+    GradientKind, GradientStop, ImageFormat, ImageMode, LineCap, LineEnd, LineJoin, Node, NodeKind,
+    Outline, Paint, Parent, Shadow, Stroke, StrokePosition, TextAlign, TextCase, TextContent,
+    TextList, TextSizing, VerticalAlign,
 };
 use draftnook_render::{Pixmap, render};
 use draftnook_text::Fonts;
@@ -629,4 +630,93 @@ fn dashes_and_sides() {
     // There is no room left for the shape itself.
     add(86.0, 42.0, sides(inside, [14.0, 0.0, 14.0, 0.0]));
     compare("dashes_and_sides", &document, Affine::IDENTITY);
+}
+
+fn drop_shadow(offset: (f64, f64), blur: f64, spread: f64) -> Effect {
+    Effect::new(EffectKind::DropShadow(Shadow {
+        offset: offset.into(),
+        blur,
+        spread,
+        color: Color::hex(0x1B1A18).with_alpha(0.6),
+    }))
+}
+
+#[test]
+fn drop_shadows() {
+    let mut document = Document::new();
+    let page = Parent::Page(document.add_page("Page 1"));
+    let star = NodeKind::Star {
+        points: 5,
+        inner_ratio: 0.5,
+    };
+    let orange = Color::hex(0xF2A33A);
+    let shapes = [
+        (
+            NodeKind::Rectangle,
+            orange,
+            drop_shadow((0.0, 3.0), 6.0, 0.0),
+        ),
+        // The shadow does not shine through.
+        (
+            NodeKind::Rectangle,
+            orange.with_alpha(0.3),
+            drop_shadow((4.0, 4.0), 4.0, 0.0),
+        ),
+        (
+            NodeKind::Rectangle,
+            orange,
+            drop_shadow((0.0, 8.0), 6.0, -4.0),
+        ),
+        (star.clone(), orange, drop_shadow((0.0, 0.0), 0.0, 4.0)),
+        (star, orange, drop_shadow((0.0, 9.0), 2.0, -2.0)),
+    ];
+    let mut add = |index: usize, mut node: Node, effect: Effect| {
+        let place = Point::new(
+            8.0 + 38.0 * (index % 3) as f64,
+            8.0 + 42.0 * (index / 3) as f64,
+        );
+        node.transform.position = place;
+        node.effects = vec![effect];
+        document.add_node(node).unwrap()
+    };
+    let rect = Rect::new(0.0, 0.0, 24.0, 22.0);
+    for (index, (kind, color, effect)) in shapes.into_iter().enumerate() {
+        let mut node = Node::shape(page, "Shape", rect, color, kind);
+        node.corner_radii = [6.0; 4];
+        add(index, node, effect);
+    }
+    // A layer without a fill casts the shadow of what is inside.
+    let mut empty = Node::frame(page, "Empty", rect);
+    empty.fills.clear();
+    let empty = add(5, empty, drop_shadow((3.0, 3.0), 2.0, 0.0));
+    for x in [2.0, 14.0] {
+        let rect = Rect::new(x, 4.0, x + 8.0, 18.0);
+        let child = Node::rectangle(Parent::Node(empty), "Child", rect, orange);
+        document.add_node(child).unwrap();
+    }
+    compare("drop_shadows", &document, Affine::IDENTITY);
+}
+
+#[test]
+fn a_large_shadow_looks_the_same_at_every_zoom() {
+    let mut document = Document::new();
+    let page = document.add_page("Page 1");
+    let rect = Rect::new(20.0, 20.0, 40.0, 40.0);
+    let mut node = Node::rectangle(Parent::Page(page), "Card", rect, Color::hex(0xFFFFFF));
+    node.effects = vec![drop_shadow((0.0, 0.0), 12.0, 0.0)];
+    document.add_node(node).unwrap();
+    let scene = draftnook_scene::build(&document, page, &Fonts::new());
+    // The second one is blurred with fewer pixels.
+    let small = render(&scene, Affine::scale(2.0), 120, 120).unwrap();
+    let large = render(&scene, Affine::scale(10.0), 600, 600).unwrap();
+    for x in 2..58 {
+        let alpha =
+            |picture: &Pixmap, zoom: u32| picture.pixel(x * zoom, 30 * zoom).unwrap().alpha();
+        let difference = alpha(&small, 2).abs_diff(alpha(&large, 10));
+        // Half a pixel of the small one makes a difference, too.
+        assert!(
+            difference <= 6 || (19..=40).contains(&x),
+            "{x}: {difference}"
+        );
+    }
 }

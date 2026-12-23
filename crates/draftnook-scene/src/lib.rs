@@ -8,8 +8,8 @@ use draftnook_doc::kurbo::{
     Size, Vec2,
 };
 use draftnook_doc::{
-    Asset, AssetId, Document, Fill, FillRule, LineEnd, Node, NodeId, NodeKind, PageId, Stroke,
-    kurbo,
+    Asset, AssetId, Document, Effect, EffectKind, Fill, FillRule, LineEnd, Node, NodeId, NodeKind,
+    PageId, Stroke, kurbo,
 };
 use draftnook_text::{Fonts, TextLayout};
 
@@ -50,6 +50,7 @@ pub struct SceneItem {
     pub text: Option<Arc<TextLayout>>,
     pub fills: Vec<Fill>,
     pub strokes: Vec<Stroke>,
+    pub effects: Vec<Effect>,
     /// Belongs to the layer together with everything inside it.
     pub opacity: f64,
     /// Hides everything inside this layer that is outside of its path.
@@ -63,6 +64,19 @@ pub struct SceneItem {
 }
 
 impl SceneItem {
+    /// The extent together with its shadows.
+    fn with_shadows(&self) -> Rect {
+        let mut all = self.extent;
+        for effect in self.effects.iter().filter(|effect| effect.visible) {
+            let EffectKind::DropShadow(shadow) = effect.kind;
+            let offset = self.transform * shadow.offset.to_point();
+            let offset = offset - self.transform.translation().to_point();
+            let reach = shadow.reach().max(0.0);
+            all = all.union(self.extent.inflate(reach, reach) + offset);
+        }
+        all
+    }
+
     /// The smallest upright rectangle around the item, in page coordinates.
     pub fn bounds(&self) -> Rect {
         self.transform.transform_rect_bbox(self.size.to_rect())
@@ -320,6 +334,7 @@ impl Builder<'_> {
                 text,
                 fills: node.fills.clone(),
                 strokes: node.strokes.clone(),
+                effects: node.effects.clone(),
                 opacity: node.opacity,
                 clip,
                 locked: node.locked,
@@ -337,6 +352,8 @@ impl Builder<'_> {
                 let all = own.chain(content).reduce(|all, child| all.union(child));
                 scene.items[index].extent = all.unwrap_or(extent);
             }
+            let item = &mut scene.items[index];
+            item.extent = item.with_shadows();
         }
     }
 }

@@ -1,11 +1,16 @@
 //! Draws a scene into pixels.
 
+mod blur;
+mod cache;
 mod gradient;
 mod image;
 mod pattern;
+mod shadow;
 
 use draftnook_doc::kurbo::{Affine, BezPath, PathEl, Point, Rect, Shape, Size};
-use draftnook_doc::{Color, Fill, GradientKind, ImageMode, LineCap, LineJoin, Paint, Stroke};
+use draftnook_doc::{
+    Color, EffectKind, Fill, GradientKind, ImageMode, LineCap, LineJoin, Paint, Stroke,
+};
 use draftnook_scene::{Scene, SceneItem, Siblings, StrokePart, StrokeShape};
 use tiny_skia::{
     FillRule, FilterQuality, Mask, Path, PathBuilder, Pattern, PixmapPaint, SpreadMode, Transform,
@@ -56,6 +61,15 @@ fn visible(pixmap: &Pixmap) -> Rect {
 }
 
 fn draw_item(pixmap: &mut Pixmap, scene: &Scene, index: usize, item: &SceneItem, view: Affine) {
+    for effect in item.effects.iter().filter(|effect| effect.visible) {
+        let EffectKind::DropShadow(shadow) = &effect.kind;
+        shadow::drop_shadow(pixmap, scene, index, shadow, view);
+    }
+    draw_content(pixmap, scene, index, item, view);
+}
+
+/// Everything but the shadow of the layer.
+fn draw_content(pixmap: &mut Pixmap, scene: &Scene, index: usize, item: &SceneItem, view: Affine) {
     let path = outline(item.painted(), view * item.transform);
     if let Some(path) = &path {
         draw_paint(pixmap, scene, item, path, view);
@@ -91,10 +105,7 @@ fn draw_paint(pixmap: &mut Pixmap, scene: &Scene, item: &SceneItem, path: &Path,
     let transform = Transform::identity();
     let extent = view.transform_rect_bbox(item.extent);
     let place = Place::new(pixmap, item, view);
-    let rule = match item.fill_rule {
-        draftnook_doc::FillRule::NonZero => FillRule::Winding,
-        draftnook_doc::FillRule::EvenOdd => FillRule::EvenOdd,
-    };
+    let rule = fill_rule(item);
     for fill in item.fills.iter().filter(|fill| fill.visible) {
         with_paint(scene, item, fill, &place, |paint, area| {
             let Some(area) = area.filter(|area| !covers(*area, item)) else {
@@ -159,11 +170,7 @@ fn draw_stroke(
     let dashes = dashes.filter(|[length, gap]| length + gap >= MIN_DASHES);
     let line = tiny_skia::Stroke {
         width: width.min(MAX_STROKE) as f32,
-        line_cap: match stroke.cap {
-            LineCap::Butt => tiny_skia::LineCap::Butt,
-            LineCap::Round => tiny_skia::LineCap::Round,
-            LineCap::Square => tiny_skia::LineCap::Square,
-        },
+        line_cap: cap(stroke.cap),
         line_join: match stroke.join {
             LineJoin::Miter => tiny_skia::LineJoin::Miter,
             LineJoin::Round => tiny_skia::LineJoin::Round,
@@ -176,6 +183,21 @@ fn draw_stroke(
     with_paint(scene, item, &stroke.fill, &place, |paint, _| {
         pixmap.stroke_path(&path, paint, &line, transform, None);
     });
+}
+
+fn cap(cap: LineCap) -> tiny_skia::LineCap {
+    match cap {
+        LineCap::Butt => tiny_skia::LineCap::Butt,
+        LineCap::Round => tiny_skia::LineCap::Round,
+        LineCap::Square => tiny_skia::LineCap::Square,
+    }
+}
+
+fn fill_rule(item: &SceneItem) -> FillRule {
+    match item.fill_rule {
+        draftnook_doc::FillRule::NonZero => FillRule::Winding,
+        draftnook_doc::FillRule::EvenOdd => FillRule::EvenOdd,
+    }
 }
 
 fn covers(area: Rect, item: &SceneItem) -> bool {

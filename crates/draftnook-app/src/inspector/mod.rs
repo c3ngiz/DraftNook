@@ -4,6 +4,7 @@
 //! should change. Only the editor changes the document.
 
 mod appearance;
+mod effects;
 mod paints;
 mod position;
 mod stroke;
@@ -56,11 +57,12 @@ pub fn show(ui: &mut Ui, theme: &Theme, editor: &Editor) -> Requests {
             let typography = typography::show(ui, theme, editor, &layers);
             let edit = position.or(appearance).or(typography);
             if !layers.all(|node| node.kind != NodeKind::Group) {
-                return edit;
+                return edit.or(effects::show(ui, &look, &layers));
             }
             let fills = paints::fills(ui, &mut look, &layers);
             let strokes = paints::strokes(ui, &mut look, &layers);
-            edit.or(fills).or(strokes)
+            let effects = effects::show(ui, &look, &layers);
+            edit.or(fills).or(strokes).or(effects)
         })
         .inner;
     let stop = look.stop;

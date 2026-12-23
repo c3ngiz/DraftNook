@@ -150,6 +150,14 @@ impl SceneItem {
         ring
     }
 
+    /// How far the strokes reach beyond straight parts of the shape.
+    pub fn outwards(&self) -> f64 {
+        let strokes = self.strokes.iter().filter(|stroke| stroke.fill.visible);
+        strokes
+            .map(|stroke| self.kind.outwards(stroke))
+            .fold(0.0, f64::max)
+    }
+
     /// How far strokes reach beyond the shape. Sharp corners reach up to four times as
     /// far as straight parts.
     pub(crate) fn stroke_reach(kind: ShapeKind, strokes: &[Stroke]) -> f64 {

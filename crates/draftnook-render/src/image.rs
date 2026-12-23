@@ -4,7 +4,6 @@
 //! So there are versions with half the width, a quarter and so on. The next larger one of
 //! what is needed is always close enough.
 
-use std::collections::BTreeMap;
 use std::io::Cursor;
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -12,29 +11,17 @@ use draftnook_doc::{Asset, AssetId, MAX_IMAGE_PIXELS};
 use image::{DynamicImage, ImageDecoder, ImageReader};
 use tiny_skia::{IntSize, Pixmap};
 
+use crate::cache::Cache;
+
 /// One photo of 24 megapixels takes almost 100 MB.
 const MAX_BYTES: usize = 600_000_000;
 
 /// A picture never changes, because its name depends on its content. So everything that
 /// draws can share one memory, and nobody has to pass it around.
-static CACHE: Mutex<Cache> = Mutex::new(Cache {
-    pictures: BTreeMap::new(),
-    bytes: 0,
-    time: 0,
-});
+static CACHE: Mutex<Pictures> = Mutex::new(Cache::new(MAX_BYTES));
 
-struct Cache {
-    /// `None` remembers that an image cannot be decoded.
-    pictures: BTreeMap<(AssetId, u32), Entry>,
-    bytes: usize,
-    /// Counts up with every use.
-    time: u64,
-}
-
-struct Entry {
-    picture: Option<Arc<Pixmap>>,
-    last_use: u64,
-}
+/// By image and how often it was halved. `None` remembers that it cannot be decoded.
+type Pictures = Cache<(AssetId, u32), Option<Arc<Pixmap>>>;
 
 /// The smallest version that has enough pixels to be drawn at this scale. 1 is the
 /// original size, and 0.1 a tenth of it.
@@ -62,48 +49,17 @@ pub fn picture(id: AssetId, asset: &Asset, scale: f64) -> Option<Arc<Pixmap>> {
     Some(picture)
 }
 
-fn with_cache<T>(action: impl FnOnce(&mut Cache) -> T) -> T {
+fn with_cache<T>(action: impl FnOnce(&mut Pictures) -> T) -> T {
     // A crash of another thread leaves the memory in a usable state.
     action(&mut CACHE.lock().unwrap_or_else(PoisonError::into_inner))
 }
 
 fn keep(key: (AssetId, u32), picture: Option<Pixmap>) -> Option<Arc<Pixmap>> {
     let picture = picture.map(Arc::new);
-    with_cache(|cache| cache.insert(key, picture.clone(), MAX_BYTES));
+    // Also remembers that an image cannot be decoded.
+    let bytes = picture.as_ref().map_or(0, |picture| picture.data().len());
+    with_cache(|cache| cache.insert(key, picture.clone(), bytes));
     picture
-}
-
-impl Cache {
-    fn get(&mut self, key: (AssetId, u32)) -> Option<Option<Arc<Pixmap>>> {
-        self.time += 1;
-        let entry = self.pictures.get_mut(&key)?;
-        entry.last_use = self.time;
-        Some(entry.picture.clone())
-    }
-
-    /// Forgets what was not used for the longest time, until everything fits.
-    fn insert(&mut self, key: (AssetId, u32), picture: Option<Arc<Pixmap>>, max_bytes: usize) {
-        self.time += 1;
-        self.remove(key);
-        self.bytes += size(&picture);
-        let last_use = self.time;
-        self.pictures.insert(key, Entry { picture, last_use });
-        while self.bytes > max_bytes
-            && let Some((oldest, _)) = self.pictures.iter().min_by_key(|(_, entry)| entry.last_use)
-        {
-            self.remove(*oldest);
-        }
-    }
-
-    fn remove(&mut self, key: (AssetId, u32)) {
-        if let Some(entry) = self.pictures.remove(&key) {
-            self.bytes -= size(&entry.picture);
-        }
-    }
-}
-
-fn size(picture: &Option<Arc<Pixmap>>) -> usize {
-    picture.as_ref().map_or(0, |picture| picture.data().len())
 }
 
 /// `None` for damaged files.
@@ -204,25 +160,5 @@ mod tests {
         let id = document.add_asset(asset.clone());
         assert!(picture(id, &asset, 1.0).is_none());
         assert!(picture(id, &asset, 0.1).is_none());
-    }
-
-    #[test]
-    fn the_oldest_pictures_are_forgotten() {
-        let mut document = Document::new();
-        let (id, _) = stripes(&mut document, 4, 4);
-        let mut cache = Cache {
-            pictures: BTreeMap::new(),
-            bytes: 0,
-            time: 0,
-        };
-        let picture = || Some(Arc::new(Pixmap::new(5, 5).unwrap()));
-        for level in 0..3 {
-            cache.insert((id, level), picture(), 300);
-        }
-        assert!(cache.get((id, 0)).is_some());
-        cache.insert((id, 3), picture(), 300);
-        let kept: Vec<_> = cache.pictures.keys().map(|(_, level)| *level).collect();
-        assert_eq!(kept, [0, 2, 3]);
-        assert_eq!(cache.bytes, 300);
     }
 }
