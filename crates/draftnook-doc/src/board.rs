@@ -18,6 +18,8 @@ pub enum DocumentKind {
     Design,
     /// A whiteboard for ideas and diagrams.
     Board,
+    /// Slides for a presentation.
+    Deck,
 }
 
 /// A layer that only exists on boards. All of them share one `NodeKind`, so the rest of the
@@ -148,6 +150,7 @@ impl DocumentKind {
         match self {
             Self::Design => "design",
             Self::Board => "board",
+            Self::Deck => "deck",
         }
     }
 }
@@ -176,7 +179,7 @@ impl Document {
 
     fn check_side(&self, is_for_design: bool, is_for_board: bool) -> Result<(), OpError> {
         let is_wrong = match self.kind {
-            DocumentKind::Design => is_for_board,
+            DocumentKind::Design | DocumentKind::Deck => is_for_board,
             DocumentKind::Board => is_for_design,
         };
         match is_wrong {

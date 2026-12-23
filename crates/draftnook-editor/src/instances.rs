@@ -458,6 +458,7 @@ fn split(shown: &Node, prop: Prop, is_root: bool) -> Vec<Prop> {
         | Prop::Grid(_)
         | Prop::Exports(_)
         | Prop::Annotations(_)
+        | Prop::Notes(_)
         | Prop::Interactions(_)
         | Prop::Scroll(_)
         | Prop::WhenScrolled(_)

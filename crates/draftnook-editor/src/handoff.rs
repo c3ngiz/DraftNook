@@ -118,6 +118,7 @@ fn fingerprint(document: &Document, frame: NodeId) -> String {
             node.transform.position = Default::default();
         }
         node.annotations = vec![];
+        node.notes = String::new();
         node.ready = None;
         node.exports = vec![];
         node.guides = vec![];

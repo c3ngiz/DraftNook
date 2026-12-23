@@ -51,6 +51,9 @@ pub struct Node {
     /// Notes for developers.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub annotations: Vec<Annotation>,
+    /// What to say while this slide is shown. Never part of an export.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub notes: String,
     /// Only for frames that are not inside of another one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ready: Option<Ready>,
@@ -207,6 +210,7 @@ impl Node {
             scroll: Scroll::None,
             when_scrolled: WhenScrolled::Moves,
             annotations: vec![],
+            notes: String::new(),
             ready: None,
             corner_radii: [0.0; 4],
             corner_smoothing: 0.0,

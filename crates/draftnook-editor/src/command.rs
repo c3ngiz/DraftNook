@@ -13,6 +13,7 @@ pub enum Command {
     DevMode,
     NewFile,
     NewBoard,
+    NewDeck,
     ShowLibrary,
     NewWindow,
     Settings,
@@ -22,6 +23,8 @@ pub enum Command {
     PlaceImage,
     Export,
     ExportPdf,
+    ExportSlides,
+    ExportSlide,
     Undo,
     Redo,
     Cut,
@@ -71,6 +74,7 @@ pub enum Command {
     DistributeVertically,
     TidyUp,
     AddPage,
+    AddSlide,
     DuplicatePage,
     RenamePage,
     DeletePage,
@@ -142,6 +146,7 @@ pub const COMMANDS: &[CommandInfo] = &[
     info(Command::Palette, "Actions", &["Ctrl+K"]),
     info(Command::NewFile, "New design", &["Ctrl+N"]),
     info(Command::NewBoard, "New board", &[]),
+    info(Command::NewDeck, "New deck", &[]),
     info(Command::OpenFile, "Open…", &["Ctrl+O"]),
     info(Command::ShowLibrary, "Back to library", &[]),
     info(Command::NewWindow, "New window", &["Ctrl+Shift+N"]),
@@ -155,8 +160,10 @@ pub const COMMANDS: &[CommandInfo] = &[
     ),
     info(Command::Export, "Export…", &["Ctrl+Shift+E"]),
     info(Command::ExportPdf, "Export frames as PDF…", &[]),
+    info(Command::ExportSlides, "Export slides as PDF…", &[]),
+    info(Command::ExportSlide, "Export this slide as PDF…", &[]),
     info(Command::Variables, "Variables", &[]),
-    info(Command::Present, "Present", &["Ctrl+Alt+Enter"]),
+    info(Command::Present, "Present", &["Ctrl+Alt+Enter", "F5"]),
     info(Command::DevMode, "Dev mode", &["Shift+D"]),
     info(Command::Undo, "Undo", &["Ctrl+Z"]),
     info(Command::Redo, "Redo", &["Ctrl+Shift+Z", "Ctrl+Y"]),
@@ -257,6 +264,7 @@ pub const COMMANDS: &[CommandInfo] = &[
     info(Command::TidyUp, "Tidy up", &["Ctrl+Alt+T"]),
     info(Command::FlipHorizontal, "Flip horizontally", &["Shift+H"]),
     info(Command::FlipVertical, "Flip vertically", &["Shift+V"]),
+    info(Command::AddSlide, "New slide", &["Ctrl+M"]),
     info(Command::AddPage, "Add page", &[]),
     info(Command::DuplicatePage, "Duplicate page", &[]),
     info(Command::RenamePage, "Rename page", &[]),
@@ -426,6 +434,7 @@ impl Editor {
             | Command::Present
             | Command::NewFile
             | Command::NewBoard
+            | Command::NewDeck
             | Command::ShowLibrary
             | Command::NewWindow
             | Command::Settings
@@ -435,9 +444,12 @@ impl Editor {
             | Command::PlaceImage
             | Command::Export
             | Command::ExportPdf
+            | Command::ExportSlides
+            | Command::ExportSlide
             | Command::Paste
             | Command::PasteInPlace
             | Command::AddPage
+            | Command::AddSlide
             | Command::DuplicatePage
             | Command::RenamePage
             | Command::ZoomActual
@@ -668,6 +680,7 @@ impl Editor {
             Command::FlipHorizontal => self.commit(self.flip(true)),
             Command::FlipVertical => self.commit(self.flip(false)),
             Command::AddPage => self.add_page(),
+            Command::AddSlide => self.add_slide(),
             Command::DuplicatePage => self.duplicate_page(self.page),
             Command::DeletePage => self.delete_page(self.page),
             // Handled above.
@@ -685,6 +698,7 @@ impl Editor {
             | Command::Variables
             | Command::NewFile
             | Command::NewBoard
+            | Command::NewDeck
             | Command::ShowLibrary
             | Command::NewWindow
             | Command::Settings
@@ -694,6 +708,8 @@ impl Editor {
             | Command::PlaceImage
             | Command::Export
             | Command::ExportPdf
+            | Command::ExportSlides
+            | Command::ExportSlide
             | Command::Copy
             | Command::CopyAsPng
             | Command::CopyAsSvg

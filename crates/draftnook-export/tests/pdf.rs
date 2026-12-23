@@ -8,7 +8,9 @@ mod cases;
 use std::collections::BTreeSet;
 
 use cases::{cases, difference};
-use draftnook_doc::{Color, ExportScale};
+use draftnook_doc::{
+    Color, Document, DocumentKind, ExportScale, Node, NodeKind, Parent, TextContent,
+};
 use draftnook_text::Fonts;
 use hayro::hayro_interpret::font::GlyphRun;
 use hayro::hayro_interpret::hayro_cmap::BfString;
@@ -17,6 +19,7 @@ use hayro::hayro_interpret::{
     InterpreterCache, InterpreterSettings, SoftMask, interpret_page,
 };
 use hayro::hayro_syntax::Pdf;
+use hayro::hayro_syntax::page::Page;
 use hayro::kurbo::{Affine, BezPath, Rect};
 use hayro::{RenderSettings, render_pdf};
 
@@ -107,6 +110,43 @@ impl Device<'_> for Reader {
 }
 
 #[test]
+fn a_deck_has_a_page_for_each_slide_and_no_notes() {
+    let mut deck = Document::of_kind(DocumentKind::Deck);
+    deck.add_page("Page 1");
+    for word in ["first", "second", "third"] {
+        let mut slide = deck.new_slide().unwrap();
+        slide.notes = "secret".to_owned();
+        let slide = Parent::Node(deck.add_node(slide).unwrap());
+        let area = Rect::new(100.0, 100.0, 900.0, 200.0);
+        let text = NodeKind::Text(TextContent::new(word));
+        let color = Color::hex(0);
+        deck.add_node(Node::shape(slide, "Text", area, color, text));
+    }
+    let fonts = Fonts::new();
+    let slides = deck.slides().into_iter();
+    let scenes = slides.map(|slide| draftnook_scene::build_layers(&deck, &[slide], &fonts));
+    let scenes: Vec<_> = scenes.collect();
+    let exported = draftnook_export::pdf(&scenes, ExportScale::Factor(1.0), &fonts).unwrap();
+    let pdf = Pdf::new(exported.bytes).unwrap();
+    let words: Vec<_> = pdf.pages().iter().map(|page| read(&pdf, page)).collect();
+    assert_eq!(words, ["first", "second", "third"]);
+}
+
+/// The text of a page.
+fn read(pdf: &Pdf, page: &Page<'_>) -> String {
+    let mut reader = Reader::default();
+    let mut context = Context::new(
+        Affine::IDENTITY,
+        Rect::new(0.0, 0.0, 2000.0, 2000.0),
+        &InterpreterCache::new(),
+        pdf.xref(),
+        InterpreterSettings::default(),
+    );
+    interpret_page(page, &mut context, &mut reader);
+    reader.0
+}
+
+#[test]
 fn text_can_be_found() {
     let fonts = Fonts::new();
     let cases = cases();
@@ -116,16 +156,8 @@ fn text_can_be_found() {
     // The entire font has more than 800 KB.
     assert!(exported.bytes.len() < 60_000, "{}", exported.bytes.len());
     let pdf = Pdf::new(exported.bytes).unwrap();
-    let mut reader = Reader::default();
-    let mut context = Context::new(
-        Affine::IDENTITY,
-        Rect::new(0.0, 0.0, 1000.0, 1000.0),
-        &InterpreterCache::new(),
-        pdf.xref(),
-        InterpreterSettings::default(),
-    );
-    interpret_page(&pdf.pages()[0], &mut context, &mut reader);
-    assert!(reader.0.contains("Größe <b>"), "{}", reader.0);
+    let text = read(&pdf, &pdf.pages()[0]);
+    assert!(text.contains("Größe <b>"), "{text}");
 }
 
 #[test]
