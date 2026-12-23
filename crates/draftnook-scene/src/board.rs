@@ -18,6 +18,8 @@ const NOTE_PADDING: f64 = 16.0;
 const SHAPE_PADDING: f64 = 8.0;
 /// How round the corners of a rounded rectangle are.
 const SHAPE_RADIUS: f64 = 16.0;
+/// How round the corners of a connector are.
+const CORNER_RADIUS: f64 = 8.0;
 /// Between a connector and its text.
 const LABEL_GAP: f64 = 6.0;
 /// How much the text of a note shrinks in one step.
@@ -66,10 +68,29 @@ pub(crate) fn line(document: &Document, id: NodeId, node: &Node, fonts: &Fonts) 
         false => label.inflate(LABEL_GAP, 0.0),
     };
     let mut path = BezPath::new();
-    for segment in &segments {
-        for (from, to) in outside(*segment, gap) {
-            path.move_to(segment.eval(from));
-            path.line_to(segment.eval(to));
+    path.move_to(segments.first()?.p0);
+    for (index, segment) in segments.iter().enumerate() {
+        // Every corner takes a part of the lines at both of its sides.
+        let rounded = |other: Option<&kurbo::Line>| {
+            other.map_or(0.0, |other| {
+                let shorter = segment.length().min(other.length());
+                CORNER_RADIUS.min(shorter / 2.0) / segment.length()
+            })
+        };
+        let next = segments.get(index + 1);
+        let before = index.checked_sub(1).and_then(|index| segments.get(index));
+        let straight = segment.subsegment(rounded(before)..1.0 - rounded(next));
+        for (from, to) in outside(straight, gap) {
+            if from > 0.0 {
+                path.move_to(straight.eval(from));
+            }
+            path.line_to(straight.eval(to));
+        }
+        if let Some(next) = next {
+            // The text can hide the end of this line.
+            path.move_to(straight.p1);
+            let radius = CORNER_RADIUS.min(segment.length().min(next.length()) / 2.0);
+            path.quad_to(segment.p1, next.eval(radius / next.length()));
         }
     }
     let head = 4.0 * widest(&node.strokes);

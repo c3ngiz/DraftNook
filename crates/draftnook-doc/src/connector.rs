@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::document::to_page;
 use crate::node::is_length;
+use crate::route::{self, End};
 use crate::{
     BoardLayer, BoardShape, Document, LineEnd, Node, NodeId, NodeKind, Side, TextAlign,
     TextContent, TextSizing,
@@ -54,6 +55,25 @@ impl Connector {
 
 impl Side {
     pub const ALL: [Self; 4] = [Self::Left, Self::Right, Self::Top, Self::Bottom];
+
+    pub(crate) fn opposite(self) -> Self {
+        match self {
+            Self::Left => Self::Right,
+            Self::Right => Self::Left,
+            Self::Top => Self::Bottom,
+            Self::Bottom => Self::Top,
+        }
+    }
+
+    /// The side to which a direction leads.
+    fn towards(direction: Vec2) -> Self {
+        match direction.x.abs() >= direction.y.abs() {
+            true if direction.x < 0.0 => Self::Left,
+            true => Self::Right,
+            false if direction.y < 0.0 => Self::Top,
+            false => Self::Bottom,
+        }
+    }
 
     /// Points away from the layer.
     pub fn direction(self) -> Vec2 {
@@ -127,11 +147,11 @@ impl Document {
     /// changes.
     pub fn released(&self, id: NodeId, is_lost: impl Fn(NodeId) -> bool) -> Option<Connector> {
         let mut connector = self.node(id)?.connector()?.clone();
-        let points = ends(&self.nodes, id)?;
+        let places = ends(&self.nodes, id)?;
         let mut is_changed = false;
-        for (end, point) in connector.ends.iter_mut().zip(points) {
+        for (end, place) in connector.ends.iter_mut().zip(places) {
             if matches!(end, Anchor::Layer { node, .. } if is_lost(*node)) {
-                *end = Anchor::Point(point);
+                *end = Anchor::Point(place.point);
                 is_changed = true;
             }
         }
@@ -140,22 +160,34 @@ impl Document {
 }
 
 /// Where both ends are, in the coordinates of the connector.
-fn ends(nodes: &BTreeMap<NodeId, Node>, id: NodeId) -> Option<[Point; 2]> {
+fn ends(nodes: &BTreeMap<NodeId, Node>, id: NodeId) -> Option<[End; 2]> {
     let node = nodes.get(&id)?;
     let on_page = |node: &Node| to_page(nodes, node.parent) * node.transform.to_affine(node.size);
     let from_page: Affine = on_page(node).inverse();
-    let point = |end| match end {
-        Anchor::Point(point) => point,
+    let place = |end| match end {
+        Anchor::Point(point) => End { point, shape: None },
         Anchor::Layer { node, side } => {
             let layer = nodes.get(&node).filter(|layer| layer.is_connectable());
-            let dot = layer.map(|layer| from_page * on_page(layer) * layer.dot(side));
+            let place = layer.map(|layer| {
+                let place = from_page * on_page(layer);
+                let direction = place * side.direction().to_point() - place * Point::ZERO;
+                let area = place.transform_rect_bbox(layer.size.to_rect());
+                End {
+                    point: place * layer.dot(side),
+                    shape: Some((area, Side::towards(direction))),
+                }
+            });
             // Only in a damaged file.
-            dot.unwrap_or_default()
+            place.unwrap_or(End {
+                point: Point::ZERO,
+                shape: None,
+            })
         }
     };
-    Some(node.connector()?.ends.map(point))
+    Some(node.connector()?.ends.map(place))
 }
 
 pub(crate) fn route(nodes: &BTreeMap<NodeId, Node>, id: NodeId) -> Option<Vec<Point>> {
-    Some(ends(nodes, id)?.to_vec())
+    let [from, to] = ends(nodes, id)?;
+    Some(route::route(from, to))
 }

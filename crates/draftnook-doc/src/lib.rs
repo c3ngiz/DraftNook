@@ -26,6 +26,7 @@ mod outline;
 mod property;
 mod prototype;
 mod resolve;
+mod route;
 pub mod sample;
 mod scale;
 mod style;
