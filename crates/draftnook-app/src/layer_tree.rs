@@ -361,6 +361,7 @@ pub fn icon(node: &Node) -> Icon {
         NodeKind::Polygon { .. } => Icon::Triangle,
         NodeKind::Star { .. } => Icon::Star,
         NodeKind::Path(_) => Icon::Spline,
+        NodeKind::Instance(_) => Icon::Diamond,
         NodeKind::Text(_) => Icon::Type,
     }
 }
