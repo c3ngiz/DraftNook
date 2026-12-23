@@ -3,7 +3,7 @@
 
 use std::collections::HashSet;
 
-use draftnook_doc::{Document, Node, NodeId, NodeKind, PageId, Parent};
+use draftnook_doc::{Document, NodeId, NodeKind, PageId, Parent};
 use draftnook_editor::{Command, Editor};
 use draftnook_ui::tokens::{height, radius};
 use draftnook_ui::{
@@ -113,7 +113,7 @@ impl LayerTree {
         ];
         let content = TreeRow {
             name: &node.name,
-            icon: icon(node),
+            icon: icon(editor.document(), row.node),
             depth: row.depth,
             open: row.open,
             selected: editor.selection().contains(&row.node),
@@ -308,12 +308,14 @@ fn drop_place(document: &Document, rows: &[Row], y: f32) -> Option<DropPlace> {
         index: node.children.len(),
         marker,
     };
-    let has_middle = matches!(node.kind, NodeKind::Frame { .. } | NodeKind::Group);
+    // The content of an instance comes from its component.
+    let has_middle = matches!(node.kind, NodeKind::Frame { .. } | NodeKind::Group)
+        && document.instance(row.node).is_none();
     if has_middle && (0.25..0.75).contains(&part) {
         return Some(into(Marker::Into { row: index }));
     }
     let below = part >= 0.5;
-    if below && row.open == Some(true) {
+    if below && row.open == Some(true) && document.instance(row.node).is_none() {
         // The next row is a child of this one.
         let place = into(Marker::Line {
             row: index + 1,
@@ -327,6 +329,12 @@ fn drop_place(document: &Document, rows: &[Row], y: f32) -> Option<DropPlace> {
             },
             ..place
         });
+    }
+    if document
+        .origin(row.node)
+        .is_some_and(|origin| !origin.path.is_empty())
+    {
+        return None;
     }
     // Rows start with the front layer, but children start with the back one. An auto
     // layout has the same order in both.
@@ -350,7 +358,16 @@ fn has_layout(document: &Document, parent: Parent) -> bool {
     }
 }
 
-pub fn icon(node: &Node) -> Icon {
+pub fn icon(document: &Document, id: NodeId) -> Icon {
+    let Some(node) = document.node(id) else {
+        return Icon::Square;
+    };
+    if node.component.is_some() {
+        return Icon::Component;
+    }
+    if document.instance(id).is_some() {
+        return Icon::Diamond;
+    }
     match node.kind {
         NodeKind::Frame { .. } => Icon::Frame,
         NodeKind::Group => Icon::Group,
@@ -361,6 +378,7 @@ pub fn icon(node: &Node) -> Icon {
         NodeKind::Polygon { .. } => Icon::Triangle,
         NodeKind::Star { .. } => Icon::Star,
         NodeKind::Path(_) => Icon::Spline,
+        NodeKind::Instance(_) => Icon::Diamond,
         NodeKind::Text(_) => Icon::Type,
     }
 }

@@ -167,7 +167,10 @@ impl Document {
 impl Node {
     /// The images in its fills and strokes.
     pub fn assets(&self) -> impl Iterator<Item = AssetId> {
-        self.paints().filter_map(Fill::asset)
+        let changes = self.instance().into_iter();
+        let changes = changes.flat_map(|instance| &instance.overrides);
+        let changed = changes.flat_map(|change| change.prop.assets());
+        self.paints().filter_map(Fill::asset).chain(changed)
     }
 }
 

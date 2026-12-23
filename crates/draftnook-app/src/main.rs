@@ -3,6 +3,7 @@
 // Release builds open without an extra console window. Debug builds keep it for messages.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod assets;
 mod canvas;
 mod editor_view;
 mod exporter;

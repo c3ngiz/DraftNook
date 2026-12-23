@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::{Document, Node, NodeId, OpError, Parent};
+use crate::{Document, Node, NodeId, OpError, PageId, Parent};
 
 /// Drawing calls itself once for each level, and the memory for calls is limited.
 pub(crate) const MAX_DEPTH: usize = 100;
@@ -11,7 +11,8 @@ impl Document {
     pub fn validate(&self) -> Result<(), OpError> {
         let mut pages = BTreeSet::new();
         for page in &self.pages {
-            if !pages.insert(page.id) || !self.is_reserved_page_id(page.id) {
+            let is_misplaced = page.id == PageId::REMOVED && pages.len() + 1 < self.pages.len();
+            if is_misplaced || !pages.insert(page.id) || !self.is_reserved_page_id(page.id) {
                 return Err(OpError::InvalidId);
             }
             if !page.background.is_finite() {
@@ -32,7 +33,11 @@ impl Document {
                 roots.push(*id);
             }
         }
-        check_tree(&self.nodes, roots, 0)
+        check_tree(&self.nodes, roots, 0)?;
+        match self.has_loop() {
+            true => Err(OpError::ContainsItself),
+            false => Ok(()),
+        }
     }
 }
 

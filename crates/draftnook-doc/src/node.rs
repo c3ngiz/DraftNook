@@ -5,8 +5,8 @@ use kurbo::{Affine, Point, Rect, Size, Vec2};
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    AssetId, AutoLayout, Color, Effect, ExportSetting, Gradient, ImageMode, Limits, NodeId,
-    Outline, PageId, Sizing, TextContent,
+    AssetId, AutoLayout, Color, Component, Effect, ExportSetting, Gradient, ImageMode, Instance,
+    Limits, NodeId, Outline, PageId, Sizing, TextContent,
 };
 
 /// One layer. Its ID is not stored here, because the document already files it there.
@@ -44,6 +44,9 @@ pub struct Node {
     /// has room for. Drawing limits them, so they return when the layer grows.
     pub corner_radii: [f64; 4],
     pub kind: NodeKind,
+    /// Only for frames.
+    #[serde(default)]
+    pub component: Option<Component>,
     /// From 0 to 1. The layer and everything inside it become transparent together.
     #[serde(default = "opaque")]
     pub opacity: f64,
@@ -123,6 +126,7 @@ impl Node {
             exports: vec![],
             corner_radii: [0.0; 4],
             kind,
+            component: None,
             opacity: 1.0,
             visible: true,
             locked: false,
@@ -208,6 +212,8 @@ pub enum NodeKind {
     },
     Path(Outline),
     Text(TextContent),
+    /// Shows a component. It has no children in the document, see `Document::resolved`.
+    Instance(Instance),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -239,6 +245,7 @@ impl NodeKind {
         match self {
             Self::Path(outline) => outline.is_valid(),
             Self::Text(content) => content.is_valid(),
+            Self::Instance(instance) => instance.is_valid(),
             Self::Frame { .. } | Self::Group | Self::Rectangle | Self::Line { .. } => true,
             Self::Polygon { points } => Self::POINTS.contains(points),
             Self::Star {

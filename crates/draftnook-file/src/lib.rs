@@ -59,6 +59,7 @@ fn write_copy(
     let mut zip = ZipWriter::new(target);
     write_json(&mut zip, MANIFEST, &manifest)?;
     let mut document = document.clone();
+    document.remove_unused_components();
     document.remove_unused_assets();
     write_json(&mut zip, DOCUMENT, &document)?;
     for id in document.used_assets() {
@@ -134,7 +135,10 @@ fn read_entry(zip: &mut ZipArchive<impl Read + Seek>, name: &str) -> Result<Vec<
 mod tests {
     use super::*;
     use draftnook_doc::kurbo::Rect;
-    use draftnook_doc::{Asset, Color, ImageFormat, ImageMode, Node, Paint, Parent, sample};
+    use draftnook_doc::{
+        Asset, Color, Component, ImageFormat, ImageMode, Instance, Node, NodeKind, Op, Page,
+        PageId, Paint, Parent, sample,
+    };
     use std::io::Cursor;
 
     pub fn bytes(document: &Document) -> Vec<u8> {
@@ -185,6 +189,31 @@ mod tests {
         let opened = read(Cursor::new(&bytes)).unwrap();
         let used = document.used_assets().pop_first().unwrap();
         assert_eq!(opened.asset(used), document.asset(used));
+    }
+
+    #[test]
+    fn deleted_components_are_saved_while_instances_need_them() {
+        let mut document = Document::new();
+        let page = Parent::Page(document.add_page("Page 1"));
+        let removed = Page::new(PageId::REMOVED, "Removed components");
+        let insert = Op::InsertPage {
+            page: removed,
+            index: 1,
+        };
+        document.apply(insert).unwrap();
+        let [needed, _] = [(); 2].map(|()| {
+            let parent = Parent::Page(PageId::REMOVED);
+            let mut node = Node::frame(parent, "Button", Rect::new(0.0, 0.0, 10.0, 10.0));
+            node.component = Some(Component::default());
+            document.add_node(node).unwrap()
+        });
+        let kind = NodeKind::Instance(Instance::new(needed));
+        let node = Node::new(page, "Button", Rect::ZERO, kind);
+        document.add_node(node).unwrap();
+        let opened = read(Cursor::new(bytes(&document))).unwrap();
+        let removed = opened.children(Parent::Page(PageId::REMOVED));
+        assert_eq!(removed, Some(&[needed][..]));
+        assert_eq!(opened.pages().len(), 1);
     }
 
     #[test]

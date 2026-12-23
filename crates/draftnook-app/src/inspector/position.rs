@@ -20,8 +20,13 @@ pub fn show(ui: &mut Ui, theme: &Theme, editor: &Editor, layers: &Layers) -> Opt
     };
     let anywhere = -MAX_LENGTH..=MAX_LENGTH;
     let (_, edit) = section(ui, theme, "Position", None, |ui| {
+        // Places and sizes inside of an instance come from its component.
+        if editor.is_structure_fixed() {
+            ui.disable();
+        }
         // An auto layout decides about the places of its layers.
-        let is_free = layers.all(|node| editor.document().layout_around(node).is_none());
+        let is_free = !editor.is_structure_fixed()
+            && layers.all(|node| editor.document().layout_around(node).is_none());
         let place = |ui: &mut Ui| {
             pair(
                 ui,

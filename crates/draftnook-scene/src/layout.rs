@@ -3,6 +3,7 @@
 //! The results are never saved, because they follow from the rest of the document. The
 //! editor works with a second document that contains them, see `laid_out`.
 
+use crate::text::fitted_node;
 use draftnook_doc::kurbo::{Point, Size};
 use draftnook_doc::{
     Align, Alignment, AutoLayout, Direction, Document, Gap, Limits, Node, NodeId, NodeKind, Op,
@@ -15,9 +16,11 @@ use taffy::prelude::{
 };
 use taffy::{Baselines, Rect, Style, TaffyResult, compute_leaf_layout};
 
-/// The same document, but every layer inside of an auto layout has its real position.
+/// The same document with the content of all instances, and every layer inside of an auto
+/// layout has its real position.
 pub fn laid_out(document: &Document, fonts: &Fonts) -> Document {
-    let mut document = document.clone();
+    let mut document = document.resolved();
+    fit_instance_texts(&mut document, fonts);
     let tops = document.pages().iter().flat_map(|page| &page.children);
     let all: Vec<_> = tops
         .flat_map(|id| document.with_descendants(*id))
@@ -38,6 +41,22 @@ pub fn laid_out(document: &Document, fonts: &Fonts) -> Document {
         }
     }
     document
+}
+
+/// A text in an instance can be another one than in the component. The editor takes care of
+/// all other texts.
+fn fit_instance_texts(document: &mut Document, fonts: &Fonts) {
+    let mut ops = vec![];
+    for id in document.ids_inside_instances() {
+        let node = document.node(id);
+        if let Some((transform, size)) = node.and_then(|node| fitted_node(fonts, node)) {
+            let props = [Prop::Transform(transform), Prop::Size(size)];
+            ops.extend(props.map(|prop| Op::Set { node: id, prop }));
+        }
+    }
+    for op in ops {
+        _ = document.apply(op);
+    }
 }
 
 /// The visible children that a layout arranges.
