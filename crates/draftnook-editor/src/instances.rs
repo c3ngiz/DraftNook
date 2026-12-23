@@ -117,11 +117,14 @@ impl Editor {
         });
     }
 
-    /// Shows and selects the component, also on another page.
     pub(crate) fn go_to_component(&mut self) {
-        let Some(component) = self.selected_component() else {
-            return;
-        };
+        if let Some(component) = self.selected_component() {
+            self.show_component(component);
+        }
+    }
+
+    /// Shows and selects the component, also on another page.
+    pub fn show_component(&mut self, component: NodeId) {
         let place = self.source.components().find(|(_, id)| *id == component);
         if let Some((page, _)) = place {
             self.show_page(page);
