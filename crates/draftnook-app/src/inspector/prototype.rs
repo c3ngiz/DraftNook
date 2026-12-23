@@ -3,14 +3,16 @@
 use std::mem;
 
 use draftnook_doc::{
-    Action, Collection, CollectionId, Device, Easing, ExpressionError, Flow, Interaction, Mode,
-    ModeId, Node, NodeId, Op, Overlay, OverlayPlace, Page, PageProp, Parent, Prop, Scroll, Side,
-    Transition, TransitionKind, Trigger, WhenScrolled, web_link,
+    Action, Branch, Collection, CollectionId, Device, Easing, ExpressionError, Flow, Interaction,
+    MAX_CONDITIONS, Mode, ModeId, Node, NodeId, Op, Overlay, OverlayPlace, Page, PageProp, Parent,
+    Prop, Scroll, Side, Transition, TransitionKind, Trigger, WhenScrolled, web_link,
 };
 use draftnook_editor::{Edit, Editor, Layers};
 use draftnook_ui::tokens::{radius, space};
 use draftnook_ui::{ButtonKind, Theme, button, checkbox, dropdown, section, text_field};
 use eframe::egui::{RichText, ScrollArea, Sense, Stroke, Ui, vec2};
+
+mod actions;
 
 use super::paints::list;
 use super::{Number, named_row};
@@ -193,20 +195,9 @@ fn interactions(ui: &mut Ui, theme: &Theme, editor: &Editor, layers: &Layers) ->
             if let Trigger::Delay(_) = new.trigger {
                 numbers = numbers.take().or(delay(ui, theme, layers, index));
             }
-            for (position, action) in new.actions.iter_mut().enumerate() {
-                let edit = ui.push_id(position, |ui| {
-                    action_rows(ui, theme, editor, action);
-                    let place = [index, position];
-                    let kinds = match action {
-                        Action::ScrollTo { .. } => &WAYS[..],
-                        Action::ChangeTo { .. } => &CHANGES,
-                        _ => &KINDS,
-                    };
-                    let transition = action.transition_mut()?;
-                    transition_rows(ui, theme, layers, transition, place, kinds)
-                });
-                numbers = numbers.take().or(edit.inner);
-            }
+            let mut place = [index, 0];
+            let edit = actions::show(ui, theme, editor, layers, &mut new.actions, &mut place, 0);
+            numbers = numbers.take().or(edit);
             (new != *old).then_some((new, true))
         },
     );
@@ -325,7 +316,7 @@ fn delay(ui: &mut Ui, theme: &Theme, layers: &Layers, index: usize) -> Option<Ed
     )
 }
 
-fn action_rows(ui: &mut Ui, theme: &Theme, editor: &Editor, action: &mut Action) {
+fn action_rows(ui: &mut Ui, theme: &Theme, editor: &Editor, action: &mut Action, depth: usize) {
     let old = action.clone();
     // Another action keeps as much as it can use.
     let target = old.target().flatten();
@@ -368,6 +359,18 @@ fn action_rows(ui: &mut Ui, theme: &Theme, editor: &Editor, action: &mut Action)
     let modes = mode_names(collections);
     if !modes.is_empty() || matches!(old, Action::SetMode { .. }) {
         actions.push((Action::SetMode { mode: None }, "Set mode"));
+    }
+    if depth < MAX_CONDITIONS || matches!(old, Action::If { .. }) {
+        // What happened always until now happens under a condition.
+        let branch = Branch {
+            condition: String::new(),
+            actions: vec![old],
+        };
+        let condition = Action::If {
+            branches: vec![branch],
+            otherwise: vec![],
+        };
+        actions.push((condition, "If"));
     }
     kind(ui, theme, "Action", action, &actions);
     if let Action::OpenLink { url } = action {
@@ -552,7 +555,8 @@ fn transition_number(
 ) -> Option<Edit> {
     let read = |node: &Node| {
         let interaction = node.interactions.get(interaction)?;
-        interaction.actions.get(action)?.transition().map(&get)
+        let actions = interaction.all_actions();
+        actions.get(action)?.transition().map(&get)
     };
     number.show(
         ui,
@@ -562,7 +566,7 @@ fn transition_number(
         |node, value| {
             let mut interactions = node.interactions.clone();
             let entry = interactions.get_mut(interaction);
-            let action = entry.and_then(|entry| entry.actions.get_mut(action));
+            let action = entry.and_then(|entry| entry.action_mut(action));
             if let Some(transition) = action.and_then(Action::transition_mut) {
                 set(transition, value);
             }

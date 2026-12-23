@@ -14,8 +14,8 @@ use std::sync::Arc;
 
 use draftnook_doc::kurbo::{Point, Rect, Size, Vec2};
 use draftnook_doc::{
-    Action, Document, NodeId, Overlay, OverlayPlace, PageId, Parent, Transition, TransitionKind,
-    Trigger, web_link,
+    Action, Branch, Document, NodeId, Overlay, OverlayPlace, PageId, Parent, Transition,
+    TransitionKind, Trigger, web_link,
 };
 use draftnook_scene::{Scene, SceneItem, build_layers, laid_out};
 use draftnook_text::Fonts;
@@ -452,7 +452,26 @@ impl Player {
         let before = (self.state.clone(), self.changes.clone());
         let mut transition = Transition::default();
         let mut reaction = Reaction::None;
-        for action in interactions.into_iter().flat_map(|entry| entry.actions) {
+        let actions = interactions.into_iter().flat_map(|entry| entry.actions);
+        // The next one is at the end, so that a condition can put its actions there.
+        let mut open: Vec<_> = actions.collect();
+        open.reverse();
+        while let Some(action) = open.pop() {
+            if let Action::If {
+                branches,
+                otherwise,
+            } = action
+            {
+                let modes = self.document.modes_at(layer);
+                let is_true = |branch: &Branch| {
+                    let result = self.document.is_fulfilled(&branch.condition, &modes);
+                    result.unwrap_or(false)
+                };
+                let branch = branches.into_iter().find(is_true);
+                let chosen = branch.map_or(otherwise, |branch| branch.actions);
+                open.extend(chosen.into_iter().rev());
+                continue;
+            }
             if let Action::OpenLink { url } = &action
                 && let Some(url) = web_link(url)
             {
