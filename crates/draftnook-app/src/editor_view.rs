@@ -52,11 +52,11 @@ use crate::simplify_dialog::SimplifyDialog;
 use crate::slide_list::{self, SlideList};
 use crate::slideshow::Slideshow;
 use crate::tokens_dialog::TokensDialog;
+use crate::tools::Tools;
 use crate::updates_dialog::UpdatesDialog;
 use crate::variables_screen::VariablesScreen;
 use crate::{
-    assets, board, grid_handles, handoff, inspector, menus, overlay, rulers, shortcuts, tools,
-    typing,
+    assets, board, grid_handles, handoff, inspector, menus, overlay, rulers, shortcuts, typing,
 };
 use files::{CurrentFile, Message, Question};
 use inspector::{instance, styles};
@@ -171,6 +171,7 @@ pub struct EditorApp {
     slide_list: SlideList,
     /// Whether a deck shows its layers in the place of its slides.
     shows_layers: bool,
+    tools: Tools,
     layer_tree: LayerTree,
     dev_panel: DevPanel,
     renaming: Option<Renaming>,
@@ -250,6 +251,7 @@ impl EditorApp {
             page_list: PageList::default(),
             slide_list: SlideList::default(),
             shows_layers: false,
+            tools: Tools::default(),
             layer_tree: LayerTree::default(),
             dev_panel: DevPanel::default(),
             renaming: None,
@@ -304,6 +306,10 @@ impl EditorApp {
                 self.renaming_dialog = Some(RenamingDialog::new());
             }
             Command::Libraries => self.show_libraries(),
+            Command::Find => {
+                self.left_panel = Some(LeftPanel::Tools);
+                self.tools.start_search();
+            }
             Command::Simplify => self.simplify_dialog = Some(SimplifyDialog::new(&self.editor)),
             Command::Rename => {
                 self.show_file_panel();
@@ -1213,7 +1219,9 @@ impl eframe::App for EditorApp {
                     }
                     match open {
                         LeftPanel::Assets => return self.assets(ui),
-                        LeftPanel::Tools => return tools::show(ui, &self.theme, &mut self.editor),
+                        LeftPanel::Tools => {
+                            return self.tools.show(ui, &self.theme, &mut self.editor);
+                        }
                         LeftPanel::File => {}
                     }
                     if let Some(command) = self.file_panel(ui) {
