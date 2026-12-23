@@ -561,6 +561,7 @@ impl EditorApp {
         }
         match requests.instance {
             Some(instance::Request::Swap(component)) => self.editor.swap_component(component),
+            Some(instance::Request::Variant(edit)) => self.editor.edit_variants(edit),
             Some(instance::Request::Reset(change)) => self.editor.reset_change(&change),
             Some(instance::Request::Run(command)) => self.run(ui.ctx(), command),
             None => {}

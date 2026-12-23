@@ -1,14 +1,17 @@
 //! The component that an instance shows, and what the instance changes about it.
 
 use draftnook_doc::{NodeId, NodeKind, Override, Prop};
-use draftnook_editor::{Command, Editor};
+use draftnook_editor::{Command, Editor, VariantEdit};
 use draftnook_ui::tokens::{height, space};
 use draftnook_ui::{Icon, Theme, fonts, icon_button, search_dropdown, section};
 use eframe::egui::{Align, Align2, Label, Layout, Rect, Ui, vec2};
 
+use super::variants;
+
 pub enum Request {
     /// Show this component instead.
     Swap(NodeId),
+    Variant(VariantEdit),
     Reset(Override),
     Run(Command),
 }
@@ -26,22 +29,23 @@ pub fn show(ui: &mut Ui, theme: &Theme, editor: &Editor) -> Option<Request> {
             .then(|| component(ui, theme, editor))
             .flatten()
             .map(Request::Swap);
+        let variant = is_instance
+            .then(|| variants::choose(ui, theme, editor))
+            .flatten()
+            .map(Request::Variant);
         let command = commands(ui, theme, editor).map(Request::Run);
         let reset = match ids {
             [id] => changes(ui, theme, editor, *id).map(Request::Reset),
             _ => None,
         };
-        chosen.or(command).or(reset)
+        chosen.or(variant).or(command).or(reset)
     });
     request
 }
 
 fn component(ui: &mut Ui, theme: &Theme, editor: &Editor) -> Option<NodeId> {
     let current = editor.selected_component();
-    let name = |id: NodeId| {
-        let node = editor.document().node(id);
-        node.map_or("", |node| node.name.as_str())
-    };
+    let name = |id| editor.document().component_name(id).unwrap_or_default();
     let options = editor.swap_options();
     let names: Vec<_> = options.iter().map(|id| name(*id)).collect();
     let index = options.iter().position(|id| Some(*id) == current);

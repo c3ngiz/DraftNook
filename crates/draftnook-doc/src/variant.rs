@@ -79,6 +79,13 @@ impl Document {
         (is_set && node.component.is_some()).then_some(parent)
     }
 
+    /// The first variant of its set, or the component itself.
+    pub fn default_variant(&self, component: NodeId) -> NodeId {
+        let variants = self.set_of(component).map(|set| self.variants(set));
+        let first = variants.and_then(|variants| Some(variants.first()?.0));
+        first.unwrap_or(component)
+    }
+
     /// The name of its set, or its own one.
     pub fn component_name(&self, component: NodeId) -> Option<&str> {
         let named = self.set_of(component).unwrap_or(component);

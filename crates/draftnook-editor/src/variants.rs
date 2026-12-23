@@ -1,13 +1,37 @@
 //! Sets of components, and choosing between their variants.
 
 use draftnook_doc::kurbo::{Size, Vec2};
-use draftnook_doc::{Color, Component, NodeId, NodeKind, Op, Prop, Stroke, combined_names};
+use draftnook_doc::{
+    Color, Component, NodeId, NodeKind, Op, Parent, Prop, Stroke, Variant, combined_names,
+    variant_name,
+};
 
 use crate::Editor;
 use crate::arrange::in_page_order;
+use crate::instances::forget_same;
 
 /// The free space around the variants of a set.
 const MARGIN: f64 = 20.0;
+
+/// A property of the set that the selected instances belong to.
+#[derive(Debug, PartialEq)]
+pub struct VariantChoice {
+    pub name: String,
+    pub values: Vec<String>,
+    /// `None` if the instances have different ones.
+    pub current: Option<String>,
+}
+
+pub enum VariantEdit {
+    /// The selected instances show the variant with this value.
+    Choose(String, String),
+    /// Gives a variant another value.
+    SetValue(NodeId, String, String),
+    AddProperty,
+    RenameProperty(String, String),
+    RemoveProperty(String),
+    AddVariant,
+}
 
 impl Editor {
     pub(crate) fn can_combine_variants(&self) -> bool {
@@ -62,6 +86,192 @@ impl Editor {
         }
         self.change(ops, true);
     }
+
+    /// The set that is selected itself, or through its variants.
+    pub fn selected_set(&self) -> Option<NodeId> {
+        let mut sets = self.selection.iter().map(|id| {
+            let is_set = self.document.node(*id)?.component_set.is_some();
+            is_set.then_some(*id).or_else(|| self.document.set_of(*id))
+        });
+        let first = sets.next()??;
+        sets.all(|set| set == Some(first)).then_some(first)
+    }
+
+    /// Empty if the instances show different sets, or none.
+    pub fn variant_choices(&self) -> Vec<VariantChoice> {
+        let shown = self.selection.iter().map(|id| {
+            let component = self.document.instance(*id)?.component;
+            Some((self.source.set_of(component)?, component))
+        });
+        let Some(shown) = shown.collect::<Option<Vec<_>>>() else {
+            return vec![];
+        };
+        let Some(&(set, _)) = shown.first() else {
+            return vec![];
+        };
+        if shown.iter().any(|(other, _)| *other != set) {
+            return vec![];
+        }
+        let variants = self.source.variants(set);
+        let value = |component: NodeId, name: &str| {
+            let (_, pairs) = variants.iter().find(|(id, _)| *id == component)?;
+            let pair = pairs.iter().find(|(other, _)| other == name);
+            pair.map(|(_, value)| value.clone())
+        };
+        let options = self.source.variant_options(set).into_iter();
+        let choices = options.map(|(name, values)| {
+            let mut all = shown.iter().map(|(_, component)| value(*component, &name));
+            let first = all.next().flatten();
+            let current = first.filter(|first| all.all(|other| other.as_ref() == Some(first)));
+            VariantChoice {
+                name,
+                values,
+                current,
+            }
+        });
+        choices.collect()
+    }
+
+    pub fn edit_variants(&mut self, edit: VariantEdit) {
+        match edit {
+            VariantEdit::Choose(name, value) => self.choose_variant(&name, &value),
+            VariantEdit::SetValue(id, name, value) => self.rename_variants(|other, pairs| {
+                let value = clean(&value);
+                match pairs.iter_mut().find(|(other, _)| *other == name) {
+                    _ if other != id || value.is_empty() => {}
+                    Some((_, old)) => *old = value,
+                    None => pairs.push((name.clone(), value)),
+                }
+            }),
+            VariantEdit::AddProperty => {
+                let names = self
+                    .selected_set()
+                    .map(|set| self.source.variant_options(set));
+                let names = names.unwrap_or_default();
+                let is_free = |name: &String| names.iter().all(|(other, _)| other != name);
+                let name = (names.len() + 1..).map(|number| format!("Property {number}"));
+                let name = name.into_iter().find(is_free).unwrap_or_default();
+                self.rename_variants(|_, pairs| pairs.push((name.clone(), "Default".to_owned())));
+            }
+            VariantEdit::RenameProperty(old, new) => {
+                let new = clean(&new);
+                self.rename_variants(|_, pairs| {
+                    let is_taken = new.is_empty() || pairs.iter().any(|(name, _)| *name == new);
+                    if let Some((name, _)) = pairs.iter_mut().find(|(name, _)| *name == old)
+                        && !is_taken
+                    {
+                        name.clone_from(&new);
+                    }
+                });
+            }
+            VariantEdit::RemoveProperty(name) => {
+                self.rename_variants(|_, pairs| pairs.retain(|(other, _)| *other != name));
+            }
+            VariantEdit::AddVariant => self.add_variant(),
+        }
+    }
+
+    fn choose_variant(&mut self, name: &str, value: &str) {
+        self.change_instances(|document, node, origin| {
+            if let Some(shown) = &origin.shows
+                && let Some(new) = document.variant_with(shown.component, name, value)
+            {
+                document.swap_component(node, &origin.path, shown.component, new);
+                if !origin.path.is_empty() {
+                    forget_same(document, node, &origin.path, &Prop::Swap(new));
+                }
+            }
+        });
+    }
+
+    /// Changes the values of all variants in the selected set. They are in the names.
+    fn rename_variants(&mut self, change: impl Fn(NodeId, &mut Variant)) {
+        let Some(set) = self.selected_set() else {
+            return;
+        };
+        let ops = self
+            .source
+            .variants(set)
+            .into_iter()
+            .filter_map(|(id, old)| {
+                let mut new = old.clone();
+                change(id, &mut new);
+                // Without any value, it still needs a name.
+                let name = match new.is_empty() {
+                    true => "Variant".to_owned(),
+                    false => variant_name(&new),
+                };
+                let prop = Prop::Name(name);
+                (new != old).then_some(Op::Set { node: id, prop })
+            });
+        self.commit(ops.collect());
+    }
+
+    /// A copy of the selected or the last variant, below all others.
+    fn add_variant(&mut self) {
+        let Some(set) = self.selected_set() else {
+            return;
+        };
+        let variants = self.source.variants(set);
+        let selected = variants.iter().find(|(id, _)| self.selection.contains(id));
+        let Some((model, pairs)) = selected.or(variants.last()) else {
+            return;
+        };
+        let Some(copy) = self.source.collapsed(*model) else {
+            return;
+        };
+        let (Ok(mut copy), Some(frame)) = (self.source.renumber(&copy), self.document.node(set))
+        else {
+            return;
+        };
+        let bottom = frame.children.iter().filter_map(|id| {
+            let node = self.document.measured(*id)?;
+            Some(node.transform.position.y + node.size.height)
+        });
+        let bottom = bottom.fold(0.0, f64::max);
+        let id = copy.root;
+        let Some(root) = copy.nodes.get_mut(&id) else {
+            return;
+        };
+        root.transform.position.y = bottom + MARGIN;
+        let mut pairs = pairs.clone();
+        if let Some((name, value)) = pairs.first_mut() {
+            let is_free = |new: &String| {
+                let mut all = variants.iter().flat_map(|(_, pairs)| pairs);
+                !all.any(|(other, value)| other == name && value == new)
+            };
+            let new = (2..)
+                .map(|number| format!("{value} {number}"))
+                .find(is_free);
+            *value = new.unwrap_or_default();
+        }
+        root.name = variant_name(&pairs);
+        let height = bottom
+            + 2.0 * MARGIN
+            + self
+                .document
+                .measured(*model)
+                .map_or(0.0, |node| node.size.height);
+        let size = Size::new(frame.size.width, frame.size.height.max(height));
+        let index = frame.children.len();
+        self.commit(vec![
+            Op::Insert {
+                subtree: copy,
+                parent: Parent::Node(set),
+                index,
+            },
+            Op::Set {
+                node: set,
+                prop: Prop::Size(size),
+            },
+        ]);
+        self.select_new(vec![id]);
+    }
+}
+
+/// These characters separate the parts of a name.
+fn clean(text: &str) -> String {
+    text.replace([',', '='], " ").trim().to_owned()
 }
 
 #[cfg(test)]
@@ -69,7 +279,7 @@ mod tests {
     use super::*;
     use crate::Command;
     use draftnook_doc::kurbo::{Point, Rect};
-    use draftnook_doc::{Document, Node, Parent};
+    use draftnook_doc::{Document, Fill, Node};
 
     /// Two buttons that became a set.
     fn example() -> (Editor, NodeId, [NodeId; 2]) {
@@ -86,6 +296,77 @@ mod tests {
         editor.run(Command::CombineVariants);
         let set = editor.selection[0];
         (editor, set, ids)
+    }
+
+    fn label(document: &mut Document, parent: NodeId, x: f64) -> NodeId {
+        let kind = NodeKind::Text(draftnook_doc::TextContent::new("Button"));
+        let rect = Rect::new(x, 0.0, x + 40.0, 20.0);
+        let node = Node::new(Parent::Node(parent), "Label", rect, kind);
+        document.add_node(node).unwrap()
+    }
+
+    #[test]
+    fn switching_keeps_the_changes_of_an_instance() {
+        let (mut editor, set, ids) = example();
+        // The labels are at different places in the two buttons.
+        let labels = [5.0, 9.0].map(|x| x).into_iter().zip(ids);
+        for (x, id) in labels {
+            label(&mut editor.source, id, x);
+        }
+        editor.refresh();
+        editor.select(set);
+        editor.edit_variants(VariantEdit::RenameProperty(
+            "Property 1".into(),
+            "Size".into(),
+        ));
+        editor.select(ids[0]);
+        editor.run(Command::Duplicate);
+        let copy = editor.selection[0];
+        let text = editor.document.node(copy).unwrap().children[0];
+        let blue = Prop::Fills(vec![Fill::solid(Color::hex(0xFF))]);
+        for prop in [Prop::Text("Send".to_owned()), blue] {
+            editor.commit(vec![Op::Set { node: text, prop }]);
+        }
+        editor.select(copy);
+        let choice = |current: &str| VariantChoice {
+            name: "Size".to_owned(),
+            values: vec!["Small".to_owned(), "Large".to_owned()],
+            current: Some(current.to_owned()),
+        };
+        assert_eq!(editor.variant_choices(), [choice("Small")]);
+        editor.edit_variants(VariantEdit::Choose("Size".into(), "Large".into()));
+        assert_eq!(editor.variant_choices(), [choice("Large")]);
+        let shown = editor.document.node(copy).unwrap();
+        let text = editor.document.node(shown.children[0]).unwrap();
+        assert_eq!(text.transform.position.x, 9.0);
+        assert_eq!(text.fills, [Fill::solid(Color::hex(0xFF))]);
+        assert!(matches!(&text.kind, NodeKind::Text(content) if content.text == "Send"));
+        // The set is offered once, and is the one that is shown.
+        assert_eq!(editor.swap_options(), [ids[1]]);
+    }
+
+    #[test]
+    fn variants_are_edited_through_their_set() {
+        let (mut editor, set, ids) = example();
+        editor.select(set);
+        editor.edit_variants(VariantEdit::AddProperty);
+        let name = |editor: &Editor, id| editor.document.node(id).unwrap().name.clone();
+        assert_eq!(
+            name(&editor, ids[0]),
+            "Property 1=Small, Property 2=Default"
+        );
+        let value = VariantEdit::SetValue(ids[0], "Property 2".into(), " a=b, ".into());
+        editor.edit_variants(value);
+        assert_eq!(name(&editor, ids[0]), "Property 1=Small, Property 2=a b");
+        editor.edit_variants(VariantEdit::RemoveProperty("Property 2".into()));
+        // The name is taken, so nothing happens.
+        editor.edit_variants(VariantEdit::AddVariant);
+        let new = editor.selection[0];
+        assert_eq!(name(&editor, new), "Property 1=Large 2");
+        assert_eq!(editor.document.set_of(new), Some(set));
+        assert!(editor.document.variant_conflicts(set).is_empty());
+        editor.run(Command::Undo);
+        assert_eq!(editor.document.variants(set).len(), 2);
     }
 
     #[test]

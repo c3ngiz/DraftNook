@@ -2,17 +2,14 @@
 
 use draftnook_doc::{BindTarget, CollectionId, ModeId, VariableId, VariableKind, VariableValue};
 use draftnook_editor::{Edit, Editor, Layers};
-use draftnook_ui::tokens::{height, space};
+use draftnook_ui::tokens::space;
 use draftnook_ui::{
-    ButtonKind, Icon, Theme, ValueRow, button, chip, dropdown, field_button, pair, search_field,
+    ButtonKind, Icon, Theme, ValueRow, button, chip, dropdown, field_button, search_field,
     value_row,
 };
-use eframe::egui::{
-    Align, Label, Layout, Popup, PopupCloseBehavior, RectAlign, Response, RichText, ScrollArea, Ui,
-    vec2,
-};
+use eframe::egui::{Popup, PopupCloseBehavior, RectAlign, Response, RichText, ScrollArea, Ui};
 
-use super::paints::rgba;
+use super::{named_row, paints::rgba};
 
 const LIST_HEIGHT: f32 = 280.0;
 const WIDTH: f32 = 224.0;
@@ -88,19 +85,9 @@ pub fn modes(
         let modes = modes.map(|mode| (Some(mode.id), mode.name.as_str()));
         let options: Vec<_> = [(None, "Auto")].into_iter().chain(modes).collect();
         let mut value = current(collection.id);
-        let (_, changed) = pair(
-            ui,
-            |ui| {
-                let size = vec2(ui.available_width(), height::CONTROL);
-                ui.allocate_ui_with_layout(size, Layout::left_to_right(Align::Center), |ui| {
-                    ui.add(Label::new(&collection.name).truncate());
-                });
-            },
-            |ui| {
-                let field = |ui: &mut Ui| dropdown(ui, theme, "Mode", &mut value, &options);
-                ui.push_id(collection.id, field).inner
-            },
-        );
+        let changed = named_row(ui, &collection.name, |ui| {
+            dropdown(ui, theme, "Mode", &mut value, &options)
+        });
         if let Some(value) = value.filter(|_| changed) {
             chosen = Some((collection.id, value));
         }

@@ -103,7 +103,7 @@ impl Assets {
     }
 
     fn row(&mut self, ui: &mut Ui, theme: &Theme, editor: &Editor, id: NodeId) -> Option<Request> {
-        let name = editor.document().node(id)?.name.as_str();
+        let name = editor.document().component_name(id)?;
         let size = vec2(ui.available_width(), PREVIEW + space::XS);
         let (rect, response) = ui.allocate_exact_size(size, Sense::click_and_drag());
         response.widget_info(|| WidgetInfo::labeled(Role::Button, true, name));
@@ -205,13 +205,18 @@ fn groups(document: &Document, filter: &str) -> Vec<(String, Vec<NodeId>)> {
     let filter = filter.trim().to_lowercase();
     let mut groups: Vec<(String, Vec<NodeId>)> = vec![];
     for (page, id) in document.components() {
-        let (Some(page), Some(node)) = (document.page(page), document.node(id)) else {
-            continue;
-        };
-        if !node.name.to_lowercase().contains(&filter) {
+        // One variant stands for its set.
+        if document.default_variant(id) != id {
             continue;
         }
-        let name = match node.name.rsplit_once('/') {
+        let (Some(page), Some(component)) = (document.page(page), document.component_name(id))
+        else {
+            continue;
+        };
+        if !component.to_lowercase().contains(&filter) {
+            continue;
+        }
+        let name = match component.rsplit_once('/') {
             Some((group, _)) => format!("{} / {}", page.name, group.trim()),
             None => page.name.clone(),
         };

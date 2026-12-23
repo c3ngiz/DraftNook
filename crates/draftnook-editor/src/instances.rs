@@ -72,7 +72,14 @@ impl Editor {
             let mut instances = instances.iter();
             !instances.any(|instance| self.source.contains(*component, *instance))
         };
-        components.filter(is_allowed).collect()
+        // One variant stands for its set. If the set is shown already, that is the one.
+        let current = self.selected_component();
+        let current_set = current.and_then(|id| self.source.set_of(id));
+        let is_listed = |component: &NodeId| match self.source.set_of(*component) {
+            set if set.is_some() && set == current_set => Some(*component) == current,
+            _ => self.source.default_variant(*component) == *component,
+        };
+        components.filter(is_listed).filter(is_allowed).collect()
     }
 
     /// The selected instances show another component.
@@ -201,7 +208,7 @@ impl Editor {
     }
 
     /// Changes the instances in the document that show the selected layers.
-    fn change_instances(&mut self, change: impl Fn(&Document, &mut Node, &Origin)) {
+    pub(crate) fn change_instances(&mut self, change: impl Fn(&Document, &mut Node, &Origin)) {
         let mut changed = BTreeMap::new();
         for origin in self
             .selection
@@ -280,7 +287,7 @@ impl Editor {
 }
 
 /// What is the same as in the component should follow it again.
-fn forget_same(document: &Document, node: &mut Node, path: &[NodeId], prop: &Prop) {
+pub(crate) fn forget_same(document: &Document, node: &mut Node, path: &[NodeId], prop: &Prop) {
     let mut plain = node.clone();
     plain.reset(path, prop);
     let shown = |node: &Node| {

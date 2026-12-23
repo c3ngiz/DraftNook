@@ -14,14 +14,15 @@ mod stroke;
 pub mod styles;
 mod typography;
 pub mod variables;
+mod variants;
 
 use std::ops::RangeInclusive;
 
 use draftnook_doc::{Color, Node, NodeKind, Prop};
 use draftnook_editor::{Command, Edit, Editor, Layers, StopPlace};
-use draftnook_ui::tokens::space;
-use draftnook_ui::{Icon, Theme, fonts, icon_button, number_field};
-use eframe::egui::{Align, Label, Layout, RichText, ScrollArea, Ui};
+use draftnook_ui::tokens::{height, space};
+use draftnook_ui::{Icon, Theme, fonts, icon_button, number_field, pair};
+use eframe::egui::{Align, Label, Layout, RichText, ScrollArea, Ui, vec2};
 
 use crate::exporter::File;
 use crate::layer_tree;
@@ -74,6 +75,8 @@ pub fn show(ui: &mut Ui, theme: &Theme, editor: &Editor) -> Requests {
         .id_salt(editor.selection())
         .show(ui, |ui| {
             instance = instance::show(ui, theme, editor);
+            let set = variants::set(ui, theme, editor);
+            instance = instance.take().or(set.map(instance::Request::Variant));
             let position = position::show(ui, theme, editor, &layers);
             // The layout belongs to the component.
             let ids = editor.selection().iter();
@@ -117,6 +120,17 @@ pub fn show(ui: &mut Ui, theme: &Theme, editor: &Editor) -> Requests {
         instance,
         style,
     }
+}
+
+/// A name on the left and its control on the right.
+fn named_row<T>(ui: &mut Ui, name: &str, control: impl FnOnce(&mut Ui) -> T) -> T {
+    let label = |ui: &mut Ui| {
+        let size = vec2(ui.available_width(), height::CONTROL);
+        ui.allocate_ui_with_layout(size, Layout::left_to_right(Align::Center), |ui| {
+            ui.add(Label::new(name).truncate());
+        });
+    };
+    pair(ui, label, |ui| ui.push_id(name, control).inner).1
 }
 
 fn header(
