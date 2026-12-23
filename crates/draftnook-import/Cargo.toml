@@ -9,6 +9,13 @@ publish.workspace = true
 [dependencies]
 draftnook-doc.workspace = true
 image.workspace = true
+usvg.workspace = true
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+draftnook-render.workspace = true
+draftnook-scene.workspace = true
+draftnook-text.workspace = true
+resvg.workspace = true
