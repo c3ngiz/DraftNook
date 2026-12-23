@@ -1,6 +1,6 @@
 # Milestone 28: decks
 
-**Status:** built  
+**Status:** done, merged on 2026-12-23  
 **Branch:** `m28-decks`  
 **Based on:** [MVP.md](../../MVP.md), section 9, M28  
 **Features:** DCK-1, DCK-2, DCK-3, DCK-4, S-7, S-8  
@@ -111,8 +111,8 @@ Code and names in this plan are a design, not finished code. Compare them with t
 - [x] All 5 commits exist, and the app runs at each one
 - [x] A deck with ten slides can be presented without visible waiting between slides
 - [x] MVP.md section 11 is fulfilled: old files open, gallery and command list are up to date, MVP.md matches the result
-- [ ] You have read the commits, tried the app and agreed to merge
-- [ ] `m28-decks` is merged into `main` with `git merge --no-ff`
+- [ ] You have read the commits and tried the app (merged before that, as you asked)
+- [x] `m28-decks` is merged into `main` with `git merge --no-ff`
 
 ## Questions to check your understanding
 
