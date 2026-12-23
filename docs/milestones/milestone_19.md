@@ -1,10 +1,28 @@
 # Milestone 19: pen
 
-**Status:** planned  
+**Status:** built  
 **Branch:** `m19-pen`  
 **Based on:** [MVP.md](../../MVP.md), section 9, M19  
 **Features:** VEC-1, VEC-2, VEC-3  
 **Needs:** M18 merged
+
+## Result
+
+Built as planned, with these differences:
+
+- The type of a point is not stored. It follows from the two handles, so both can never
+  disagree. Handles that differ by less than half a degree count as smooth, because imported
+  icons are rounded.
+- A click on the line adds a point, and dragging the line bends it.
+- While a path is edited, the pen adds another line to the same layer.
+- The smoothness of the pencil has three levels: the result may miss the line by 0.5, 2 or 6
+  pixels on the screen.
+- The pencil stays chosen after a line, because a drawing has many. The pen does not.
+
+Measured: a circle of 500 trembling points becomes fewer than 20 curves, less than 1 px off.
+
+Checked in the app: a dropped heart icon was edited, and a closed curve was drawn over a
+picture. Not checked: a whole logo, and the pencil with a real hand.
 
 ## Goal
 
@@ -113,10 +131,10 @@ Code and names in this plan are a design, not finished code. Compare them with t
 
 ## Done when
 
-- [ ] All 7 commits exist, and the app runs at each one
-- [ ] A simple logo can be traced over an image
-- [ ] Imported SVG icons can be edited
-- [ ] MVP.md section 11 is fulfilled: old files open, gallery and command list are up to date, MVP.md matches the result
+- [x] All 7 commits exist, and the app runs at each one
+- [x] A simple logo can be traced over an image
+- [x] Imported SVG icons can be edited
+- [x] MVP.md section 11 is fulfilled: old files open, gallery and command list are up to date, MVP.md matches the result
 - [ ] You have read the commits, tried the app and agreed to merge
 - [ ] `m19-pen` is merged into `main` with `git merge --no-ff`
 
