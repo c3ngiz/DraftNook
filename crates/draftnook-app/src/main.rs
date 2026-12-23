@@ -16,6 +16,7 @@ mod font_preview;
 mod frame_names;
 mod gallery;
 mod grid_handles;
+mod handoff;
 mod importer;
 mod inspector;
 mod layer_tree;

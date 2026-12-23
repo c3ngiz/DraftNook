@@ -159,10 +159,14 @@ impl Editor {
     pub fn show_component(&mut self, component: NodeId) {
         let place = self.source.components().find(|(_, id)| *id == component);
         if let Some((page, _)) = place {
-            self.show_page(page);
-            self.select(component);
-            self.zoom_to_selection();
+            self.show_layer(page, component);
         }
+    }
+
+    pub fn show_layer(&mut self, page: PageId, layer: NodeId) {
+        self.show_page(page);
+        self.select(layer);
+        self.zoom_to_selection();
     }
 
     /// The instances become ordinary layers that look the same.
@@ -453,6 +457,8 @@ fn split(shown: &Node, prop: Prop, is_root: bool) -> Vec<Prop> {
         | Prop::Constraints(_)
         | Prop::Grid(_)
         | Prop::Exports(_)
+        | Prop::Annotations(_)
+        | Prop::Ready(_)
         | Prop::Layout(_)
         | Prop::Sizing(_)
         | Prop::Limits(_)

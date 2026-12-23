@@ -14,6 +14,7 @@ mod gradient;
 mod grid;
 mod group;
 mod guide;
+mod handoff;
 mod history;
 mod home_screen;
 mod node;
@@ -42,6 +43,7 @@ pub use export::{ExportFormat, ExportScale, ExportSetting, InvalidScale};
 pub use gradient::{Gradient, GradientKind, GradientStop};
 pub use grid::{Grid, GridPlacement, InvalidTrack, MAX_TRACKS, Track};
 pub use guide::{GuideKind, GuideTracks, LayoutGuide, MAX_GUIDE_TRACKS};
+pub use handoff::{Annotation, Ready, Topic};
 pub use history::History;
 pub use home_screen::home_screens;
 pub use node::{

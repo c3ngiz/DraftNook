@@ -6,9 +6,9 @@ use kurbo::{Affine, Point, Rect, Size, Vec2};
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    AssetId, AutoLayout, BindTarget, BlendMode, Color, Component, Constraint, Effect,
+    Annotation, AssetId, AutoLayout, BindTarget, BlendMode, Color, Component, Constraint, Effect,
     ExportSetting, Gradient, GridPlacement, ImageMode, Instance, LayoutGuide, Limits, Modes,
-    NodeId, Outline, PageId, Prop, PropertyId, PropertyKind, RulerLines, Sizing, StyleId,
+    NodeId, Outline, PageId, Prop, PropertyId, PropertyKind, Ready, RulerLines, Sizing, StyleId,
     StyleKind, TextContent, VariableId,
 };
 
@@ -40,6 +40,12 @@ pub struct Node {
     /// Only for frames.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub guides: Vec<LayoutGuide>,
+    /// Notes for developers.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub annotations: Vec<Annotation>,
+    /// Only for frames that are not inside of another one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ready: Option<Ready>,
     /// Only for frames directly on a page.
     #[serde(default, skip_serializing_if = "crate::document::no_lines")]
     pub ruler_lines: RulerLines,
@@ -189,6 +195,8 @@ impl Node {
             grid: None,
             constraints: Default::default(),
             exports: vec![],
+            annotations: vec![],
+            ready: None,
             corner_radii: [0.0; 4],
             corner_smoothing: 0.0,
             kind,

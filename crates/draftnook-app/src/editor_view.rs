@@ -45,7 +45,9 @@ use crate::settings::Settings;
 use crate::settings_dialog::SettingsDialog;
 use crate::simplify_dialog::SimplifyDialog;
 use crate::variables_screen::VariablesScreen;
-use crate::{assets, grid_handles, inspector, menus, overlay, rulers, shortcuts, tools, typing};
+use crate::{
+    assets, grid_handles, handoff, inspector, menus, overlay, rulers, shortcuts, tools, typing,
+};
 use files::{CurrentFile, Message, Question};
 use inspector::{instance, styles};
 
@@ -507,7 +509,11 @@ impl EditorApp {
             let at = canvas_point(ui, at);
             self.editor.place_component(component, Some(at));
         }
-        let names = frame_names::layout(ui, &self.theme, &self.editor);
+        let ready = match self.editor.is_dev_mode() {
+            true => self.editor.ready_frames().to_vec(),
+            false => vec![],
+        };
+        let names = frame_names::layout(ui, &self.theme, &self.editor, &ready);
         let response = self.read_pointer(ui, &names, escape_is_taken);
         let pointer = response
             .hover_pos()
@@ -518,6 +524,11 @@ impl EditorApp {
         frame_names::show(ui, &names);
         overlay::show(ui, &self.theme, &self.editor, pointer);
         overlay::highlight(ui, &self.theme, &self.editor, self.agents.changed(ui.ctx()));
+        if self.editor.is_dev_mode()
+            && let Some(layer) = handoff::signs(ui, &self.theme, &self.editor)
+        {
+            self.editor.select(layer);
+        }
         let is_on_name = |at| frame_names::at(&names, at).is_some();
         let is_busy = self.editor.is_dragging();
         if let Some(at) = response.interact_pointer_pos().or(response.hover_pos())
@@ -711,7 +722,7 @@ impl EditorApp {
             }
         });
         if self.editor.is_dev_mode() {
-            let files = self.dev_panel.show(ui, &self.theme, &self.editor);
+            let files = self.dev_panel.show(ui, &self.theme, &mut self.editor);
             if let Some(files) = files {
                 self.exporter.start(files);
             }
