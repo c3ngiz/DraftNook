@@ -52,6 +52,14 @@ impl Color {
         }
     }
 
+    /// From `#RRGGBB` or `#RRGGBBAA`, as other programs write colors.
+    pub fn from_web(text: &str) -> Option<Self> {
+        match text.len() == "#RRGGBB".len() {
+            true => format!("{text}FF").parse().ok(),
+            false => text.parse().ok(),
+        }
+    }
+
     pub const fn with_alpha(self, alpha: f32) -> Self {
         Self { alpha, ..self }
     }
@@ -137,6 +145,11 @@ mod tests {
         assert_eq!("#F2A33A80".parse(), Ok(color));
         for text in ["", "F2A33A80", "#F2A33A", "#+2A33A80", "#ÄF2A33A"] {
             assert_eq!(text.parse::<Color>(), Err(InvalidColor), "{text}");
+        }
+        assert_eq!(Color::from_web("#F2A33A80"), Some(color));
+        assert_eq!(Color::from_web("#f2a33a"), Some(Color::hex(0xF2A33A)));
+        for text in ["", "F2A33A8", "#F2A33", "#+2A33A", "#F2A33A8"] {
+            assert_eq!(Color::from_web(text), None, "{text}");
         }
         let bound = Color {
             variable: Some(VariableId(7)),

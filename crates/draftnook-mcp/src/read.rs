@@ -62,17 +62,12 @@ pub(crate) fn layers(
         document: design.editor.document(),
         rest: PAGE,
     };
-    let mut answer = Map::new();
-    match find_parent(design, id)? {
-        Parent::Node(id) => {
-            answer = reader.layer(id, true);
-            reader.children(&mut answer, Parent::Node(id), depth, skip);
-        }
-        Parent::Page(page) => {
-            answer.insert("id".into(), ids::page(page).into());
-            reader.children(&mut answer, Parent::Page(page), depth, skip);
-        }
-    }
+    let parent = find_parent(design, id)?;
+    let mut answer = match parent {
+        Parent::Node(id) => reader.layer(id, true),
+        Parent::Page(page) => Map::from_iter([("id".to_owned(), ids::page(page).into())]),
+    };
+    reader.children(&mut answer, parent, depth, skip);
     Ok(Value::Object(answer))
 }
 

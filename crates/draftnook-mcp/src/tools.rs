@@ -1,3 +1,5 @@
+//! The list of tools with the descriptions that agents read. The work is done elsewhere.
+
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use rmcp::handler::server::wrapper::Parameters;
@@ -7,7 +9,7 @@ use rmcp::{ServerHandler, tool, tool_handler, tool_router};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::queue::Queue;
+use crate::queue::{Design, Queue};
 use crate::system::{
     self, BindVariable, CreateComponent, CreateInstance, SetVariables, SetVariant,
 };
@@ -101,24 +103,24 @@ impl Tools {
 
     #[tool(description = "Tells which design is open, and the version of DraftNook.")]
     async fn get_status(&self) -> CallToolResult {
-        let answer = self.queue.ask(|design| {
+        self.answer(|design| {
             Ok(json!({
                 "app": "DraftNook",
                 "version": env!("CARGO_PKG_VERSION"),
                 "file": design.name,
             }))
-        });
-        result(answer.await)
+        })
+        .await
     }
 
     #[tool(description = "Lists the pages of the design.")]
     async fn list_pages(&self) -> CallToolResult {
-        result(self.queue.ask(|design| Ok(read::pages(design))).await)
+        self.answer(|design| Ok(read::pages(design))).await
     }
 
     #[tool(description = "The layers that the user has selected.")]
     async fn get_selection(&self) -> CallToolResult {
-        result(self.queue.ask(|design| Ok(read::selection(design))).await)
+        self.answer(|design| Ok(read::selection(design))).await
     }
 
     #[tool(
@@ -127,10 +129,8 @@ impl Tools {
     )]
     async fn get_layers(&self, Parameters(wanted): Parameters<GetLayers>) -> CallToolResult {
         let depth = wanted.depth.unwrap_or(2);
-        let answer = self
-            .queue
-            .ask(move |design| read::layers(design, wanted.id.as_deref(), depth, wanted.skip));
-        result(answer.await)
+        self.answer(move |design| read::layers(design, wanted.id.as_deref(), depth, wanted.skip))
+            .await
     }
 
     #[tool(description = "Draws a layer or a page as a picture. Check your changes with it.")]
@@ -157,10 +157,10 @@ impl Tools {
         layer: x, y, width, height."
     )]
     async fn create_layers(&self, Parameters(new): Parameters<CreateLayers>) -> CallToolResult {
-        let answer = self.queue.ask(move |design| {
+        self.answer(move |design| {
             write::create(design, new.parent.as_deref(), new.index, &new.layers)
-        });
-        result(answer.await)
+        })
+        .await
     }
 
     #[tool(
@@ -168,10 +168,8 @@ impl Tools {
         Everything that is not named stays. If one part is not possible, nothing changes."
     )]
     async fn update_layers(&self, Parameters(new): Parameters<UpdateLayers>) -> CallToolResult {
-        let answer = self
-            .queue
-            .ask(move |design| write::update(design, &new.updates));
-        result(answer.await)
+        self.answer(move |design| write::update(design, &new.updates))
+            .await
     }
 
     #[tool(
@@ -179,18 +177,14 @@ impl Tools {
         siblings. They stay where they are on the page, unless a layout arranges them."
     )]
     async fn move_layers(&self, Parameters(new): Parameters<MoveLayers>) -> CallToolResult {
-        let answer = self
-            .queue
-            .ask(move |design| write::move_layers(design, &new.ids, &new.parent, new.index));
-        result(answer.await)
+        self.answer(move |design| write::move_layers(design, &new.ids, &new.parent, new.index))
+            .await
     }
 
     #[tool(description = "Deletes layers with everything inside them, as one undo step.")]
     async fn delete_layers(&self, Parameters(old): Parameters<DeleteLayers>) -> CallToolResult {
-        let answer = self
-            .queue
-            .ask(move |design| write::delete(design, &old.ids));
-        result(answer.await)
+        self.answer(move |design| write::delete(design, &old.ids))
+            .await
     }
 
     #[tool(description = "Turns a frame into a component, so that instances can show it.")]
@@ -198,10 +192,8 @@ impl Tools {
         &self,
         Parameters(new): Parameters<CreateComponent>,
     ) -> CallToolResult {
-        let answer = self
-            .queue
-            .ask(move |design| system::create_component(design, &new));
-        result(answer.await)
+        self.answer(move |design| system::create_component(design, &new))
+            .await
     }
 
     #[tool(
@@ -209,18 +201,14 @@ impl Tools {
         update_layers for the layers inside of it, for example to change a label."
     )]
     async fn create_instance(&self, Parameters(new): Parameters<CreateInstance>) -> CallToolResult {
-        let answer = self
-            .queue
-            .ask(move |design| system::create_instance(design, &new));
-        result(answer.await)
+        self.answer(move |design| system::create_instance(design, &new))
+            .await
     }
 
     #[tool(description = "Lets an instance show another variant of its component.")]
     async fn set_variant(&self, Parameters(new): Parameters<SetVariant>) -> CallToolResult {
-        let answer = self
-            .queue
-            .ask(move |design| system::set_variant(design, &new));
-        result(answer.await)
+        self.answer(move |design| system::set_variant(design, &new))
+            .await
     }
 
     #[tool(
@@ -228,10 +216,8 @@ impl Tools {
         A variable with a name that exists is changed. Missing collections are created."
     )]
     async fn set_variables(&self, Parameters(new): Parameters<SetVariables>) -> CallToolResult {
-        let answer = self
-            .queue
-            .ask(move |design| system::set_variables(design, &new));
-        result(answer.await)
+        self.answer(move |design| system::set_variables(design, &new))
+            .await
     }
 
     #[tool(
@@ -239,26 +225,20 @@ impl Tools {
         ID of the variable as fill or stroke in update_layers instead."
     )]
     async fn bind_variable(&self, Parameters(new): Parameters<BindVariable>) -> CallToolResult {
-        let answer = self
-            .queue
-            .ask(move |design| system::bind_variable(design, &new));
-        result(answer.await)
+        self.answer(move |design| system::bind_variable(design, &new))
+            .await
     }
 
     #[tool(description = "Lists all components with their properties and variants.")]
     async fn list_components(&self, Parameters(list): Parameters<List>) -> CallToolResult {
-        let answer = self
-            .queue
-            .ask(move |design| Ok(read::components(design, list.skip)));
-        result(answer.await)
+        self.answer(move |design| Ok(read::components(design, list.skip)))
+            .await
     }
 
     #[tool(description = "Lists all variables with their value in each mode.")]
     async fn list_variables(&self, Parameters(list): Parameters<List>) -> CallToolResult {
-        let answer = self
-            .queue
-            .ask(move |design| Ok(read::variables(design, list.skip)));
-        result(answer.await)
+        self.answer(move |design| Ok(read::variables(design, list.skip)))
+            .await
     }
 }
 
@@ -268,6 +248,16 @@ impl ServerHandler for Tools {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
             .with_server_info(Implementation::new("draftnook", env!("CARGO_PKG_VERSION")))
             .with_instructions(INSTRUCTIONS)
+    }
+}
+
+impl Tools {
+    /// Lets the app do the work, and turns the outcome into an answer for the agent.
+    async fn answer(
+        &self,
+        work: impl FnOnce(&mut Design) -> Result<Value, String> + Send + 'static,
+    ) -> CallToolResult {
+        result(self.queue.ask(work).await)
     }
 }
 
