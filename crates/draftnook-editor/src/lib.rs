@@ -12,6 +12,7 @@ mod deletion;
 mod edit;
 mod editor;
 mod find;
+mod flip;
 mod gesture;
 mod grid;
 mod group;
