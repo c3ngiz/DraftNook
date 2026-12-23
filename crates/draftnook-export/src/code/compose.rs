@@ -8,7 +8,9 @@ use draftnook_doc::{
 use draftnook_text::shown_text;
 
 use super::model::{Content, Element, Model};
-use super::native::{self, Length, Names, Part, call, indent, line, named, string_with_dollar};
+use super::native::{
+    self, Length, Names, Part, call, hex_color, indent, line, named, string_with_dollar,
+};
 use super::{capital, number, pascal};
 
 const IMPORTS: [&str; 16] = [
@@ -40,7 +42,7 @@ pub(crate) fn compose(model: &Model) -> String {
     lines.extend(IMPORTS.map(str::to_owned));
     let imports = lines.len();
     for (name, color) in writer.names.iter() {
-        let color = plain_color(color);
+        let color = hex_color(color);
         lines.push(format!("private val {} = {color}", capital(name)));
     }
     for family in native::families(&model.root) {
@@ -67,8 +69,7 @@ struct Writer<'a> {
 
 impl Writer<'_> {
     fn element(&self, this: &Element, parent: Option<&Element>) -> Part {
-        let notes = this.all_notes().into_iter();
-        let mut part: Part = notes.map(|note| format!("// {note}")).collect();
+        let mut part = this.comments();
         let modifier = self.modifier(this, parent);
         part.extend(match &this.content {
             Content::Picture(index, _) => {
@@ -201,19 +202,10 @@ impl Writer<'_> {
         let direction = parent
             .and_then(Element::flow)
             .map(|layout| layout.direction);
+        let [width, height] = this.lengths(parent);
         for (length, name, full, along) in [
-            (
-                this.lengths(parent)[0],
-                "width",
-                "fillMaxWidth",
-                Direction::Row,
-            ),
-            (
-                this.lengths(parent)[1],
-                "height",
-                "fillMaxHeight",
-                Direction::Column,
-            ),
+            (width, "width", "fillMaxWidth", Direction::Row),
+            (height, "height", "fillMaxHeight", Direction::Column),
         ] {
             match length {
                 Length::Hug => {}
@@ -261,8 +253,7 @@ impl Writer<'_> {
             }
         }
         if is_box {
-            let clips = matches!(node.kind, NodeKind::Frame { clip: true });
-            if clips && this.children().next().is_some() {
+            if this.clips() {
                 changes.push(format!(".clip({shape})"));
             }
             for fill in this.fills() {
@@ -278,8 +269,8 @@ impl Writer<'_> {
                 changes.push(format!(".border({width}, {color}, {shape})"));
             }
         }
-        if let Some(layout) = this.flow().filter(|layout| layout.padding != [0.0; 4]) {
-            let [top, right, bottom, left] = layout.padding.map(dp);
+        if let Some(padding) = this.padding() {
+            let [top, right, bottom, left] = padding.map(dp);
             changes.push(format!(".padding({left}, {top}, {right}, {bottom})"));
         }
         modifier(changes)
@@ -332,7 +323,7 @@ impl Writer<'_> {
         match self.names.find(color).map(capital) {
             Some(name) if opacity < 1.0 => format!("{name}.copy(alpha = {}f)", number(opacity)),
             Some(name) => name,
-            None => plain_color(color.with_alpha(color.alpha * opacity as f32)),
+            None => hex_color(color.with_alpha(color.alpha * opacity as f32)),
         }
     }
 }
@@ -364,11 +355,6 @@ fn shape(this: &Element) -> String {
         false => radii.map(dp).join(", "),
     };
     format!("RoundedCornerShape({radii})")
-}
-
-fn plain_color(color: Color) -> String {
-    let [red, green, blue, alpha] = color.to_bytes();
-    format!("Color(0x{alpha:02X}{red:02X}{green:02X}{blue:02X})")
 }
 
 fn font_name(family: &str) -> String {

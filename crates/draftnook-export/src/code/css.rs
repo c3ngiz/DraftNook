@@ -4,9 +4,9 @@ use std::fmt::{self, Write};
 
 use draftnook_doc::kurbo::{Point, Size, Vec2};
 use draftnook_doc::{
-    Align, AutoLayout, BindTarget, BlendMode, Color, Direction, EffectKind, Fill, Gap, Gradient,
-    GradientKind, NodeKind, Sizing, StrokePosition, TextAlign, TextCase, TextContent, TextSizing,
-    Track, VariableValue, VerticalAlign,
+    Align, AutoLayout, BindTarget, BlendMode, Color, Direction, EffectKind, Fill, Gap, Glass,
+    Gradient, GradientKind, Node, NodeKind, Sizing, StrokePosition, TextAlign, TextCase,
+    TextContent, TextSizing, Track, VerticalAlign,
 };
 
 use super::model::{Content, Element, Model, Number, hex, value_text};
@@ -146,7 +146,7 @@ pub(crate) fn place(model: &Model, element: &Element, parent: Option<&Element>) 
             margin = sides
                 .iter()
                 .any(|side| side.abs() > 0.005)
-                .then(|| edges(sides));
+                .then(|| shorten(sides.map(px)));
         }
         (x, y) = (x + area.x0, y + area.y0);
     }
@@ -249,8 +249,7 @@ pub(crate) fn look(model: &Model, element: &Element) -> Style {
     if let Some(layout) = node.auto_layout() {
         arrange(model, element, layout, &mut style);
     }
-    let clips = matches!(node.kind, NodeKind::Frame { clip: true });
-    if clips && element.children().next().is_some() {
+    if element.clips() {
         style.push(("overflow", "hidden".to_owned()));
     }
     paint(model, element, &mut style);
@@ -261,10 +260,7 @@ pub(crate) fn look(model: &Model, element: &Element) -> Style {
 }
 
 fn arrange(model: &Model, element: &Element, layout: &AutoLayout, style: &mut Style) {
-    let gap = match model.number(&element.node, BindTarget::Gap) {
-        Some(gap) => length_text(&gap),
-        None => "0".to_owned(),
-    };
+    let gap = bound_length(model, &element.node, BindTarget::Gap);
     let word = |align| match align {
         Align::Start => "start",
         Align::Center => "center",
@@ -316,12 +312,16 @@ fn arrange(model: &Model, element: &Element, layout: &AutoLayout, style: &mut St
         }
     }
     if layout.padding != [0.0; 4] {
-        let sides = BindTarget::PADDING.map(|side| {
-            let side = model.number(&element.node, side);
-            side.map_or("0".to_owned(), |side| length_text(&side))
-        });
+        let sides = BindTarget::PADDING;
+        let sides = sides.map(|side| bound_length(model, &element.node, side));
         style.push(("padding", shorten(sides)));
     }
+}
+
+/// A length of the layer, or the variable that decides about it.
+fn bound_length(model: &Model, node: &Node, target: BindTarget) -> String {
+    let number = model.number(node, target);
+    number.map_or("0".to_owned(), |number| length_text(&number))
 }
 
 fn paint(model: &Model, element: &Element, style: &mut Style) {
@@ -347,10 +347,7 @@ fn paint(model: &Model, element: &Element, style: &mut Style) {
     if node.kind == NodeKind::FULL_ELLIPSE {
         style.push(("border-radius", "50%".to_owned()));
     } else if node.has_corners() && node.corner_radii != [0.0; 4] {
-        let radii = BindTarget::RADII.map(|corner| {
-            let radius = model.number(node, corner);
-            radius.map_or("0".to_owned(), |radius| length_text(&radius))
-        });
+        let radii = BindTarget::RADII.map(|corner| bound_length(model, node, corner));
         style.push(("border-radius", shorten(radii)));
     }
     let mut shadows = vec![];
@@ -424,11 +421,8 @@ fn effects(model: &Model, element: &Element, mut shadows: Vec<String>, style: &m
             }
             // Filters count the standard deviation, which is half of what shadows count.
             EffectKind::LayerBlur(blur) => filters.push(format!("blur({})", px(blur.blur / 2.0))),
-            EffectKind::BackgroundBlur(blur) => {
+            EffectKind::BackgroundBlur(blur) | EffectKind::Glass(Glass { blur, .. }) => {
                 behind.push(format!("blur({})", px(blur.blur / 2.0)));
-            }
-            EffectKind::Glass(glass) => {
-                behind.push(format!("blur({})", px(glass.blur.blur / 2.0)));
             }
             EffectKind::Noise(_) | EffectKind::Texture(_) => {}
         }
@@ -537,23 +531,15 @@ fn shorten([top, right, bottom, left]: [String; 4]) -> String {
     }
 }
 
-fn edges(sides: [f64; 4]) -> String {
-    shorten(sides.map(px))
-}
-
 /// `opacity` is that of the fill, which a variable does not contain.
 fn color_text(model: &Model, color: Color, opacity: f64) -> String {
-    let name = color
-        .variable
-        .and_then(|id| Some((id, model.variable(id)?)));
-    let Some((id, name)) = name else {
+    let Some(name) = color.variable.and_then(|id| model.variable(id)) else {
         return hex(color);
     };
     if opacity < 1.0 {
         let percent = number(opacity * 100.0);
         return format!("color-mix(in srgb, var(--{name}) {percent}%, transparent)");
     }
-    debug_assert!(matches!(model.variables[&id].1, VariableValue::Color(_)));
     format!("var(--{name})")
 }
 
@@ -635,7 +621,8 @@ fn gradient_text(model: &Model, gradient: &Gradient, opacity: f64, size: Size) -
     }
 }
 
-fn blend_name(blend: BlendMode) -> Option<&'static str> {
+/// `None` for the usual way.
+pub(crate) fn blend_name(blend: BlendMode) -> Option<&'static str> {
     Some(match blend {
         BlendMode::Normal => return None,
         BlendMode::Darken => "darken",
