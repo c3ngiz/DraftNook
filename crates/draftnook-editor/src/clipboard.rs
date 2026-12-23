@@ -133,7 +133,7 @@ impl Editor {
 
     /// Pastes copied layers. Any other text becomes a text layer.
     pub fn paste(&mut self, text: &str, place: PastePlace) {
-        if self.is_dragging() || text.trim().is_empty() {
+        if self.is_dragging() || self.dev_mode || text.trim().is_empty() {
             return;
         }
         self.finish_typing();

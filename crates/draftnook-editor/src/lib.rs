@@ -10,6 +10,7 @@ mod colors;
 mod command;
 mod constraints;
 mod deletion;
+mod dev_mode;
 mod edit;
 mod editor;
 mod find;
@@ -19,6 +20,7 @@ mod gesture;
 mod grid;
 mod group;
 mod guides;
+mod handoff;
 mod instances;
 mod measure;
 mod pages;
@@ -39,7 +41,6 @@ mod variables;
 mod variants;
 mod view;
 
-pub use auto_layout::sizing_of;
 pub use clipboard::PastePlace;
 pub use collections::{group_of, keep_groups_together};
 pub use colors::UsedColor;
@@ -53,6 +54,7 @@ pub use gesture::{
     SelectionBox, ShownPath, StopPlace, Tool,
 };
 pub use grid::{Axis, SelectedGrid, TrackEdit};
+pub use handoff::ReadyFrame;
 pub use properties::{PropertyChoice, PropertyEdit};
 pub use renaming::Renaming;
 pub use rulers::{RULER_SIZE, RulerLine};

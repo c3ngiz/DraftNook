@@ -1,0 +1,17 @@
+<style>
+  :root {
+    --surface-card: #FFFFFF;
+    --text-primary: #15172A;
+    --space-m: 12px;
+  }
+</style>
+<div class="w-80 flex items-center gap-(--space-m) pt-(--space-m) pr-4 pb-3 pl-4 overflow-hidden bg-(color:--surface-card) rounded-[14px] [outline:1px_solid_#F2A33A] [outline-offset:-1px] shadow-[0_8px_24px_#15172A1A]">
+  <div class="w-10 shrink-0 h-10 bg-[#7C3AED] rounded-[50%]"></div>
+  <div class="flex-1 min-w-0 flex flex-col items-start gap-0.5 overflow-hidden">
+    <div class="text-(color:--text-primary) font-['Inter',sans-serif] text-base font-semibold leading-[1.2] whitespace-pre">Corner Bakery</div>
+    <div class="text-(color:--text-primary) font-['Inter',sans-serif] text-base font-normal leading-[1.2] whitespace-pre">Today</div>
+  </div>
+  <div class="[--surface-card:#15172A] [--text-primary:#F4F5FC] flex items-start py-1 px-[13px] overflow-hidden bg-(color:--surface-card)">
+    <div class="text-(color:--text-primary) font-['Inter',sans-serif] text-[13px] font-normal leading-[1.2] whitespace-pre">New</div>
+  </div>
+</div>

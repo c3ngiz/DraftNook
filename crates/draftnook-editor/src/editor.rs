@@ -11,6 +11,7 @@ use draftnook_text::Fonts;
 use crate::arrange::in_page_order;
 use crate::clipboard::Duplicated;
 use crate::gesture::{Gesture, PathEdit, Pen, Tool};
+use crate::handoff::ReadyFrame;
 use crate::pages::OtherPages;
 use crate::typing::Typing;
 use crate::view::View;
@@ -59,6 +60,9 @@ pub struct Editor {
     /// Whether dragged and drawn layers end at whole numbers.
     pub(crate) snaps_to_pixels: bool,
     pub(crate) shows_outlines: bool,
+    pub(crate) dev_mode: bool,
+    /// See `ready_frames`, and for which state of the document that was.
+    pub(crate) ready: (Option<u64>, Vec<ReadyFrame>),
     /// Unknown until the canvas was shown once.
     canvas_size: Option<Size>,
 }
@@ -101,6 +105,8 @@ impl Editor {
             shows_rulers: false,
             snaps_to_pixels: true,
             shows_outlines: false,
+            dev_mode: false,
+            ready: (None, vec![]),
             canvas_size: None,
         };
         editor.refresh();
@@ -258,6 +264,9 @@ impl Editor {
 
     /// With `joins`, the change becomes part of the last undo step.
     pub(crate) fn change(&mut self, ops: Vec<Op>, joins: bool) {
+        if self.dev_mode {
+            return;
+        }
         let result = self.settle(ops).and_then(|(_, ops)| match joins {
             true => self.history.amend(&mut self.source, ops),
             false => self.history.commit(&mut self.source, ops),
@@ -273,6 +282,9 @@ impl Editor {
 
     /// Shows what the operations would do, without doing it.
     pub(crate) fn preview(&mut self, ops: Vec<Op>) {
+        if self.dev_mode {
+            return;
+        }
         match self.settle(ops) {
             Ok((document, _)) => {
                 let document = draftnook_scene::laid_out(&document, &self.fonts);

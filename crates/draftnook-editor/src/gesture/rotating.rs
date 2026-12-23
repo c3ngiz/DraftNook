@@ -22,6 +22,7 @@ impl Editor {
 
     pub(super) fn can_rotate_at(&self, screen: Point) -> bool {
         if !self.tool.selects()
+            || self.dev_mode
             || self.is_typing()
             || self.cropping.is_some()
             || self.is_structure_fixed()

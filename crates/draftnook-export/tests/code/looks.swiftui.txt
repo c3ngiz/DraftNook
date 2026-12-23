@@ -1,0 +1,35 @@
+// This is a starting point. It was never compiled.
+// Add the font and the pictures to the project.
+
+import SwiftUI
+
+struct LooksView: View {
+  var body: some View {
+    HStack(alignment: .top, spacing: 4) {
+      Color.clear
+        .frame(width: 60, height: 40)
+        .background(LinearGradient(stops: [.init(color: Color(red: 124 / 255, green: 58 / 255, blue: 237 / 255, opacity: 0.5), location: 0), .init(color: Color(red: 242 / 255, green: 163 / 255, blue: 58 / 255, opacity: 0.5), location: 1)], startPoint: UnitPoint(x: 0.5, y: 0), endPoint: UnitPoint(x: 0.5, y: 1)), in: Rectangle())
+        .background(Color.white, in: Rectangle())
+        .opacity(0.8)
+      Color.clear
+        .frame(width: 60, height: 40)
+        .background(RadialGradient(stops: [.init(color: Color(red: 124 / 255, green: 58 / 255, blue: 237 / 255, opacity: 0.5), location: 0), .init(color: Color(red: 242 / 255, green: 163 / 255, blue: 58 / 255, opacity: 0.5), location: 1)], center: UnitPoint(x: 0.5, y: 0.5), startRadius: 0, endRadius: 30), in: Rectangle())
+        .background(Color.white, in: Rectangle())
+        .opacity(0.8)
+      Color.clear
+        .frame(width: 60, height: 40)
+        .background(AngularGradient(stops: [.init(color: Color(red: 124 / 255, green: 58 / 255, blue: 237 / 255, opacity: 0.5), location: 0), .init(color: Color(red: 242 / 255, green: 163 / 255, blue: 58 / 255, opacity: 0.5), location: 1)], center: UnitPoint(x: 0.5, y: 0.5), angle: .degrees(0)), in: Rectangle())
+        .background(Color.white, in: Rectangle())
+        .opacity(0.8)
+      // the noise is missing
+      // the stroke is not on all sides, or not with the same width
+      Color.clear
+        .frame(width: 60, height: 40)
+        .background(Color(red: 242 / 255, green: 163 / 255, blue: 58 / 255), in: UnevenRoundedRectangle(topLeadingRadius: 8, bottomLeadingRadius: 0, bottomTrailingRadius: 0, topTrailingRadius: 8))
+        .overlay(UnevenRoundedRectangle(topLeadingRadius: 8, bottomLeadingRadius: 0, bottomTrailingRadius: 0, topTrailingRadius: 8).strokeBorder(Color(red: 21 / 255, green: 23 / 255, blue: 42 / 255), lineWidth: 1))
+    }
+    .frame(width: 300, height: 60, alignment: .topLeading)
+    .background(Color.white, in: Rectangle())
+    .clipShape(Rectangle())
+  }
+}

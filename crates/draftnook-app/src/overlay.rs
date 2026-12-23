@@ -39,7 +39,8 @@ pub fn show(ui: &Ui, theme: &Theme, editor: &Editor, pointer: Option<Point>) {
         }
         return selected(ui, theme, editor);
     }
-    if let Some(pointer) = pointer.filter(|_| ui.input(|input| input.modifiers.alt)) {
+    let measures = editor.is_dev_mode() || ui.input(|input| input.modifiers.alt);
+    if let Some(pointer) = pointer.filter(|_| measures) {
         for distance in editor.distances(pointer) {
             measure(ui, theme, editor, distance);
         }
@@ -93,7 +94,7 @@ pub fn show(ui: &Ui, theme: &Theme, editor: &Editor, pointer: Option<Point>) {
     if editor.selection().len() > 1 {
         outline(ui, theme, editor, area.transform, area.size, 1.0);
     }
-    if !editor.is_dragging() && !area.is_locked {
+    if !editor.is_dragging() && !area.is_locked && !editor.is_dev_mode() {
         handles(ui, theme, editor, &area);
     }
     if editor.shown_angle().is_none() {

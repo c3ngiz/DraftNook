@@ -1,0 +1,23 @@
+export function List() {
+  return (
+    <div className="w-50 h-50 flex flex-col items-start overflow-hidden bg-white">
+      <Row className="w-50 h-10 shrink-0" mainTitle={"<b> {x} {{ x }} \"y\" \\ $z"} />
+      <Row className="w-50 h-10 shrink-0" showDetail={false} />
+      <div className="w-50 h-10 shrink-0 flex items-start gap-2 p-2 overflow-hidden bg-[#F2A33A]">
+        <div className="text-[#15172A] font-['Inter',sans-serif] text-base font-normal leading-[1.2] whitespace-pre">Title</div>
+        <div className="text-[#15172A] font-['Inter',sans-serif] text-base font-normal leading-[1.2] whitespace-pre">Detail</div>
+      </div>
+    </div>
+  );
+}
+
+export function Row({ className = "", mainTitle = "Title", showDetail = true }) {
+  return (
+    <div className={`flex items-start gap-2 p-2 overflow-hidden bg-white ${className}`}>
+      <div className="text-[#15172A] font-['Inter',sans-serif] text-base font-normal leading-[1.2] whitespace-pre">{mainTitle}</div>
+      {showDetail && (
+        <div className="text-[#15172A] font-['Inter',sans-serif] text-base font-normal leading-[1.2] whitespace-pre">Detail</div>
+      )}
+    </div>
+  );
+}

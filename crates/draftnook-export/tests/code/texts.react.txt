@@ -1,0 +1,64 @@
+import "./texts.css";
+
+export function Texts() {
+  return (
+    <div className="texts">
+      <div className="b-name-name-quotes">{"<b> & {name} {{ name }} \"quotes\" \\ $x\nLine 2"}</div>
+      <div className="styled">Styled</div>
+      <div className="two-lines-at-most">Two lines at most</div>
+    </div>
+  );
+}
+
+/* texts.css */
+* { box-sizing: border-box; margin: 0; font-optical-sizing: none; }
+
+.texts {
+  width: 200px;
+  height: 300px;
+  display: flex;
+  flex-direction: column;
+  align-items: start;
+  overflow: hidden;
+  background: #FFFFFF;
+}
+
+.b-name-name-quotes {
+  color: #15172A;
+  font-family: "Inter", sans-serif;
+  font-size: 16px;
+  font-weight: 400;
+  line-height: 1.2;
+  white-space: pre;
+}
+
+.styled {
+  width: 120px;
+  height: 40px;
+  flex-shrink: 0;
+  color: #15172A;
+  font-family: "Georgia", sans-serif;
+  font-size: 16px;
+  font-weight: 400;
+  font-style: italic;
+  line-height: 24px;
+  letter-spacing: -0.02em;
+  text-align: center;
+  text-transform: uppercase;
+  text-decoration: underline;
+  white-space: pre-wrap;
+}
+
+.two-lines-at-most {
+  align-self: stretch;
+  color: #15172A;
+  font-family: "Inter", sans-serif;
+  font-size: 16px;
+  font-weight: 400;
+  line-height: 1.2;
+  white-space: pre-wrap;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}

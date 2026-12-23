@@ -1,9 +1,8 @@
 use draftnook_doc::kurbo::Point;
 use draftnook_doc::{
     Align, AutoLayout, Color, Direction, Document, Fill, Gap, Modes, Node, NodeKind, Paint, Prop,
-    Sizing, Stroke, StrokePosition, TextAlign, TextContent, TextSizing, VariableValue,
+    Sizing, Stroke, StrokePosition, TextAlign, TextContent, TextSizing, VariableValue, sizing_of,
 };
-use draftnook_editor::sizing_of;
 use rmcp::schemars::{self, JsonSchema};
 use serde::{Deserialize, Serialize};
 

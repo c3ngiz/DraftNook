@@ -1,0 +1,46 @@
+// This is a starting point. It was never compiled.
+// Add the font and the pictures to the project.
+
+import SwiftUI
+
+extension Color {
+  static let surfaceCard = Color.white
+  static let textPrimary = Color(red: 21 / 255, green: 23 / 255, blue: 42 / 255)
+}
+
+struct CardView: View {
+  var body: some View {
+    HStack(alignment: .center, spacing: 12) {
+      Color.clear
+        .frame(width: 40, height: 40)
+        .background(Color(red: 124 / 255, green: 58 / 255, blue: 237 / 255), in: Ellipse())
+      VStack(alignment: .leading, spacing: 2) {
+        Text(verbatim: "Corner Bakery")
+          .font(.custom("Inter", size: 16))
+          .fontWeight(.semibold)
+          .foregroundStyle(Color.textPrimary)
+        Text(verbatim: "Today")
+          .font(.custom("Inter", size: 16))
+          .fontWeight(.regular)
+          .foregroundStyle(Color.textPrimary)
+      }
+      .frame(maxWidth: .infinity, alignment: .topLeading)
+      .clipShape(Rectangle())
+      HStack(alignment: .top, spacing: 0) {
+        Text(verbatim: "New")
+          .font(.custom("Inter", size: 13))
+          .fontWeight(.regular)
+          .foregroundStyle(Color(red: 244 / 255, green: 245 / 255, blue: 252 / 255))
+      }
+      .padding(EdgeInsets(top: 4, leading: 13, bottom: 4, trailing: 13))
+      .background(Color(red: 21 / 255, green: 23 / 255, blue: 42 / 255), in: Rectangle())
+      .clipShape(Rectangle())
+    }
+    .padding(EdgeInsets(top: 12, leading: 16, bottom: 12, trailing: 16))
+    .frame(width: 320, alignment: .leading)
+    .background(Color.surfaceCard, in: RoundedRectangle(cornerRadius: 14))
+    .clipShape(RoundedRectangle(cornerRadius: 14))
+    .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Color(red: 242 / 255, green: 163 / 255, blue: 58 / 255), lineWidth: 1))
+    .shadow(color: Color(red: 21 / 255, green: 23 / 255, blue: 42 / 255, opacity: 0.1), radius: 12, x: 0, y: 8)
+  }
+}

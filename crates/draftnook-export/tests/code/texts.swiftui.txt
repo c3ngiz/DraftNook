@@ -1,0 +1,35 @@
+// This is a starting point. It was never compiled.
+// Add the font and the pictures to the project.
+
+import SwiftUI
+
+struct TextsView: View {
+  var body: some View {
+    VStack(alignment: .leading, spacing: 0) {
+      Text(verbatim: "<b> & {name} {{ name }} \"quotes\" \\ $x\nLine 2")
+        .font(.custom("Inter", size: 16))
+        .fontWeight(.regular)
+        .foregroundStyle(Color(red: 21 / 255, green: 23 / 255, blue: 42 / 255))
+      Text(verbatim: "STYLED")
+        .font(.custom("Georgia", size: 16))
+        .fontWeight(.regular)
+        .italic()
+        .underline()
+        .kerning(-0.32)
+        .lineSpacing(4.8)
+        .multilineTextAlignment(.center)
+        .foregroundStyle(Color(red: 21 / 255, green: 23 / 255, blue: 42 / 255))
+        .frame(width: 120, height: 40, alignment: .top)
+      Text(verbatim: "Two lines at most")
+        .font(.custom("Inter", size: 16))
+        .fontWeight(.regular)
+        .multilineTextAlignment(.leading)
+        .lineLimit(2)
+        .foregroundStyle(Color(red: 21 / 255, green: 23 / 255, blue: 42 / 255))
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+    }
+    .frame(width: 200, height: 300, alignment: .topLeading)
+    .background(Color.white, in: Rectangle())
+    .clipShape(Rectangle())
+  }
+}

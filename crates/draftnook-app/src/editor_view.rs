@@ -10,6 +10,7 @@ use std::thread::{self, JoinHandle};
 use draftnook_doc::kurbo::{Point, Size, Vec2};
 use draftnook_doc::{Document, NodeId};
 use draftnook_editor::{COMMANDS, Command, Deletion, Edit, Editor, Modifiers, PastePlace, Tool};
+use draftnook_export::Language;
 use draftnook_file::Recovery;
 use draftnook_mcp::Design;
 use draftnook_scene::Scene;
@@ -28,6 +29,7 @@ use eframe::egui::{
 use crate::agents::Agents;
 use crate::canvas::Canvas;
 use crate::deleting::Deleting;
+use crate::dev_panel::DevPanel;
 use crate::exporter::{self, Exporter};
 use crate::eyedropper;
 use crate::frame_names::{self, FrameName};
@@ -43,7 +45,9 @@ use crate::settings::Settings;
 use crate::settings_dialog::SettingsDialog;
 use crate::simplify_dialog::SimplifyDialog;
 use crate::variables_screen::VariablesScreen;
-use crate::{assets, grid_handles, inspector, menus, overlay, rulers, shortcuts, tools, typing};
+use crate::{
+    assets, grid_handles, handoff, inspector, menus, overlay, rulers, shortcuts, tools, typing,
+};
 use files::{CurrentFile, Message, Question};
 use inspector::{instance, styles};
 
@@ -138,6 +142,7 @@ pub struct EditorApp {
     dropped: Option<(NodeId, Pos2)>,
     page_list: PageList,
     layer_tree: LayerTree,
+    dev_panel: DevPanel,
     renaming: Option<Renaming>,
     /// What the handles on the canvas changed. Applied in the next frame.
     canvas_edit: Option<Edit>,
@@ -206,6 +211,7 @@ impl EditorApp {
             dropped: None,
             page_list: PageList::default(),
             layer_tree: LayerTree::default(),
+            dev_panel: DevPanel::default(),
             renaming: None,
             canvas_edit: None,
             hides_interface: false,
@@ -238,6 +244,9 @@ impl EditorApp {
     }
 
     fn run(&mut self, ctx: &Context, command: Command) {
+        if !self.editor.is_enabled(command) {
+            return;
+        }
         if !WITHOUT_CANVAS.contains(&command) {
             // Nobody could see what the command does.
             self.variables = None;
@@ -316,6 +325,14 @@ impl EditorApp {
                     Err(error) => self.message = Some(Message::new(error.to_string())),
                 }
             }
+            Command::CopyAsCss => {
+                let (document, fonts) = (self.editor.document(), self.editor.fonts());
+                let ids = self.editor.selection().iter();
+                let codes = ids
+                    .filter_map(|id| draftnook_export::code(document, *id, fonts, Language::Css));
+                let texts: Vec<_> = codes.map(|code| code.text).collect();
+                ctx.copy_text(texts.join("\n"));
+            }
             Command::Paste | Command::PasteInPlace | Command::PasteOver => {
                 self.paste_place = match command {
                     Command::PasteInPlace => PastePlace::Same,
@@ -324,6 +341,13 @@ impl EditorApp {
                 };
                 // The text arrives as an event in the next frame.
                 ctx.send_viewport_cmd(ViewportCommand::RequestPaste);
+            }
+            Command::DevMode => {
+                self.editor.run(command);
+                self.renaming = None;
+                if self.left_panel.is_some() {
+                    self.left_panel = Some(LeftPanel::File);
+                }
             }
             _ => self.editor.run(command),
         }
@@ -398,6 +422,10 @@ impl EditorApp {
                 (LeftPanel::Assets, Icon::Component, "Assets"),
                 (LeftPanel::Tools, Icon::Wrench, "Tools"),
             ] {
+                // Both exist to change something.
+                if self.editor.is_dev_mode() && panel != LeftPanel::File {
+                    continue;
+                }
                 let is_open = self.left_panel == Some(panel) && self.variables.is_none();
                 if icon_button(ui, &self.theme, icon, name, None, is_open).clicked() {
                     self.left_panel = (!is_open).then_some(panel);
@@ -406,7 +434,9 @@ impl EditorApp {
             }
             let is_open = self.variables.is_some();
             let name = Command::Variables.info().name;
-            if icon_button(ui, &self.theme, Icon::Variable, name, None, is_open).clicked() {
+            if self.editor.is_enabled(Command::Variables)
+                && icon_button(ui, &self.theme, Icon::Variable, name, None, is_open).clicked()
+            {
                 self.run(ui.ctx(), Command::Variables);
             }
             self.agents.sign(ui, &self.theme);
@@ -479,7 +509,11 @@ impl EditorApp {
             let at = canvas_point(ui, at);
             self.editor.place_component(component, Some(at));
         }
-        let names = frame_names::layout(ui, &self.theme, &self.editor);
+        let ready = match self.editor.is_dev_mode() {
+            true => self.editor.ready_frames().to_vec(),
+            false => vec![],
+        };
+        let names = frame_names::layout(ui, &self.theme, &self.editor, &ready);
         let response = self.read_pointer(ui, &names, escape_is_taken);
         let pointer = response
             .hover_pos()
@@ -490,6 +524,11 @@ impl EditorApp {
         frame_names::show(ui, &names);
         overlay::show(ui, &self.theme, &self.editor, pointer);
         overlay::highlight(ui, &self.theme, &self.editor, self.agents.changed(ui.ctx()));
+        if self.editor.is_dev_mode()
+            && let Some(layer) = handoff::signs(ui, &self.theme, &self.editor)
+        {
+            self.editor.select(layer);
+        }
         let is_on_name = |at| frame_names::at(&names, at).is_some();
         let is_busy = self.editor.is_dragging();
         if let Some(at) = response.interact_pointer_pos().or(response.hover_pos())
@@ -505,7 +544,8 @@ impl EditorApp {
         typing::show(ui, &self.theme, &self.editor);
         self.rename_on_canvas(ui, &names);
 
-        if self.editor.scene().items.is_empty() && self.editor.tool == Tool::Move {
+        let is_empty = self.editor.scene().items.is_empty();
+        if is_empty && self.editor.tool == Tool::Move && !self.editor.is_dev_mode() {
             self.pill(ui, area.center(), "Press F to draw a frame");
         }
 
@@ -601,8 +641,13 @@ impl EditorApp {
         ];
         // Only there while it is of use, because the toolbar has little room.
         let can_combine = self.editor.is_enabled(Command::Union);
-        let buttons = (left.len() + right.len() + usize::from(can_combine)) as f32;
-        let width = buttons * (height::TOOLBAR_CONTROL + space::XS) + space::XS + ARROW_WIDTH;
+        let is_dev_mode = self.editor.is_dev_mode();
+        let buttons = left.len() + right.len() + usize::from(can_combine) + 1;
+        let (buttons, arrow) = match is_dev_mode {
+            true => (1, 0.0),
+            false => (buttons, ARROW_WIDTH),
+        };
+        let width = buttons as f32 * (height::TOOLBAR_CONTROL + space::XS) + space::XS + arrow;
         let size = vec2(width, height::TOOLBAR_CONTROL + 2.0 * space::XS);
         let center = ui.max_rect().center_bottom() - vec2(0.0, space::L + size.y / 2.0);
         let rect = Rect::from_center_size(center, size);
@@ -614,6 +659,9 @@ impl EditorApp {
             // The free space between two buttons must not start a gesture on the canvas.
             ui.interact(rect, ui.scope_id().with("toolbar"), Sense::DRAG);
             ui.spacing_mut().item_spacing.x = space::XS;
+            if is_dev_mode {
+                return self.dev_mode_button(ui);
+            }
             for tool in left {
                 self.tool(ui, tool);
             }
@@ -638,7 +686,17 @@ impl EditorApp {
                     self.run(ui.ctx(), command);
                 }
             }
+            self.dev_mode_button(ui);
         });
+    }
+
+    fn dev_mode_button(&mut self, ui: &mut Ui) {
+        let info = Command::DevMode.info();
+        let (icon, shortcut) = (Icon::CodeXml, Some(info.shortcut()));
+        let is_on = self.editor.is_dev_mode();
+        if tool_button(ui, &self.theme, icon, info.name, shortcut, is_on).clicked() {
+            self.run(ui.ctx(), Command::DevMode);
+        }
     }
 
     fn tool(&mut self, ui: &mut Ui, (command, tool, icon): (Command, Tool, Icon)) {
@@ -663,6 +721,13 @@ impl EditorApp {
                 self.run(ui.ctx(), command);
             }
         });
+        if self.editor.is_dev_mode() {
+            let files = self.dev_panel.show(ui, &self.theme, &mut self.editor);
+            if let Some(files) = files {
+                self.exporter.start(files);
+            }
+            return;
+        }
         if self.editor.tool == Tool::Frame {
             self.frame_presets(ui);
             return;
@@ -773,6 +838,7 @@ impl EditorApp {
         let double_click =
             ui.input(|input| input.pointer.button_double_clicked(PointerButton::Primary));
         if double_click
+            && self.editor.is_enabled(Command::Rename)
             && let Some(name) = name
             && let Some(node) = self.editor.document().node(name.node)
         {

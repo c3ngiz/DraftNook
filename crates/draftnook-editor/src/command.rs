@@ -8,6 +8,7 @@ use crate::{Editor, Tool};
 pub enum Command {
     Palette,
     Variables,
+    DevMode,
     NewFile,
     ShowLibrary,
     NewWindow,
@@ -24,6 +25,7 @@ pub enum Command {
     Copy,
     CopyAsPng,
     CopyAsSvg,
+    CopyAsCss,
     Paste,
     PasteInPlace,
     PasteOver,
@@ -131,12 +133,14 @@ pub const COMMANDS: &[CommandInfo] = &[
     info(Command::Export, "Export…", &["Ctrl+Shift+E"]),
     info(Command::ExportPdf, "Export frames as PDF…", &[]),
     info(Command::Variables, "Variables", &[]),
+    info(Command::DevMode, "Dev mode", &["Shift+D"]),
     info(Command::Undo, "Undo", &["Ctrl+Z"]),
     info(Command::Redo, "Redo", &["Ctrl+Shift+Z", "Ctrl+Y"]),
     info(Command::Cut, "Cut", &["Ctrl+X"]),
     info(Command::Copy, "Copy", &["Ctrl+C"]),
     info(Command::CopyAsPng, "Copy as PNG", &["Ctrl+Shift+C"]),
     info(Command::CopyAsSvg, "Copy as SVG", &[]),
+    info(Command::CopyAsCss, "Copy as CSS", &[]),
     info(Command::Paste, "Paste", &["Ctrl+V"]),
     info(
         Command::PasteInPlace,
@@ -366,6 +370,7 @@ impl Command {
 impl Editor {
     pub fn is_enabled(&self, command: Command) -> bool {
         match command {
+            _ if self.dev_mode && !command.works_in_dev_mode() => false,
             _ if command.changes_structure() && self.is_structure_fixed() => false,
             Command::Undo | Command::Redo if self.is_typing() => {
                 self.can_undo_typing(command == Command::Redo)
@@ -374,6 +379,7 @@ impl Editor {
             Command::Redo => self.history.can_redo(),
             Command::Palette
             | Command::Variables
+            | Command::DevMode
             | Command::NewFile
             | Command::ShowLibrary
             | Command::NewWindow
@@ -412,6 +418,7 @@ impl Editor {
             | Command::PolygonTool
             | Command::StarTool => true,
             Command::SelectChildren if self.pen.is_some() => true,
+            Command::SelectChildren if self.dev_mode => !self.selected_children().is_empty(),
             Command::SelectChildren => {
                 let is_text = |node: &Node| matches!(node.kind, NodeKind::Text(_));
                 self.selected_nodes().any(is_text)
@@ -472,6 +479,7 @@ impl Editor {
             | Command::Copy
             | Command::CopyAsPng
             | Command::CopyAsSvg
+            | Command::CopyAsCss
             | Command::PasteOver
             | Command::Duplicate
             | Command::CopyProperties
@@ -544,6 +552,7 @@ impl Editor {
                 self.history.redo(&mut self.source);
                 self.refresh();
             }
+            Command::DevMode => self.toggle_dev_mode(),
             Command::Duplicate => self.duplicate(),
             Command::CopyProperties => self.copy_properties(),
             Command::PasteProperties => self.paste_properties(),
@@ -608,6 +617,7 @@ impl Editor {
             | Command::Copy
             | Command::CopyAsPng
             | Command::CopyAsSvg
+            | Command::CopyAsCss
             | Command::Paste
             | Command::PasteInPlace
             | Command::PasteOver
@@ -625,6 +635,7 @@ impl Editor {
                 self.set_locked(&self.selection.clone(), !all_locked);
             }
             Command::JoinPoints => self.join_points(),
+            Command::SelectChildren if self.dev_mode => self.selection = self.selected_children(),
             Command::SelectChildren => match self.selection[..] {
                 _ if self.cropping.is_some() => self.stop_crop(),
                 _ if self.path_edit.is_some() => self.path_edit = None,

@@ -1,0 +1,69 @@
+// This is a starting point. It was never compiled.
+// Add the font and the pictures to the project.
+
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.*
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.*
+import androidx.compose.ui.draw.*
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.shadow.Shadow
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.*
+import androidx.compose.ui.text.style.*
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.*
+
+@Preview
+@Composable
+fun Free() {
+  Box(
+    modifier = Modifier
+      .width(200.dp)
+      .height(120.dp)
+      .clip(RectangleShape)
+      .background(Color(0xFFFFFFFF), RectangleShape),
+  ) {
+    Box(
+      modifier = Modifier
+        .offset(10.dp, 10.dp)
+        .width(40.dp)
+        .height(20.dp)
+        .rotate(30f)
+        .background(Color(0xFF7C3AED), RectangleShape)
+        .border(2.dp, Color(0xFFF2A33A), RectangleShape),
+    )
+    Box(modifier = Modifier.offset(80.dp, 20.dp).width(30.dp).height(40.dp)) {
+      Box(
+        modifier = Modifier
+          .offset(0.dp, 0.dp)
+          .width(10.dp)
+          .height(40.dp)
+          .background(Color(0xFF7C3AED), RectangleShape),
+      )
+      Box(
+        modifier = Modifier
+          .offset(15.dp, 0.dp)
+          .width(15.dp)
+          .height(40.dp)
+          .background(Color(0xFF15172A), RectangleShape),
+      )
+    }
+    Image(
+      painterResource(R.drawable.icon),
+      contentDescription = null,
+      modifier = Modifier.offset(126.dp, 16.dp).width(28.dp).height(18.dp),
+      contentScale = ContentScale.FillBounds,
+    )
+    Image(
+      painterResource(R.drawable.icon),
+      contentDescription = null,
+      modifier = Modifier.offset(156.dp, 16.dp).width(28.dp).height(18.dp),
+      contentScale = ContentScale.FillBounds,
+    )
+  }
+}

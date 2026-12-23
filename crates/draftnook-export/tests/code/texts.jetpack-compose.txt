@@ -1,0 +1,75 @@
+// This is a starting point. It was never compiled.
+// Add the font and the pictures to the project.
+
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.*
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.*
+import androidx.compose.ui.draw.*
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.shadow.Shadow
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.*
+import androidx.compose.ui.text.style.*
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.*
+
+private val GeorgiaFont = FontFamily(Font(R.font.georgia))
+private val InterFont = FontFamily(Font(R.font.inter))
+
+@Preview
+@Composable
+fun Texts() {
+  Column(
+    modifier = Modifier
+      .width(200.dp)
+      .height(300.dp)
+      .clip(RectangleShape)
+      .background(Color(0xFFFFFFFF), RectangleShape),
+    verticalArrangement = Arrangement.spacedBy(0.dp, Alignment.Top),
+    horizontalAlignment = Alignment.Start,
+  ) {
+    Text(
+      "<b> & {name} {{ name }} \"quotes\" \\ \$x\nLine 2",
+      style = TextStyle(
+        color = Color(0xFF15172A),
+        fontFamily = InterFont,
+        fontSize = 16.sp,
+        fontWeight = FontWeight(400),
+        lineHeight = 19.2.sp,
+      ),
+    )
+    Text(
+      "STYLED",
+      modifier = Modifier.width(120.dp).height(40.dp),
+      style = TextStyle(
+        color = Color(0xFF15172A),
+        fontFamily = GeorgiaFont,
+        fontSize = 16.sp,
+        fontWeight = FontWeight(400),
+        fontStyle = FontStyle.Italic,
+        letterSpacing = (-0.02).em,
+        textDecoration = TextDecoration.Underline,
+        textAlign = TextAlign.Center,
+        lineHeight = 24.sp,
+      ),
+    )
+    Text(
+      "Two lines at most",
+      modifier = Modifier.fillMaxWidth(),
+      maxLines = 2,
+      overflow = TextOverflow.Ellipsis,
+      style = TextStyle(
+        color = Color(0xFF15172A),
+        fontFamily = InterFont,
+        fontSize = 16.sp,
+        fontWeight = FontWeight(400),
+        lineHeight = 19.2.sp,
+      ),
+    )
+  }
+}
