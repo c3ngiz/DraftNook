@@ -3,6 +3,7 @@ use std::fmt;
 use std::mem;
 
 use kurbo::Size;
+use serde::{Deserialize, Serialize};
 
 use crate::node::is_length;
 use crate::validate::{MAX_DEPTH, check_tree};
@@ -73,7 +74,7 @@ pub enum Prop {
 }
 
 /// A layer together with everything inside it.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Subtree {
     pub root: NodeId,
     pub nodes: BTreeMap<NodeId, Node>,

@@ -68,6 +68,15 @@ fn command(event: &Event) -> Option<Command> {
     Some(info.command)
 }
 
+/// Copying, cutting and pasting of layers. The system reports these as events of their own.
+pub fn clipboard_events(ui: &Ui) -> Vec<Event> {
+    if are_blocked(ui) {
+        return vec![];
+    }
+    let is_clipboard = |event: &&Event| matches!(event, Event::Copy | Event::Cut | Event::Paste(_));
+    ui.input(|input| input.events.iter().filter(is_clipboard).cloned().collect())
+}
+
 /// How far the arrow keys move the selection: 1, or 10 with Shift.
 pub fn nudge(ui: &Ui) -> Vec2 {
     // egui uses the arrow keys to move between widgets while one of them has the focus.

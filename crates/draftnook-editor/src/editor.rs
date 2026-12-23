@@ -5,6 +5,7 @@ use draftnook_doc::{Document, History, NodeId, Op, PageId, Parent, Prop};
 use draftnook_scene::{Scene, SceneItem};
 use draftnook_text::Fonts;
 
+use crate::clipboard::Duplicated;
 use crate::gesture::{Gesture, Tool};
 use crate::pages::OtherPages;
 use crate::typing::Typing;
@@ -29,6 +30,9 @@ pub struct Editor {
     pub tool: Tool,
     pub(crate) gesture: Option<Gesture>,
     pub(crate) typing: Option<Typing>,
+    /// The layers that were copied last.
+    pub(crate) copied: Vec<NodeId>,
+    pub(crate) duplicated: Option<Duplicated>,
     /// Unknown until the canvas was shown once.
     canvas_size: Option<Size>,
 }
@@ -57,6 +61,8 @@ impl Editor {
             tool: Tool::default(),
             gesture: None,
             typing: None,
+            copied: vec![],
+            duplicated: None,
             canvas_size: None,
         };
         editor.refresh();

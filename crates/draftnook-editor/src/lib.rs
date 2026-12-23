@@ -1,6 +1,7 @@
 //! Editing without a user interface: tools, selection, snapping, commands and prototype playback.
 
 mod arrange;
+mod clipboard;
 mod command;
 mod edit;
 mod editor;
@@ -12,6 +13,7 @@ mod text;
 mod typing;
 mod view;
 
+pub use clipboard::PastePlace;
 pub use command::{COMMANDS, Command, CommandInfo};
 pub use edit::{Edit, Layers};
 pub use editor::Editor;

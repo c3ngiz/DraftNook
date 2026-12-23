@@ -3,7 +3,8 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Color, Node, Op, Parent, Subtree};
+use crate::validate::check_tree;
+use crate::{Color, Node, Op, OpError, Parent, Subtree};
 
 /// Identifies a layer. Unique within a document and never used again after deleting.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -142,22 +143,33 @@ impl Document {
     /// Copies a layer with everything inside it. All copies get new IDs.
     pub fn copy(&mut self, node: NodeId) -> Option<Subtree> {
         self.node(node)?;
-        let old_ids = self.with_descendants(node);
-        let new_ids: BTreeMap<_, _> = old_ids.iter().map(|id| (*id, self.reserve_id())).collect();
-        let nodes = old_ids.iter().filter_map(|id| {
-            let mut copy = self.node(*id)?.clone();
-            if let Parent::Node(parent) = &mut copy.parent
+        let ids = self.with_descendants(node).into_iter();
+        let nodes = ids.filter_map(|id| Some((id, self.node(id)?.clone())));
+        let nodes = nodes.collect();
+        self.renumber(&Subtree { root: node, nodes }).ok()
+    }
+
+    /// The same layers with new IDs. They may come from another document, so this checks
+    /// whether they fit together.
+    pub fn renumber(&mut self, subtree: &Subtree) -> Result<Subtree, OpError> {
+        check_tree(&subtree.nodes, vec![subtree.root], 0)?;
+        let ids = subtree.ids();
+        let new_ids: BTreeMap<_, _> = ids.map(|id| (id, self.reserve_id())).collect();
+        // The check makes sure that every ID in the layers is one of theirs.
+        let nodes = subtree.nodes.iter().map(|(id, node)| {
+            let mut node = node.clone();
+            if let Parent::Node(parent) = &mut node.parent
                 && let Some(new) = new_ids.get(parent)
             {
                 *parent = *new;
             }
-            for child in &mut copy.children {
+            for child in &mut node.children {
                 *child = new_ids[child];
             }
-            Some((new_ids[id], copy))
+            (new_ids[id], node)
         });
-        Some(Subtree {
-            root: new_ids[&node],
+        Ok(Subtree {
+            root: new_ids[&subtree.root],
             nodes: nodes.collect(),
         })
     }
