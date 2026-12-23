@@ -46,7 +46,7 @@ pub const MAIN: &[(&str, Sections)] = &[
                 Command::ZoomFit,
                 Command::ZoomSelection,
             ],
-            &[Command::Palette],
+            &[Command::Variables, Command::Palette],
         ],
     ),
     ("Object", &[GROUPING, COMPONENT, ORDER, STATE]),

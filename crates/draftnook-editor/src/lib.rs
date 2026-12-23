@@ -4,6 +4,7 @@ mod align;
 mod arrange;
 mod auto_layout;
 mod clipboard;
+mod collections;
 mod colors;
 mod command;
 mod edit;
@@ -26,6 +27,7 @@ mod view;
 
 pub use auto_layout::sizing_of;
 pub use clipboard::PastePlace;
+pub use collections::group_of;
 pub use colors::UsedColor;
 pub use command::{COMMANDS, Command, CommandInfo};
 pub use edit::{Edit, Layers};

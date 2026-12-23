@@ -22,6 +22,7 @@ mod renderer;
 mod saver;
 mod shortcuts;
 mod typing;
+mod variables_screen;
 
 use std::path::PathBuf;
 

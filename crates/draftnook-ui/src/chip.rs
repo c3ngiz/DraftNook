@@ -10,6 +10,7 @@ use crate::tokens::{Theme, height, space};
 use crate::{list, paint};
 
 const SWATCH: f32 = 16.0;
+const MIN_NAME_WIDTH: f32 = 40.0;
 
 /// A name with its value on the right, or with a color on the left.
 pub struct ValueRow<'a> {
@@ -64,11 +65,15 @@ pub fn chip(ui: &mut Ui, theme: &Theme, label: &str, name: &str, action: &str) -
     let mut area = rect.shrink2(vec2(space::S, 0.0));
     if !label.is_empty() {
         let font = fonts::regular(fonts::size::LABEL);
-        let place = area.left_center();
-        let label = ui
-            .painter()
-            .text(place, Align2::LEFT_CENTER, label, font, theme.text_muted);
-        area.min.x = label.right() + space::S;
+        let color = theme.text_muted;
+        let text = ui.painter().layout_no_wrap(label.to_owned(), font, color);
+        let width = text.size().x + space::S;
+        // In a narrow field, the name is more important. The tooltip shows both.
+        if area.width() - width - height::CONTROL > MIN_NAME_WIDTH {
+            let place = area.left_center() - vec2(0.0, text.size().y / 2.0);
+            ui.painter().galley(place, text, color);
+            area.min.x += width;
+        }
     }
     let button = right_end(rect);
     area.max.x = button.left();
@@ -76,7 +81,7 @@ pub fn chip(ui: &mut Ui, theme: &Theme, label: &str, name: &str, action: &str) -
     let remove = ui.interact(button, response.id.with("remove"), Sense::click());
     inner_button(ui, theme, &remove, Icon::Unlink, action);
     ChipResponse {
-        response: response.on_hover_text(name),
+        response: response.on_hover_text(format!("{label} {name}").trim()),
         removed: remove.on_hover_text(action).clicked(),
     }
 }
