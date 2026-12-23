@@ -5,7 +5,7 @@
 
 use std::fmt;
 
-use crate::{Color, Document, Variable, VariableId, VariableKind, VariableValue};
+use crate::{Color, Document, Modes, Variable, VariableId, VariableKind, VariableValue};
 
 /// How many parts a formula can have. Each of them can lie in another one, and this leaves
 /// enough room on the stack.
@@ -375,6 +375,25 @@ impl Document {
         match result.is_valid() {
             true => Ok(result),
             false => error(0, "The result is too large"),
+        }
+    }
+
+    /// What a formula sets a variable to, where these modes are chosen.
+    pub fn new_value(
+        &self,
+        variable: VariableId,
+        formula: &str,
+        modes: &Modes,
+    ) -> Result<VariableValue, ExpressionError> {
+        let result = self.calculate(formula, |id| self.variable_value(id, modes).cloned())?;
+        let kind = self.variable(variable).map(|variable| variable.kind);
+        match kind {
+            Some(kind) if result.kind() == Some(kind) => Ok(result),
+            Some(VariableKind::Color) => error(0, "The result has to be a color"),
+            Some(VariableKind::Number) => error(0, "The result has to be a number"),
+            Some(VariableKind::Text) => error(0, "The result has to be a text"),
+            Some(VariableKind::Boolean) => error(0, "The result has to be true or false"),
+            None => error(0, "The variable is gone"),
         }
     }
 

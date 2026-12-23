@@ -3,7 +3,9 @@
 
 use std::collections::BTreeMap;
 
-use draftnook_doc::{Document, NodeId, NodeKind, Op, Prop};
+use draftnook_doc::{
+    Document, Modes, NodeId, NodeKind, Op, PageId, PageProp, Prop, VariableId, VariableValue,
+};
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(super) struct Changes {
@@ -11,6 +13,9 @@ pub(super) struct Changes {
     /// the way to the one inside of it, like in `Override::path`. An outer instance comes
     /// before those inside of it, because the way starts in its new component.
     variants: BTreeMap<Vec<NodeId>, NodeId>,
+    /// The same in every mode.
+    pub(super) variables: BTreeMap<VariableId, VariableValue>,
+    pub(super) modes: Modes,
 }
 
 impl Changes {
@@ -40,20 +45,48 @@ impl Changes {
     /// afterwards stays.
     pub(super) fn take_back(&mut self, [before, after]: &[Self; 2]) {
         take_back(&mut self.variants, &before.variants, &after.variants);
+        take_back(&mut self.variables, &before.variables, &after.variables);
+        take_back(&mut self.modes, &before.modes, &after.modes);
     }
 
     /// The design with all changes.
-    pub(super) fn apply(&self, design: &Document) -> Document {
+    pub(super) fn apply(&self, design: &Document, page: PageId) -> Document {
         let mut document = design.clone();
+        let mut ops = vec![];
         for (key, variant) in &self.variants {
             let Some(op) = show(&document, key, *variant) else {
                 // The instance belongs to a variant that is not shown at the moment.
                 continue;
             };
-            // It was possible in the design, so an error would only be an old picture.
-            let _ = document.apply(op);
+            // An inner instance belongs to what the outer one shows now.
+            apply(&mut document, [op]);
         }
+        if !self.variables.is_empty() {
+            let mut collections = design.collections().to_vec();
+            for variable in collections.iter_mut().flat_map(|all| &mut all.variables) {
+                if let Some(new) = self.variables.get(&variable.id) {
+                    variable
+                        .values
+                        .values_mut()
+                        .for_each(|value| *value = new.clone());
+                }
+            }
+            ops.push(Op::SetCollections(collections));
+        }
+        let modes = self.modes.iter();
+        ops.extend(modes.map(|(collection, mode)| Op::SetPage {
+            page,
+            prop: PageProp::Mode(*collection, Some(*mode)),
+        }));
+        apply(&mut document, ops);
         document
+    }
+}
+
+fn apply(document: &mut Document, ops: impl IntoIterator<Item = Op>) {
+    for op in ops {
+        // All of them were possible in the design. An error would only be an old picture.
+        let _ = document.apply(op);
     }
 }
 
@@ -93,7 +126,8 @@ pub(super) mod tests {
     use super::*;
     use draftnook_doc::kurbo::{Point, Rect, Vec2};
     use draftnook_doc::{
-        Action, Component, Instance, Interaction, Node, PageId, Parent, Transition, Trigger,
+        Action, BindTarget, Collection, Component, Instance, Interaction, Mode, ModeId, Node,
+        Parent, Transition, Trigger, Variable, VariableKind,
     };
     use std::sync::Arc;
 
@@ -307,5 +341,82 @@ pub(super) mod tests {
         click(&mut player, 10.0);
         player.handle(PlayerEvent::Move(Point::new(45.0, 10.0)));
         assert_eq!(example.shown(&player), [done, off]);
+    }
+
+    #[test]
+    fn variables_and_modes_change_only_while_playing() {
+        let mut example = example();
+        let document = &mut example.document;
+        let modes = [0, 1].map(|_| document.reserve_mode_id());
+        let id = document.reserve_collection_id();
+        let mut variable = |name: &str, values: [f64; 2]| Variable {
+            id: document.reserve_variable_id(),
+            name: name.to_owned(),
+            kind: VariableKind::Number,
+            values: modes
+                .into_iter()
+                .zip(values.map(VariableValue::Number))
+                .collect(),
+        };
+        let variables = vec![
+            variable("count", [1.0, 1.0]),
+            variable("width", [40.0, 30.0]),
+        ];
+        let [count, width] = [variables[0].id, variables[1].id];
+        let mode = |(id, name): (ModeId, &str)| Mode {
+            id,
+            name: name.to_owned(),
+        };
+        let collection = Collection {
+            id,
+            name: "All".to_owned(),
+            modes: modes
+                .into_iter()
+                .zip(["Wide", "Narrow"])
+                .map(mode)
+                .collect(),
+            variables,
+        };
+        document
+            .apply(Op::SetCollections(vec![collection]))
+            .unwrap();
+        let [first, second] = example.switches;
+        for node in example.switches {
+            let prop = Prop::Binding(BindTarget::Width, Some(width));
+            example.document.apply(Op::Set { node, prop }).unwrap();
+        }
+        let set = |variable, formula: &str| Action::SetVariable {
+            variable: Some(variable),
+            to: formula.to_owned(),
+        };
+        let narrow = Action::SetMode {
+            mode: Some((id, modes[1])),
+        };
+        example.react(first, &[(Trigger::Click, narrow)]);
+        // The second action already uses the result of the first one.
+        example.react(
+            second,
+            &[
+                (Trigger::Click, set(count, "count * 2")),
+                (Trigger::Click, set(width, "count + 10")),
+                (Trigger::Click, set(width, "'no number'")),
+            ],
+        );
+        let mut player = example.play();
+        let widths = |player: &Player| {
+            example
+                .switches
+                .map(|id| player.document.node(id).unwrap().size.width)
+        };
+        assert_eq!(widths(&player), [40.0, 40.0]);
+        click(&mut player, 10.0);
+        assert_eq!(widths(&player), [30.0, 30.0]);
+        click(&mut player, 55.0);
+        assert_eq!(widths(&player), [12.0, 12.0]);
+        click(&mut player, 55.0);
+        assert_eq!(widths(&player), [14.0, 14.0]);
+
+        // Starting again knows nothing of it.
+        assert_eq!(widths(&example.play()), [40.0, 40.0]);
     }
 }

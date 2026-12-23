@@ -496,6 +496,28 @@ impl Player {
             }
             return;
         }
+        match action {
+            Action::SetVariable {
+                variable: Some(variable),
+                to,
+            } => {
+                let modes = self.document.modes_at(layer);
+                // A formula that makes no sense changes nothing. The panel warns about it.
+                if let Ok(value) = self.document.new_value(*variable, to, &modes) {
+                    self.changes.variables.insert(*variable, value);
+                    self.refresh(Transition::default());
+                }
+                return;
+            }
+            Action::SetMode {
+                mode: Some((collection, mode)),
+            } => {
+                self.changes.modes.insert(*collection, *mode);
+                self.refresh(Transition::default());
+                return;
+            }
+            _ => {}
+        }
         // Links, scrolling and what closes something have no new screen.
         let new = target.and_then(|id| sheet(&self.document, id, self.device, &self.fonts));
         let transition = action.transition().copied().unwrap_or_default();
@@ -617,7 +639,7 @@ impl Player {
     /// Shows everything again after `changes` got something new.
     fn refresh(&mut self, transition: Transition) {
         let before = self.resting();
-        self.document = laid_out(&self.changes.apply(&self.design), &self.fonts);
+        self.document = laid_out(&self.changes.apply(&self.design, self.page), &self.fonts);
         self.state.screen = self.rebuilt(&self.state.screen);
         for index in 0..self.state.overlays.len() {
             self.state.overlays[index].sheet = self.rebuilt(&self.state.overlays[index].sheet);
