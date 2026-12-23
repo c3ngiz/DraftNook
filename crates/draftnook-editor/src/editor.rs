@@ -47,6 +47,8 @@ pub struct Editor {
     pub(crate) copied_look: Option<Node>,
     pub(crate) hides_guides: bool,
     pub(crate) shows_rulers: bool,
+    /// Whether dragged and drawn layers end at whole numbers.
+    pub(crate) snaps_to_pixels: bool,
     /// Unknown until the canvas was shown once.
     canvas_size: Option<Size>,
 }
@@ -84,6 +86,7 @@ impl Editor {
             copied_look: None,
             hides_guides: false,
             shows_rulers: false,
+            snaps_to_pixels: true,
             canvas_size: None,
         };
         editor.refresh();

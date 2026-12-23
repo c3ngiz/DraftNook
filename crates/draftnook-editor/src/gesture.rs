@@ -758,7 +758,14 @@ impl Editor {
 
     /// Whole numbers, because edges between two pixels look blurred.
     pub(crate) fn page_point(&self, screen: Point) -> Point {
-        self.view.to_page(screen).round()
+        self.to_pixel(self.view.to_page(screen))
+    }
+
+    pub(crate) fn to_pixel(&self, point: Point) -> Point {
+        match self.snaps_to_pixels {
+            true => point.round(),
+            false => point,
+        }
     }
 
     fn draw(&self, gesture: &Gesture, tool: Tool, id: NodeId) -> Vec<Op> {
@@ -978,6 +985,34 @@ mod tests {
             assert_eq!(bounds(&editor)[0].origin(), Point::ZERO);
             assert!(!editor.is_enabled(Command::Undo));
         }
+    }
+
+    #[test]
+    fn layers_end_at_whole_pixels_unless_that_is_off() {
+        let mut editor = one_layer(1.0);
+        let id = editor.scene().items[0].node;
+        let place = Prop::Transform(Transform::at((10.4, 20.6).into()));
+        editor.commit(vec![Op::Set {
+            node: id,
+            prop: place,
+        }]);
+        drag(&mut editor, (50.0, 50.0), (60.0, 60.0), NONE);
+        assert_eq!(bounds(&editor)[0].origin(), Point::new(20.0, 31.0));
+        // The other direction stays as it was.
+        editor.run(Command::Undo);
+        drag(&mut editor, (50.0, 50.0), (60.0, 52.0), SHIFT);
+        let origin = bounds(&editor)[0].origin();
+        assert!(origin.distance((20.0, 20.6).into()) < 1e-9);
+        editor.run(Command::Undo);
+        drag(&mut editor, (110.4, 120.6), (130.0, 130.0), NONE);
+        let Rect { x1, y1, .. } = bounds(&editor)[0];
+        assert_eq!((x1, y1), (130.0, 130.0));
+
+        editor.run(Command::TogglePixels);
+        editor.run(Command::Undo);
+        drag(&mut editor, (50.0, 50.0), (60.5, 60.0), NONE);
+        let origin = bounds(&editor)[0].origin();
+        assert!(origin.distance((20.9, 30.6).into()) < 1e-9);
     }
 
     #[test]
