@@ -30,6 +30,7 @@ Name: desktopicon; Description: "Create a &desktop shortcut"; Flags: unchecked
 Source: "{#Program}"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\LICENSE-MIT"; DestDir: "{app}"
 Source: "..\LICENSE-APACHE"; DestDir: "{app}"
+Source: "..\THIRD_PARTY.md"; DestDir: "{app}"
 
 [Icons]
 Name: "{autoprograms}\DraftNook"; Filename: "{app}\draftnook.exe"
