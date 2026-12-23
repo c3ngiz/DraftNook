@@ -10,6 +10,7 @@ mod glyph;
 mod layout;
 mod run;
 
-pub use fonts::{FontFamily, Fonts, INTER};
+pub use fonts::{FontFamily, FontFile, Fonts, INTER};
+pub use glyph::LEAN;
 pub use layout::{Line, TextLayout};
 pub use run::{FontId, RunGlyph, TextRun};

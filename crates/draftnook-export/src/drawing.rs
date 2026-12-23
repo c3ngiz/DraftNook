@@ -32,9 +32,11 @@ pub enum Part {
 
 /// What a format can do.
 #[derive(Clone, Copy)]
-pub struct Abilities {
-    /// Text with letters instead of shapes.
-    pub text: bool,
+pub struct Abilities<'a> {
+    /// Whether this text can have letters instead of shapes.
+    pub letters: &'a dyn Fn(&TextLayout) -> bool,
+    /// Emoji are letters, too. Otherwise, only these become shapes.
+    pub emoji: bool,
     /// Blurry groups. Otherwise, these become pictures.
     pub blurs: bool,
 }
@@ -128,7 +130,7 @@ impl Group {
 }
 
 /// `None` if there is nothing to see.
-pub fn drawing(scene: &Scene, can: Abilities) -> Option<Drawing> {
+pub fn drawing(scene: &Scene, can: Abilities<'_>) -> Option<Drawing> {
     let area = scene.bounds().filter(|area| !area.is_zero_area())?;
     let mut drawer = Drawer {
         scene,
@@ -146,7 +148,7 @@ pub fn drawing(scene: &Scene, can: Abilities) -> Option<Drawing> {
 
 struct Drawer<'a> {
     scene: &'a Scene,
-    can: Abilities,
+    can: Abilities<'a>,
     size: Size,
     /// Leads from the page to the file.
     to_file: Affine,
@@ -444,9 +446,11 @@ impl Drawer<'_> {
                 self.stroke(item, stroke, to_file, &mut parts);
             }
         }
-        let colored = item.text.iter().flat_map(|text| &text.colored);
-        // As text, an emoji is one of the letters.
-        for (path, color) in colored.filter(|_| !self.can.text) {
+        let shapes = item
+            .text
+            .iter()
+            .filter(|text| !self.can.emoji || !(self.can.letters)(text));
+        for (path, color) in shapes.flat_map(|text| &text.colored) {
             parts.push(Part::Shape(Shape {
                 path: to_file * path,
                 simple: None,
@@ -499,7 +503,8 @@ impl Drawer<'_> {
         let mode = self.blend(fill.blend);
         let blend = Some(mode).filter(|mode| !mode.is_normal());
         if let Some(ink) = ink(fill, item.size, to_file) {
-            let text = item.text.as_ref().filter(|_| self.can.text);
+            let text = item.text.as_ref();
+            let text = text.filter(|text| (self.can.letters)(text));
             let Some(layout) = text.filter(|_| shape.line.is_none()) else {
                 parts.push(Part::Shape(Shape {
                     ink,

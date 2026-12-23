@@ -305,7 +305,7 @@ fn write(
 ) -> Result<Option<String>, Box<dyn std::error::Error>> {
     let nodes = file.nodes.iter();
     let scenes = nodes.map(|id| draftnook_scene::build_layers(document, &[*id], fonts));
-    let exported = draftnook_export::file(&Vec::from_iter(scenes), &file.setting)?;
+    let exported = draftnook_export::file(&Vec::from_iter(scenes), &file.setting, fonts)?;
     fs::write(folder.join(&file.name), exported.bytes)?;
     let notes = Vec::from_iter(exported.notes).join(", ");
     Ok((!notes.is_empty()).then_some(notes))
