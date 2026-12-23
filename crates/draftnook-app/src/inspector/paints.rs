@@ -1,14 +1,14 @@
 //! The lists of fills and strokes. The first row is in front, like in the layer tree.
 
-use draftnook_doc::{Color, Fill, MAX_LENGTH, Node, Paint, Prop, Stroke};
+use draftnook_doc::{Color, Fill, MAX_LENGTH, Node, Op, Page, PageProp, Paint, Prop, Stroke};
 use draftnook_editor::{Edit, Layers, NEW_FILL, NEW_STROKE};
 use draftnook_ui::tokens::{height, space};
 use draftnook_ui::{
-    FieldResult, Icon, Rgba, Theme, arrow_keys, color_button, fonts, icon_button, parse_hex,
-    section, text_field, to_hex,
+    ColorEdit, FieldResult, Icon, Rgba, Theme, arrow_keys, color_button, fonts, icon_button,
+    parse_hex, section, text_field, to_hex,
 };
 use eframe::egui::{
-    self, Align, CursorIcon, Layout, Rect, Response, RichText, Sense, Ui, WidgetInfo, vec2,
+    self, Align, CursorIcon, Layout, Response, RichText, Sense, Ui, WidgetInfo, vec2,
 };
 
 use super::Number;
@@ -220,29 +220,53 @@ fn reorder<T>(
     None
 }
 
+/// The background of the page, for when no layer is selected.
+pub fn background(ui: &mut Ui, theme: &Theme, page: &Page) -> Option<Edit> {
+    let (_, edit) = section(ui, theme, "Page", None, |ui| {
+        ui.horizontal(|ui| {
+            let width = ui.available_width();
+            color(ui, theme, rgba(&Fill::solid(page.background)), width)
+        })
+        .inner
+    });
+    let edit = edit?;
+    let prop = PageProp::Background(to_color(edit.color));
+    let op = Op::SetPage {
+        page: page.id,
+        prop,
+    };
+    Some(Edit {
+        ops: vec![op],
+        done: edit.done,
+    })
+}
+
+/// A color as a button for the picker, and as a text field.
+fn color(ui: &mut Ui, theme: &Theme, old: Rgba, width: f32) -> Option<ColorEdit> {
+    let start = ui.cursor().left();
+    let picked = color_button(ui, theme, "Color", Some(old));
+    let size = vec2(start + width - ui.cursor().left(), height::CONTROL);
+    let mut hex = to_hex(old);
+    let typed = ui.allocate_ui(size, |ui| text_field(ui, theme, "HEX", &mut hex, None));
+    let typed = (typed.inner == FieldResult::Committed)
+        .then(|| parse_hex(&hex, old))
+        .flatten();
+    let typed = typed.map(|color| ColorEdit { color, done: true });
+    picked.or(typed)
+}
+
 /// Color, hex text and visibility of one fill.
 fn row(ui: &mut Ui, theme: &Theme, fill: &Fill) -> Option<(Fill, bool)> {
     let mut result = None;
     ui.horizontal(|ui| {
-        let old = rgba(fill);
-        if let Some(edit) = color_button(ui, theme, "Color", Some(old)) {
+        let width = ui.available_width() - height::CONTROL - space::XS;
+        if let Some(edit) = color(ui, theme, rgba(fill), width) {
             result = Some((with_color(fill, edit.color), edit.done));
         }
         let (icon, name) = match fill.visible {
             true => (Icon::Eye, "Hide"),
             false => (Icon::EyeOff, "Show"),
         };
-        let free = ui.available_width() - height::CONTROL - space::XS;
-        let text = Rect::from_min_size(ui.cursor().min, vec2(free, height::CONTROL));
-        let mut hex = to_hex(old);
-        let typed = ui.allocate_ui(text.size(), |ui| {
-            text_field(ui, theme, "HEX", &mut hex, None)
-        });
-        if typed.inner == FieldResult::Committed
-            && let Some(color) = parse_hex(&hex, old)
-        {
-            result = Some((with_color(fill, color), true));
-        }
         if icon_button(ui, theme, icon, name, None, false).clicked() {
             let mut fill = fill.clone();
             fill.visible = !fill.visible;
@@ -261,14 +285,18 @@ fn rgba(fill: &Fill) -> Rgba {
 
 fn with_color(fill: &Fill, [red, green, blue, alpha]: Rgba) -> Fill {
     Fill {
-        paint: Paint::Solid(Color {
-            red,
-            green,
-            blue,
-            alpha: 1.0,
-        }),
+        paint: Paint::Solid(to_color([red, green, blue, 1.0])),
         opacity: f64::from(alpha),
         visible: fill.visible,
+    }
+}
+
+fn to_color([red, green, blue, alpha]: Rgba) -> Color {
+    Color {
+        red,
+        green,
+        blue,
+        alpha,
     }
 }
 

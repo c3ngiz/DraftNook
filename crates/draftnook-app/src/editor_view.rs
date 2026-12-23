@@ -453,10 +453,11 @@ impl eframe::App for EditorApp {
                     self.layer_tree.show(ui, &self.theme, &mut self.editor)
                 });
         }
-        let page = self.editor.document().page(self.editor.page());
-        let background = page.map_or(self.theme.canvas_background, |page| {
-            overlay::color32(page.background)
-        });
+        let page = self.editor.shown().page(self.editor.page());
+        let mut background = self.theme.canvas_background;
+        if let Some(page) = page {
+            background = background.blend(overlay::color32(page.background));
+        }
         CentralPanel::no_frame()
             .frame(Frame::new().fill(background))
             .show(ui, |ui| self.canvas(ui, had_popup));
