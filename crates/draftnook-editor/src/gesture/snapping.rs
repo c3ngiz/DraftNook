@@ -6,7 +6,7 @@ use draftnook_scene::SceneItem;
 
 use super::{Action, Gesture, Moving};
 use crate::Editor;
-use crate::resize::Handle;
+use crate::resize::{Handle, is_turned};
 use crate::snap::{self, Snap, snap};
 
 /// How close an edge must be to snap to another one, in screen pixels.
@@ -84,9 +84,7 @@ impl Editor {
         };
         // The side of a turned layer is not in line with anything. And with Shift, the
         // corner does not follow the pointer.
-        let [a, b, ..] = area.transform.as_coeffs();
-        let is_turned = a.abs() > 1e-6 && b.abs() > 1e-6;
-        if gesture.modifiers.shift || (is_turned && !area.is_line) {
+        if gesture.modifiers.shift || (is_turned(area.transform) && !area.is_line) {
             return nothing;
         }
         let side = |handle: i8, length: f64| length * f64::from(handle + 1) / 2.0;

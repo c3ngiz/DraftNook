@@ -92,6 +92,12 @@ pub(crate) fn resize(
     (transform, size)
 }
 
+/// Whether the sides of a layer are neither horizontal nor vertical on the page.
+pub(crate) fn is_turned(transform: Affine) -> bool {
+    let [a, b, ..] = transform.as_coeffs();
+    a.abs() > 1e-6 && b.abs() > 1e-6
+}
+
 /// The place of a layer after `scale`, which stretches and moves the page. `parent` leads
 /// from the parent to the page. A rotated layer stays a rectangle, so it only follows
 /// roughly.
@@ -150,6 +156,32 @@ mod tests {
 
     fn handle(x: i8, y: i8) -> Handle {
         Handle { x, y }
+    }
+
+    #[test]
+    fn the_opposite_corner_stays_at_every_angle() {
+        for step in 0..500 {
+            let step = f64::from(step);
+            let mut start = layer();
+            start.transform.rotation = step * 37.7 % 360.0;
+            start.transform.flip_x = step % 3.0 == 0.0;
+            // Also far enough to turn the layer inside out.
+            let distance = Vec2::new(step * 13.1 % 300.0 - 150.0, step * 7.3 % 200.0 - 100.0);
+            for (x, y) in [(-1, -1), (1, -1), (1, 1), (-1, 1)] {
+                let (transform, size) = resize(place(&start), handle(x, y), distance, NONE);
+                let old = start.transform.to_affine(start.size);
+                let fixed = |side: i8, length: f64| if side < 0 { length } else { 0.0 };
+                let corner = Point::new(fixed(x, start.size.width), fixed(y, start.size.height));
+                let expected = old * corner;
+                let new = transform.to_affine(size);
+                let Size { width, height } = size;
+                let corners = [(0.0, 0.0), (width, 0.0), (width, height), (0.0, height)];
+                let mut distances =
+                    corners.map(|corner| expected.distance(new * Point::from(corner)));
+                distances.sort_by(f64::total_cmp);
+                assert!(distances[0] < 1e-3, "step {step}, handle {x}, {y}");
+            }
+        }
     }
 
     #[test]
