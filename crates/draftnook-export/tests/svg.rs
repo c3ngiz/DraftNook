@@ -48,9 +48,10 @@ fn svg_files_look_like_the_canvas() {
     let mut failed = vec![];
     for case in cases() {
         let scene = scene(&case);
-        let exported = draftnook_export::svg(&scene, 1.0).unwrap();
+        let exported = draftnook_export::svg(&scene, 1.0, false).unwrap();
         let name = case.name;
-        assert!(exported.notes.is_empty(), "{name}: {:?}", exported.notes);
+        let notes = Vec::from_iter(exported.notes.iter().copied());
+        assert_eq!(notes, case.notes, "{name}");
         let (most, count) = difference(&scene, &exported);
         if count > case.different {
             let text = String::from_utf8(exported.bytes).unwrap();
@@ -67,10 +68,26 @@ fn a_name_is_only_a_name() {
     let mut node = case.document.node(id).unwrap().clone();
     node.name = "</svg><b> & \"Größe\"".to_owned();
     case.document.add_node(node).unwrap();
-    let exported = draftnook_export::svg(&scene(&case), 1.0).unwrap();
+    let exported = draftnook_export::svg(&scene(&case), 1.0, false).unwrap();
     let text = String::from_utf8(exported.bytes).unwrap();
     assert_eq!(text.matches("</svg>").count(), 1);
     assert!(text.contains("Größe"));
+    usvg::Tree::from_str(
+        &text,
+        &usvg::Options::default(),
+        &usvg::Resolvers::default(),
+    )
+    .unwrap();
+}
+
+#[test]
+fn text_can_stay_text() {
+    let cases = cases();
+    let case = cases.iter().find(|case| case.name == "text").unwrap();
+    let exported = draftnook_export::svg(&scene(case), 1.0, true).unwrap();
+    let text = String::from_utf8(exported.bytes).unwrap();
+    assert!(text.contains(">Größe &lt;b&gt;</tspan>"), "{text}");
+    assert!(text.contains("font-family=\"Inter\""));
     usvg::Tree::from_str(
         &text,
         &usvg::Options::default(),

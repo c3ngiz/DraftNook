@@ -8,6 +8,8 @@ mod case;
 mod fonts;
 mod glyph;
 mod layout;
+mod run;
 
 pub use fonts::{FontFamily, Fonts, INTER};
 pub use layout::{Line, TextLayout};
+pub use run::{FontId, RunGlyph, TextRun};

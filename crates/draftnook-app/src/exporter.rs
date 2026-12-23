@@ -279,7 +279,7 @@ fn write(
     let exported = draftnook_export::file(&scene, &file.setting)?;
     fs::write(folder.join(&file.name), exported.bytes)?;
     let notes = Vec::from_iter(exported.notes).join(", ");
-    Ok((!notes.is_empty()).then(|| format!("without {notes}")))
+    Ok((!notes.is_empty()).then_some(notes))
 }
 
 fn summary(running: &Running) -> Result<String, String> {

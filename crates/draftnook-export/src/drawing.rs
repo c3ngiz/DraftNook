@@ -2,10 +2,18 @@
 //! decided once here, and each format only has to write the parts down.
 
 use std::collections::BTreeSet;
+use std::sync::Arc;
 
-use draftnook_doc::kurbo::{Affine, BezPath, Rect, Size};
-use draftnook_doc::{BlendMode, Color, Fill, FillRule, LineCap, LineJoin, MaskMode, Paint, Stroke};
+use draftnook_doc::kurbo::{Affine, BezPath, Rect, Shape as _, Size};
+use draftnook_doc::{
+    BlendMode, Color, Fill, FillRule, GradientKind, GradientStop, ImageMode, LineCap, LineJoin,
+    MaskMode, Paint, Stroke,
+};
+use draftnook_render::render;
 use draftnook_scene::{Scene, SceneItem, ShapeKind, Siblings, StrokePart};
+use draftnook_text::TextLayout;
+
+use crate::fallback::Picture;
 
 /// All coordinates start at the top left corner of the file.
 pub struct Drawing {
@@ -18,6 +26,15 @@ pub struct Drawing {
 pub enum Part {
     Group(Group),
     Shape(Shape),
+    Picture(Picture),
+    Text(Text),
+}
+
+/// What a format can do.
+#[derive(Clone, Copy)]
+pub struct Abilities {
+    /// Text with letters instead of shapes.
+    pub text: bool,
 }
 
 /// One layer with everything inside it, or something that is cut.
@@ -43,10 +60,34 @@ pub struct Shape {
     /// The same as the path, if there is an easier way to say it.
     pub simple: Option<Simple>,
     pub fill_rule: FillRule,
-    pub color: Color,
+    pub ink: Ink,
     /// Without a line, the path is filled.
     pub line: Option<Line>,
     pub blend: BlendMode,
+}
+
+#[derive(Clone)]
+pub enum Ink {
+    Solid(Color),
+    Gradient(Ramp),
+}
+
+/// A gradient. It goes from (0, 0) to (1, 0), or from the center to the edge of a circle with
+/// the radius 1.
+#[derive(Clone)]
+pub struct Ramp {
+    pub is_radial: bool,
+    /// Sorted, and already with the opacity of the fill.
+    pub stops: Vec<GradientStop>,
+    /// Leads to the file.
+    pub place: Affine,
+}
+
+pub struct Text {
+    pub layout: Arc<TextLayout>,
+    /// Leads from the layer to the file.
+    pub place: Affine,
+    pub ink: Ink,
 }
 
 #[derive(Clone, Copy)]
@@ -76,10 +117,11 @@ impl Group {
 }
 
 /// `None` if there is nothing to see.
-pub fn drawing(scene: &Scene) -> Option<Drawing> {
+pub fn drawing(scene: &Scene, can: Abilities) -> Option<Drawing> {
     let area = scene.bounds().filter(|area| !area.is_zero_area())?;
     let mut drawer = Drawer {
         scene,
+        can,
         to_file: Affine::translate(-area.origin().to_vec2()),
         notes: BTreeSet::new(),
     };
@@ -92,6 +134,7 @@ pub fn drawing(scene: &Scene) -> Option<Drawing> {
 
 struct Drawer<'a> {
     scene: &'a Scene,
+    can: Abilities,
     /// Leads from the page to the file.
     to_file: Affine,
     notes: BTreeSet<&'static str>,
@@ -176,42 +219,159 @@ impl Drawer<'_> {
                 path: to_file * item.painted(),
                 simple: simple(item, to_file),
                 fill_rule: item.fill_rule,
-                color: Color::hex(0),
+                ink: Ink::Solid(Color::hex(0)),
                 line: None,
                 blend: fill.blend,
             };
-            parts.extend(self.painted(shape, fill));
+            self.paint(item, shape, fill, &mut parts);
         }
         for stroke in item.strokes.iter().filter(|stroke| stroke.fill.visible) {
-            parts.extend(self.stroke(item, stroke, to_file));
+            self.stroke(item, stroke, to_file, &mut parts);
         }
-        for (path, color) in item.text.iter().flat_map(|text| &text.colored) {
+        let colored = item.text.iter().flat_map(|text| &text.colored);
+        // As text, an emoji is one of the letters.
+        for (path, color) in colored.filter(|_| !self.can.text) {
             parts.push(Part::Shape(Shape {
                 path: to_file * path,
                 simple: None,
                 fill_rule: FillRule::NonZero,
-                color: *color,
+                ink: Ink::Solid(*color),
                 line: None,
                 blend: BlendMode::Normal,
             }));
         }
         if item.effects.iter().any(|effect| effect.visible) {
-            self.notes.insert("effects");
+            self.notes.insert("effects are missing");
         }
         parts
     }
 
-    fn painted(&mut self, shape: Shape, fill: &Fill) -> Option<Part> {
-        let Paint::Solid(color) = fill.paint else {
-            self.notes.insert("gradients and images");
-            return None;
+    /// Fills `shape`, whose own color does not matter.
+    fn paint(&mut self, item: &SceneItem, shape: Shape, fill: &Fill, parts: &mut Vec<Part>) {
+        if shape.path.is_empty() || fill.opacity <= 0.0 {
+            return;
+        }
+        let to_file = self.to_file * item.transform;
+        if let Some(ink) = ink(fill, item.size, to_file) {
+            let text = item.text.as_ref().filter(|_| self.can.text);
+            let Some(layout) = text.filter(|_| shape.line.is_none()) else {
+                parts.push(Part::Shape(Shape { ink, ..shape }));
+                return;
+            };
+            let mut text = vec![Part::Text(Text {
+                layout: Arc::clone(layout),
+                place: to_file,
+                ink: ink.clone(),
+            })];
+            let lines = layout.decoration();
+            if !lines.is_empty() {
+                text.push(Part::Shape(Shape {
+                    path: to_file * lines,
+                    simple: None,
+                    ink,
+                    blend: BlendMode::Normal,
+                    ..shape
+                }));
+            }
+            parts.push(Part::Group(Group {
+                blend: Some(fill.blend).filter(|blend| !blend.is_normal()),
+                ..Group::plain(text)
+            }));
+            return;
+        }
+        let blend = Some(fill.blend).filter(|blend| !blend.is_normal());
+        let picture = match &fill.paint {
+            Paint::Image { asset, mode } if shape.line.is_none() => {
+                let Some(asset) = self.scene.assets.get(asset) else {
+                    return;
+                };
+                let size = Size::new(asset.width.into(), asset.height.into());
+                let area = mode.area(size, item.size);
+                match mode {
+                    ImageMode::Tile { .. } => None,
+                    _ if area.is_zero_area() => return,
+                    _ => Picture::of_asset(asset, area, to_file),
+                }
+            }
+            _ => None,
         };
-        let color = color.with_alpha(color.alpha * fill.opacity as f32);
-        let is_empty = shape.path.is_empty() || color.alpha <= 0.0;
-        (!is_empty).then_some(Part::Shape(Shape { color, ..shape }))
+        if let Some(picture) = picture {
+            parts.push(Part::Group(Group {
+                opacity: fill.opacity,
+                blend,
+                clip: vec![(shape.path, shape.fill_rule)],
+                ..Group::plain(vec![Part::Picture(picture)])
+            }));
+            return;
+        }
+        self.notes.extend(match &fill.paint {
+            Paint::Solid(_) => None,
+            Paint::Gradient(gradient) => match gradient.kind {
+                GradientKind::Angular => Some("angular gradients are pictures"),
+                GradientKind::Diamond => Some("diamond gradients are pictures"),
+                GradientKind::Linear | GradientKind::Radial => None,
+            },
+            Paint::Image { .. } => Some("repeated images and images in strokes are one picture"),
+            Paint::Pattern { .. } => Some("patterns are pictures"),
+        });
+        let mut only = item.clone();
+        only.effects.clear();
+        only.strokes
+            .retain(|stroke| shape.line.is_some() && stroke.fill == *fill);
+        only.fills
+            .retain(|other| shape.line.is_none() && other == fill);
+        for fill in only.strokes.iter_mut().map(|stroke| &mut stroke.fill) {
+            fill.blend = BlendMode::Normal;
+        }
+        only.fills
+            .iter_mut()
+            .for_each(|fill| fill.blend = BlendMode::Normal);
+        if let Some(picture) = self.picture(only) {
+            parts.push(Part::Group(Group {
+                blend,
+                ..Group::plain(vec![Part::Picture(picture)])
+            }));
+        }
     }
 
-    fn stroke(&mut self, item: &SceneItem, stroke: &Stroke, to_file: Affine) -> Option<Part> {
+    /// One layer without what lies inside it, drawn like on the canvas.
+    fn picture(&self, item: SceneItem) -> Option<Picture> {
+        let reach = item.outwards();
+        let painted = item.painted().bounding_box().inflate(reach, reach);
+        let extent = item.transform.transform_rect_bbox(painted);
+        let scene = Scene {
+            background: None,
+            items: vec![SceneItem {
+                opacity: 1.0,
+                blend: None,
+                mask: None,
+                is_combined: true,
+                end: 1,
+                extent,
+                text: item.text.map(|text| {
+                    Arc::new(TextLayout {
+                        colored: vec![],
+                        ..Arc::unwrap_or_clone(text)
+                    })
+                }),
+                ..item
+            }],
+            assets: self.scene.assets.clone(),
+            patterns: self.scene.patterns.clone(),
+        };
+        let area = self.to_file.transform_rect_bbox(extent);
+        Picture::drawn(area, |view, width, height| {
+            render(&scene, view * self.to_file, width, height)
+        })
+    }
+
+    fn stroke(
+        &mut self,
+        item: &SceneItem,
+        stroke: &Stroke,
+        to_file: Affine,
+        parts: &mut Vec<Part>,
+    ) {
         let shape = item.stroke_shape(stroke);
         let mut fill_rule = FillRule::NonZero;
         let (path, line) = match shape.part {
@@ -232,8 +392,8 @@ impl Drawer<'_> {
             StrokePart::Inside | StrokePart::Outside => match item.stroke_area(stroke) {
                 Some(area) => (area, None),
                 None => {
-                    self.notes.insert("some strokes");
-                    return None;
+                    self.notes.insert("some strokes are missing");
+                    return;
                 }
             },
         };
@@ -241,11 +401,11 @@ impl Drawer<'_> {
             path: to_file * path,
             simple: None,
             fill_rule,
-            color: Color::hex(0),
+            ink: Ink::Solid(Color::hex(0)),
             line,
             blend: stroke.fill.blend,
         };
-        self.painted(shape, &stroke.fill)
+        self.paint(item, shape, &stroke.fill, parts);
     }
 }
 
@@ -265,4 +425,34 @@ fn simple(item: &SceneItem, to_file: Affine) -> Option<Simple> {
         ShapeKind::Ellipse => Some(Simple::Ellipse(rect)),
         _ => None,
     }
+}
+
+/// `None` for what is no simple color or gradient.
+fn ink(fill: &Fill, layer: Size, to_file: Affine) -> Option<Ink> {
+    let faded = |color: Color| color.with_alpha(color.alpha * fill.opacity as f32);
+    let gradient = match &fill.paint {
+        Paint::Solid(color) => return Some(Ink::Solid(faded(*color))),
+        Paint::Gradient(gradient) => gradient,
+        _ => return None,
+    };
+    let is_radial = match gradient.kind {
+        GradientKind::Linear => false,
+        GradientKind::Radial => true,
+        GradientKind::Angular | GradientKind::Diamond => return None,
+    };
+    let place = to_file * gradient.to_layer(layer);
+    let stops = gradient.stops.iter().map(|stop| GradientStop {
+        color: faded(stop.color),
+        ..*stop
+    });
+    let stops = Vec::from_iter(stops);
+    // Without a length, everything lies behind its end.
+    if place.determinant().abs() < 1e-9 {
+        return stops.last().map(|stop| Ink::Solid(stop.color));
+    }
+    Some(Ink::Gradient(Ramp {
+        is_radial,
+        stops,
+        place,
+    }))
 }
