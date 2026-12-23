@@ -1,10 +1,31 @@
 # Milestone 28: decks
 
-**Status:** planned  
+**Status:** built  
 **Branch:** `m28-decks`  
 **Based on:** [MVP.md](../../MVP.md), section 9, M28  
 **Features:** DCK-1, DCK-2, DCK-3, DCK-4, S-7, S-8  
 **Needs:** M27 merged
+
+## Result
+
+All 5 planned commits exist.
+
+**Different from the plan**
+
+- The canvas always contains all slides, in rows of four. Clicking a slide in the list zooms to it, and the button with the grid shows all of them. So there is no second state in which some slides are hidden, but the neighbors can be visible at the edge.
+- Every frame directly on the page is a slide. After each change, all slides return to their places, and a deck without a slide gets an empty one.
+- Notes are written into the document with every key, so they cannot get lost.
+- New text on a slide has the size 48.
+
+**Checked:** in the app: adding, dragging, the menu, notes with undo, and the presentation, which ran inside of a small window. In tests: order and text of the PDF, hidden slides, black borders. Drawing a screen of Marlow takes 11 to 25 ms in full HD and up to 71 ms in 4K, and the next slide is prepared in advance.
+
+**Not checked:** real fullscreen on a screen, the two PDF commands with the Windows folder dialog, and a second screen.
+
+**Limits**
+
+- The show uses the deck as it was when it started.
+- There are no transitions, and prototypes do not run on slides.
+- Layers beside the slides stay where they are when slides move.
 
 ## Goal
 
@@ -87,9 +108,9 @@ Code and names in this plan are a design, not finished code. Compare them with t
 
 ## Done when
 
-- [ ] All 5 commits exist, and the app runs at each one
-- [ ] A deck with ten slides can be presented without visible waiting between slides
-- [ ] MVP.md section 11 is fulfilled: old files open, gallery and command list are up to date, MVP.md matches the result
+- [x] All 5 commits exist, and the app runs at each one
+- [x] A deck with ten slides can be presented without visible waiting between slides
+- [x] MVP.md section 11 is fulfilled: old files open, gallery and command list are up to date, MVP.md matches the result
 - [ ] You have read the commits, tried the app and agreed to merge
 - [ ] `m28-decks` is merged into `main` with `git merge --no-ff`
 
