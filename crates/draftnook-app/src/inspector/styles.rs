@@ -10,6 +10,7 @@ use draftnook_ui::{
 use eframe::egui::{Id, Popup, PopupCloseBehavior, RectAlign, Response, ScrollArea, Ui};
 
 use super::paints::{self, Look, rgba};
+use super::{effects, typography};
 
 const LIST_HEIGHT: f32 = 280.0;
 const WIDTH: f32 = 224.0;
@@ -122,11 +123,19 @@ fn row(ui: &mut Ui, theme: &Theme, editor: &Editor, style: &Style, selected: boo
     let row = ValueRow {
         name: &style.name,
         color: color(editor, style).map(rgba),
-        value: "",
+        value: &about(&style.value),
         selected,
     };
     let row = ui.push_id(style.id, |ui| value_row(ui, theme, &row));
     row.inner.clicked()
+}
+
+/// What a color cannot show.
+fn about(value: &StyleValue) -> String {
+    match value {
+        StyleValue::Text(style) => format!("{} {}", style.family, style.size),
+        StyleValue::Fills(_) | StyleValue::Effects(_) => String::new(),
+    }
 }
 
 /// The first color stands for the whole style.
@@ -134,6 +143,7 @@ fn color(editor: &Editor, style: &Style) -> Option<Color> {
     let sample = editor.shown().sample_of(style.id)?;
     match &style.value {
         StyleValue::Fills(_) => sample.colors().first().copied(),
+        StyleValue::Text(_) | StyleValue::Effects(_) => None,
     }
 }
 
@@ -151,6 +161,8 @@ pub fn all(ui: &mut Ui, look: &mut Look) -> Option<Edit> {
         }
         let title = match kind {
             StyleKind::Fills => "Color styles",
+            StyleKind::Text => "Text styles",
+            StyleKind::Effects => "Effect styles",
         };
         section(ui, theme, title, None, |ui| {
             for style in styles {
@@ -178,6 +190,8 @@ fn details(ui: &mut Ui, look: &mut Look, style: &Style) -> Option<Edit> {
     let layers = editor.layers_of_style(style.id)?;
     let edit = match style.value.kind() {
         StyleKind::Fills => paints::fills(ui, look, &layers),
+        StyleKind::Text => typography::font(ui, look.theme, &layers),
+        StyleKind::Effects => effects::show(ui, look, &layers),
     };
     Some(editor.change_style(style.id, edit?))
 }

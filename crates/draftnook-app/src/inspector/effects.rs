@@ -1,15 +1,17 @@
 //! The list of effects. The first row is in front.
 
+use std::cell::RefCell;
+
 use draftnook_doc::{
-    Color, Effect, EffectKind, MAX_LENGTH, Node, NodeKind, Prop, Shadow, kurbo::Vec2,
+    Color, Effect, EffectKind, MAX_LENGTH, Node, NodeKind, Prop, Shadow, StyleKind, kurbo::Vec2,
 };
 use draftnook_editor::{Edit, Layers};
 use draftnook_ui::tokens::{height, space};
-use draftnook_ui::{Theme, dropdown, pair};
+use draftnook_ui::{Theme, dropdown, pair, section};
 use eframe::egui::{Ui, vec2};
 
-use super::Number;
 use super::paints::{Look, color, eye, list};
+use super::{Number, styles};
 
 /// Soft and close, like a card that lies on the page.
 const NEW_SHADOW: Shadow = Shadow {
@@ -19,26 +21,36 @@ const NEW_SHADOW: Shadow = Shadow {
     color: Color::hex(0).with_alpha(0.25),
 };
 
-pub fn show(ui: &mut Ui, look: &Look, layers: &Layers) -> Option<Edit> {
+pub fn show(ui: &mut Ui, look: &mut Look, layers: &Layers) -> Option<Edit> {
+    let kind = StyleKind::Effects;
+    if styles::common(layers, kind).is_some() {
+        let theme = look.theme;
+        let show = |ui: &mut Ui| styles::current(ui, look, layers, kind);
+        return section(ui, theme, "Effect", None, show).1.flatten();
+    }
     let shown = layers.common(|node| node.effects.clone());
     let has_group = !layers.all(|node| node.kind != NodeKind::Group);
     let mut numbers = None;
+    let look = RefCell::new(look);
+    let mut chosen = None;
+    let button = |ui: &mut Ui| {
+        chosen = styles::open_button(ui, &mut look.borrow_mut(), layers, kind);
+    };
+    let theme = look.borrow().theme;
     let result = list(
         ui,
-        look.theme,
+        theme,
         "Effect",
         shown.as_deref(),
-        |_| {},
+        button,
         |ui, effect, index| {
-            let edit = kind_and_color(ui, look, effect, has_group);
-            numbers = numbers
-                .take()
-                .or(shadow_numbers(ui, look.theme, layers, index));
+            let edit = kind_and_color(ui, &look.borrow(), effect, has_group);
+            numbers = numbers.take().or(shadow_numbers(ui, theme, layers, index));
             edit
         },
     );
     let Some((change, done)) = result else {
-        return numbers;
+        return numbers.or(chosen);
     };
     let new = Effect::new(EffectKind::DropShadow(NEW_SHADOW));
     let ops = layers.change(|node| {

@@ -174,10 +174,11 @@ fn look(source: &Node, target: &Node) -> Vec<Prop> {
             props.push(Prop::Binding(part, Some(*id)));
         }
     }
-    if let Some(style) = source.styles.get(&StyleKind::Fills)
-        && !is_line(target)
-    {
-        props.push(Prop::Style(StyleKind::Fills, Some(*style)));
+    for (kind, style) in &source.styles {
+        let is_wrong = *kind == StyleKind::Fills && is_line(target);
+        if kind.value(target).is_some() && !is_wrong {
+            props.push(Prop::Style(*kind, Some(*style)));
+        }
     }
     props
 }

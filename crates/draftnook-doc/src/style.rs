@@ -6,7 +6,10 @@ use std::collections::BTreeSet;
 use kurbo::Rect;
 use serde::{Deserialize, Serialize};
 
-use crate::{Color, Document, Fill, Modes, Node, NodeKind, OpError, PageId, Parent, Prop};
+use crate::{
+    Color, Document, Effect, Fill, Modes, Node, NodeKind, OpError, PageId, Parent, Prop,
+    TextContent,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct StyleId(pub(crate) u64);
@@ -23,18 +26,59 @@ pub struct Style {
 pub enum StyleValue {
     /// From back to front. No patterns, because they belong to a layer.
     Fills(Vec<Fill>),
+    Text(TextStyle),
+    /// From back to front.
+    Effects(Vec<Effect>),
+}
+
+/// The font of a text. What it says, its color and its alignment are up to the layer.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TextStyle {
+    pub family: String,
+    pub weight: u16,
+    pub size: f64,
+    /// See `TextContent::line_height`.
+    pub line_height: Option<f64>,
+    pub letter_spacing: f64,
+}
+
+impl TextStyle {
+    fn of(content: &TextContent) -> Self {
+        Self {
+            family: content.family.clone(),
+            weight: content.weight,
+            size: content.size,
+            line_height: content.line_height,
+            letter_spacing: content.letter_spacing,
+        }
+    }
+
+    fn apply(&self, content: &TextContent) -> TextContent {
+        TextContent {
+            family: self.family.clone(),
+            weight: self.weight,
+            size: self.size,
+            line_height: self.line_height,
+            letter_spacing: self.letter_spacing,
+            ..content.clone()
+        }
+    }
 }
 
 /// A layer has at most one style of each kind.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum StyleKind {
     Fills,
+    Text,
+    Effects,
 }
 
 impl StyleValue {
     pub fn kind(&self) -> StyleKind {
         match self {
             Self::Fills(_) => StyleKind::Fills,
+            Self::Text(_) => StyleKind::Text,
+            Self::Effects(_) => StyleKind::Effects,
         }
     }
 
@@ -43,6 +87,11 @@ impl StyleValue {
         self.kind().value(node)?;
         Some(match self {
             Self::Fills(fills) => Prop::Fills(fills.clone()),
+            Self::Effects(effects) => Prop::Effects(effects.clone()),
+            Self::Text(style) => match &node.kind {
+                NodeKind::Text(content) => Prop::Kind(NodeKind::Text(style.apply(content))),
+                _ => return None,
+            },
         })
     }
 
@@ -52,24 +101,32 @@ impl StyleValue {
                 let is_valid = |fill: &Fill| fill.is_valid() && fill.pattern().is_none();
                 fills.iter().all(is_valid)
             }
+            Self::Text(style) => style.apply(&TextContent::new("")).is_valid(),
+            Self::Effects(effects) => effects.iter().all(Effect::is_valid),
         }
     }
 
     pub(crate) fn fills(&self) -> &[Fill] {
         match self {
             Self::Fills(fills) => fills,
+            Self::Text(_) | Self::Effects(_) => &[],
         }
     }
 }
 
 impl StyleKind {
-    pub const ALL: [Self; 1] = [Self::Fills];
+    pub const ALL: [Self; 3] = [Self::Fills, Self::Text, Self::Effects];
 
     /// The values of a layer that a style of this kind can replace.
     pub fn value(self, node: &Node) -> Option<StyleValue> {
         match self {
             Self::Fills if node.kind == NodeKind::Group => None,
             Self::Fills => Some(StyleValue::Fills(node.fills.clone())),
+            Self::Text => match &node.kind {
+                NodeKind::Text(content) => Some(StyleValue::Text(TextStyle::of(content))),
+                _ => None,
+            },
+            Self::Effects => Some(StyleValue::Effects(node.effects.clone())),
         }
     }
 }
@@ -93,7 +150,11 @@ impl Document {
         let parent = Parent::Page(PageId::REMOVED);
         let rect = Rect::new(0.0, 0.0, 100.0, 100.0);
         let color = Color::hex(0);
-        let node = Node::rectangle(parent, &style.name, rect, color);
+        let kind = match style.value {
+            StyleValue::Text(_) => NodeKind::Text(TextContent::new("Text")),
+            _ => NodeKind::Rectangle,
+        };
+        let node = Node::shape(parent, &style.name, rect, color, kind);
         let mut node = node.with(style.value.prop(&node)?);
         self.apply_colors(&mut node, &Modes::new());
         Some(node)
@@ -115,5 +176,50 @@ impl Document {
         }
         let fills = styles.iter().flat_map(|style| style.value.fills());
         self.check_assets(fills.filter_map(Fill::asset))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{TextAlign, VariableId};
+
+    #[test]
+    fn a_text_style_keeps_the_words_and_the_color() {
+        let parent = Parent::Page(PageId::REMOVED);
+        let text = |content| {
+            let kind = NodeKind::Text(content);
+            Node::shape(parent, "Text", Rect::ZERO, Color::hex(0xFF0000), kind)
+        };
+        let title = text(TextContent {
+            size: 32.0,
+            weight: 700,
+            letter_spacing: -2.0,
+            ..TextContent::new("Title")
+        });
+        let style = StyleKind::Text.value(&title).unwrap();
+        let mut other = text(TextContent {
+            align: TextAlign::Center,
+            underline: true,
+            ..TextContent::new("Other")
+        });
+        other.fills[0] = Fill::solid(Color {
+            variable: Some(VariableId(7)),
+            ..Color::hex(0)
+        });
+        let new = other.with(style.prop(&other).unwrap());
+        assert_eq!(new.fills, other.fills);
+        let expected = TextContent {
+            size: 32.0,
+            weight: 700,
+            letter_spacing: -2.0,
+            align: TextAlign::Center,
+            underline: true,
+            ..TextContent::new("Other")
+        };
+        assert_eq!(new.kind, NodeKind::Text(expected));
+        // Shapes have no font.
+        let shape = Node::rectangle(parent, "Shape", Rect::ZERO, Color::hex(0));
+        assert_eq!(style.prop(&shape), None);
     }
 }
