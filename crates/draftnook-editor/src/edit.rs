@@ -1,4 +1,4 @@
-use draftnook_doc::{Node, NodeId, Op, Prop};
+use draftnook_doc::{Document, Node, NodeId, Op, Prop};
 
 use crate::Editor;
 
@@ -50,10 +50,15 @@ impl<'a> Layers<'a> {
 }
 
 impl Editor {
+    /// The document as it is visible now, including a change that is not finished.
+    pub fn shown(&self) -> &Document {
+        self.preview.as_ref().unwrap_or(&self.document)
+    }
+
     pub fn layers(&self) -> Layers<'_> {
         let nodes = self.selection.iter();
         let saved = nodes.filter_map(|id| Some((*id, self.document.node(*id)?)));
-        let shown = self.preview.as_ref().unwrap_or(&self.document);
+        let shown = self.shown();
         Layers {
             saved: saved.collect(),
             shown: self

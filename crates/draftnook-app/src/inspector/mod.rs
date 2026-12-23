@@ -27,7 +27,12 @@ pub struct Requests {
 pub fn show(ui: &mut Ui, theme: &Theme, editor: &Editor) -> Requests {
     let layers = editor.layers();
     let Some(first) = layers.first() else {
-        return Requests::default();
+        let page = editor.shown().page(editor.page());
+        let edit = page.and_then(|page| paints::background(ui, theme, page));
+        return Requests {
+            edit,
+            command: None,
+        };
     };
     let command = header(ui, theme, &layers, first);
     let edit = ScrollArea::vertical()
