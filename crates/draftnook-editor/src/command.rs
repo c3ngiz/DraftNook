@@ -1,4 +1,4 @@
-use draftnook_doc::{Node, NodeId, Op, Parent};
+use draftnook_doc::{Node, NodeId, NodeKind, Op, Parent};
 
 use crate::{Editor, Tool};
 
@@ -98,6 +98,9 @@ impl Command {
 impl Editor {
     pub fn is_enabled(&self, command: Command) -> bool {
         match command {
+            Command::Undo | Command::Redo if self.is_typing() => {
+                self.can_undo_typing(command == Command::Redo)
+            }
             Command::Undo => self.history.can_undo(),
             Command::Redo => self.history.can_redo(),
             Command::NewFile
@@ -116,7 +119,10 @@ impl Editor {
             | Command::TextTool
             | Command::PolygonTool
             | Command::StarTool => true,
-            Command::SelectChildren => !self.selected_children().is_empty(),
+            Command::SelectChildren => {
+                let is_text = |node: &Node| matches!(node.kind, NodeKind::Text(_));
+                self.selected_nodes().any(is_text) || !self.selected_children().is_empty()
+            }
             Command::SelectParent => !self.selected_parents().is_empty(),
             Command::Delete
             | Command::Rename
@@ -131,6 +137,14 @@ impl Editor {
         // During a gesture, the document must not change under it.
         if self.is_dragging() || !self.is_enabled(command) {
             return;
+        }
+        match command {
+            Command::Undo | Command::Redo if self.is_typing() => {
+                self.undo_typing(command == Command::Redo);
+                return;
+            }
+            Command::Save | Command::SaveAs => {}
+            _ => self.finish_typing(),
         }
         match command {
             Command::Undo => {
@@ -161,7 +175,13 @@ impl Editor {
                 let all_locked = self.selected_nodes().all(|node| node.locked);
                 self.set_locked(&self.selection.clone(), !all_locked);
             }
-            Command::SelectChildren => self.selection = self.selected_children(),
+            Command::SelectChildren => match self.selection[..] {
+                [id] if self.text(id).is_some() => {
+                    self.type_into(id, false);
+                    self.select_all_text();
+                }
+                _ => self.selection = self.selected_children(),
+            },
             Command::SelectParent => self.selection = self.selected_parents(),
             Command::ZoomActual => {
                 let center = self.canvas_size().to_rect().center();

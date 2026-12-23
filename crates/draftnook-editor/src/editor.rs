@@ -7,6 +7,7 @@ use draftnook_text::Fonts;
 
 use crate::gesture::{Gesture, Tool};
 use crate::pages::OtherPages;
+use crate::typing::Typing;
 use crate::view::View;
 
 /// The single owner of everything that is being edited. The app shows it and passes
@@ -27,6 +28,7 @@ pub struct Editor {
     pub(crate) selection: Vec<NodeId>,
     pub tool: Tool,
     pub(crate) gesture: Option<Gesture>,
+    pub(crate) typing: Option<Typing>,
     /// Unknown until the canvas was shown once.
     canvas_size: Option<Size>,
 }
@@ -54,6 +56,7 @@ impl Editor {
             selection: vec![],
             tool: Tool::default(),
             gesture: None,
+            typing: None,
             canvas_size: None,
         };
         editor.refresh();
@@ -78,11 +81,13 @@ impl Editor {
     }
 
     pub fn select(&mut self, node: NodeId) {
+        self.finish_typing();
         self.selection = vec![node];
     }
 
     /// Adds a layer to the selection, or removes it.
     pub fn toggle(&mut self, node: NodeId) {
+        self.finish_typing();
         if let Some(index) = self.selection.iter().position(|id| *id == node) {
             self.selection.remove(index);
         } else {
@@ -132,9 +137,15 @@ impl Editor {
 
     /// Changes the document as one undo step. An impossible change does nothing.
     pub fn commit(&mut self, ops: Vec<Op>) {
-        let result = self
-            .settle(ops)
-            .and_then(|(_, ops)| self.history.commit(&mut self.document, ops));
+        self.change(ops, false);
+    }
+
+    /// With `joins`, the change becomes part of the last undo step.
+    pub(crate) fn change(&mut self, ops: Vec<Op>, joins: bool) {
+        let result = self.settle(ops).and_then(|(_, ops)| match joins {
+            true => self.history.amend(&mut self.document, ops),
+            false => self.history.commit(&mut self.document, ops),
+        });
         if let Err(error) = result {
             debug_assert!(
                 error.is_limit(),
@@ -168,6 +179,7 @@ impl Editor {
         // Undo, for example, can remove a selected layer.
         self.selection
             .retain(|id| self.document.node(*id).is_some());
+        self.leave_missing_text();
     }
 }
 

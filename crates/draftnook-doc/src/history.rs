@@ -1,3 +1,5 @@
+use std::mem::discriminant;
+
 use crate::{Document, Op, OpError};
 
 /// Undo and redo. Each step holds the operations that lead back, or forward again.
@@ -49,6 +51,30 @@ impl History {
         step(document, &mut self.done, &mut self.undone);
     }
 
+    /// Like `commit`, but makes the change part of the last step. While someone types,
+    /// each key joins the step of the one before.
+    pub fn amend(&mut self, document: &mut Document, ops: Vec<Op>) -> Result<(), OpError> {
+        let Some(mut last) = self.done.pop() else {
+            return self.commit(document, ops);
+        };
+        let result = apply_all(document, ops).map(|mut reverse| {
+            // Undo only has to restore the oldest value of each property.
+            reverse.retain(|op| !is_covered(op, &last.ops));
+            reverse.append(&mut last.ops);
+            last.ops = reverse;
+            self.last_number += 1;
+            last.number = self.last_number;
+            self.undone.clear();
+        });
+        self.done.push(last);
+        result
+    }
+
+    /// Takes back the last step as if it had never happened.
+    pub fn revert(&mut self, document: &mut Document) {
+        step(document, &mut self.done, &mut vec![]);
+    }
+
     pub fn redo(&mut self, document: &mut Document) {
         step(document, &mut self.undone, &mut self.done);
     }
@@ -61,6 +87,21 @@ fn step(document: &mut Document, from: &mut Vec<Step>, to: &mut Vec<Step>) {
         debug_assert!(reverse.is_ok(), "undo failed: {reverse:?}");
         to.extend(reverse.map(|ops| Step { number, ops }));
     }
+}
+
+/// Whether later operations overwrite what this one does.
+fn is_covered(op: &Op, later: &[Op]) -> bool {
+    let Op::Set { node, prop } = op else {
+        return false;
+    };
+    later.iter().any(|other| match other {
+        Op::Set {
+            node: id,
+            prop: new,
+        } => id == node && discriminant(new) == discriminant(prop),
+        Op::Remove { node: id } => id == node,
+        _ => false,
+    })
 }
 
 /// Returns the operations that undo everything, already in the order they need.
