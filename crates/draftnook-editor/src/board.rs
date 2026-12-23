@@ -571,4 +571,50 @@ mod tests {
         let parts = board.scene().items.iter().filter(|item| item.node == id);
         assert_eq!(parts.filter(|item| item.part.is_some()).count(), 3);
     }
+
+    #[test]
+    fn a_flow_of_ten_shapes_stays_connected() {
+        let mut board = board();
+        let place = |index: usize| {
+            let (column, row) = (index % 5, index / 5);
+            Point::new(100.0 + 220.0 * column as f64, 150.0 + 300.0 * row as f64)
+        };
+        let mut shapes = vec![];
+        for index in 0..10 {
+            board.run(Command::RectangleTool);
+            click(&mut board, place(index).into());
+            shapes.push(board.selection()[0]);
+        }
+        let mut lines = vec![];
+        for index in 0..9 {
+            let (from, to) = (place(index), place(index + 1));
+            board.run(Command::ConnectorTool);
+            let (from, to) = ((from.x + 65.0, from.y), (to.x - 60.0, to.y));
+            drag(&mut board, from, to, Modifiers::NONE);
+            lines.push(board.selection()[0]);
+        }
+        let check = |board: &Editor| {
+            for (index, line) in lines.iter().enumerate() {
+                for (end, shape) in ends(board, *line).into_iter().zip(&shapes[index..]) {
+                    let item = board.scene().item(*shape).unwrap();
+                    let area = item.transform.transform_rect_bbox(item.size.to_rect());
+                    let is_outside = area.inflate(0.1, 0.1).contains(end);
+                    let is_inside = area.inflate(-0.1, -0.1).contains(end);
+                    assert!(is_outside && !is_inside, "{index}: {end:?} {area:?}");
+                }
+            }
+        };
+        check(&board);
+        for (index, shape) in shapes.iter().enumerate() {
+            board.selection = vec![*shape];
+            let from = place(index);
+            let to = from + Vec2::new(30.0 * index as f64 - 90.0, 25.0 * index as f64 + 20.0);
+            drag(&mut board, from.into(), to.into(), Modifiers::NONE);
+            check(&board);
+        }
+        for _ in &shapes {
+            board.run(Command::Undo);
+            check(&board);
+        }
+    }
 }
