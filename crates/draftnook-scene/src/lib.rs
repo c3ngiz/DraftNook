@@ -93,10 +93,14 @@ pub struct SceneItem {
 }
 
 impl SceneItem {
+    pub fn visible_effects(&self) -> impl Iterator<Item = &Effect> {
+        self.effects.iter().filter(|effect| effect.visible)
+    }
+
     /// The extent together with what its effects add.
     fn with_effects(&self) -> Rect {
         let mut all = self.extent;
-        for effect in self.effects.iter().filter(|effect| effect.visible) {
+        for effect in self.visible_effects() {
             let EffectKind::DropShadow(shadow) = effect.kind else {
                 continue;
             };
@@ -111,8 +115,7 @@ impl SceneItem {
     }
 
     pub fn texture(&self) -> Option<Texture> {
-        let mut effects = self.effects.iter().filter(|effect| effect.visible);
-        effects.find_map(|effect| match effect.kind {
+        self.visible_effects().find_map(|effect| match effect.kind {
             EffectKind::Texture(texture) => Some(texture),
             _ => None,
         })
@@ -120,11 +123,12 @@ impl SceneItem {
 
     /// The strongest one. Two would look like one that is only a little stronger.
     pub fn layer_blur(&self) -> Option<Blur> {
-        let effects = self.effects.iter().filter(|effect| effect.visible);
-        let blurs = effects.filter_map(|effect| match effect.kind {
-            EffectKind::LayerBlur(blur) if blur.blur > 0.0 => Some(blur),
-            _ => None,
-        });
+        let blurs = self
+            .visible_effects()
+            .filter_map(|effect| match effect.kind {
+                EffectKind::LayerBlur(blur) if blur.blur > 0.0 => Some(blur),
+                _ => None,
+            });
         blurs.max_by(|a, b| a.blur.total_cmp(&b.blur))
     }
 
@@ -527,9 +531,7 @@ impl Builder<'_> {
             }
         }
     }
-}
 
-impl Builder<'_> {
     /// The item for a text inside of a layer, which is `whole`.
     fn part(&self, whole: &SceneItem, part: Part, index: usize) -> SceneItem {
         let transform = whole.transform * Affine::translate(part.area.origin().to_vec2());
@@ -557,7 +559,10 @@ impl Builder<'_> {
             // A click selects the whole layer.
             locked: true,
             end: index + 1,
-            ..whole.clone()
+            node: whole.node,
+            name: whole.name.clone(),
+            is_combined: whole.is_combined,
+            clip: whole.clip,
         }
     }
 
@@ -622,10 +627,9 @@ fn path(node: &Node) -> BezPath {
         // The shape of a boolean group is calculated elsewhere, if that is possible.
         NodeKind::Group | NodeKind::Boolean { .. } => BezPath::new(),
         NodeKind::Path(outline) => outline.stretched(node.size),
-        // Its component is missing. This way, it can still be found and removed.
-        NodeKind::Instance(_) => Rect::from_origin_size(Point::ZERO, node.size).to_path(0.1),
-        // See `board::look`.
-        NodeKind::Text(_) | NodeKind::Board(_) => rect.to_path(TOLERANCE),
+        // The component of an instance is missing here. With a shape, the instance can still
+        // be found and removed. For the board, see `board::look`.
+        NodeKind::Instance(_) | NodeKind::Text(_) | NodeKind::Board(_) => rect.to_path(TOLERANCE),
         NodeKind::Frame { .. } | NodeKind::Section | NodeKind::Rectangle
             if node.corner_radii == [0.0; 4] =>
         {
@@ -712,7 +716,6 @@ fn ellipse(size: Size, start: f64, sweep: f64, inner_radius: f64) -> BezPath {
     path
 }
 
-#[cfg(test)]
 #[cfg(test)]
 mod tests {
     use super::*;

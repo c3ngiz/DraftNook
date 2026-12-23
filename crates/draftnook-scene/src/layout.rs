@@ -409,15 +409,20 @@ fn arrange(style: &mut Style, layout: &AutoLayout) {
         top,
         bottom,
     };
+    let items = |align| match align {
+        Align::Start => AlignItems::START,
+        Align::Center => AlignItems::CENTER,
+        Align::End => AlignItems::END,
+    };
+    let content = |align| match align {
+        Align::Start => AlignContent::START,
+        Align::Center => AlignContent::CENTER,
+        Align::End => AlignContent::END,
+    };
     if let Some(grid) = &layout.grid {
-        let align = |align| match align {
-            Align::Start => AlignItems::START,
-            Align::Center => AlignItems::CENTER,
-            Align::End => AlignItems::END,
-        };
         style.display = Display::Grid;
-        style.justify_items = align(horizontal);
-        style.align_items = align(vertical);
+        style.justify_items = items(horizontal);
+        style.align_items = items(vertical);
         // Hugging rows would become larger otherwise.
         style.align_content = AlignContent::START;
         style.justify_content = JustifyContent::START;
@@ -435,17 +440,13 @@ fn arrange(style: &mut Style, layout: &AutoLayout) {
     };
     style.display = Display::Flex;
     style.flex_direction = direction;
-    style.justify_content = match (layout.gap, main) {
-        (Gap::Auto, _) => JustifyContent::SPACE_BETWEEN,
-        (_, Align::Start) => JustifyContent::START,
-        (_, Align::Center) => JustifyContent::CENTER,
-        (_, Align::End) => JustifyContent::END,
+    style.justify_content = match layout.gap {
+        Gap::Auto => JustifyContent::SPACE_BETWEEN,
+        Gap::Fixed(_) => content(main),
     };
-    style.align_items = match cross {
-        _ if baseline && layout.direction == Direction::Row => AlignItems::BASELINE,
-        Align::Start => AlignItems::START,
-        Align::Center => AlignItems::CENTER,
-        Align::End => AlignItems::END,
+    style.align_items = match baseline && layout.direction == Direction::Row {
+        true => AlignItems::BASELINE,
+        false => items(cross),
     };
     style.gap = taffy::Size {
         width: gap,
@@ -455,11 +456,7 @@ fn arrange(style: &mut Style, layout: &AutoLayout) {
         style.flex_wrap = FlexWrap::Wrap;
         style.gap.height = to_length(gap);
         // The rows stay together, and all of them get the alignment.
-        style.align_content = match cross {
-            Align::Start => AlignContent::START,
-            Align::Center => AlignContent::CENTER,
-            Align::End => AlignContent::END,
-        };
+        style.align_content = content(cross);
     }
 }
 
