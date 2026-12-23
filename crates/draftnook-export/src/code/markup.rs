@@ -1,6 +1,8 @@
 //! Writes elements inside of each other: HTML, and the two languages for components that look
 //! like it.
 
+use draftnook_doc::PropertyKind;
+
 use super::components::{Component, Param, Value, differences};
 use super::css::{self, Sheet, Style};
 use super::model::{Content, Element, Model};
@@ -192,9 +194,9 @@ impl<'a> Writer<'a> {
     }
 
     /// The parameter of the component with this index that decides about an element.
-    fn param(&self, index: usize, path: &[usize], value: &Value) -> Option<&Param> {
+    fn param(&self, index: usize, path: &[usize], kind: PropertyKind) -> Option<&Param> {
         let mut params = self.components.get(index)?.params.iter();
-        params.find(|param| param.path == path && param.default.kind() == value.kind())
+        params.find(|param| param.path == path && param.default.kind() == kind)
     }
 
     /// `path` leads from the component with the index to `this`.
@@ -209,7 +211,7 @@ impl<'a> Writer<'a> {
         if this.hidden {
             return;
         }
-        let shown = self.param(index, path, &Value::Hidden(false));
+        let shown = self.param(index, path, PropertyKind::Visible);
         let shown = shown.map(|param| param.name.clone());
         match (self.syntax, shown) {
             (Syntax::React, Some(name)) => {
@@ -274,10 +276,9 @@ impl<'a> Writer<'a> {
         let attributes = format!("{class}{condition}");
         match &this.content {
             Content::Picture(picture, _) => {
-                let value = Value::Picture(*picture);
-                let source = match self.param(index, path, &value) {
+                let source = match self.param(index, path, PropertyKind::Component) {
                     Some(param) => self.pass("src", &param.name),
-                    None => self.attribute("src", &value),
+                    None => self.attribute("src", &Value::Picture(*picture)),
                 };
                 // In HTML, an element without content has no end. The others need one.
                 let end = if self.syntax == Syntax::Html {
@@ -288,8 +289,8 @@ impl<'a> Writer<'a> {
                 lines.add(format!("<img{attributes} {source} alt=\"\"{end}>"));
             }
             Content::Text(content) => {
-                let value = Value::Text(content.text.clone());
-                let text = match (self.param(index, path, &value), self.syntax) {
+                let param = self.param(index, path, PropertyKind::Text);
+                let text = match (param, self.syntax) {
                     (Some(param), Syntax::React) => format!("{{{}}}", param.name),
                     (Some(param), _) => format!("{{{{ {} }}}}", param.name),
                     (None, syntax) => escape(&content.text, syntax),
@@ -340,7 +341,7 @@ impl<'a> Writer<'a> {
                 continue;
             };
             let outer = [path, &param.path].concat();
-            if let Some(outer) = self.param(index, &outer, &value) {
+            if let Some(outer) = self.param(index, &outer, value.kind()) {
                 text += &format!(" {}", self.pass(&param.name, &outer.name));
             } else if value != param.default {
                 text += &format!(" {}", self.attribute(&param.name, &value));
@@ -392,13 +393,11 @@ impl<'a> Writer<'a> {
 impl Param {
     fn value_in(&self, instance: &Element) -> Option<Value> {
         let element = instance.at(&self.path)?;
-        Some(match (&self.default, &element.content) {
-            (Value::Hidden(_), _) => Value::Hidden(element.hidden),
-            _ if element.hidden => return None,
-            (_, Content::Text(content)) => Value::Text(content.text.clone()),
-            (_, Content::Picture(index, _)) => Value::Picture(*index),
-            (_, Content::Children(_)) => return None,
-        })
+        match self.default {
+            Value::Hidden(_) => Some(Value::Hidden(element.hidden)),
+            _ if element.hidden => None,
+            _ => element.value(),
+        }
     }
 }
 

@@ -1,4 +1,8 @@
 //! Exports a scene as PNG, JPG, SVG, PDF or code.
+//!
+//! `picture` and `thumbnail` make pixels. `svg` and `pdf` write down what `drawing` has
+//! prepared, with a `fallback` picture for what a format cannot do. `code` writes source
+//! code, and `names` finds names for the files.
 
 mod code;
 mod drawing;
@@ -61,8 +65,7 @@ pub struct Exported {
 }
 
 /// The file for one setting. The scenes come from `draftnook_scene::build_layers`,
-/// with the same fonts. Only a PDF
-/// can have more than one.
+/// with the same fonts. Only a PDF can have more than one.
 pub fn file(
     scenes: &[Scene],
     setting: &ExportSetting,

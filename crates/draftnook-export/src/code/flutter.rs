@@ -2,13 +2,15 @@
 
 use draftnook_doc::kurbo::Size;
 use draftnook_doc::{
-    Align, Color, Direction, EffectKind, Fill, Gap, GradientKind, NodeKind, StrokePosition,
+    Align, Color, Direction, EffectKind, Fill, Gap, Glass, GradientKind, NodeKind, StrokePosition,
     TextAlign, TextContent,
 };
 use draftnook_text::shown_text;
 
 use super::model::{Content, Element, Model};
-use super::native::{self, Length, Names, Part, call, indent, line, named, string_with_dollar};
+use super::native::{
+    self, Length, Names, Part, call, hex_color, indent, line, named, string_with_dollar,
+};
 use super::{number, pascal};
 
 pub(crate) fn flutter(model: &Model) -> String {
@@ -28,7 +30,7 @@ pub(crate) fn flutter(model: &Model) -> String {
     }
     lines.push(String::new());
     for (name, color) in writer.names.iter() {
-        lines.push(format!("const {name} = {};", plain_color(color)));
+        lines.push(format!("const {name} = {};", hex_color(color)));
     }
     if writer.names.iter().next().is_some() {
         lines.push(String::new());
@@ -81,13 +83,8 @@ impl Writer<'_> {
         if !matches!(this.content, Content::Picture(..)) {
             widget = changed(this, widget);
         }
-        let notes = this
-            .all_notes()
-            .into_iter()
-            .map(|note| format!("// {note}"));
         let flow = parent.and_then(Element::flow);
-        if let Some(parent) = parent.filter(|_| flow.is_none()) {
-            debug_assert!(parent.flow().is_none());
+        if parent.is_some() && flow.is_none() {
             let place = this.place();
             let place = [
                 format!("left: {}", number(place.x)),
@@ -105,23 +102,22 @@ impl Writer<'_> {
                 widget = with_child("Expanded", vec![], widget);
             }
         }
-        notes.chain(widget).collect()
+        let mut part = this.comments();
+        part.extend(widget);
+        part
     }
 
     fn container(&self, this: &Element, parent: Option<&Element>) -> Part {
-        let node = &this.node;
         let mut arguments = sizes(this, parent);
-        let flow = this.flow();
-        if let Some(layout) = flow.filter(|layout| layout.padding != [0.0; 4]) {
-            let [top, right, bottom, left] = layout.padding.map(number);
+        if let Some(padding) = this.padding() {
+            let [top, right, bottom, left] = padding.map(number);
             let padding = format!("EdgeInsets.fromLTRB({left}, {top}, {right}, {bottom})");
             arguments.push(line(format!("padding: {padding}")));
         }
         let decoration = self.decoration(this);
         if !decoration.is_empty() {
             let decoration = call("BoxDecoration", decoration);
-            let clips = matches!(node.kind, NodeKind::Frame { clip: true });
-            if clips && this.children().next().is_some() {
+            if this.clips() {
                 arguments.push(line("clipBehavior: Clip.antiAlias"));
             }
             arguments.push(named("decoration", ": ", decoration));
@@ -139,7 +135,7 @@ impl Writer<'_> {
         }
         children.push("]".to_owned());
         let children = named("children", ": ", children);
-        let child = match flow {
+        let child = match this.flow() {
             None => call("Stack", vec![line("clipBehavior: Clip.none"), children]),
             Some(layout) => {
                 let align = layout.align;
@@ -377,7 +373,7 @@ impl Writer<'_> {
                 format!("{name}.withValues(alpha: {})", number(opacity))
             }
             Some(name) => name.to_owned(),
-            None => plain_color(color.with_alpha(color.alpha * opacity as f32)),
+            None => hex_color(color.with_alpha(color.alpha * opacity as f32)),
         }
     }
 }
@@ -395,12 +391,8 @@ fn changed(this: &Element, mut widget: Part) -> Part {
             EffectKind::LayerBlur(layer) => {
                 widget = with_child("ImageFiltered", blur(layer.blur), widget);
             }
-            EffectKind::BackgroundBlur(behind) => {
+            EffectKind::BackgroundBlur(behind) | EffectKind::Glass(Glass { blur: behind, .. }) => {
                 widget = with_child("BackdropFilter", blur(behind.blur), widget);
-                widget = with_child("ClipRect", vec![], widget);
-            }
-            EffectKind::Glass(glass) => {
-                widget = with_child("BackdropFilter", blur(glass.blur.blur), widget);
                 widget = with_child("ClipRect", vec![], widget);
             }
             EffectKind::DropShadow(_)
@@ -447,9 +439,4 @@ fn sizes(this: &Element, parent: Option<&Element>) -> Vec<Part> {
 fn with_child(name: &str, mut arguments: Vec<Part>, child: Part) -> Part {
     arguments.push(named("child", ": ", child));
     call(name, arguments)
-}
-
-fn plain_color(color: Color) -> String {
-    let [red, green, blue, alpha] = color.to_bytes();
-    format!("Color(0x{alpha:02X}{red:02X}{green:02X}{blue:02X})")
 }

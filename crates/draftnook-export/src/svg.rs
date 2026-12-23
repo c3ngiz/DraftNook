@@ -8,6 +8,7 @@ use draftnook_doc::kurbo::{Affine, BezPath, PathEl, Point, Rect};
 use draftnook_doc::{BlendMode, Color, FillRule, ImageFormat, LineCap, LineJoin, MaskMode};
 use draftnook_scene::Scene;
 
+use crate::code::blend_name;
 use crate::drawing::{
     Abilities, Drawing, Group, Ink, Line, Mask, Part, Shape, Simple, Text, drawing,
 };
@@ -362,27 +363,9 @@ fn matrix(transform: Affine) -> String {
 }
 
 fn blend(mode: BlendMode) -> String {
-    let name = match mode {
-        // Never appears here, because only few formats know them.
-        BlendMode::LinearBurn | BlendMode::LinearDodge => return String::new(),
-        BlendMode::Normal => return String::new(),
-        BlendMode::Darken => "darken",
-        BlendMode::Multiply => "multiply",
-        BlendMode::ColorBurn => "color-burn",
-        BlendMode::Lighten => "lighten",
-        BlendMode::Screen => "screen",
-        BlendMode::ColorDodge => "color-dodge",
-        BlendMode::Overlay => "overlay",
-        BlendMode::SoftLight => "soft-light",
-        BlendMode::HardLight => "hard-light",
-        BlendMode::Difference => "difference",
-        BlendMode::Exclusion => "exclusion",
-        BlendMode::Hue => "hue",
-        BlendMode::Saturation => "saturation",
-        BlendMode::Color => "color",
-        BlendMode::Luminosity => "luminosity",
-    };
-    format!(" style=\"mix-blend-mode:{name}\"")
+    blend_name(mode).map_or(String::new(), |name| {
+        format!(" style=\"mix-blend-mode:{name}\"")
+    })
 }
 
 /// A path in the form of the attribute `d`.
