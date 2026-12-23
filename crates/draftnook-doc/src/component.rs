@@ -74,6 +74,7 @@ impl Prop {
                 | Self::Visible(_)
                 | Self::Locked(_)
                 | Self::Absolute(_)
+                | Self::Constraints(_)
                 | Self::Exports(_)
                 | Self::Swap(_)
                 | Self::Link(..)

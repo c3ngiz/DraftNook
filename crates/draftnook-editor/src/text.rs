@@ -64,6 +64,7 @@ impl Editor {
     /// follows from them: a longer text, for example, needs a larger layer.
     pub(crate) fn settle(&self, new: Vec<Op>) -> Result<(Document, Vec<Op>), OpError> {
         let mut wanted = keep_places(&self.document, &new);
+        wanted.extend(self.follow_frames(&new));
         wanted.extend(new);
         let mut ops = vec![];
         let mut document = self.source.clone();

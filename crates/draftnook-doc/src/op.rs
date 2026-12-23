@@ -8,10 +8,10 @@ use serde::{Deserialize, Serialize};
 use crate::node::is_length;
 use crate::validate::{MAX_DEPTH, check_tree};
 use crate::{
-    AssetId, AutoLayout, BindTarget, Collection, CollectionId, Color, Component, Document, Effect,
-    ExportSetting, Fill, Limits, ModeId, Modes, Node, NodeId, NodeKind, Page, PageId, Parent,
-    PropertyId, PropertyKind, PropertyValue, Sizing, Stroke, Style, StyleId, StyleKind, Transform,
-    VariableId,
+    AssetId, AutoLayout, BindTarget, Collection, CollectionId, Color, Component, Constraint,
+    Document, Effect, ExportSetting, Fill, Limits, ModeId, Modes, Node, NodeId, NodeKind, Page,
+    PageId, Parent, PropertyId, PropertyKind, PropertyValue, Sizing, Stroke, Style, StyleId,
+    StyleKind, Transform, VariableId,
 };
 
 /// A change of the document. There is no other way to change one, so undo, saving and
@@ -82,6 +82,7 @@ pub enum Prop {
     /// In the horizontal and the vertical direction.
     Sizing([Sizing; 2]),
     Limits([Limits; 2]),
+    Constraints([Constraint; 2]),
     Absolute(bool),
     CornerRadii([f64; 4]),
     Kind(NodeKind),
@@ -424,6 +425,7 @@ impl Prop {
             Self::Strokes(new) => Self::Strokes(mem::replace(&mut node.strokes, new)),
             Self::Effects(new) => Self::Effects(mem::replace(&mut node.effects, new)),
             Self::Limits(new) => Self::Limits(mem::replace(&mut node.limits, new)),
+            Self::Constraints(new) => Self::Constraints(mem::replace(&mut node.constraints, new)),
             Self::Absolute(new) => Self::Absolute(mem::replace(&mut node.absolute, new)),
             Self::Sizing(new) => Self::Sizing(mem::replace(&mut node.sizing, new)),
             Self::Layout(new) => Self::Layout(mem::replace(&mut node.layout, new)),
@@ -493,6 +495,7 @@ impl Prop {
     pub(crate) fn check(&self) -> Result<(), OpError> {
         let valid = match self {
             Self::Absolute(_)
+            | Self::Constraints(_)
             | Self::Text(_)
             | Self::Swap(_)
             | Self::Component(_)
@@ -609,6 +612,7 @@ mod tests {
                 }; 2],
             )),
             set(Prop::Absolute(true)),
+            set(Prop::Constraints([Constraint::Both; 2])),
             set(Prop::Visible(false)),
             set(Prop::Locked(true)),
             set(Prop::Component(Some(Component::default()))),

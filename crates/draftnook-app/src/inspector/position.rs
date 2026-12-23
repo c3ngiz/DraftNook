@@ -7,7 +7,7 @@ use draftnook_ui::{Theme, pair, section};
 use eframe::egui::Ui;
 
 use super::variables::bindable;
-use super::{Number, auto_layout};
+use super::{Number, auto_layout, constraints};
 
 /// A layer without any size could not be seen or clicked.
 const SIZE: RangeInclusive<f64> = 0.01..=MAX_LENGTH;
@@ -75,7 +75,9 @@ pub fn show(ui: &mut Ui, theme: &Theme, editor: &Editor, layers: &Layers) -> Opt
         );
         let sizing = auto_layout::sizings(ui, theme, editor, layers);
         let absolute = auto_layout::absolute(ui, theme, editor, layers);
-        x.or(y).or(width).or(height).or(sizing).or(absolute)
+        let constraints = constraints::show(ui, theme, editor, layers);
+        let size = width.or(height).or(sizing);
+        x.or(y).or(size).or(absolute).or(constraints)
     });
     edit
 }

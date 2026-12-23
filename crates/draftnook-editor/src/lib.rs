@@ -7,6 +7,7 @@ mod clipboard;
 mod collections;
 mod colors;
 mod command;
+mod constraints;
 mod deletion;
 mod edit;
 mod editor;

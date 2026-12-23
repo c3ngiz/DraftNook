@@ -5,6 +5,7 @@ mod auto_layout;
 mod bind;
 mod color;
 mod component;
+mod constraints;
 mod document;
 mod effect;
 mod export;
@@ -29,6 +30,7 @@ pub use auto_layout::{Align, Alignment, AutoLayout, Direction, Gap, Limits, Sizi
 pub use bind::BindTarget;
 pub use color::{Color, InvalidColor};
 pub use component::{Component, Instance, Override, web_link};
+pub use constraints::Constraint;
 pub use document::{Document, NodeId, Page, PageId};
 pub use effect::{Effect, EffectKind, Shadow};
 pub use export::{ExportFormat, ExportScale, ExportSetting, InvalidScale};

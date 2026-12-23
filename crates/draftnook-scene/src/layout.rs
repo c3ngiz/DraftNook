@@ -16,10 +16,9 @@ use taffy::prelude::{
 };
 use taffy::{Baselines, Rect, Style, TaffyResult, compute_leaf_layout};
 
-/// The same document with the content of all instances, and every layer inside of an auto
-/// layout has its real position.
-pub fn laid_out(document: &Document, fonts: &Fonts) -> Document {
-    let mut document = document.resolved();
+/// The same document with the content of all instances, and every layer has its real place.
+pub fn laid_out(source: &Document, fonts: &Fonts) -> Document {
+    let mut document = source.resolved();
     fit_instance_texts(&mut document, fonts);
     let tops = document.pages().iter().flat_map(|page| &page.children);
     let all: Vec<_> = tops
@@ -28,34 +27,94 @@ pub fn laid_out(document: &Document, fonts: &Fonts) -> Document {
         .collect();
     // The inner ones first: a group is as large as the layouts inside of it.
     for root in all.into_iter().rev() {
-        let mut tree = Tree {
-            fonts,
-            taffy: TaffyTree::new(),
-            nodes: vec![],
+        arrange_inside(&mut document, root, fonts);
+    }
+    follow_frames(source, &mut document, fonts);
+    document
+}
+
+/// Calculates one auto layout, and those directly inside of it.
+fn arrange_inside(document: &mut Document, root: NodeId, fonts: &Fonts) {
+    let mut tree = Tree {
+        fonts,
+        taffy: TaffyTree::new(),
+        nodes: vec![],
+    };
+    // Can only fail for nodes that are not in the tree.
+    for op in tree.calculate(document, root).unwrap_or_default() {
+        // Fails for positions beyond the limit. Such a layer stays where it is.
+        _ = document.apply(op);
+    }
+}
+
+/// An instance, a variable or an auto layout can give a frame another size than the one it
+/// was designed with. The layers inside follow, as their constraints say.
+fn follow_frames(source: &Document, document: &mut Document, fonts: &Fonts) {
+    let tops = document.pages().iter().flat_map(|page| &page.children);
+    let mut open: Vec<_> = tops.copied().collect();
+    // From the outside in, because a frame that follows changes its own content.
+    while let Some(id) = open.pop() {
+        let Some(node) = document.node(id) else {
+            continue;
         };
-        // Can only fail for nodes that are not in the tree.
-        let ops = tree.calculate(&document, root).unwrap_or_default();
-        for op in ops {
-            // Fails for positions beyond the limit. Such a layer stays where it is.
-            _ = document.apply(op);
+        let new = node.size;
+        open.extend(&node.children);
+        let designed = designed_size(source, document, id);
+        let Some(old) = designed.filter(|old| node.is_frame() && *old != new) else {
+            continue;
+        };
+        for (id, transform, size) in document.followed(id, old, new) {
+            let Some(node) = document.node(id) else {
+                continue;
+            };
+            let is_resized = node.size != size;
+            let is_layout = node.auto_layout().is_some();
+            let mut props = vec![Prop::Transform(transform), Prop::Size(size)];
+            if node.size.width != size.width
+                && let NodeKind::Text(content) = &node.kind
+                && content.sizing == TextSizing::AutoWidth
+            {
+                props.push(Prop::Kind(NodeKind::Text(with_lines(content))));
+            }
+            for prop in props {
+                _ = document.apply(Op::Set { node: id, prop });
+            }
+            if is_resized && is_layout {
+                arrange_inside(document, id, fonts);
+            } else if is_resized {
+                fit_text(document, id, fonts);
+            }
         }
     }
-    document
+}
+
+/// The size of a frame where its layers have exactly the places in the document.
+fn designed_size(source: &Document, document: &Document, id: NodeId) -> Option<Size> {
+    let original = match document.origin(id) {
+        Some(origin) => match &origin.shows {
+            Some(instance) => instance.component,
+            None => *origin.path.last()?,
+        },
+        None => id,
+    };
+    source.node(original).map(|node| node.size)
 }
 
 /// A text in an instance can be another one than in the component. The editor takes care of
 /// all other texts.
 fn fit_instance_texts(document: &mut Document, fonts: &Fonts) {
-    let mut ops = vec![];
-    for id in document.ids_inside_instances() {
-        let node = document.node(id);
-        if let Some((transform, size)) = node.and_then(|node| fitted_node(fonts, node)) {
-            let props = [Prop::Transform(transform), Prop::Size(size)];
-            ops.extend(props.map(|prop| Op::Set { node: id, prop }));
-        }
+    let ids: Vec<_> = document.ids_inside_instances().collect();
+    for id in ids {
+        fit_text(document, id, fonts);
     }
-    for op in ops {
-        _ = document.apply(op);
+}
+
+fn fit_text(document: &mut Document, id: NodeId, fonts: &Fonts) {
+    let fitted = document.node(id).and_then(|node| fitted_node(fonts, node));
+    if let Some((transform, size)) = fitted {
+        for prop in [Prop::Transform(transform), Prop::Size(size)] {
+            _ = document.apply(Op::Set { node: id, prop });
+        }
     }
 }
 
