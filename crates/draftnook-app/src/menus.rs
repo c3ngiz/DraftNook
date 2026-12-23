@@ -30,7 +30,7 @@ pub const MAIN: &[(&str, Sections)] = &[
             ],
             &[Command::PublishLibrary, Command::Libraries],
             &[Command::ExportVariables, Command::ImportVariables],
-            &[Command::Settings],
+            &[Command::Settings, Command::Shortcuts],
         ],
     ),
     (
@@ -50,6 +50,7 @@ pub const MAIN: &[(&str, Sections)] = &[
                 Command::Delete,
             ],
             &[Command::CopyProperties, Command::PasteProperties],
+            &[Command::Find],
             &[Command::SelectChildren, Command::SelectParent],
             &[
                 Command::SelectSameFill,
