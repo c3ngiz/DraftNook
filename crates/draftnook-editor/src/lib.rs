@@ -11,6 +11,7 @@ mod gesture;
 mod group;
 mod measure;
 mod pages;
+mod pattern;
 mod pick;
 mod placing;
 mod resize;

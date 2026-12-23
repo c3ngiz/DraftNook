@@ -293,7 +293,8 @@ fn row(
     image: impl FnOnce(&mut Ui, &Fill) -> Option<(Fill, bool)>,
 ) -> Option<(Fill, bool)> {
     let mut result = None;
-    ui.horizontal(|ui| {
+    // Images and patterns take several lines. The button belongs to the first one.
+    ui.horizontal_top(|ui| {
         let width = ui.available_width() - height::CONTROL - space::XS;
         match fill.color() {
             Some(old) => {
@@ -328,10 +329,14 @@ fn image(
     fill: &Fill,
 ) -> Option<(Fill, bool)> {
     if let Paint::Gradient(gradient) = &fill.paint {
-        ui.label(match gradient.kind {
+        let name = match gradient.kind {
             GradientKind::Linear => "Linear gradient",
             GradientKind::Radial => "Radial gradient",
-        });
+        };
+        line(ui, name);
+    }
+    if let Paint::Pattern { .. } = fill.paint {
+        return pattern(ui, theme, document, fill);
     }
     let Paint::Image { asset, mode } = fill.paint else {
         return None;
@@ -385,6 +390,45 @@ fn image(
         },
         done,
     ))
+}
+
+/// Text that is level with the buttons beside it.
+fn line(ui: &mut Ui, text: &str) {
+    let size = vec2(ui.available_width(), height::CONTROL);
+    ui.allocate_ui_with_layout(size, Layout::left_to_right(Align::Center), |ui| {
+        ui.set_min_width(size.x);
+        ui.add(egui::Label::new(text).truncate());
+    });
+}
+
+fn pattern(ui: &mut Ui, theme: &Theme, document: &Document, fill: &Fill) -> Option<(Fill, bool)> {
+    let mut fill = fill.clone();
+    let Paint::Pattern {
+        source,
+        spacing,
+        scale,
+    } = &mut fill.paint
+    else {
+        return None;
+    };
+    let name = document.node(*source).map(|node| node.name.as_str());
+    ui.vertical(|ui| {
+        let text = format!("Pattern: {}", name.unwrap_or("deleted layer"));
+        line(ui, &text);
+        let gap = number_field(ui, theme, "Spacing", Some(*spacing), "");
+        if let Some(edit) = &gap {
+            *spacing = edit.change.apply(*spacing, &(0.0..=MAX_LENGTH));
+        }
+        let size = number_field(ui, theme, "Scale", Some(*scale * 100.0), "%");
+        if let Some(edit) = &size {
+            let range = Fill::PATTERN_SCALE;
+            let percent = range.start() * 100.0..=range.end() * 100.0;
+            *scale = edit.change.apply(*scale * 100.0, &percent) / 100.0;
+        }
+        gap.or(size).map(|edit| edit.done)
+    })
+    .inner
+    .map(|done| (fill, done))
 }
 
 /// For the picker, which does not know the types of the document.

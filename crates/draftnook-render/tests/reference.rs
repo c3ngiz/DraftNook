@@ -487,3 +487,33 @@ fn gradients() {
     document.add_node(line).unwrap();
     compare("gradients", &document, Affine::IDENTITY);
 }
+
+#[test]
+fn patterns() {
+    let mut document = Document::new();
+    let page = Parent::Page(document.add_page("Page 1"));
+    let rect = Rect::new(4.0, 4.0, 14.0, 14.0);
+    let ellipse = NodeKind::FULL_ELLIPSE;
+    let dot = Node::shape(page, "Dot", rect, Color::hex(0x7C3AED), ellipse);
+    let source = document.add_node(dot).unwrap();
+    let rects = [
+        (Rect::new(20.0, 4.0, 65.0, 50.0), 0.0, 1.0),
+        (Rect::new(70.0, 4.0, 115.0, 50.0), 5.0, 1.5),
+        (Rect::new(20.0, 58.0, 100.0, 82.0), 2.0, 0.5),
+    ];
+    for (rect, spacing, scale) in rects {
+        let mut node = Node::rectangle(page, "Rectangle", rect, Color::hex(0xF2A33A));
+        node.fills.push(Fill {
+            paint: Paint::Pattern {
+                source,
+                spacing,
+                scale,
+            },
+            ..Fill::solid(Color::hex(0))
+        });
+        node.corner_radii = [8.0; 4];
+        node.transform.rotation = if spacing == 2.0 { 10.0 } else { 0.0 };
+        document.add_node(node).unwrap();
+    }
+    compare("patterns", &document, Affine::IDENTITY);
+}

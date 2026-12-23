@@ -2,6 +2,7 @@
 
 mod gradient;
 mod image;
+mod pattern;
 
 use draftnook_doc::kurbo::{Affine, BezPath, PathEl, Point, Rect, Shape, Size};
 use draftnook_doc::{Color, Fill, ImageMode, LineCap, LineJoin, Paint};
@@ -225,6 +226,21 @@ fn with_paint(
             }
             return;
         }
+        Paint::Pattern {
+            source,
+            spacing,
+            scale,
+        } => {
+            let zoom = to_pixels.determinant().abs().sqrt() * scale;
+            let source = scene.patterns.get(source);
+            let tile = source.and_then(|source| pattern::tile(source, *spacing, zoom));
+            if let Some((tile, to_source)) = tile {
+                let transform = to_pixels * Affine::scale(*scale) * to_source;
+                let spread = SpreadMode::Repeat;
+                draw(&picture_paint(&tile, spread, fill.opacity, transform), None);
+            }
+            return;
+        }
         Paint::Image { asset, mode } => (*asset, *mode),
     };
     let Some(info) = scene.assets.get(&asset) else {
@@ -247,24 +263,33 @@ fn with_paint(
             area.width() / f64::from(picture.width()),
             area.height() / f64::from(picture.height()),
         );
-    let [a, b, c, d, e, f] = transform.as_coeffs().map(|value| value as f32);
     let is_repeated = matches!(mode, ImageMode::Tile { .. });
     let spread = if is_repeated {
         SpreadMode::Repeat
     } else {
         SpreadMode::Pad
     };
-    let paint = tiny_skia::Paint {
+    let paint = picture_paint(&picture, spread, fill.opacity, transform);
+    draw(&paint, (!is_repeated).then_some(area));
+}
+
+fn picture_paint(
+    picture: &Pixmap,
+    spread: SpreadMode,
+    opacity: f64,
+    transform: Affine,
+) -> tiny_skia::Paint<'_> {
+    let [a, b, c, d, e, f] = transform.as_coeffs().map(|value| value as f32);
+    tiny_skia::Paint {
         shader: Pattern::new(
-            picture.as_ref().as_ref(),
+            picture.as_ref(),
             spread,
             FilterQuality::Bilinear,
-            fill.opacity as f32,
+            opacity as f32,
             Transform::from_row(a, b, c, d, e, f),
         ),
         ..Default::default()
-    };
-    draw(&paint, (!is_repeated).then_some(area));
+    }
 }
 
 /// `None` for a color that cannot be seen.

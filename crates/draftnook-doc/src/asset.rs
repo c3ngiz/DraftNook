@@ -167,8 +167,7 @@ impl Document {
 impl Node {
     /// The images in its fills and strokes.
     pub fn assets(&self) -> impl Iterator<Item = AssetId> {
-        let strokes = self.strokes.iter().map(|stroke| &stroke.fill);
-        self.fills.iter().chain(strokes).filter_map(Fill::asset)
+        self.paints().filter_map(Fill::asset)
     }
 }
 
@@ -176,7 +175,7 @@ impl Fill {
     pub fn asset(&self) -> Option<AssetId> {
         match &self.paint {
             Paint::Image { asset, .. } => Some(*asset),
-            Paint::Solid(_) | Paint::Gradient(_) => None,
+            Paint::Solid(_) | Paint::Gradient(_) | Paint::Pattern { .. } => None,
         }
     }
 }

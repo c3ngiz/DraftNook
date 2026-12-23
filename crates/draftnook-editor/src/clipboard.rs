@@ -1,12 +1,13 @@
 //! Copying layers as text, so that they can be pasted into another window, too.
 
 use std::collections::BTreeSet;
+use std::hash::{DefaultHasher, Hash, Hasher};
 
 use base64::Engine;
 use base64::prelude::BASE64_STANDARD as BASE64;
 use draftnook_doc::kurbo::{Affine, Point, Rect, Size, Vec2};
 use draftnook_doc::{
-    Asset, Document, Node, NodeId, NodeKind, Op, Parent, Subtree, TextContent, TextSizing,
+    Asset, Document, Fill, Node, NodeId, NodeKind, Op, Parent, Subtree, TextContent, TextSizing,
 };
 use serde::{Deserialize, Serialize};
 
@@ -87,7 +88,9 @@ impl Editor {
             images: images.collect(),
             layers,
         };
-        serde_json::to_string(&clipboard).ok()
+        let text = serde_json::to_string(&clipboard).ok()?;
+        self.copied_text_hash = hash(&text);
+        Some(text)
     }
 
     /// A copy with new IDs, whose root lies directly on the page.
@@ -118,7 +121,11 @@ impl Editor {
             _ => vec![self.copied_text(text)],
         };
         // The text could have been changed, or come from anywhere.
+        let is_ours = hash(text) == self.copied_text_hash;
         for layer in &mut layers {
+            if !is_ours {
+                remove_foreign_patterns(&mut layer.subtree);
+            }
             let Ok(subtree) = self.document.renumber(&layer.subtree) else {
                 return;
             };
@@ -336,6 +343,23 @@ impl Editor {
 
 pub(crate) fn copied_ids(copies: &[(NodeId, Copied)]) -> Vec<NodeId> {
     copies.iter().map(|(_, copy)| copy.subtree.root).collect()
+}
+
+/// In another document, the ID of the source could belong to any layer.
+fn remove_foreign_patterns(subtree: &mut Subtree) {
+    let ids: BTreeSet<_> = subtree.nodes.keys().copied().collect();
+    let is_known = |fill: &Fill| fill.pattern().is_none_or(|source| ids.contains(&source));
+    for node in subtree.nodes.values_mut() {
+        node.fills.retain(&is_known);
+        node.strokes.retain(|stroke| is_known(&stroke.fill));
+    }
+}
+
+/// The text itself can be large, because it contains images.
+fn hash(text: &str) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    text.hash(&mut hasher);
+    hasher.finish()
 }
 
 /// Converts coordinates inside the parent into coordinates of the page. Unlike the

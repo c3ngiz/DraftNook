@@ -26,6 +26,7 @@ pub enum Command {
     Group,
     WrapInFrame,
     Ungroup,
+    FillWithPattern,
     BringToFront,
     BringForward,
     SendBackward,
@@ -104,6 +105,11 @@ pub const COMMANDS: &[CommandInfo] = &[
     info(Command::Group, "Group", &["Ctrl+G"]),
     info(Command::WrapInFrame, "Wrap in frame", &["Ctrl+Alt+G"]),
     info(Command::Ungroup, "Ungroup", &["Ctrl+Shift+G"]),
+    info(
+        Command::FillWithPattern,
+        "Fill back layer with front layer",
+        &[],
+    ),
     // On many keyboards, the brackets need AltGr. So the arrows come first.
     info(
         Command::BringToFront,
@@ -234,6 +240,7 @@ impl Editor {
                     || !self.selected_children().is_empty()
                     || matches!(self.selection[..], [id] if self.can_crop(id))
             }
+            Command::FillWithPattern => self.pattern_pair().is_some(),
             Command::PasteProperties => self.copied_look.is_some() && !self.selection.is_empty(),
             Command::AlignLeft
             | Command::AlignCenters
@@ -300,6 +307,7 @@ impl Editor {
             Command::Group => self.wrap_selection(NodeKind::Group),
             Command::WrapInFrame => self.wrap_selection(NodeKind::Frame { clip: false }),
             Command::Ungroup => self.ungroup(),
+            Command::FillWithPattern => self.fill_with_pattern(),
             Command::BringToFront => self.reorder(Order::Front),
             Command::BringForward => self.reorder(Order::Forward),
             Command::SendBackward => self.reorder(Order::Backward),

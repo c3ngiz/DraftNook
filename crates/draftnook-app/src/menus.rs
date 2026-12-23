@@ -87,7 +87,12 @@ pub const MAIN: &[(&str, Sections)] = &[
     ),
 ];
 
-const GROUPING: &[Command] = &[Command::Group, Command::WrapInFrame, Command::Ungroup];
+const GROUPING: &[Command] = &[
+    Command::Group,
+    Command::WrapInFrame,
+    Command::Ungroup,
+    Command::FillWithPattern,
+];
 const ORDER: &[Command] = &[
     Command::BringToFront,
     Command::BringForward,

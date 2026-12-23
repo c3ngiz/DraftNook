@@ -38,6 +38,17 @@ fn opaque() -> f64 {
 }
 
 impl Node {
+    /// Its fills, and those of its strokes.
+    pub fn paints(&self) -> impl Iterator<Item = &Fill> {
+        let strokes = self.strokes.iter().map(|stroke| &stroke.fill);
+        self.fills.iter().chain(strokes)
+    }
+
+    pub fn paints_mut(&mut self) -> impl Iterator<Item = &mut Fill> {
+        let strokes = self.strokes.iter_mut().map(|stroke| &mut stroke.fill);
+        self.fills.iter_mut().chain(strokes)
+    }
+
     pub fn new(parent: Parent, name: impl Into<String>, rect: Rect, kind: NodeKind) -> Self {
         Self {
             name: name.into(),
@@ -194,9 +205,28 @@ pub enum Paint {
         mode: ImageMode,
     },
     Gradient(Gradient),
+    /// Another layer, repeated without an end. If it does not exist anymore, nothing is
+    /// painted, and undoing its removal brings the pattern back.
+    Pattern {
+        source: NodeId,
+        /// The gap between the repetitions, in units of the source.
+        spacing: f64,
+        /// 1 is the size of the source.
+        scale: f64,
+    },
 }
 
 impl Fill {
+    pub const PATTERN_SCALE: RangeInclusive<f64> = 0.01..=100.0;
+
+    /// The layer that is repeated.
+    pub fn pattern(&self) -> Option<NodeId> {
+        match self.paint {
+            Paint::Pattern { source, .. } => Some(source),
+            _ => None,
+        }
+    }
+
     pub const fn solid(color: Color) -> Self {
         Self {
             paint: Paint::Solid(color),
@@ -205,12 +235,12 @@ impl Fill {
         }
     }
 
-    /// With the opacity of both the color and the fill. Pictures and
-    /// gradients have no single color.
+    /// With the opacity of both the color and the fill. Nothing
+    /// else has a single color.
     pub fn color(&self) -> Option<Color> {
         match self.paint {
             Paint::Solid(color) => Some(color.with_alpha(color.alpha * self.opacity as f32)),
-            Paint::Image { .. } | Paint::Gradient(_) => None,
+            Paint::Image { .. } | Paint::Gradient(_) | Paint::Pattern { .. } => None,
         }
     }
 
@@ -219,6 +249,9 @@ impl Fill {
             Paint::Solid(color) => color.is_finite(),
             Paint::Image { mode, .. } => mode.is_valid(),
             Paint::Gradient(gradient) => gradient.is_valid(),
+            Paint::Pattern { spacing, scale, .. } => {
+                is_length(*spacing) && Self::PATTERN_SCALE.contains(scale)
+            }
         };
         paint && (0.0..=1.0).contains(&self.opacity)
     }

@@ -1,10 +1,10 @@
 use std::cmp::Reverse;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
 use crate::validate::check_tree;
-use crate::{Asset, AssetId, Color, Node, Op, OpError, Parent, Subtree};
+use crate::{Asset, AssetId, Color, Fill, Node, Op, OpError, Paint, Parent, Subtree};
 
 /// Identifies a layer. Unique within a document and never used again after deleting.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -106,6 +106,23 @@ impl Document {
         found
     }
 
+    /// Whether drawing `source` also draws `node`, inside of it or in a pattern. Then
+    /// `node` cannot have `source` as its pattern, because it would contain itself.
+    pub fn draws(&self, source: NodeId, node: NodeId) -> bool {
+        let mut found = BTreeSet::from([source]);
+        let mut open = vec![source];
+        while let Some(id) = open.pop() {
+            // The source of a pattern can be missing.
+            let Some(node) = self.nodes.get(&id) else {
+                continue;
+            };
+            let patterns = node.paints().filter_map(Fill::pattern);
+            let next = node.children.iter().copied().chain(patterns);
+            open.extend(next.filter(|id| found.insert(*id)));
+        }
+        found.contains(&node)
+    }
+
     /// The colors of all fills and strokes on a page, the most frequent one first.
     pub fn colors(&self, page: PageId) -> Vec<Color> {
         let mut counts: BTreeMap<_, (usize, Color)> = BTreeMap::new();
@@ -169,6 +186,14 @@ impl Document {
             }
             for child in &mut node.children {
                 *child = new_ids[child];
+            }
+            // A pattern whose source was not copied keeps the old one.
+            for fill in node.paints_mut() {
+                if let Paint::Pattern { source, .. } = &mut fill.paint
+                    && let Some(new) = new_ids.get(source)
+                {
+                    *source = *new;
+                }
             }
             (new_ids[id], node)
         });
