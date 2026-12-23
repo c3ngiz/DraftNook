@@ -107,7 +107,8 @@ fn place(
     pointer: Point,
 ) -> (usize, Line) {
     let row;
-    let children = if layout.wrap.is_some() && layout.direction == Direction::Row {
+    let has_rows = layout.wrap.is_some() || layout.grid.is_some();
+    let children = if has_rows && layout.direction == Direction::Row {
         row = nearest_row(children, pointer);
         &row
     } else {
