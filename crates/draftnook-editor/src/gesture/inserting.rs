@@ -18,7 +18,8 @@ pub(super) struct Insertion {
     /// In front of so many children.
     pub index: usize,
     /// Between the two neighbors, on the page.
-    line: Line,
+    /// `None` in a grid, where the layers get cells.
+    line: Option<Line>,
 }
 
 impl Editor {
@@ -28,7 +29,7 @@ impl Editor {
         let Action::Move(moving) = &gesture.action else {
             return None;
         };
-        Some(self.insertion(gesture, moving)?.line)
+        self.insertion(gesture, moving)?.line
     }
 
     /// `None` if the pointer is not inside of an auto layout, or if the layers ignore it.
@@ -44,6 +45,17 @@ impl Editor {
         let node = self.document.node(id)?;
         let layout = node.auto_layout()?;
         let frame = gesture.before.item(id)?;
+        if layout.grid.is_some() {
+            let own = node
+                .children
+                .iter()
+                .position(|id| moving.layers.contains(id));
+            return Some(Insertion {
+                parent,
+                index: own.unwrap_or(node.children.len()),
+                line: None,
+            });
+        }
         let to_frame = frame.transform.inverse();
         // Hidden layers are not in the scene.
         let children = node.children.iter().enumerate().filter_map(|(index, id)| {
@@ -61,7 +73,7 @@ impl Editor {
         Some(Insertion {
             parent,
             index,
-            line: frame.transform * line,
+            line: Some(frame.transform * line),
         })
     }
 

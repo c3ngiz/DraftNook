@@ -5,11 +5,14 @@ mod auto_layout;
 mod bind;
 mod color;
 mod component;
+mod constraints;
 mod document;
 mod effect;
 mod export;
 mod gradient;
+mod grid;
 mod group;
+mod guide;
 mod history;
 mod home_screen;
 mod node;
@@ -29,10 +32,13 @@ pub use auto_layout::{Align, Alignment, AutoLayout, Direction, Gap, Limits, Sizi
 pub use bind::BindTarget;
 pub use color::{Color, InvalidColor};
 pub use component::{Component, Instance, Override, web_link};
+pub use constraints::Constraint;
 pub use document::{Document, NodeId, Page, PageId};
 pub use effect::{Effect, EffectKind, Shadow};
 pub use export::{ExportFormat, ExportScale, ExportSetting, InvalidScale};
 pub use gradient::{Gradient, GradientKind, GradientStop};
+pub use grid::{Grid, GridPlacement, InvalidTrack, MAX_TRACKS, Track};
+pub use guide::{GuideKind, GuideTracks, LayoutGuide, MAX_GUIDE_TRACKS};
 pub use history::History;
 pub use home_screen::home_screens;
 pub use node::{

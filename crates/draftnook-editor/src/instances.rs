@@ -438,6 +438,8 @@ fn split(shown: &Node, prop: Prop, is_root: bool) -> Vec<Prop> {
         | Prop::Name(_)
         | Prop::Locked(_)
         | Prop::Absolute(_)
+        | Prop::Constraints(_)
+        | Prop::Grid(_)
         | Prop::Exports(_)
         | Prop::Layout(_)
         | Prop::Sizing(_)

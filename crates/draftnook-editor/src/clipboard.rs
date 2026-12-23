@@ -350,6 +350,8 @@ impl Editor {
             let mut subtree = copy.1.subtree.clone();
             if let Some(node) = subtree.nodes.get_mut(&subtree.root) {
                 node.transform.position += distance;
+                // The cells of the original are taken.
+                node.grid = None;
             }
             Some(self.insert_at(subtree, parent, index))
         });

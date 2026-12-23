@@ -10,7 +10,7 @@ use draftnook_ui::{
 use eframe::egui::{Id, Popup, PopupCloseBehavior, RectAlign, Response, ScrollArea, Ui};
 
 use super::paints::{self, Look, rgba};
-use super::{effects, typography};
+use super::{effects, guides, typography};
 
 const LIST_HEIGHT: f32 = 280.0;
 const WIDTH: f32 = 224.0;
@@ -135,7 +135,7 @@ fn row(ui: &mut Ui, theme: &Theme, editor: &Editor, style: &Style, selected: boo
 fn about(value: &StyleValue) -> String {
     match value {
         StyleValue::Text(style) => format!("{} {}", style.family, style.size),
-        StyleValue::Fills(_) | StyleValue::Effects(_) => String::new(),
+        StyleValue::Fills(_) | StyleValue::Effects(_) | StyleValue::Guides(_) => String::new(),
     }
 }
 
@@ -144,7 +144,7 @@ fn color(editor: &Editor, style: &Style) -> Option<Color> {
     let sample = editor.shown().sample_of(style.id)?;
     match &style.value {
         StyleValue::Fills(_) => sample.colors().first().copied(),
-        StyleValue::Text(_) | StyleValue::Effects(_) => None,
+        StyleValue::Text(_) | StyleValue::Effects(_) | StyleValue::Guides(_) => None,
     }
 }
 
@@ -164,6 +164,7 @@ pub fn all(ui: &mut Ui, look: &mut Look) -> Option<Edit> {
             StyleKind::Fills => "Color styles",
             StyleKind::Text => "Text styles",
             StyleKind::Effects => "Effect styles",
+            StyleKind::Guides => "Layout guide styles",
         };
         section(ui, theme, title, None, |ui| {
             for style in styles {
@@ -193,6 +194,7 @@ fn details(ui: &mut Ui, look: &mut Look, style: &Style) -> Option<Edit> {
         StyleKind::Fills => paints::fills(ui, look, &layers),
         StyleKind::Text => typography::font(ui, look.theme, &layers),
         StyleKind::Effects => effects::show(ui, look, &layers),
+        StyleKind::Guides => guides::show(ui, look, &layers),
     };
     if button(ui, look.theme, "Delete style", ButtonKind::Secondary).clicked() {
         look.request = Some(Request::Delete(style.id));
