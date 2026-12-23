@@ -93,6 +93,7 @@ pub enum Command {
     SectionTool,
     PenTool,
     PencilTool,
+    BucketTool,
     RectangleTool,
     EllipseTool,
     LineTool,
@@ -276,6 +277,7 @@ pub const COMMANDS: &[CommandInfo] = &[
     info(Command::SectionTool, "Section", &["Shift+S"]),
     info(Command::PenTool, "Pen", &["P"]),
     info(Command::PencilTool, "Pencil", &["Shift+P"]),
+    info(Command::BucketTool, "Paint bucket", &["B"]),
     info(Command::RectangleTool, "Rectangle", &["R"]),
     info(Command::EllipseTool, "Ellipse", &["O"]),
     info(Command::LineTool, "Line", &["L"]),
@@ -393,6 +395,7 @@ impl Editor {
             | Command::SectionTool
             | Command::PenTool
             | Command::PencilTool
+            | Command::BucketTool
             | Command::RectangleTool
             | Command::EllipseTool
             | Command::LineTool
@@ -643,6 +646,7 @@ impl Editor {
             Command::SectionTool => self.tool = Tool::Section,
             Command::PenTool => self.tool = Tool::Pen,
             Command::PencilTool => self.tool = Tool::Pencil,
+            Command::BucketTool => self.tool = Tool::Bucket,
             Command::RectangleTool => self.tool = Tool::Rectangle,
             Command::EllipseTool => self.tool = Tool::Ellipse,
             Command::LineTool => self.tool = Tool::Line,
