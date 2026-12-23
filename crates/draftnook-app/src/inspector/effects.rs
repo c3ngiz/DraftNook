@@ -9,7 +9,7 @@ use draftnook_ui::{Theme, dropdown, pair};
 use eframe::egui::{Ui, vec2};
 
 use super::Number;
-use super::paints::{Look, color, eye, list, rgba, to_color};
+use super::paints::{Look, color, eye, list};
 
 /// Soft and close, like a card that lies on the page.
 const NEW_SHADOW: Shadow = Shadow {
@@ -87,11 +87,11 @@ fn kind_and_color(
         let new = Effect { kind, visible };
         (new != *effect).then_some((new, true))
     });
-    let edit = ui.horizontal(|ui| color(ui, theme, rgba(shadow.color), width, look.colors));
-    let color = edit.inner.map(|edit| {
-        shadow.color = to_color(edit.color);
+    let edit = ui.horizontal(|ui| color(ui, look, shadow.color, width));
+    let color = edit.inner.map(|(color, done)| {
+        shadow.color = color;
         *kind.shadow_mut() = shadow;
-        (Effect { kind, visible }, edit.done)
+        (Effect { kind, visible }, done)
     });
     result.inner.or(color)
 }

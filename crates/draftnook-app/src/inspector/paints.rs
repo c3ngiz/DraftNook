@@ -3,20 +3,20 @@
 use draftnook_doc::kurbo::Size;
 use draftnook_doc::{
     Color, Document, Fill, Gradient, GradientKind, GradientStop, ImageMode, MAX_LENGTH, Op, Page,
-    PageProp, Paint, Prop, Stroke,
+    PageProp, Paint, Prop, Stroke, VariableKind,
 };
 use draftnook_editor::{Edit, Editor, Layers, NEW_FILL, NEW_STROKE, StopPlace};
 use draftnook_ui::tokens::{height, space};
 use draftnook_ui::{
-    ColorEdit, ColorStop, FieldResult, Icon, Rgba, Theme, arrow_keys, color_button, color_choice,
-    dropdown, fonts, gradient_bar, icon_button, number_field, paint_button, parse_hex, section,
-    text_field, to_hex,
+    ColorStop, FieldResult, Icon, Rgba, Theme, arrow_keys, chip, color_choice, dropdown, fonts,
+    gradient_bar, icon_button, number_field, paint_button, parse_hex, section, tabs, text_field,
+    to_hex,
 };
 use eframe::egui::{
     self, Align, CursorIcon, Id, Layout, Response, RichText, Sense, Ui, WidgetInfo, vec2,
 };
 
-use super::stroke;
+use super::{stroke, variables};
 
 const GRIP_WIDTH: f32 = 14.0;
 
@@ -246,44 +246,83 @@ fn reorder<T>(
 }
 
 /// The background of the page, for when no layer is selected.
-pub fn background(ui: &mut Ui, theme: &Theme, page: &Page, colors: &[Rgba]) -> Option<Edit> {
-    let (_, edit) = section(ui, theme, "Page", None, |ui| {
+pub fn background(ui: &mut Ui, look: &Look, page: &Page) -> Option<Edit> {
+    let (_, edit) = section(ui, look.theme, "Page", None, |ui| {
         ui.horizontal(|ui| {
             let width = ui.available_width();
-            color(ui, theme, rgba(page.background), width, colors)
+            color(ui, look, page.background, width)
         })
         .inner
     });
-    let edit = edit?;
-    let prop = PageProp::Background(to_color(edit.color));
+    let (color, done) = edit?;
+    let prop = PageProp::Background(color);
     let op = Op::SetPage {
         page: page.id,
         prop,
     };
     Some(Edit {
         ops: vec![op],
-        done: edit.done,
+        done,
     })
 }
 
-/// A color as a button for the picker, and as a text field.
-pub fn color(
-    ui: &mut Ui,
-    theme: &Theme,
-    old: Rgba,
-    width: f32,
-    colors: &[Rgba],
-) -> Option<ColorEdit> {
+/// A color as a button for the picker, and as a text field or the name of its variable.
+/// Returns the new color, and whether it is final.
+pub fn color(ui: &mut Ui, look: &Look, old: Color, width: f32) -> Option<(Color, bool)> {
     let start = ui.cursor().left();
-    let picked = color_button(ui, theme, "Color", Some(old), colors);
+    let (offset, shown) = (0.0, rgba(old));
+    let stops = [ColorStop {
+        offset,
+        color: shown,
+    }];
+    let (edit, picked) = paint_button(ui, look.theme, "Color", &stops, |ui, button| {
+        color_or_variable(ui, look, button, old)
+    });
+    let picked = picked.map(|color| (to_color(color), true));
     let size = vec2(start + width - ui.cursor().left(), height::CONTROL);
-    let mut hex = to_hex(old);
-    let typed = ui.allocate_ui(size, |ui| text_field(ui, theme, "HEX", &mut hex, None));
-    let typed = (typed.inner == FieldResult::Committed)
-        .then(|| parse_hex(&hex, old))
-        .flatten();
-    let typed = typed.map(|color| ColorEdit { color, done: true });
-    picked.or(typed)
+    let typed = ui.allocate_ui(size, |ui| color_value(ui, look, old)).inner;
+    let typed = typed.map(|color| (color, true));
+    picked.or(edit).or(typed)
+}
+
+/// The hex text of a color, or the name of its variable.
+fn color_value(ui: &mut Ui, look: &Look, old: Color) -> Option<Color> {
+    let theme = look.theme;
+    let variable = old
+        .variable
+        .and_then(|id| look.editor.document().variable(id));
+    if let Some(variable) = variable {
+        let chip = chip(ui, theme, "", &variable.name, "Detach variable");
+        return chip.removed.then(|| old.plain());
+    }
+    let mut hex = to_hex(rgba(old));
+    let result = text_field(ui, theme, "HEX", &mut hex, None);
+    let typed = (result == FieldResult::Committed).then(|| parse_hex(&hex, rgba(old)));
+    typed.flatten().map(to_color)
+}
+
+/// The content of the picker. The second tab only appears if there are variables.
+fn color_or_variable(ui: &mut Ui, look: &Look, button: Id, old: Color) -> Option<(Color, bool)> {
+    let theme = look.theme;
+    if !look.editor.document().collections().is_empty() {
+        let id = ui.scope_id().with("variables");
+        let is_bound = old.variable.is_some();
+        let mut show = ui.data(|data| data.get_temp(id).unwrap_or(is_bound));
+        tabs(
+            ui,
+            theme,
+            &mut show,
+            &[(false, "Color"), (true, "Variables")],
+        );
+        ui.data_mut(|data| data.insert_temp(id, show));
+        if show {
+            let kind = VariableKind::Color;
+            let chosen = variables::choose(ui, theme, look.editor, kind, old.variable)?;
+            return Some((look.editor.variable_color(chosen)?, true));
+        }
+    }
+    let edit = color_choice(ui, theme, button, rgba(old), look.colors)?;
+    Some((to_color(edit.color), edit.done))
 }
 
 pub fn eye(ui: &mut Ui, theme: &Theme, visible: bool) -> bool {
@@ -311,9 +350,8 @@ pub fn selection_colors(ui: &mut Ui, look: &Look) -> (Option<Edit>, Option<Color
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = space::XS;
                     let width = ui.available_width() - height::CONTROL - space::XS;
-                    if let Some(edit) = color(ui, theme, rgba(used.shown), width, look.colors) {
-                        let ops = editor.replace_color(used.saved, to_color(edit.color));
-                        let done = edit.done;
+                    if let Some((new, done)) = color(ui, look, used.shown, width) {
+                        let ops = editor.replace_color(used.saved, new);
                         result = Some(Edit { ops, done });
                     }
                     let name = "Select layers with this color";
@@ -391,16 +429,14 @@ fn paint(
         paint_choice(ui, look, button, fill, stop)
     });
     if let Some(color) = picked {
-        return (Some((with_stop_color(fill, *stop, color), true)), is_open);
+        let fill = with_stop_color(fill, *stop, to_color(color));
+        return (Some((fill, true)), is_open);
     }
     let size = vec2(ui.available_width(), height::CONTROL);
     let typed = ui.allocate_ui(size, |ui| match fill.color() {
         Some(old) => {
-            let old = rgba(old);
-            let mut hex = to_hex(old);
-            let field = text_field(ui, theme, "HEX", &mut hex, None);
-            let typed = (field == FieldResult::Committed).then(|| parse_hex(&hex, old));
-            typed.flatten().map(|color| (with_color(fill, color), true))
+            let new = color_value(ui, look, old)?;
+            Some((with_color(fill, new), true))
         }
         None => {
             let value = Some(fill.opacity * 100.0);
@@ -445,9 +481,15 @@ fn paint_choice(
     {
         result = Some((with_stops(fill, &stops), done));
     }
-    let color = stops.get(*selected).or(stops.first())?.color;
-    let edit = color_choice(ui, theme, button, color, look.colors);
-    let edit = edit.map(|edit| (with_stop_color(fill, *selected, edit.color), edit.done));
+    let color = match &fill.paint {
+        Paint::Gradient(gradient) => {
+            let stops = &gradient.stops;
+            stops.get(*selected).or(stops.first())?.color
+        }
+        _ => fill.color()?,
+    };
+    let edit = color_or_variable(ui, look, button, color);
+    let edit = edit.map(|(color, done)| (with_stop_color(fill, *selected, color), done));
     result.or(edit)
 }
 
@@ -492,21 +534,27 @@ fn stops(fill: &Fill) -> Vec<ColorStop> {
 fn with_stops(fill: &Fill, stops: &[ColorStop]) -> Fill {
     let mut fill = fill.clone();
     if let Paint::Gradient(gradient) = &mut fill.paint {
+        let old = gradient.stops.clone();
+        // The bar does not know variables. What looks the same is still connected.
+        let color = |shown: Rgba| {
+            let old = old.iter().find(|stop| rgba(stop.color) == shown);
+            old.map_or(to_color(shown), |stop| stop.color)
+        };
         let stop = |stop: &ColorStop| GradientStop {
             offset: stop.offset.into(),
-            color: to_color(stop.color),
+            color: color(stop.color),
         };
         gradient.stops = stops.iter().map(stop).collect();
     }
     fill
 }
 
-fn with_stop_color(fill: &Fill, stop: usize, color: Rgba) -> Fill {
+fn with_stop_color(fill: &Fill, stop: usize, color: Color) -> Fill {
     let mut fill = fill.clone();
     match &mut fill.paint {
         Paint::Gradient(gradient) => {
             if let Some(stop) = gradient.stops.get_mut(stop) {
-                stop.color = to_color(color);
+                stop.color = color;
             }
             fill
         }
@@ -518,10 +566,8 @@ fn with_stop_color(fill: &Fill, stop: usize, color: Rgba) -> Fill {
 fn with_kind(fill: &Fill, kind: Option<GradientKind>) -> Fill {
     let mut stops = stops(fill);
     let Some(kind) = kind else {
-        let color = stops
-            .first()
-            .map_or([0.0, 0.0, 0.0, 1.0], |stop| stop.color);
-        return with_color(fill, color);
+        let color = stops.first().map(|stop| to_color(stop.color));
+        return with_color(fill, color.unwrap_or(Color::hex(0)));
     };
     if let [only] = stops[..] {
         // Fades out, so the change is visible at once.
@@ -666,10 +712,15 @@ pub fn rgba(color: Color) -> Rgba {
 }
 
 /// The picker has one opacity, which becomes that of the fill.
-fn with_color(fill: &Fill, [red, green, blue, alpha]: Rgba) -> Fill {
+fn with_color(fill: &Fill, color: Color) -> Fill {
+    let (color, opacity) = match color.variable {
+        // The variable decides about both.
+        Some(_) => (color, 1.0),
+        None => (color.with_alpha(1.0), f64::from(color.alpha)),
+    };
     Fill {
-        paint: Paint::Solid(to_color([red, green, blue, 1.0])),
-        opacity: f64::from(alpha),
+        paint: Paint::Solid(color),
+        opacity,
         visible: fill.visible,
     }
 }
@@ -714,7 +765,7 @@ mod tests {
         let mut fill = Fill::solid(Color::hex(0xF2A33A).with_alpha(0.5));
         fill.opacity = 0.5;
         let color = rgba(fill.color().unwrap());
-        let same = with_color(&fill, color);
+        let same = with_color(&fill, to_color(color));
         assert_eq!(rgba(same.color().unwrap()), color);
     }
 }

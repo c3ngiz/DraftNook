@@ -12,6 +12,7 @@ mod paints;
 mod position;
 mod stroke;
 mod typography;
+mod variables;
 
 use std::ops::RangeInclusive;
 
@@ -39,10 +40,16 @@ pub struct Requests {
 pub fn show(ui: &mut Ui, theme: &Theme, editor: &Editor) -> Requests {
     let colors = editor.document().colors(editor.page());
     let colors: Vec<_> = colors.into_iter().map(paints::rgba).collect();
+    let mut look = paints::Look {
+        theme,
+        editor,
+        colors: &colors,
+        stop: None,
+    };
     let layers = editor.layers();
     let Some(first) = layers.first() else {
         let page = editor.shown().page(editor.page());
-        let edit = page.and_then(|page| paints::background(ui, theme, page, &colors));
+        let edit = page.and_then(|page| paints::background(ui, &look, page));
         return Requests {
             edit,
             ..Requests::default()
@@ -50,12 +57,6 @@ pub fn show(ui: &mut Ui, theme: &Theme, editor: &Editor) -> Requests {
     };
     let icon = layer_tree::icon(editor.document(), editor.selection()[0]);
     let mut command = header(ui, theme, editor, &layers, first, icon).or(align(ui, theme, editor));
-    let mut look = paints::Look {
-        theme,
-        editor,
-        colors: &colors,
-        stop: None,
-    };
     let (mut color, mut export, mut instance) = (None, None, None);
     let edit = ScrollArea::vertical()
         // Fields of other layers are other fields. Otherwise, a number that is still
