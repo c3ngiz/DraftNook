@@ -19,6 +19,15 @@ use tiny_skia::{
 /// The picture type. Its colors are already multiplied by their alpha.
 pub use tiny_skia::{Pixmap, PremultipliedColorU8};
 
+/// Puts a picture in front of one color.
+pub fn on_color(picture: &Pixmap, background: Color) -> Option<Pixmap> {
+    let mut result = Pixmap::new(picture.width(), picture.height())?;
+    result.fill(color(background, 1.0)?);
+    let paint = tiny_skia::PixmapPaint::default();
+    result.draw_pixmap(0, 0, picture.as_ref(), &paint, Transform::identity(), None);
+    Some(result)
+}
+
 /// tiny-skia panics if an outline is much farther outside of the picture than this.
 const MAX_PIXELS: f64 = 1e8;
 /// The length of a dash and its gap, in pixels.

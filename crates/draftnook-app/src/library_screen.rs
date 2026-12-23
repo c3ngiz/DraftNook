@@ -1,5 +1,6 @@
 //! The start screen with all designs (S-1).
 
+use std::cmp::Reverse;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, channel};
@@ -8,17 +9,36 @@ use std::time::SystemTime;
 
 use draftnook_library::{Entry, Listing, scan};
 use draftnook_ui::tokens::{height, space};
-use draftnook_ui::{ButtonKind, Icon, Theme, button, fonts, icon_button, table_row};
+use draftnook_ui::{
+    ButtonKind, Card, Icon, Theme, button, card, card_height, dropdown, fonts, icon_button,
+    segmented_control, table_row,
+};
 use eframe::egui::{
     Align, CentralPanel, Context, Event, Frame, Key, Layout, Margin, Response, RichText,
-    ScrollArea, Ui,
+    ScrollArea, Ui, vec2,
 };
 
 use crate::ago::ago;
+use crate::thumbnails::Thumbnails;
 
 /// The columns on the right of a row.
 const DATE_WIDTH: f32 = 160.0;
 const SIZE_WIDTH: f32 = 80.0;
+/// Cards are at least this wide.
+const CARD_WIDTH: f32 = 200.0;
+const ORDER_WIDTH: f32 = 140.0;
+
+#[derive(Clone, Copy, PartialEq)]
+enum Look {
+    Grid,
+    List,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Order {
+    Newest,
+    Name,
+}
 
 /// What the screen cannot do itself.
 pub enum Request {
@@ -41,16 +61,22 @@ pub struct LibraryScreen {
     /// A change during a scan could be missed. So another one follows.
     is_outdated: bool,
     selected: Option<PathBuf>,
+    look: Look,
+    order: Order,
+    thumbnails: Thumbnails,
 }
 
 impl LibraryScreen {
-    pub fn new(root: Option<PathBuf>) -> Self {
+    pub fn new(ctx: &Context, root: Option<PathBuf>) -> Self {
         Self {
             root,
             listing: None,
             scanning: None,
             is_outdated: true,
             selected: None,
+            look: Look::Grid,
+            order: Order::Newest,
+            thumbnails: Thumbnails::new(ctx),
         }
     }
 
@@ -146,21 +172,67 @@ impl LibraryScreen {
             return request;
         }
         let mut entries: Vec<_> = listing.files.iter().collect();
-        entries.sort_by_key(|entry| std::cmp::Reverse(entry.modified));
+        match self.order {
+            Order::Newest => entries.sort_by_key(|entry| Reverse(entry.modified)),
+            Order::Name => entries.sort_by_key(|entry| entry.name().to_lowercase()),
+        }
+        ui.horizontal(|ui| {
+            let mut look = Some(self.look);
+            let looks = [(Look::Grid, "Grid"), (Look::List, "List")];
+            if segmented_control(ui, theme, &mut look, &looks) {
+                self.look = look.unwrap_or(self.look);
+            }
+            let mut order = Some(self.order);
+            let orders = [(Order::Newest, "Newest first"), (Order::Name, "Name")];
+            ui.allocate_ui(vec2(ORDER_WIDTH, height::CONTROL), |ui| {
+                if dropdown(ui, theme, "Order", &mut order, &orders) {
+                    self.order = order.unwrap_or(self.order);
+                }
+            });
+        });
+        ui.add_space(space::S);
+        let columns = match self.look {
+            Look::Grid => (ui.available_width() / (CARD_WIDTH + space::L)).max(1.0) as usize,
+            Look::List => 1,
+        };
+        let gaps = (columns - 1) as f32 * space::L;
+        let width = (ui.available_width() - gaps) / columns as f32;
+        let (row_height, gap) = match self.look {
+            Look::Grid => (card_height(width), space::L),
+            Look::List => (height::CONTROL, 0.0),
+        };
         let now = SystemTime::now();
+        ui.spacing_mut().item_spacing = vec2(space::L, gap);
         let area = ScrollArea::vertical().auto_shrink(false);
-        ui.spacing_mut().item_spacing.y = 0.0;
-        area.show_rows(ui, height::CONTROL, entries.len(), |ui, rows| {
-            for entry in &entries[rows] {
-                let selected = self.selected.as_ref() == Some(&entry.path);
-                let response = ui.push_id(&entry.path, |ui| row(ui, theme, entry, selected, now));
-                let response = response.inner;
-                if response.clicked() || response.gained_focus() {
-                    self.selected = Some(entry.path.clone());
-                }
-                if is_opened(&response) {
-                    request = Some(Request::Open(entry.path.clone()));
-                }
+        let rows = entries.len().div_ceil(columns);
+        area.show_rows(ui, row_height, rows, |ui, rows| {
+            for row in rows {
+                ui.horizontal(|ui| {
+                    for entry in entries.iter().skip(row * columns).take(columns) {
+                        let selected = self.selected.as_ref() == Some(&entry.path);
+                        let response = ui.push_id(&entry.path, |ui| match self.look {
+                            Look::Grid => {
+                                let picture = self.thumbnails.get(ui.ctx(), entry);
+                                let content = Card {
+                                    name: &entry.name(),
+                                    detail: &ago(entry.modified, now),
+                                    picture,
+                                    icon: Icon::File,
+                                    selected,
+                                };
+                                card(ui, theme, width, &content)
+                            }
+                            Look::List => list_row(ui, theme, entry, selected, now),
+                        });
+                        let response = response.inner;
+                        if response.clicked() || response.gained_focus() {
+                            self.selected = Some(entry.path.clone());
+                        }
+                        if is_opened(&response) {
+                            request = Some(Request::Open(entry.path.clone()));
+                        }
+                    }
+                });
             }
         });
         request
@@ -200,7 +272,13 @@ fn welcome(ui: &mut Ui, theme: &Theme) -> Option<Request> {
     request
 }
 
-fn row(ui: &mut Ui, theme: &Theme, entry: &Entry, selected: bool, now: SystemTime) -> Response {
+fn list_row(
+    ui: &mut Ui,
+    theme: &Theme,
+    entry: &Entry,
+    selected: bool,
+    now: SystemTime,
+) -> Response {
     let columns = [
         (ago(entry.modified, now), DATE_WIDTH),
         (size_text(entry.size), SIZE_WIDTH),

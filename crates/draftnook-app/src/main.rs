@@ -25,6 +25,7 @@ mod renderer;
 mod saver;
 mod settings;
 mod shortcuts;
+mod thumbnails;
 mod tools;
 mod typing;
 mod variables_screen;
@@ -80,7 +81,7 @@ fn main() -> eframe::Result {
                     app.start_recovery(&folder);
                 }
                 if let Some(settings) = settings::Settings::path() {
-                    app.start_library(settings);
+                    app.start_library(ctx, settings);
                 }
                 if let Some(path) = path {
                     app.open(path);

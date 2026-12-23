@@ -4,10 +4,10 @@
 
 use draftnook_ui::tokens::space;
 use draftnook_ui::{
-    ButtonKind, ColorStop, Icon, MenuItem, MessageKind, MessageResult, PaletteResult, Rgba, Theme,
-    ValueRow, button, checkbox, chip, color_button, dialog, dropdown, fonts, gradient_bar,
-    icon_button, menu_button, message, nine_places, number_field, palette, search_dropdown,
-    segmented_control, tabs, text_field, toggle, value_row,
+    ButtonKind, Card, ColorStop, Icon, MenuItem, MessageKind, MessageResult, PaletteResult, Rgba,
+    Theme, ValueRow, button, card, checkbox, chip, color_button, dialog, dropdown, fonts,
+    gradient_bar, icon_button, menu_button, message, nine_places, number_field, palette,
+    search_dropdown, segmented_control, table_row, tabs, text_field, toggle, value_row,
 };
 use eframe::egui::{self, RichText, ScrollArea, Ui};
 
@@ -332,6 +332,24 @@ impl GalleryApp {
         gradient_bar(ui, &self.theme, &mut self.stops, &mut self.selected_stop);
     }
 
+    fn cards(&mut self, ui: &mut Ui) {
+        ui.horizontal(|ui| {
+            for (name, selected) in [("Card", false), ("Selected card", true)] {
+                let content = Card {
+                    name,
+                    detail: "2 hours ago",
+                    picture: None,
+                    icon: Icon::File,
+                    selected,
+                };
+                card(ui, &self.theme, FIELD_WIDTH / 2.0, &content);
+            }
+        });
+        for (name, selected) in [("Row", false), ("Selected row", true)] {
+            table_row(ui, &self.theme, name, &[("13 KB", 60.0)], selected);
+        }
+    }
+
     fn tabs(&mut self, ui: &mut Ui) {
         let aligns = [
             (Align::Left, "Left"),
@@ -362,6 +380,7 @@ impl eframe::App for GalleryApp {
                 section(ui, "Color picker", |ui| self.colors(ui));
                 section(ui, "Named values", |ui| self.named_values(ui));
                 section(ui, "Tabs", |ui| self.tabs(ui));
+                section(ui, "Card and table row", |ui| self.cards(ui));
                 section(ui, "Dialog and message", |ui| self.dialogs(ui));
                 ui.add_space(space::L);
             });

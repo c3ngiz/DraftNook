@@ -1,6 +1,7 @@
 //! The interface design system: tokens, icons and widgets.
 
 mod button;
+mod card;
 mod check;
 mod chip;
 mod choice;
@@ -29,6 +30,7 @@ pub mod tokens;
 mod tree;
 
 pub use button::{ButtonKind, button, icon_button, tool_button};
+pub use card::{Card, card, card_height};
 pub use check::{checkbox, toggle};
 pub use chip::{ChipResponse, ValueRow, chip, field_button, value_row};
 pub use choice::{segmented_control, tabs};
