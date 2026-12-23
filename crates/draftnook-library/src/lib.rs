@@ -1,6 +1,9 @@
 //! The managed library: files, search, trash and shared libraries.
 //!
 //! The folders on the disk are the truth. There is no database that could contradict them.
+//!
+//! `scan` finds the files, `actions` and `trash` change them, `names` checks names, `index`
+//! remembers stars and recent files, and `shared` publishes libraries.
 
 mod actions;
 mod index;
