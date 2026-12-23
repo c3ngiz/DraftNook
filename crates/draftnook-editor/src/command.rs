@@ -373,7 +373,7 @@ impl Editor {
                 let is_text = |node: &Node| matches!(node.kind, NodeKind::Text(_));
                 self.selected_nodes().any(is_text)
                     || !self.selected_children().is_empty()
-                    || matches!(self.selection[..], [id] if self.can_crop(id))
+                    || matches!(self.selection[..], [id] if self.can_crop(id) || self.can_edit_path(id))
             }
             Command::FillWithPattern => self.pattern_pair().is_some(),
             Command::PasteProperties => self.copied_look.is_some() && !self.selection.is_empty(),
@@ -532,6 +532,8 @@ impl Editor {
             }
             Command::SelectChildren => match self.selection[..] {
                 _ if self.cropping.is_some() => self.stop_crop(),
+                _ if self.path_edit.is_some() => self.path_edit = None,
+                [id] if self.can_edit_path(id) => self.edit_path(id),
                 [id] if self.selected_children().is_empty() && self.can_crop(id) => {
                     self.start_crop(id);
                 }

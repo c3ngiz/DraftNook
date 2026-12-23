@@ -4,10 +4,12 @@ mod cells;
 mod cropping;
 mod gradients;
 mod inserting;
+mod path_editing;
 mod rotating;
 mod snapping;
 
 use std::cmp::Ordering;
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use draftnook_doc::kurbo::{Affine, Point, Rect, Size, Vec2};
@@ -20,6 +22,8 @@ use draftnook_scene::{Scene, SceneItem, Siblings};
 pub use cropping::Crop;
 pub(crate) use cropping::add_hidden_part;
 pub use gradients::{GradientHandles, StopPlace};
+pub(crate) use path_editing::PathEdit;
+pub use path_editing::{PointIndex, ShownPath};
 
 use crate::Editor;
 use crate::arrange::{Order, in_page_order};
@@ -119,6 +123,14 @@ enum Action {
         corner: Option<Handle>,
     },
     Gradient(gradients::Part),
+    /// Moves the selected points of a path.
+    Points {
+        pressed: PointIndex,
+    },
+    /// Selects the points in a rectangle.
+    PointMarquee {
+        before: BTreeSet<PointIndex>,
+    },
     /// Selects everything in a rectangle.
     Marquee {
         /// What was selected before.
@@ -163,6 +175,12 @@ impl Editor {
                 return self.start(action, now, modifiers);
             }
             self.stop_crop();
+        }
+        if self.path_edit.is_some()
+            && !self.is_on_ruler(now)
+            && let Some(action) = self.press_path(now, modifiers)
+        {
+            return self.start(action, now, modifiers);
         }
         if let Some(line) = self.ruler_line_at(now).filter(|_| self.is_on_ruler(now)) {
             return self.start(Action::RulerLine(line), now, modifiers);
@@ -232,7 +250,8 @@ impl Editor {
             self.select_around(false);
             return;
         }
-        if !self.tool.selects() || self.is_dragging() || self.cropping.is_some() {
+        let is_editing = self.cropping.is_some() || self.path_edit.is_some();
+        if !self.tool.selects() || self.is_dragging() || is_editing {
             return;
         }
         // On a text that is already selected, there is nothing deeper to select.
@@ -240,6 +259,9 @@ impl Editor {
         self.selection = Vec::from_iter(hit);
         if let Some(id) = hit.filter(|id| self.can_crop(*id)) {
             self.start_crop(id);
+        }
+        if let Some(id) = hit.filter(|id| self.can_edit_path(*id)) {
+            self.edit_path(id);
         }
         if let Some(id) = hit
             && self.text(id).is_some()
@@ -324,6 +346,16 @@ impl Editor {
             self.select_marquee(kept);
             return;
         }
+        if let Action::PointMarquee { before } = &gesture.action {
+            let kept = match modifiers.shift {
+                true => before.clone(),
+                false => BTreeSet::new(),
+            };
+            if let Some(area) = self.marquee() {
+                self.select_points(area, kept);
+            }
+            return;
+        }
         self.prepare_copies();
         let ops = self.preview_insertion();
         let ops = ops.unwrap_or_else(|| self.gesture_ops());
@@ -386,6 +418,9 @@ impl Editor {
             Action::Move(Moving {
                 click: Some(click), ..
             }) if !gesture.moved => self.selection = click,
+            Action::Points { pressed } if !gesture.moved => {
+                self.click_point(pressed, gesture.modifiers);
+            }
             Action::Move(_)
             | Action::Resize { .. }
             | Action::Scale { .. }
@@ -393,6 +428,8 @@ impl Editor {
             | Action::RulerLine(_)
             | Action::Crop { .. }
             | Action::Gradient(_)
+            | Action::Points { .. }
+            | Action::PointMarquee { .. }
             | Action::Marquee { .. } => {}
         }
     }
@@ -406,6 +443,8 @@ impl Editor {
             self.finish_typing();
         } else if self.cropping.is_some() {
             self.stop_crop();
+        } else if self.path_edit.is_some() {
+            self.path_edit = None;
         } else if self.tool != Tool::Move {
             self.tool = Tool::Move;
         } else if self.stop_place().is_some() {
@@ -419,6 +458,11 @@ impl Editor {
         if let Some(gesture) = self.gesture.take() {
             match gesture.action {
                 Action::Marquee { before } => self.selection = before,
+                Action::PointMarquee { before } => {
+                    if let Some(edit) = &mut self.path_edit {
+                        edit.selected = before;
+                    }
+                }
                 Action::Move(moving) => self.selection = moving.layers,
                 _ => {}
             }
@@ -429,7 +473,10 @@ impl Editor {
     /// The rectangle on the page that is being dragged to select layers.
     pub fn marquee(&self) -> Option<Rect> {
         let gesture = self.gesture.as_ref()?;
-        let is_marquee = matches!(gesture.action, Action::Marquee { .. });
+        let is_marquee = matches!(
+            gesture.action,
+            Action::Marquee { .. } | Action::PointMarquee { .. }
+        );
         (is_marquee && gesture.moved).then(|| {
             let corner = |screen| self.view.to_page(screen);
             Rect::from_points(corner(gesture.start), corner(gesture.now))
@@ -492,7 +539,7 @@ impl Editor {
                 change.map(|(op, _)| op).into_iter().collect()
             }
             _ if !gesture.moved => vec![],
-            Action::Marquee { .. } | Action::Gradient(_) => vec![],
+            Action::Marquee { .. } | Action::PointMarquee { .. } | Action::Gradient(_) => vec![],
             Action::Move(moving) => {
                 let distance = self.move_snap(gesture, moving).offset;
                 self.drag_layers(gesture, moving, distance)
@@ -501,12 +548,17 @@ impl Editor {
             Action::Scale { handle } => self.drag_scale(gesture, *handle).unwrap_or_default(),
             Action::RulerLine(line) => self.drag_ruler_line(*line, gesture.now),
             Action::Rotate => self.rotate(gesture).unwrap_or_default(),
+            Action::Points { pressed } => self.drag_points(gesture, *pressed).unwrap_or_default(),
             Action::Crop { corner } => self.drag_crop(gesture, *corner).unwrap_or_default(),
         }
     }
 
     /// The box around everything selected.
+    /// Nothing while its points are being edited.
     pub fn selection_box(&self) -> Option<SelectionBox> {
+        if self.path_edit.is_some() {
+            return None;
+        }
         self.box_in(self.scene())
     }
 
@@ -738,7 +790,10 @@ impl Editor {
         if self.is_dragging() {
             return;
         }
-        if let Some(ops) = self.nudge_cells(distance) {
+        if self.path_edit.is_some() {
+            let ops = self.move_points(distance).unwrap_or_default();
+            self.commit(ops);
+        } else if let Some(ops) = self.nudge_cells(distance) {
             self.commit(ops);
         } else if let Some(direction) = self.along_layout(distance) {
             match direction {
@@ -952,7 +1007,7 @@ fn drawn_rect(start: Point, mut distance: Vec2, modifiers: Modifiers) -> Rect {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::Command;
     use draftnook_doc::Document;
@@ -964,7 +1019,7 @@ mod tests {
     };
     const ALT: Modifiers = Modifiers { alt: true, ..NONE };
 
-    fn drag(editor: &mut Editor, from: (f64, f64), to: (f64, f64), modifiers: Modifiers) {
+    pub fn drag(editor: &mut Editor, from: (f64, f64), to: (f64, f64), modifiers: Modifiers) {
         editor.pointer_down(from.into(), modifiers);
         editor.pointer_move(to.into(), modifiers);
         editor.pointer_up();

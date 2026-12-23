@@ -1,8 +1,8 @@
 //! Lines and labels on top of the canvas. They keep their size at every zoom level.
 
-use draftnook_doc::kurbo::{Affine, Line, Point, Rect as PageRect, Size};
+use draftnook_doc::kurbo::{self, Affine, BezPath, Line, PathEl, Point, Rect as PageRect, Size};
 use draftnook_doc::{Color, GuideKind};
-use draftnook_editor::{Editor, GradientHandles, SelectionBox};
+use draftnook_editor::{Editor, GradientHandles, SelectionBox, ShownPath};
 use draftnook_ui::tokens::{Theme, radius, space};
 use draftnook_ui::{Icon, fonts};
 use eframe::egui::{
@@ -34,6 +34,9 @@ pub fn show(ui: &Ui, theme: &Theme, editor: &Editor, pointer: Option<Point>) {
             Stroke::new(1.0, color),
             StrokeKind::Inside,
         );
+        if let Some(path) = editor.edited_path() {
+            return edited_path(ui, theme, editor, &path);
+        }
         return selected(ui, theme, editor);
     }
     if let Some(pointer) = pointer.filter(|_| ui.input(|input| input.modifiers.alt)) {
@@ -59,6 +62,9 @@ pub fn show(ui: &Ui, theme: &Theme, editor: &Editor, pointer: Option<Point>) {
         let ends = [line.p0, line.p1].map(|end| position(ui, editor, end));
         let stroke = Stroke::new(3.0, theme.canvas_selection);
         ui.painter().line_segment(ends, stroke);
+    }
+    if let Some(path) = editor.edited_path() {
+        return edited_path(ui, theme, editor, &path);
     }
     selected(ui, theme, editor);
     let Some(area) = editor.selection_box().filter(|_| !editor.is_typing()) else {
@@ -89,6 +95,38 @@ pub fn show(ui: &Ui, theme: &Theme, editor: &Editor, pointer: Option<Point>) {
             ui.painter().circle(center, HANDLE_SIZE / 2.0, fill, stroke);
         }
     }
+}
+
+/// The line of a path and its points. The selected ones are filled.
+fn edited_path(ui: &Ui, theme: &Theme, editor: &Editor, path: &ShownPath) {
+    let stroke = Stroke::new(1.0, theme.canvas_selection);
+    curve(ui, editor, &path.line(), stroke);
+    for (index, point) in path.points() {
+        let fill = match path.selected.contains(&index) {
+            true => theme.canvas_selection,
+            false => theme.canvas_background,
+        };
+        let center = position(ui, editor, point);
+        ui.painter().circle(center, HANDLE_SIZE / 2.0, fill, stroke);
+    }
+}
+
+fn curve(ui: &Ui, editor: &Editor, path: &BezPath, stroke: Stroke) {
+    let mut line: Vec<Pos2> = vec![];
+    // A quarter of a pixel on the screen is too little to see.
+    let tolerance = 0.25 / editor.view.zoom();
+    let mut add = |element| match element {
+        PathEl::MoveTo(point) => {
+            let done = std::mem::replace(&mut line, vec![position(ui, editor, point)]);
+            ui.painter().line(done, stroke);
+        }
+        PathEl::LineTo(point) => line.push(position(ui, editor, point)),
+        PathEl::ClosePath => line.extend(line.first().copied()),
+        // Flattening leaves only lines.
+        PathEl::QuadTo(..) | PathEl::CurveTo(..) => {}
+    };
+    kurbo::flatten(path, tolerance, &mut add);
+    ui.painter().line(line, stroke);
 }
 
 /// Lines between the pixels, once they are large enough to see them.
