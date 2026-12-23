@@ -25,6 +25,7 @@ mod pick;
 mod placing;
 mod properties;
 mod resize;
+mod scale;
 mod snap;
 mod styles;
 mod text;

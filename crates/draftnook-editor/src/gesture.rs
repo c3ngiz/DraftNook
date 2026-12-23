@@ -27,6 +27,7 @@ use crate::clipboard::{Copied, copied_ids};
 use crate::group::{place, stretch};
 use crate::pick::{PickMode, pick};
 use crate::resize::{Handle, is_turned, line_between, resize, scaled};
+use crate::scale::scale_by_handle;
 
 /// A shorter movement still counts as a click, in screen pixels.
 const DRAG_DISTANCE: f64 = 3.0;
@@ -46,6 +47,8 @@ pub const NEW_STROKE: Stroke = Stroke::border(INK, 1.0);
 pub enum Tool {
     #[default]
     Move,
+    /// Like `Move`, but the handles scale everything inside too.
+    Scale,
     Frame,
     Rectangle,
     Ellipse,
@@ -54,6 +57,13 @@ pub enum Tool {
     Polygon,
     Star,
     Text,
+}
+
+impl Tool {
+    /// Whether a click selects a layer. All others draw one.
+    pub fn selects(self) -> bool {
+        matches!(self, Self::Move | Self::Scale)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -94,6 +104,9 @@ enum Action {
     },
     Move(Moving),
     Resize {
+        handle: Handle,
+    },
+    Scale {
         handle: Handle,
     },
     Rotate,
@@ -153,8 +166,9 @@ impl Editor {
         let handle = self.handle_at(now);
         let action = match self.tool {
             Tool::Move if let Some(handle) = handle => Action::Resize { handle },
+            Tool::Scale if let Some(handle) = handle => Action::Scale { handle },
             Tool::Move if self.can_rotate_at(now) => Action::Rotate,
-            Tool::Move => {
+            Tool::Move | Tool::Scale => {
                 let mode = if modifiers.ctrl {
                     PickMode::Deepest
                 } else {
@@ -210,7 +224,7 @@ impl Editor {
             self.select_around(false);
             return;
         }
-        if self.tool != Tool::Move || self.is_dragging() || self.cropping.is_some() {
+        if !self.tool.selects() || self.is_dragging() || self.cropping.is_some() {
             return;
         }
         // On a text that is already selected, there is nothing deeper to select.
@@ -366,6 +380,7 @@ impl Editor {
             }) if !gesture.moved => self.selection = click,
             Action::Move(_)
             | Action::Resize { .. }
+            | Action::Scale { .. }
             | Action::Rotate
             | Action::Crop { .. }
             | Action::Gradient(_)
@@ -463,6 +478,7 @@ impl Editor {
                 self.drag_layers(gesture, moving, distance)
             }
             Action::Resize { handle } => self.resize(gesture, *handle).unwrap_or_default(),
+            Action::Scale { handle } => self.drag_scale(gesture, *handle).unwrap_or_default(),
             Action::Rotate => self.rotate(gesture).unwrap_or_default(),
             Action::Crop { corner } => self.drag_crop(gesture, *corner).unwrap_or_default(),
         }
@@ -519,8 +535,12 @@ impl Editor {
     /// The direction on the screen in which the pointer could resize the selection here.
     pub fn resize_direction(&self, screen: Point) -> Option<Vec2> {
         let handle = match &self.gesture {
-            None if self.tool == Tool::Move => self.handle_at(screen)?,
-            Some(gesture) if let Action::Resize { handle } = gesture.action => handle,
+            None if self.tool.selects() => self.handle_at(screen)?,
+            Some(gesture)
+                if let Action::Resize { handle } | Action::Scale { handle } = gesture.action =>
+            {
+                handle
+            }
             _ => return None,
         };
         let transform = self.selection_box()?.transform;
@@ -577,6 +597,16 @@ impl Editor {
         ops.extend(place(&self.document, id, transform, size));
         ops.extend(self.resize_crop(transform, size));
         Some(ops)
+    }
+
+    fn drag_scale(&self, gesture: &Gesture, handle: Handle) -> Option<Vec<Op>> {
+        let area = self.box_in(&gesture.before)?;
+        let to_box = area.transform.inverse();
+        let start = to_box * self.view.to_page(gesture.start);
+        let distance = to_box * self.view.to_page(gesture.now) - start;
+        let alt = gesture.modifiers.alt;
+        let (factor, fixed) = scale_by_handle(&area, handle, distance, alt);
+        Some(self.scale_around(factor, fixed))
     }
 
     /// Stretches several layers together with the box around them.
@@ -778,7 +808,9 @@ impl Editor {
 fn new_layer(tool: Tool, parent: Parent, rect: Rect) -> Node {
     match tool {
         Tool::Frame => Node::frame(parent, "Frame", rect),
-        Tool::Move | Tool::Rectangle => Node::rectangle(parent, "Rectangle", rect, NEW_FILL),
+        Tool::Move | Tool::Scale | Tool::Rectangle => {
+            Node::rectangle(parent, "Rectangle", rect, NEW_FILL)
+        }
         Tool::Ellipse => Node::shape(parent, "Ellipse", rect, NEW_FILL, NodeKind::FULL_ELLIPSE),
         Tool::Polygon => {
             let kind = NodeKind::Polygon { points: 3 };

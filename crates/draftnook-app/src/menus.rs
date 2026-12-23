@@ -79,7 +79,12 @@ pub const MAIN: &[(&str, Sections)] = &[
     (
         "Tools",
         &[
-            &[Command::MoveTool, Command::FrameTool, Command::TextTool],
+            &[
+                Command::MoveTool,
+                Command::ScaleTool,
+                Command::FrameTool,
+                Command::TextTool,
+            ],
             &[
                 Command::RectangleTool,
                 Command::EllipseTool,
