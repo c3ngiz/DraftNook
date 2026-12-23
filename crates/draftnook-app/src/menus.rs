@@ -49,7 +49,7 @@ pub const MAIN: &[(&str, Sections)] = &[
             &[Command::Palette],
         ],
     ),
-    ("Object", &[GROUPING, ORDER, STATE]),
+    ("Object", &[GROUPING, COMPONENT, ORDER, STATE]),
     (
         "Arrange",
         &[
@@ -93,9 +93,15 @@ const GROUPING: &[Command] = &[
     Command::WrapInFrame,
     Command::AddAutoLayout,
     Command::RemoveAutoLayout,
-    Command::CreateComponent,
     Command::Ungroup,
     Command::FillWithPattern,
+];
+const COMPONENT: &[Command] = &[
+    Command::CreateComponent,
+    Command::GoToComponent,
+    Command::ResetInstance,
+    Command::DetachInstance,
+    Command::RestoreComponent,
 ];
 const ORDER: &[Command] = &[
     Command::BringToFront,
@@ -123,6 +129,7 @@ pub const LAYERS: Sections = &[
     &[Command::CopyProperties, Command::PasteProperties],
     ORDER,
     GROUPING,
+    COMPONENT,
     STATE,
 ];
 

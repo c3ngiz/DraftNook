@@ -30,6 +30,10 @@ pub enum Command {
     AddAutoLayout,
     RemoveAutoLayout,
     CreateComponent,
+    GoToComponent,
+    ResetInstance,
+    DetachInstance,
+    RestoreComponent,
     Ungroup,
     FillWithPattern,
     BringToFront,
@@ -122,6 +126,10 @@ pub const COMMANDS: &[CommandInfo] = &[
         "Create component",
         &["Ctrl+Alt+K"],
     ),
+    info(Command::GoToComponent, "Go to main component", &[]),
+    info(Command::ResetInstance, "Reset all changes", &[]),
+    info(Command::DetachInstance, "Detach instance", &["Ctrl+Alt+B"]),
+    info(Command::RestoreComponent, "Restore component", &[]),
     info(Command::Ungroup, "Ungroup", &["Ctrl+Shift+G"]),
     info(
         Command::FillWithPattern,
@@ -231,6 +239,7 @@ impl Command {
                 | Self::AddAutoLayout
                 | Self::RemoveAutoLayout
                 | Self::CreateComponent
+                | Self::DetachInstance
                 | Self::Ungroup
                 | Self::FillWithPattern
                 | Self::BringToFront
@@ -306,6 +315,22 @@ impl Editor {
             Command::DeletePage => self.document.pages().len() > 1,
             Command::Ungroup => self.can_ungroup(),
             Command::CreateComponent => self.can_create_component(),
+            Command::GoToComponent => {
+                let component = self.selected_component();
+                component.is_some_and(|id| self.removed_layer(id).is_none())
+            }
+            Command::ResetInstance => {
+                let mut ids = self.selection.iter();
+                ids.any(|id| !self.changes(*id).is_empty())
+            }
+            Command::DetachInstance => {
+                let mut ids = self.selection.iter();
+                ids.any(|id| self.document.instance(*id).is_some())
+            }
+            Command::RestoreComponent => {
+                let component = self.selected_component();
+                component.is_some_and(|id| self.removed_layer(id).is_some())
+            }
             Command::RemoveAutoLayout => {
                 let mut ids = self.selection.iter();
                 self.has_auto_layout() && ids.all(|id| self.document.instance(*id).is_none())
@@ -367,6 +392,10 @@ impl Editor {
             Command::AddAutoLayout => self.add_auto_layout(),
             Command::RemoveAutoLayout => self.remove_auto_layout(),
             Command::CreateComponent => self.create_component(),
+            Command::GoToComponent => self.go_to_component(),
+            Command::ResetInstance => self.reset_instances(),
+            Command::DetachInstance => self.detach_instances(),
+            Command::RestoreComponent => self.restore_component(),
             Command::WrapInFrame => self.wrap_selection(NodeKind::Frame { clip: false }),
             Command::Ungroup => self.ungroup(),
             Command::FillWithPattern => self.fill_with_pattern(),
