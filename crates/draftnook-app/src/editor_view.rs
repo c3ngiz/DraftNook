@@ -24,6 +24,7 @@ use crate::canvas::Canvas;
 use crate::eyedropper;
 use crate::frame_names::{self, FrameName};
 use crate::layer_tree::LayerTree;
+use crate::missing_fonts::MissingFonts;
 use crate::page_list::PageList;
 use crate::saver::{Saver, Timer};
 use crate::{inspector, overlay, shortcuts, typing};
@@ -63,6 +64,9 @@ pub struct EditorApp {
     fonts: Arc<Fonts>,
     /// Runs while the installed fonts are read.
     font_loader: Option<JoinHandle<()>>,
+    /// Whether the fonts of the document were compared with the installed ones.
+    fonts_checked: bool,
+    missing_fonts: Option<MissingFonts>,
     saver: Saver,
     save_timer: Timer,
     /// Where copies of unsaved work go. Tests and tools run without one.
@@ -97,6 +101,8 @@ impl EditorApp {
             message: None,
             fonts,
             font_loader: None,
+            fonts_checked: false,
+            missing_fonts: None,
             saver: Saver::new(ctx),
             save_timer: Timer::default(),
             recovery: None,
@@ -126,6 +132,10 @@ impl EditorApp {
             .is_some()
         {
             self.editor.fonts_changed();
+        }
+        if self.font_loader.is_none() && !self.fonts_checked {
+            self.fonts_checked = true;
+            self.missing_fonts = MissingFonts::find(&self.editor);
         }
     }
 

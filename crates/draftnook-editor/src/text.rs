@@ -1,6 +1,6 @@
 //! Keeps the size of text layers in step with their text.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use draftnook_doc::kurbo::{Affine, Size};
 use draftnook_doc::{
@@ -13,6 +13,41 @@ use crate::Editor;
 impl Editor {
     pub fn fonts(&self) -> &Fonts {
         &self.fonts
+    }
+
+    /// Fonts of the document that are not installed, with the names of the layers.
+    pub fn missing_fonts(&self) -> BTreeMap<String, Vec<String>> {
+        let families = self.fonts.families();
+        let mut missing: BTreeMap<_, Vec<_>> = BTreeMap::new();
+        for (node, content) in self.texts() {
+            let is_missing = !families.iter().any(|family| family.name == content.family);
+            if let Some(node) = self.document.node(node).filter(|_| is_missing) {
+                let layers = missing.entry(content.family.clone()).or_default();
+                layers.push(node.name.clone());
+            }
+        }
+        missing
+    }
+
+    /// Uses other fonts on all pages, as one undo step. Maps old names to new ones.
+    pub fn replace_fonts(&mut self, replacements: &BTreeMap<String, String>) {
+        let ops = self.texts().filter_map(|(node, content)| {
+            let family = replacements.get(&content.family)?.clone();
+            let content = TextContent {
+                family,
+                ..content.clone()
+            };
+            let prop = Prop::Kind(NodeKind::Text(content));
+            Some(Op::Set { node, prop })
+        });
+        self.commit(ops.collect());
+    }
+
+    /// All text layers of all pages.
+    fn texts(&self) -> impl Iterator<Item = (NodeId, &TextContent)> {
+        let top = self.document.pages().iter().flat_map(|page| &page.children);
+        let all = top.flat_map(|id| self.document.with_descendants(*id));
+        all.filter_map(|id| Some((id, self.text(id)?)))
     }
 
     /// Call this when more fonts were loaded. The document stays as it is.
@@ -159,6 +194,24 @@ mod tests {
             set(&mut editor, id, Prop::Size(fixed)),
             (fixed, TextSizing::Fixed)
         );
+    }
+
+    #[test]
+    fn missing_fonts_are_only_replaced_on_request() {
+        let mut content = TextContent::new("One");
+        content.family = "Not here".to_owned();
+        let (mut editor, id) = editor(content);
+        let position = editor.position();
+        let missing = BTreeMap::from([("Not here".to_owned(), vec!["Text".to_owned()])]);
+        assert_eq!(editor.missing_fonts(), missing);
+        editor.replace_fonts(&BTreeMap::new());
+        assert_eq!(editor.position(), position);
+        assert_eq!(editor.text(id).unwrap().family, "Not here");
+
+        let new = BTreeMap::from([("Not here".to_owned(), "Inter".to_owned())]);
+        editor.replace_fonts(&new);
+        assert_eq!(editor.text(id).unwrap().family, "Inter");
+        assert!(editor.missing_fonts().is_empty());
     }
 
     #[test]

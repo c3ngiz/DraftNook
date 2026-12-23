@@ -11,6 +11,7 @@ mod frame_names;
 mod gallery;
 mod inspector;
 mod layer_tree;
+mod missing_fonts;
 mod overlay;
 mod page_list;
 mod renderer;
