@@ -117,6 +117,7 @@ const GROUPING: &[Command] = &[
     Command::AddAutoLayout,
     Command::RemoveAutoLayout,
     Command::Ungroup,
+    Command::JoinPoints,
     Command::FillWithPattern,
 ];
 const COMPONENT: &[Command] = &[

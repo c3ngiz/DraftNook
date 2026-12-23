@@ -4,11 +4,10 @@ use draftnook_doc::kurbo::{Rect, Size};
 use draftnook_doc::{Color, Document, History, Node, NodeId, Op, PageId, Parent, Prop, Stroke};
 use draftnook_scene::{Scene, SceneItem};
 use draftnook_text::Fonts;
-use draftnook_vector::Anchor;
 
 use crate::arrange::in_page_order;
 use crate::clipboard::Duplicated;
-use crate::gesture::{Gesture, PathEdit, Tool};
+use crate::gesture::{Gesture, PathEdit, Pen, Tool};
 use crate::pages::OtherPages;
 use crate::typing::Typing;
 use crate::view::View;
@@ -39,8 +38,8 @@ pub struct Editor {
     /// The layer whose picture is being moved behind its frame.
     pub(crate) cropping: Option<NodeId>,
     pub(crate) path_edit: Option<PathEdit>,
-    /// The points of the path that the pen is drawing, on the page.
-    pub(crate) pen: Option<Vec<Anchor>>,
+    /// The path that is being drawn.
+    pub(crate) pen: Option<Pen>,
     /// The gradient that the canvas shows, and its layer.
     pub(crate) stop_place: Option<(NodeId, crate::StopPlace)>,
     /// The layers that were copied last.

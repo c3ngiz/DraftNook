@@ -64,6 +64,7 @@ pub enum Command {
     ToggleVisible,
     ToggleLocked,
     SelectChildren,
+    JoinPoints,
     SelectParent,
     SelectSameFill,
     SelectSameStroke,
@@ -212,6 +213,7 @@ pub const COMMANDS: &[CommandInfo] = &[
     info(Command::ToggleVisible, "Show or hide", &["Ctrl+Shift+H"]),
     info(Command::ToggleLocked, "Lock or unlock", &["Ctrl+Shift+L"]),
     info(Command::SelectChildren, "Select children", &["Enter"]),
+    info(Command::JoinPoints, "Join points", &["Ctrl+J"]),
     info(Command::SelectParent, "Select parent", &["Shift+Enter"]),
     info(
         Command::SelectSameFill,
@@ -415,6 +417,7 @@ impl Editor {
                 let mut ids = self.selection.iter();
                 self.has_auto_layout() && ids.all(|id| self.document.instance(*id).is_none())
             }
+            Command::JoinPoints => self.can_join_points(),
             Command::SelectParent => !self.selected_parents().is_empty(),
             Command::SelectSameFill
             | Command::SelectSameStroke
@@ -564,6 +567,7 @@ impl Editor {
                 let all_locked = self.selected_nodes().all(|node| node.locked);
                 self.set_locked(&self.selection.clone(), !all_locked);
             }
+            Command::JoinPoints => self.join_points(),
             Command::SelectChildren => match self.selection[..] {
                 _ if self.cropping.is_some() => self.stop_crop(),
                 _ if self.path_edit.is_some() => self.path_edit = None,

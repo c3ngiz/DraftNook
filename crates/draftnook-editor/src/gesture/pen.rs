@@ -25,10 +25,34 @@ pub struct Drawing {
     pub snap: Snap,
 }
 
+/// The path that is being drawn. Like in `Drawing`, all points are on the page.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Pen {
+    anchors: Vec<Anchor>,
+    /// Set if the pen goes on with a line of the edited path.
+    continued: Option<Continued>,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Continued {
+    pub contour: usize,
+    /// The pen draws at the end, so a line that goes on at its start is turned around.
+    pub is_reversed: bool,
+    /// How many points there were before.
+    points: usize,
+}
+
+impl Pen {
+    /// How many points undo leaves in place.
+    fn old_points(&self) -> usize {
+        self.continued.map_or(0, |continued| continued.points)
+    }
+}
+
 impl Editor {
     /// `pointer` is where the next point would be, on the canvas.
     pub fn drawing(&self, pointer: Option<Point>, modifiers: Modifiers) -> Option<Drawing> {
-        let anchors = self.pen.clone()?;
+        let anchors = self.pen.clone()?.anchors;
         let mut contour = Contour {
             anchors: anchors.clone(),
             is_closed: false,
@@ -48,9 +72,10 @@ impl Editor {
 
     /// With Shift, the line from the last point only runs in steps of 45 degrees.
     fn pen_point(&self, screen: Point, modifiers: Modifiers) -> (Point, Snap) {
-        let last = self.pen.as_ref().and_then(|anchors| anchors.last());
+        let anchors = self.pen_anchors();
+        let last = anchors.last();
         if self.is_on_start(screen)
-            && let Some(first) = self.pen.as_ref().and_then(|anchors| anchors.first())
+            && let Some(first) = anchors.first()
         {
             return (first.point, Snap::default());
         }
@@ -60,8 +85,7 @@ impl Editor {
                 (last.point + distance, Snap::default())
             }
             None => {
-                let anchors = self.pen.iter().flatten();
-                let mut others: Vec<_> = anchors.map(|anchor| anchor.point).collect();
+                let mut others: Vec<_> = anchors.iter().map(|anchor| anchor.point).collect();
                 if let Some(edited) = self.edited_path() {
                     others.extend(edited.points().map(|(_, point)| point));
                 }
@@ -70,6 +94,10 @@ impl Editor {
                 (point + snap.offset, snap)
             }
         }
+    }
+
+    fn pen_anchors(&self) -> &[Anchor] {
+        self.pen.as_ref().map_or(&[], |pen| &pen.anchors)
     }
 
     /// Snaps to the height and the side of other points, and to guides. Ctrl turns this
@@ -106,16 +134,24 @@ impl Editor {
     fn is_on_start(&self, screen: Point) -> bool {
         let reach = HANDLE_REACH / self.view.zoom();
         let page = self.view.to_page(screen);
-        let anchors = self.pen.as_deref().unwrap_or_default();
+        let anchors = self.pen_anchors();
         anchors.len() > 1 && anchors[0].point.distance(page) <= reach
     }
 
     pub(super) fn press_pen(&mut self, now: Point, modifiers: Modifiers) -> Action {
-        self.selection.clear();
+        if self.pen.is_none() {
+            if self.continue_path(now) {
+                return Action::Pen { closes: false };
+            }
+            // While a path is edited, a new line becomes a part of it.
+            if self.path_edit.is_none() {
+                self.selection.clear();
+            }
+        }
         let closes = self.is_on_start(now);
         if !closes {
             let point = self.pen_point(now, modifiers).0;
-            let anchors = self.pen.get_or_insert_default();
+            let anchors = &mut self.pen.get_or_insert_default().anchors;
             // A double-click must not leave two points in the same place.
             match anchors.last_mut().filter(|last| last.point == point) {
                 // After a curve, this lets the path go on as a corner.
@@ -126,14 +162,48 @@ impl Editor {
         Action::Pen { closes }
     }
 
+    /// Goes on with an open line of the edited or selected path if one ends here.
+    fn continue_path(&mut self, now: Point) -> bool {
+        let Some((node, (contour, index))) = self.open_end_at(now) else {
+            return false;
+        };
+        if self.path_edit.is_none() {
+            self.edit_path(node);
+        }
+        let line = self.edited_path().map(|shown| {
+            let line = shown.contours[contour].clone();
+            on_other(line, shown.transform)
+        });
+        let Some(mut line) = line else {
+            return false;
+        };
+        let is_reversed = index == 0;
+        if is_reversed {
+            line.reverse();
+        }
+        self.pen = Some(Pen {
+            continued: Some(Continued {
+                contour,
+                is_reversed,
+                points: line.anchors.len(),
+            }),
+            anchors: line.anchors,
+        });
+        true
+    }
+
     /// Dragging pulls two handles out of the new point. With Alt, only the one toward the
     /// next point follows, so the path gets a bend.
     pub(super) fn drag_pen(&mut self, now: Point, modifiers: Modifiers, closes: bool) {
         let now = self.page_point(now);
-        let anchors = self.pen.as_deref_mut().unwrap_or_default();
+        let Some(pen) = &mut self.pen else {
+            return;
+        };
+        // The line that was already there keeps its shape.
+        let is_old = pen.anchors.len() == pen.old_points();
         let anchor = match closes {
-            true => anchors.first_mut(),
-            false => anchors.last_mut(),
+            true => pen.anchors.first_mut(),
+            false => pen.anchors.last_mut(),
         };
         let Some(anchor) = anchor else {
             return;
@@ -148,16 +218,16 @@ impl Editor {
             return;
         }
         anchor.after = handle;
-        if !modifiers.alt {
+        if !modifiers.alt && !is_old {
             anchor.before = -handle;
         }
     }
 
     /// Takes back the last point.
     pub(crate) fn undo_pen(&mut self) {
-        if let Some(anchors) = &mut self.pen {
-            anchors.pop();
-            if anchors.is_empty() {
+        if let Some(pen) = &mut self.pen {
+            pen.anchors.pop();
+            if pen.anchors.is_empty() || pen.anchors.len() < pen.old_points() {
                 self.pen = None;
             }
         }
@@ -165,15 +235,21 @@ impl Editor {
 
     /// Adds the path to the document. A single point is not a path.
     pub(crate) fn finish_pen(&mut self, is_closed: bool) {
-        let Some(anchors) = self.pen.take() else {
+        let Some(pen) = self.pen.take() else {
             return;
         };
         self.tool = Tool::Move;
-        if anchors.len() < 2 {
+        if !is_closed && pen.anchors.len() <= pen.old_points().max(1) {
             return;
         }
-        let first = anchors[0].point;
-        let contour = Contour { anchors, is_closed };
+        let first = pen.anchors[0].point;
+        let contour = Contour {
+            anchors: pen.anchors,
+            is_closed,
+        };
+        if self.path_edit.is_some() {
+            return self.add_line(contour, pen.continued);
+        }
         let (outline, area) = fitted(path(&[contour]), FillRule::NonZero);
         let parent = self.container_at(self.scene(), first, &[], false);
         let node = Node {
@@ -193,6 +269,20 @@ impl Editor {
             self.finish_pen(false);
             self.tool = tool;
         }
+    }
+}
+
+/// The same line in other coordinates.
+pub(super) fn on_other(line: Contour, transform: Affine) -> Contour {
+    let linear = |handle: Vec2| (transform * handle.to_point()) - transform * Point::ZERO;
+    let anchors = line.anchors.into_iter().map(|anchor| Anchor {
+        point: transform * anchor.point,
+        before: linear(anchor.before),
+        after: linear(anchor.after),
+    });
+    Contour {
+        anchors: anchors.collect(),
+        ..line
     }
 }
 
@@ -321,6 +411,63 @@ mod tests {
         editor.run(Command::SelectChildren);
         let expected = "M0,0 C30,0 100,70 100,100 C100,130 200,-40 200,0";
         assert_eq!(drawn(&editor), expected);
+    }
+
+    #[test]
+    fn the_pen_goes_on_at_both_ends() {
+        for (start, expected) in [
+            ((60.0, 10.0), "M10,10 L60,10 L60,40"),
+            // The line keeps its direction.
+            ((10.0, 10.0), "M60,40 L10,10 L60,10"),
+        ] {
+            let mut editor = empty();
+            click(&mut editor, (10.0, 10.0), NONE);
+            click(&mut editor, (60.0, 10.0), NONE);
+            editor.cancel();
+            let before = drawn(&editor);
+            editor.run(Command::PenTool);
+            click(&mut editor, start, NONE);
+            click(&mut editor, (60.0, 40.0), NONE);
+            // Only takes back the new points.
+            for _ in 0..2 {
+                editor.run(Command::Undo);
+            }
+            assert!(editor.pen.is_none());
+            assert_eq!(drawn(&editor), before);
+            click(&mut editor, start, NONE);
+            click(&mut editor, (60.0, 40.0), NONE);
+            editor.cancel();
+            assert_eq!(drawn(&editor), expected);
+            editor.run(Command::Undo);
+            assert_eq!(drawn(&editor), before);
+        }
+    }
+
+    #[test]
+    fn several_lines_in_one_layer_can_be_joined() {
+        let mut editor = empty();
+        for line in [[(0.0, 0.0), (50.0, 0.0)], [(50.0, 50.0), (0.0, 50.0)]] {
+            editor.run(Command::PenTool);
+            for point in line {
+                click(&mut editor, point, NONE);
+            }
+            editor.cancel();
+            // The second line is drawn while the first one is edited.
+            if editor.path_edit.is_none() {
+                editor.run(Command::SelectChildren);
+            }
+        }
+        assert_eq!(drawn(&editor), "M0,0 L50,0 M50,50 L0,50");
+        assert_eq!(editor.scene().items.len(), 1);
+        assert!(!editor.is_enabled(Command::JoinPoints));
+        click(&mut editor, (50.0, 0.0), NONE);
+        click(&mut editor, (50.0, 50.0), SHIFT);
+        editor.run(Command::JoinPoints);
+        assert_eq!(drawn(&editor), "M0,0 L50,0 L50,50 L0,50");
+        click(&mut editor, (0.0, 0.0), NONE);
+        click(&mut editor, (0.0, 50.0), SHIFT);
+        editor.run(Command::JoinPoints);
+        assert_eq!(drawn(&editor), "M0,0 L50,0 L50,50 L0,50 Z");
     }
 
     #[test]
