@@ -3,7 +3,7 @@
 
 use std::collections::HashSet;
 
-use draftnook_doc::{Document, NodeId, NodeKind, PageId, Parent};
+use draftnook_doc::{BooleanOperation, Document, NodeId, NodeKind, PageId, Parent};
 use draftnook_editor::{Command, Editor};
 use draftnook_ui::tokens::{height, radius};
 use draftnook_ui::{
@@ -311,7 +311,7 @@ fn drop_place(document: &Document, rows: &[Row], y: f32) -> Option<DropPlace> {
     // The content of an instance comes from its component.
     let has_middle = matches!(
         node.kind,
-        NodeKind::Frame { .. } | NodeKind::Section | NodeKind::Group
+        NodeKind::Frame { .. } | NodeKind::Section | NodeKind::Group | NodeKind::Boolean { .. }
     ) && document.instance(row.node).is_none();
     if has_middle && (0.25..0.75).contains(&part) {
         return Some(into(Marker::Into { row: index }));
@@ -377,6 +377,12 @@ pub fn icon(document: &Document, id: NodeId) -> Icon {
         NodeKind::Frame { .. } => Icon::Frame,
         NodeKind::Section => Icon::SquareDashed,
         NodeKind::Group => Icon::Group,
+        NodeKind::Boolean { operation } => match operation {
+            BooleanOperation::Union => Icon::SquaresUnite,
+            BooleanOperation::Subtract => Icon::SquaresSubtract,
+            BooleanOperation::Intersect => Icon::SquaresIntersect,
+            BooleanOperation::Exclude => Icon::SquaresExclude,
+        },
         NodeKind::Rectangle if node.assets().next().is_some() => Icon::Image,
         NodeKind::Rectangle => Icon::Square,
         NodeKind::Ellipse { .. } => Icon::Circle,

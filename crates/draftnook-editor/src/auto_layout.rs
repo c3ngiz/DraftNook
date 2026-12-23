@@ -106,7 +106,7 @@ impl Editor {
             sizings.push(Sizing::Hug);
         }
         let can_fill = |node: &Node| match node.kind {
-            NodeKind::Group => false,
+            NodeKind::Group | NodeKind::Boolean { .. } => false,
             _ if !node.transform.is_upright() => false,
             NodeKind::Line { .. } => axis == 0,
             _ => true,

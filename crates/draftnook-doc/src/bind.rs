@@ -82,7 +82,7 @@ impl BindTarget {
                 };
             }
             Self::Visible => return Some(VariableValue::Boolean(node.visible)),
-            Self::Width | Self::Height if node.kind == NodeKind::Group => return None,
+            Self::Width | Self::Height if node.kind.is_group() => return None,
             Self::Width => node.size.width,
             Self::Height if matches!(node.kind, NodeKind::Line { .. }) => return None,
             Self::Height => node.size.height,
@@ -134,7 +134,7 @@ impl BindTarget {
         };
         let part = |all: [Self; 4]| all.iter().position(|target| *target == self);
         match self {
-            Self::Width | Self::Height if node.kind == NodeKind::Group => None,
+            Self::Width | Self::Height if node.kind.is_group() => None,
             Self::Width => Some(Prop::Size(Size::new(number.max(0.01), node.size.height))),
             Self::Height if matches!(node.kind, NodeKind::Line { .. }) => None,
             Self::Height => Some(Prop::Size(Size::new(node.size.width, number.max(0.01)))),

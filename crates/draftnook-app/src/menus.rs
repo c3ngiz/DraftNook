@@ -64,7 +64,7 @@ pub const MAIN: &[(&str, Sections)] = &[
             &[Command::Variables, Command::Palette],
         ],
     ),
-    ("Object", &[GROUPING, COMPONENT, ORDER, STATE]),
+    ("Object", &[GROUPING, &SHAPES, COMPONENT, ORDER, STATE]),
     (
         "Arrange",
         &[
@@ -121,6 +121,12 @@ const GROUPING: &[Command] = &[
     Command::JoinPoints,
     Command::FillWithPattern,
 ];
+pub const SHAPES: [Command; 4] = [
+    Command::Union,
+    Command::Subtract,
+    Command::Intersect,
+    Command::Exclude,
+];
 const COMPONENT: &[Command] = &[
     Command::CreateComponent,
     Command::CombineVariants,
@@ -155,6 +161,7 @@ pub const LAYERS: Sections = &[
     &[Command::CopyProperties, Command::PasteProperties],
     ORDER,
     GROUPING,
+    &SHAPES,
     COMPONENT,
     STATE,
 ];

@@ -169,6 +169,7 @@ pub(crate) fn add_hidden_part(document: &Document, scene: &mut Scene, id: NodeId
         fills: vec![fill],
         strokes: vec![],
         clip: false,
+        is_combined: false,
         end: scene.items.len() + 1,
         extent: transform.transform_rect_bbox(size.to_rect()),
         ..item.clone()
