@@ -4,9 +4,10 @@
 
 use draftnook_ui::tokens::space;
 use draftnook_ui::{
-    ButtonKind, ColorStop, Icon, MenuItem, MessageResult, PaletteResult, Rgba, Theme, button,
-    checkbox, color_button, dialog, dropdown, fonts, gradient_bar, icon_button, menu_button,
-    message, number_field, palette, search_dropdown, segmented_control, tabs, text_field, toggle,
+    ButtonKind, ColorStop, Icon, MenuItem, MessageKind, MessageResult, PaletteResult, Rgba, Theme,
+    button, checkbox, color_button, dialog, dropdown, fonts, gradient_bar, icon_button,
+    menu_button, message, number_field, palette, search_dropdown, segmented_control, tabs,
+    text_field, toggle,
 };
 use eframe::egui::{self, RichText, ScrollArea, Ui};
 
@@ -266,7 +267,13 @@ impl GalleryApp {
         }
         if self.show_message {
             let text = "The file could not be saved. The disk is full.";
-            let result = message(ui.ctx(), &self.theme, text, Some("Save as"));
+            let result = message(
+                ui.ctx(),
+                &self.theme,
+                MessageKind::Problem,
+                text,
+                Some("Save as"),
+            );
             self.show_message = result == MessageResult::Open;
         }
         if self.show_palette {

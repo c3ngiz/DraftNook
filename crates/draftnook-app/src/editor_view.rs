@@ -16,12 +16,13 @@ use draftnook_ui::{
     icon_button, main_menu, menu_button, palette, rename_field, tool_button,
 };
 use eframe::egui::{
-    Align, CentralPanel, Context, CursorIcon, Event, Frame, Key, Layout, Margin, Panel,
+    Align, CentralPanel, ColorImage, Context, CursorIcon, Event, Frame, Key, Layout, Margin, Panel,
     PointerButton, Popup, Pos2, Rect, Response, Role, Sense, Stroke, StrokeKind, Ui, UiBuilder,
     ViewportCommand, WidgetInfo, vec2,
 };
 
 use crate::canvas::Canvas;
+use crate::exporter::{self, Exporter};
 use crate::eyedropper;
 use crate::frame_names::{self, FrameName};
 use crate::importer::Importer;
@@ -32,6 +33,8 @@ use crate::saver::{Saver, Timer};
 use crate::{inspector, menus, overlay, shortcuts, typing};
 use files::{CurrentFile, Message, Question};
 
+/// Copied pictures stay sharp on screens with a high resolution.
+const COPIED_SCALE: f64 = 2.0;
 const RAIL_WIDTH: f32 = 56.0;
 const PANEL_WIDTH: f32 = 240.0;
 /// At the smallest window size the canvas keeps a usable width between both panels.
@@ -70,6 +73,7 @@ pub struct EditorApp {
     fonts_checked: bool,
     missing_fonts: Option<MissingFonts>,
     importer: Importer,
+    exporter: Exporter,
     saver: Saver,
     save_timer: Timer,
     /// Where copies of unsaved work go. Tests and tools run without one.
@@ -114,6 +118,7 @@ impl EditorApp {
             fonts_checked: false,
             missing_fonts: None,
             importer: Importer::new(),
+            exporter: Exporter::default(),
             saver: Saver::new(ctx),
             save_timer: Timer::default(),
             recovery: None,
@@ -171,12 +176,26 @@ impl EditorApp {
             | Command::PlaceImage => {
                 self.file_command = Some(command);
             }
+            Command::Export => {
+                let files = exporter::all_files(self.editor.document());
+                self.exporter.choose(files);
+            }
             Command::Palette => self.show_palette = true,
             Command::PickColor => draftnook_ui::eyedropper::start(ctx),
             Command::Copy | Command::Cut => {
                 if let Some(text) = self.editor.copy() {
                     ctx.copy_text(text);
                     self.editor.run(command);
+                }
+            }
+            Command::CopyAsPng => {
+                match draftnook_export::picture(&self.editor.selected_scene(), COPIED_SCALE) {
+                    Ok(picture) => {
+                        let size = [picture.width() as usize, picture.height() as usize];
+                        let image = ColorImage::from_rgba_premultiplied(size, picture.data());
+                        ctx.copy_image(image);
+                    }
+                    Err(error) => self.message = Some(Message::new(error.to_string())),
                 }
             }
             Command::Paste | Command::PasteInPlace | Command::PasteOver => {
@@ -416,6 +435,9 @@ impl EditorApp {
         }
         let requests = inspector::show(ui, &self.theme, &self.editor);
         self.editor.edit(requests.edit);
+        if let Some(files) = requests.export {
+            self.exporter.start(files);
+        }
         if let Some(color) = requests.color {
             self.editor.select_color(color);
         }

@@ -12,7 +12,7 @@ use draftnook_doc::Document;
 use draftnook_editor::{Command, Editor};
 use draftnook_file::{Leftover, Recovery, Stamp, stamp};
 use draftnook_import::FILE_ENDINGS;
-use draftnook_ui::{ButtonKind, MessageResult, dialog, message};
+use draftnook_ui::{ButtonKind, MessageKind, MessageResult, dialog, message};
 use eframe::egui::{Context, ViewportCommand};
 use rfd::FileDialog;
 
@@ -58,6 +58,7 @@ impl CurrentFile {
 }
 
 pub struct Message {
+    kind: MessageKind,
     text: String,
     /// Offers to save somewhere else.
     save_as: bool,
@@ -65,8 +66,18 @@ pub struct Message {
 
 impl Message {
     pub fn new(text: String) -> Self {
-        let save_as = false;
-        Self { text, save_as }
+        Self {
+            kind: MessageKind::Problem,
+            text,
+            save_as: false,
+        }
+    }
+
+    pub fn success(text: String) -> Self {
+        Self {
+            kind: MessageKind::Success,
+            ..Self::new(text)
+        }
     }
 }
 
@@ -125,8 +136,24 @@ impl EditorApp {
         {
             self.missing_fonts = None;
         }
-        if let Some(Message { text, save_as }) = &self.message {
-            match message(ctx, &self.theme, text, save_as.then_some("Save as")) {
+        let document = self.editor.document();
+        let exported = self
+            .exporter
+            .show(ctx, &self.theme, frame, document, &self.fonts);
+        if let Some(result) = exported {
+            self.message = Some(match result {
+                Ok(text) => Message::success(text),
+                Err(text) => Message::new(text),
+            });
+        }
+        if let Some(Message {
+            kind,
+            text,
+            save_as,
+        }) = &self.message
+        {
+            let action = save_as.then_some("Save as");
+            match message(ctx, &self.theme, *kind, text, action) {
                 MessageResult::Open => {}
                 MessageResult::Closed => self.message = None,
                 MessageResult::Action => _ = self.save_as(frame),
@@ -271,10 +298,8 @@ impl EditorApp {
         match Recovery::new(folder) {
             Ok(recovery) => self.recovery = Some(recovery),
             Err(error) => {
-                self.message = Some(Message {
-                    text: format!("Unsaved work cannot be recovered after a crash. {error}"),
-                    save_as: false,
-                });
+                let text = format!("Unsaved work cannot be recovered after a crash. {error}");
+                self.message = Some(Message::new(text));
             }
         }
     }
@@ -283,10 +308,8 @@ impl EditorApp {
         let document = match draftnook_file::open(leftover.recovery.path()) {
             Ok(document) => document,
             Err(error) => {
-                self.message = Some(Message {
-                    text: format!("The copy could not be opened. {error}"),
-                    save_as: false,
-                });
+                let text = format!("The copy could not be opened. {error}");
+                self.message = Some(Message::new(text));
                 return;
             }
         };
@@ -330,10 +353,7 @@ impl EditorApp {
             }
             Err(error) => {
                 let text = format!("{} could not be opened. {error}", path.display());
-                self.message = Some(Message {
-                    text,
-                    save_as: false,
-                });
+                self.message = Some(Message::new(text));
             }
         }
     }
@@ -410,15 +430,19 @@ impl EditorApp {
             }
             (Target::File(path), Err(error)) => {
                 self.save_copy();
+                let text = format!("{} could not be saved. {error}", path.display());
                 Some(Message {
-                    text: format!("{} could not be saved. {error}", path.display()),
                     save_as: true,
+                    ..Message::new(text)
                 })
             }
-            (Target::Recovery { .. }, Err(error)) => Some(Message {
-                text: format!("The recovery copy could not be saved. {error}"),
-                save_as: true,
-            }),
+            (Target::Recovery { .. }, Err(error)) => {
+                let text = format!("The recovery copy could not be saved. {error}");
+                Some(Message {
+                    save_as: true,
+                    ..Message::new(text)
+                })
+            }
             (Target::Recovery { .. }, Ok(_)) => return,
         };
     }

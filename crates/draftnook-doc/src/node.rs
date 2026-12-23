@@ -4,7 +4,10 @@ use kurbo::{Affine, Point, Rect, Size, Vec2};
 
 use serde::{Deserialize, Serialize};
 
-use crate::{AssetId, Color, Effect, Gradient, ImageMode, NodeId, Outline, PageId, TextContent};
+use crate::{
+    AssetId, Color, Effect, ExportSetting, Gradient, ImageMode, NodeId, Outline, PageId,
+    TextContent,
+};
 
 /// One layer. Its ID is not stored here, because the document already files it there.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -22,6 +25,9 @@ pub struct Node {
     /// From back to front.
     #[serde(default)]
     pub effects: Vec<Effect>,
+    /// The files that an export writes.
+    #[serde(default)]
+    pub exports: Vec<ExportSetting>,
     /// Top left, top right, bottom right, bottom left. They may be larger than the layer
     /// has room for. Drawing limits them, so they return when the layer grows.
     pub corner_radii: [f64; 4],
@@ -98,6 +104,7 @@ impl Node {
             fills: vec![],
             strokes: vec![],
             effects: vec![],
+            exports: vec![],
             corner_radii: [0.0; 4],
             kind,
             opacity: 1.0,

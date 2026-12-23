@@ -4,6 +4,7 @@ mod asset;
 mod color;
 mod document;
 mod effect;
+mod export;
 mod gradient;
 mod group;
 mod history;
@@ -18,6 +19,7 @@ pub use asset::{Asset, AssetId, ImageFormat, ImageMode, MAX_IMAGE_PIXELS};
 pub use color::{Color, InvalidColor};
 pub use document::{Document, NodeId, Page, PageId};
 pub use effect::{Effect, EffectKind, Shadow};
+pub use export::{ExportFormat, ExportScale, ExportSetting, InvalidScale};
 pub use gradient::{Gradient, GradientKind, GradientStop};
 pub use history::History;
 pub use node::{

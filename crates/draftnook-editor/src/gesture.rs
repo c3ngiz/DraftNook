@@ -19,7 +19,7 @@ pub use gradients::{GradientHandles, StopPlace};
 
 use crate::Editor;
 use crate::arrange::in_page_order;
-use crate::clipboard::{Copied, copied_ids, to_page};
+use crate::clipboard::{Copied, copied_ids};
 use crate::group::{place, stretch};
 use crate::pick::{PickMode, pick};
 use crate::resize::{Handle, line_between, resize, scaled};
@@ -540,7 +540,7 @@ impl Editor {
                 end += distance;
                 line_between(start, end, gesture.modifiers)
             };
-            let to_parent = to_page(&self.document, node.parent).inverse();
+            let to_parent = self.document.to_page(node.parent).inverse();
             (
                 line.with_affine(to_parent * line.to_affine(size), size),
                 size,
@@ -566,7 +566,7 @@ impl Editor {
         let scale = new.to_affine(size) * stretch(area.size, size) * Affine::translate(-origin);
         let ops = self.top_selection().into_iter().filter_map(|id| {
             let node = self.document.measured(id)?;
-            let parent = to_page(&self.document, node.parent);
+            let parent = self.document.to_page(node.parent);
             let (transform, size) = scaled(&node, parent, scale);
             Some(place(&self.document, id, transform, size))
         });
@@ -635,7 +635,7 @@ impl Editor {
             let id = *id;
             let node = self.document.node(id)?;
             // Inside a rotated parent, "right on the page" is another direction.
-            let to_parent = to_page(&self.document, node.parent).inverse();
+            let to_parent = self.document.to_page(node.parent).inverse();
             let distance = to_parent * distance.to_point() - to_parent * Point::ZERO;
             let transform = Transform {
                 position: node.transform.position + distance,
