@@ -10,11 +10,13 @@ use std::path::Path;
 
 use draftnook_doc::kurbo::{Affine, BezPath, Rect, Shape, Size, Vec2};
 use draftnook_doc::{
-    Align, AutoLayout, Collection, Color, Component, Constraint, Direction, Document, Effect,
-    EffectKind, Fill, FillRule, Gap, Gradient, GradientKind, GradientStop, Instance, LineCap,
-    LineJoin, Mode, ModeId, Modes, Node, NodeId, NodeKind, Op, Outline, Paint, Parent, Prop,
-    Property, PropertyKind, PropertyValue, Shadow, Sizing, Stroke, Style, StyleKind, TextContent,
-    TextSizing, Variable, VariableKind, VariableValue, Variant,
+    Action, Align, AutoLayout, Collection, Color, Component, Constraint, Device, Direction,
+    Document, Easing, Effect, EffectKind, Fill, FillRule, Flow, Gap, Gradient, GradientKind,
+    GradientStop, Instance, Interaction, LineCap, LineJoin, Mode, ModeId, Modes, Node, NodeId,
+    NodeKind, Op, Outline, Overlay, OverlayPlace, PageProp, Paint, Parent, Prop, Property,
+    PropertyKind, PropertyValue, Scroll, Shadow, Side, Sizing, Stroke, Style, StyleKind,
+    TextContent, TextSizing, Transition, TransitionKind, Trigger, Variable, VariableKind,
+    VariableValue, Variant,
 };
 use draftnook_text::Fonts;
 
@@ -134,6 +136,7 @@ fn main() {
     drawing.home();
     drawing.spending();
     drawing.settings();
+    drawing.prototype();
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/marlow.dnk");
     let thumbnail = draftnook_export::thumbnail(&drawing.document, &drawing.fonts);
     draftnook_file::save(&drawing.document, thumbnail.as_deref(), &path).unwrap();
@@ -566,7 +569,7 @@ impl Drawing {
             },
         );
         let components = self.document.pages()[1].id;
-        let prop = draftnook_doc::PageProp::Background(page);
+        let prop = PageProp::Background(page);
         let op = Op::SetPage {
             page: components,
             prop,
@@ -858,10 +861,20 @@ impl Drawing {
         let list = self.card(body, "Payments", 0.0, 0.0);
         self.item(list, ["cup", "Corner Bakery", "Today, 8:12", "− € 6.40"]);
         self.item(list, ["basket", "Green Market", "Yesterday", "− € 48.90"]);
-        self.item(
-            list,
+        for payment in [
             ["request", "Studio Nord", "Salary, Monday", "+ € 2,150.00"],
-        );
+            ["bus", "City Transit", "Monday", "− € 2.80"],
+            ["cup", "Noon Coffee", "Sunday", "− € 4.10"],
+            ["basket", "Book Corner", "Saturday", "− € 18.00"],
+        ] {
+            self.item(list, payment);
+        }
+        for prop in [
+            Prop::Kind(NodeKind::Frame { clip: true }),
+            Prop::Scroll(Scroll::Vertical),
+        ] {
+            self.document.apply(Op::Set { node: body, prop }).unwrap();
+        }
         self.tab_bar(screen, "Home");
     }
 
@@ -967,5 +980,105 @@ impl Drawing {
         self.item(list, ["card", "Cards and limits", "", ""]);
         self.item(list, ["help", "Help", "", ""]);
         self.tab_bar(screen, "Profile");
+    }
+
+    /// The layer with this name inside of another one, or on the first page.
+    fn find(&self, parent: Option<NodeId>, name: &str) -> NodeId {
+        let page = &self.document.pages()[0];
+        let layers = match parent {
+            Some(parent) => self.document.with_descendants(parent),
+            None => page.children.clone(),
+        };
+        let is_it = |id: &NodeId| self.document.node(*id).unwrap().name == name;
+        layers.into_iter().find(is_it).unwrap()
+    }
+
+    fn on_click(&mut self, layer: NodeId, action: Action) {
+        let interaction = Interaction {
+            trigger: Trigger::Click,
+            actions: vec![action],
+        };
+        let prop = Prop::Interactions(vec![interaction]);
+        self.document.apply(Op::Set { node: layer, prop }).unwrap();
+    }
+
+    /// What opens when somebody wants to do more.
+    fn sheet(&mut self) -> NodeId {
+        let sheet = column("More actions", 0.0, [12.0, 0.0, 28.0, 0.0]);
+        let mut sheet = filled(sheet, self.colors["surface/card"]);
+        sheet.corner_radii = [28.0, 28.0, 0.0, 0.0];
+        sheet.parent = Parent::Page(self.document.pages()[0].id);
+        sheet.size.width = SCREEN.width;
+        sheet.sizing = [Sizing::Fixed, Sizing::Hug];
+        let sheet = at(sheet, 500.0, SCREEN.height + 100.0);
+        let sheet = self.document.add_node(sheet).unwrap();
+        self.item(sheet, ["bank", "Add money", "From another bank", ""]);
+        self.item(sheet, ["chart", "Set a budget", "For every month", ""]);
+        self.item(sheet, ["help", "Get help", "We answer within an hour", ""]);
+        sheet
+    }
+
+    /// Welcome leads to Home. From there, the tab bar leads everywhere.
+    fn prototype(&mut self) {
+        let sheet = self.sheet();
+        let [welcome, home, spending, settings] =
+            ["Welcome", "Home", "Spending", "Settings"].map(|name| self.find(None, name));
+        let go = |target, kind| Action::Navigate {
+            target: Some(target),
+            transition: Transition {
+                kind,
+                ..Transition::default()
+            },
+        };
+        let start = self.find(Some(welcome), "Button");
+        self.on_click(start, go(home, TransitionKind::Push));
+        let all = self.find(Some(home), "See all");
+        self.on_click(all, go(spending, TransitionKind::Slide));
+        let back = self.find(Some(spending), "Round button");
+        self.on_click(back, Action::Back);
+        let more = self.find(Some(home), "More");
+        let open = Action::OpenOverlay {
+            target: Some(sheet),
+            overlay: Overlay {
+                place: OverlayPlace::Bottom,
+                ..Overlay::default()
+            },
+            transition: Transition {
+                kind: TransitionKind::Move,
+                from: Side::Bottom,
+                easing: Easing::Spring(0.0),
+                duration: 400.0,
+            },
+        };
+        self.on_click(more, open);
+        for screen in [home, spending, settings] {
+            let bar = self.find(Some(screen), "Tab bar");
+            let mut node = self.document.node(bar).unwrap().clone();
+            for (tab, target) in [
+                ("Home", home),
+                ("Insights", spending),
+                ("Profile", settings),
+            ] {
+                if target == screen {
+                    continue;
+                }
+                let interaction = Interaction {
+                    trigger: Trigger::Click,
+                    actions: vec![go(target, TransitionKind::Dissolve)],
+                };
+                let tab = self.part("Tab bar", tab);
+                node.change(&[tab], Prop::Interactions(vec![interaction]));
+            }
+            let prop = Prop::Kind(node.kind);
+            self.document.apply(Op::Set { node: bar, prop }).unwrap();
+        }
+        let page = self.document.pages()[0].id;
+        let flow = Flow {
+            name: "First visit".to_owned(),
+            start: welcome,
+        };
+        for prop in [PageProp::Flows(vec![flow]), PageProp::Device(Device::Phone)] {
+            self.document.apply(Op::SetPage { page, prop }).unwrap();
+        }
     }
 }

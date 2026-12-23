@@ -9,10 +9,10 @@ use crate::node::is_length;
 use crate::validate::{MAX_DEPTH, check_tree};
 use crate::{
     Annotation, AssetId, AutoLayout, BindTarget, BlendMode, Collection, CollectionId, Color,
-    Component, Constraint, Document, Effect, ExportSetting, Fill, GridPlacement, LayoutGuide,
-    Limits, MaskMode, ModeId, Modes, Node, NodeId, NodeKind, Page, PageId, Parent, PropertyId,
-    PropertyKind, PropertyValue, Ready, RulerLines, Sizing, Stroke, Style, StyleId, StyleKind,
-    Transform, VariableId,
+    Component, Constraint, Device, Document, Effect, ExportSetting, Fill, Flow, GridPlacement,
+    Interaction, LayoutGuide, Limits, MaskMode, ModeId, Modes, Node, NodeId, NodeKind, Page,
+    PageId, Parent, PropertyId, PropertyKind, PropertyValue, Ready, RulerLines, Scroll, Sizing,
+    Stroke, Style, StyleId, StyleKind, Transform, VariableId, WhenScrolled,
 };
 
 /// A change of the document. There is no other way to change one, so undo, saving and
@@ -68,6 +68,8 @@ pub enum PageProp {
     /// `None` uses the first mode of the collection.
     Mode(CollectionId, Option<ModeId>),
     RulerLines(RulerLines),
+    Flows(Vec<Flow>),
+    Device(Device),
 }
 
 /// A property with its new value.
@@ -80,6 +82,9 @@ pub enum Prop {
     Strokes(Vec<Stroke>),
     Effects(Vec<Effect>),
     Exports(Vec<ExportSetting>),
+    Interactions(Vec<Interaction>),
+    Scroll(Scroll),
+    WhenScrolled(WhenScrolled),
     Annotations(Vec<Annotation>),
     Ready(Option<Ready>),
     Layout(Option<AutoLayout>),
@@ -451,6 +456,8 @@ impl PageProp {
             Self::Name(new) => Self::Name(mem::replace(&mut page.name, new)),
             Self::Background(new) => Self::Background(mem::replace(&mut page.background, new)),
             Self::RulerLines(new) => Self::RulerLines(mem::replace(&mut page.ruler_lines, new)),
+            Self::Flows(new) => Self::Flows(mem::replace(&mut page.flows, new)),
+            Self::Device(new) => Self::Device(mem::replace(&mut page.device, new)),
             Self::Mode(collection, new) => {
                 Self::Mode(collection, swap_mode(&mut page.modes, collection, new))
             }
@@ -489,6 +496,13 @@ impl Prop {
             Self::Sizing(new) => Self::Sizing(mem::replace(&mut node.sizing, new)),
             Self::Layout(new) => Self::Layout(mem::replace(&mut node.layout, new)),
             Self::Exports(new) => Self::Exports(mem::replace(&mut node.exports, new)),
+            Self::Interactions(new) => {
+                Self::Interactions(mem::replace(&mut node.interactions, new))
+            }
+            Self::Scroll(new) => Self::Scroll(mem::replace(&mut node.scroll, new)),
+            Self::WhenScrolled(new) => {
+                Self::WhenScrolled(mem::replace(&mut node.when_scrolled, new))
+            }
             Self::Annotations(new) => Self::Annotations(mem::replace(&mut node.annotations, new)),
             Self::Ready(new) => Self::Ready(mem::replace(&mut node.ready, new)),
             Self::CornerRadii(new) => Self::CornerRadii(mem::replace(&mut node.corner_radii, new)),
@@ -588,7 +602,8 @@ impl Prop {
             Self::Grid(place) => place.is_none_or(|place| place.is_valid()),
             Self::Limits(limits) => limits.iter().all(|limits| limits.is_valid()),
             Self::Layout(layout) => layout.as_ref().is_none_or(AutoLayout::is_valid),
-            Self::Annotations(_) | Self::Ready(_) => true,
+            Self::Annotations(_) | Self::Ready(_) | Self::Scroll(_) | Self::WhenScrolled(_) => true,
+            Self::Interactions(list) => list.iter().all(Interaction::is_valid),
             Self::Exports(exports) => exports.iter().all(ExportSetting::is_valid),
             Self::Kind(kind) => kind.is_valid(),
             Self::Opacity(share) | Self::CornerSmoothing(share) => (0.0..=1.0).contains(share),
@@ -613,6 +628,7 @@ impl Node {
         Prop::Strokes(self.strokes.clone()).check()?;
         Prop::Effects(self.effects.clone()).check()?;
         Prop::Exports(self.exports.clone()).check()?;
+        Prop::Interactions(self.interactions.clone()).check()?;
         Prop::Layout(self.layout.clone()).check()?;
         Prop::Limits(self.limits).check()?;
         Prop::Grid(self.grid).check()?;
@@ -719,6 +735,12 @@ mod tests {
             set(Prop::Mask(Some(MaskMode::Outline))),
             set(Prop::Exports(vec![ExportSetting::new(2.0)])),
             set(Prop::Annotations(vec![Annotation::default()])),
+            set(Prop::Interactions(vec![Interaction {
+                trigger: crate::Trigger::Click,
+                actions: vec![crate::Action::Back],
+            }])),
+            set(Prop::Scroll(Scroll::Vertical)),
+            set(Prop::WhenScrolled(WhenScrolled::Fixed)),
             set(Prop::Ready(Some(Ready {
                 since: 1,
                 fingerprint: "a".to_owned(),
@@ -757,6 +779,11 @@ mod tests {
             set_page(PageProp::Name("other".to_owned())),
             set_page(PageProp::Background(Color::hex(0))),
             set_page(PageProp::RulerLines([vec![], vec![-5.0]])),
+            set_page(PageProp::Device(Device::Phone)),
+            set_page(PageProp::Flows(vec![Flow {
+                name: "Start".to_owned(),
+                start: a,
+            }])),
         ];
         let before = document.clone();
         for op in ops {

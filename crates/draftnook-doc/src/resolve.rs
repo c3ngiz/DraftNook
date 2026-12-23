@@ -237,6 +237,12 @@ impl Document {
             grid: node.grid,
             exports: node.exports.clone(),
             annotations: node.annotations.clone(),
+            // Its own ones replace those of the component.
+            interactions: match node.interactions.is_empty() {
+                true => root.interactions.clone(),
+                false => node.interactions.clone(),
+            },
+            when_scrolled: node.when_scrolled,
             ready: node.ready.clone(),
             ..root.clone()
         };
@@ -268,6 +274,8 @@ impl Node {
             grid: self.grid,
             exports: self.exports,
             annotations: self.annotations,
+            interactions: self.interactions,
+            when_scrolled: self.when_scrolled,
             ready: self.ready,
             links: self.links,
             bindings,

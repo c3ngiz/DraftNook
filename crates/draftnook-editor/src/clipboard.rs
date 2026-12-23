@@ -7,7 +7,7 @@ use base64::Engine;
 use base64::prelude::BASE64_STANDARD as BASE64;
 use draftnook_doc::kurbo::{Point, Rect, Size, Vec2};
 use draftnook_doc::{
-    Asset, Fill, Node, NodeId, NodeKind, Op, Parent, Prop, Property, PropertyKind, Subtree,
+    Action, Asset, Fill, Node, NodeId, NodeKind, Op, Parent, Prop, Property, PropertyKind, Subtree,
     TextContent, TextSizing,
 };
 use serde::{Deserialize, Serialize};
@@ -438,6 +438,11 @@ fn remove_foreign_links(subtree: &mut Subtree) {
         node.strokes.retain(|stroke| is_known(&stroke.fill));
         // The same number is another variable here.
         node.colors_mut().for_each(|color| *color = color.plain());
+        let interactions = node.interactions.iter_mut();
+        let actions = interactions.flat_map(|interaction| &mut interaction.actions);
+        for target in actions.filter_map(Action::target_mut) {
+            target.take_if(|target| !ids.contains(target));
+        }
         node.bindings.clear();
         node.modes.clear();
         node.styles.clear();

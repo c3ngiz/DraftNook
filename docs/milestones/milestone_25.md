@@ -1,10 +1,31 @@
 # Milestone 25: prototypes
 
-**Status:** planned  
+**Status:** done, merged on 2026-12-23  
 **Branch:** `m25-prototypes`  
 **Based on:** [MVP.md](../../MVP.md), section 9, M25  
 **Features:** PRO-1, PRO-2, PRO-3, PRO-4, PRO-5, PRO-7, PRO-10, S-4  
 **Needs:** M24 merged
+
+## Result
+
+All 9 commits exist, in the planned order, plus one for the example. Seen in the app: the prototype tab, dragging, moving and deleting connections, and playing Marlow with a push, scrolling and a sheet that covers a darker screen. A real second window opens, draws and closes.
+
+Different from the plan:
+
+- An interaction has a list of actions, because milestone 26 needs several of them for one trigger.
+- `Http` links are now allowed everywhere, also for notes and components. Before, only `https` was.
+- Screens are drawn while the window waits, and not on a second thread. A finished picture is kept, so only new screens and scrolling cost time.
+- A link is asked for in a bar at the bottom of the window and not in a dialog.
+
+Known limits:
+
+- "Fixed" and "sticky" work for layers directly inside of the frame that scrolls.
+- A screen that scrolls by the wheel cannot be scrolled by dragging.
+- A frame that was turned is shown turned in the player.
+- Duplicating a page keeps connections between the screens on it, but not to screens inside a section.
+- Pasting into another file cuts connections that lead to layers which were not copied.
+
+Not checked: how smooth it is at 60 frames per second, an own easing curve in the app, opening a link in the browser, and hover, press, key and delay with a real mouse. Tests cover those triggers.
 
 ## Goal
 
@@ -145,12 +166,12 @@ Code and names in this plan are a design, not finished code. Compare them with t
 
 ## Done when
 
-- [ ] All 9 commits exist, and the app runs at each one
-- [ ] A flow of four Marlow screens can be played, with a menu as an overlay
-- [ ] The design file is unchanged after playing
-- [ ] MVP.md section 11 is fulfilled: old files open, gallery and command list are up to date, MVP.md matches the result
-- [ ] You have read the commits, tried the app and agreed to merge
-- [ ] `m25-prototypes` is merged into `main` with `git merge --no-ff`
+- [x] All 9 commits exist, and the app runs at each one
+- [x] A flow of four Marlow screens can be played, with a menu as an overlay
+- [x] The design file is unchanged after playing
+- [x] MVP.md section 11 is fulfilled: old files open, gallery and command list are up to date, MVP.md matches the result
+- [ ] You have read the commits and tried the app (merged before that, as you asked)
+- [x] `m25-prototypes` is merged into `main` with `git merge --no-ff`
 
 ## Questions to check your understanding
 

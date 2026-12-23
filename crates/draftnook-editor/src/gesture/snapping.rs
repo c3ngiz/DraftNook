@@ -29,6 +29,7 @@ impl Editor {
             }
             Action::Scale { .. }
             | Action::Rotate
+            | Action::Connect(_)
             | Action::RulerLine(_)
             | Action::Crop { .. }
             | Action::Gradient(_)

@@ -8,6 +8,8 @@ use crate::{Editor, Tool};
 pub enum Command {
     Palette,
     Variables,
+    /// Plays the prototype.
+    Present,
     DevMode,
     NewFile,
     ShowLibrary,
@@ -133,6 +135,7 @@ pub const COMMANDS: &[CommandInfo] = &[
     info(Command::Export, "Export…", &["Ctrl+Shift+E"]),
     info(Command::ExportPdf, "Export frames as PDF…", &[]),
     info(Command::Variables, "Variables", &[]),
+    info(Command::Present, "Present", &["Ctrl+Alt+Enter"]),
     info(Command::DevMode, "Dev mode", &["Shift+D"]),
     info(Command::Undo, "Undo", &["Ctrl+Z"]),
     info(Command::Redo, "Redo", &["Ctrl+Shift+Z", "Ctrl+Y"]),
@@ -380,6 +383,7 @@ impl Editor {
             Command::Palette
             | Command::Variables
             | Command::DevMode
+            | Command::Present
             | Command::NewFile
             | Command::ShowLibrary
             | Command::NewWindow
@@ -625,6 +629,7 @@ impl Editor {
             | Command::RenamePage
             | Command::Simplify
             | Command::ToggleInterface
+            | Command::Present
             | Command::PickColor => {}
             Command::ToggleVisible => {
                 let all_hidden = self.selected_nodes().all(|node| !node.visible);

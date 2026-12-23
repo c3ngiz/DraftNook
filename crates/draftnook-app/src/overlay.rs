@@ -1,6 +1,8 @@
 //! Lines and labels on top of the canvas. They keep their size at every zoom level.
 
-use draftnook_doc::kurbo::{self, Affine, BezPath, Line, PathEl, Point, Rect as PageRect, Size};
+use draftnook_doc::kurbo::{
+    self, Affine, BezPath, Line, PathEl, Point, Rect as PageRect, Shape as _, Size,
+};
 use draftnook_doc::{Color, GuideKind, NodeId};
 use draftnook_editor::{Editor, GradientHandles, Modifiers, SelectionBox, ShownPath};
 use draftnook_ui::tokens::{Theme, radius, space};
@@ -88,6 +90,7 @@ pub fn show(ui: &Ui, theme: &Theme, editor: &Editor, pointer: Option<Point>) {
         return edited_path(ui, theme, editor, &path);
     }
     selected(ui, theme, editor);
+    connections(ui, theme, editor);
     let Some(area) = editor.selection_box().filter(|_| !editor.is_typing()) else {
         return;
     };
@@ -161,6 +164,38 @@ fn point(ui: &Ui, theme: &Theme, editor: &Editor, at: Point, is_selected: bool) 
     };
     let center = position(ui, editor, at);
     ui.painter().circle(center, HANDLE_SIZE / 2.0, fill, stroke);
+}
+
+/// Where the layers lead in a prototype.
+fn connections(ui: &Ui, theme: &Theme, editor: &Editor) {
+    let color = theme.canvas_selection;
+    let stroke = Stroke::new(2.0, color);
+    let mut lines: Vec<_> = editor
+        .connections()
+        .iter()
+        .map(|shown| shown.line)
+        .collect();
+    if let Some(dragged) = editor.dragged_connection() {
+        lines.push(dragged.line);
+        if let Some(item) = dragged.target.and_then(|id| editor.scene().item(id)) {
+            outline(ui, theme, editor, item.transform, item.size, 3.0);
+        }
+    }
+    for line in lines {
+        curve(ui, editor, &line.to_path(0.1), stroke);
+        let tip = position(ui, editor, line.p3);
+        // Lines always arrive at a right angle, so this has a length.
+        let back = (position(ui, editor, line.p2) - tip).normalized() * HANDLE_SIZE;
+        let side = back.rot90() / 2.0;
+        let corners = vec![tip, tip + back + side, tip + back - side];
+        ui.painter()
+            .add(Shape::convex_polygon(corners, color, Stroke::NONE));
+    }
+    if let Some(at) = editor.connect_handle().filter(|_| !editor.is_dragging()) {
+        let at = ui.max_rect().min + vec2(at.x as f32, at.y as f32);
+        let line = Stroke::new(1.0, theme.canvas_background);
+        ui.painter().circle(at, HANDLE_SIZE * 0.75, color, line);
+    }
 }
 
 fn curve(ui: &Ui, editor: &Editor, path: &BezPath, stroke: Stroke) {

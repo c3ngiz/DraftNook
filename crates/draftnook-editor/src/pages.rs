@@ -1,4 +1,6 @@
-use draftnook_doc::{NodeId, Op, Page, PageId, PageProp, Parent};
+use std::collections::BTreeMap;
+
+use draftnook_doc::{Flow, NodeId, Op, Page, PageId, PageProp, Parent};
 
 use crate::{Editor, View};
 
@@ -45,18 +47,38 @@ impl Editor {
             page: Page {
                 background: original.background,
                 modes: original.modes,
+                device: original.device,
                 ..Page::new(id, format!("{} copy", original.name))
             },
             index: self.page_index(page) + 1,
         }];
-        for (index, node) in original.children.into_iter().enumerate() {
-            let Some(subtree) = self.copy_of(node) else {
-                continue;
-            };
+        let copies: Vec<_> = original
+            .children
+            .into_iter()
+            .filter_map(|node| Some((node, self.copy_of(node)?)))
+            .collect();
+        // Every screen was copied alone, so its links still lead to the old page.
+        // shortcut: screens in a section are not found, change it when somebody needs that.
+        let new_ids: BTreeMap<_, _> = copies.iter().map(|(old, copy)| (*old, copy.root)).collect();
+        let new_id = |id| new_ids.get(&id).copied().unwrap_or(id);
+        let flows = original.flows.into_iter().map(|flow| Flow {
+            start: new_id(flow.start),
+            ..flow
+        });
+        let flows: Vec<_> = flows.collect();
+        for (index, (_, mut subtree)) in copies.into_iter().enumerate() {
+            let nodes = subtree.nodes.values_mut();
+            nodes.for_each(|node| node.change_links(new_id));
             ops.push(Op::Insert {
                 subtree,
                 parent: Parent::Page(id),
                 index,
+            });
+        }
+        if !flows.is_empty() {
+            ops.push(Op::SetPage {
+                page: id,
+                prop: PageProp::Flows(flows),
             });
         }
         self.commit(ops);
@@ -120,7 +142,7 @@ pub(crate) type OtherPages = std::collections::HashMap<PageId, (View, Vec<NodeId
 mod tests {
     use super::*;
     use crate::Command;
-    use draftnook_doc::sample;
+    use draftnook_doc::{Action, Interaction, Prop, Transition, Trigger, sample};
 
     #[test]
     fn a_duplicated_page_is_one_undo_step() {
@@ -134,6 +156,40 @@ mod tests {
         editor.run(Command::Undo);
         assert_eq!(editor.document.pages(), before);
         assert_eq!(editor.page, first);
+    }
+
+    #[test]
+    fn a_copied_prototype_stays_on_its_page() {
+        let mut editor = Editor::new(sample::cards(10));
+        let page = editor.page;
+        let children = editor.document.pages()[0].children.clone();
+        let interaction = Interaction {
+            trigger: Trigger::Click,
+            actions: vec![Action::Navigate {
+                target: Some(children[1]),
+                transition: Transition::default(),
+            }],
+        };
+        let flow = Flow {
+            name: "Start".to_owned(),
+            start: children[0],
+        };
+        editor.commit(vec![
+            Op::Set {
+                node: children[0],
+                prop: Prop::Interactions(vec![interaction]),
+            },
+            Op::SetPage {
+                page,
+                prop: PageProp::Flows(vec![flow]),
+            },
+        ]);
+        editor.duplicate_page(page);
+        let copy = editor.document.page(editor.page).unwrap();
+        assert_eq!(copy.flows[0].start, copy.children[0]);
+        let first = editor.document.node(copy.children[0]).unwrap();
+        let target = first.interactions[0].actions[0].target();
+        assert_eq!(target, Some(Some(copy.children[1])));
     }
 
     #[test]

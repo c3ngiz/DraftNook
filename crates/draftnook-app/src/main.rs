@@ -25,6 +25,7 @@ mod menus;
 mod missing_fonts;
 mod overlay;
 mod page_list;
+mod present;
 mod previews;
 mod renaming_dialog;
 mod renderer;

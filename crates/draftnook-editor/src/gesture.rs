@@ -2,6 +2,7 @@
 
 mod blur_ends;
 mod cells;
+mod connecting;
 mod cropping;
 mod gradients;
 mod inserting;
@@ -22,6 +23,7 @@ use draftnook_doc::{
 use draftnook_scene::{Scene, SceneItem, Siblings};
 use draftnook_vector::Side;
 
+pub use connecting::{Connection, DraggedConnection};
 pub use cropping::Crop;
 pub(crate) use cropping::add_hidden_part;
 pub use gradients::{GradientHandles, StopPlace};
@@ -127,6 +129,8 @@ enum Action {
         handle: Handle,
     },
     Rotate,
+    /// Leads from a layer to a screen of a prototype.
+    Connect(connecting::Connecting),
     RulerLine(DraggedLine),
     /// Moves the picture behind its frame, or scales it at a corner.
     Crop {
@@ -230,6 +234,9 @@ impl Editor {
         }
         if let Some(action) = self.press_blur_end(now) {
             return self.start(action, now, modifiers);
+        }
+        if let Some(connecting) = self.press_connection(now) {
+            return self.start(Action::Connect(connecting), now, modifiers);
         }
         let handle = self.handle_at(now);
         let action = match self.tool {
@@ -496,6 +503,7 @@ impl Editor {
             | Action::Resize { .. }
             | Action::Scale { .. }
             | Action::Rotate
+            | Action::Connect(_)
             | Action::RulerLine(_)
             | Action::Crop { .. }
             | Action::Gradient(_)
@@ -631,6 +639,7 @@ impl Editor {
             Action::Scale { handle } => self.drag_scale(gesture, *handle).unwrap_or_default(),
             Action::RulerLine(line) => self.drag_ruler_line(*line, gesture.now),
             Action::Rotate => self.rotate(gesture).unwrap_or_default(),
+            Action::Connect(connecting) => self.drag_connection(gesture, *connecting),
             Action::CurveHandle { point, side } => {
                 self.drag_handle(gesture, *point, *side).unwrap_or_default()
             }

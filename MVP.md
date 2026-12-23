@@ -118,7 +118,7 @@ tiny-skia has no blur, shadows or text. DraftNook draws glyphs as paths and impl
 ```text
 Document
 ├─ format_version, file_id, kind (design | board | deck)
-├─ pages: [Page { id, name, background, children: [NodeId], flows }]
+├─ pages: [Page { id, name, background, children: [NodeId], flows, device }]
 ├─ nodes: map NodeId → Node
 ├─ styles: color, text, effect, layout guide
 ├─ variable collections: modes, variables, values per mode
@@ -130,7 +130,7 @@ Node
 ├─ fills, strokes, effects, corner radii            (always lists), corner smoothing
 ├─ bindings: property → variable, styles, and modes for everything inside
 ├─ component: makes a frame a component
-├─ interactions, export settings, dev annotations, ready status
+├─ interactions, scrolling, export settings, dev annotations, ready status
 └─ kind: Frame | Group | Section | Rectangle | Ellipse | Line | Polygon | Star
          | Path | Boolean | Text | ComponentSet | Instance
          | Sticky | Connector | Stamp | Table | CodeBlock
@@ -504,7 +504,7 @@ Boards and decks use the same document, renderer and file format as designs, wit
 | `I` | Eyedropper | `Ctrl+Shift+H` / `Ctrl+Shift+L` | Hide / lock |
 | `Ctrl+Z` / `Ctrl+Shift+Z` | Undo / redo | `[` / `]` or `Ctrl+Shift+Down` / `Up` | Send to back / bring to front |
 | `Ctrl+K` | Actions | `Alt+A/D/W/S/H/V` | Align |
-| `Ctrl+S` | Save now | `Shift+D` | Dev mode |
+| `Ctrl+S` | Save now | `Shift+D` / `Ctrl+Alt+Enter` | Dev mode / present |
 | `Ctrl+Shift+E` | Export | `Ctrl+\` or `Ctrl+.` | Hide interface |
 | `Shift+R` / `Shift+G` | Rulers / layout guides | `Ctrl+Shift+3` | Outline view |
 | `Shift+S` | Section | `Shift+H` / `Shift+V` | Flip |
