@@ -32,7 +32,8 @@ impl Editor {
     /// Whether this is a component, an instance or a part of one.
     pub fn is_component(&self, id: NodeId) -> bool {
         let node = self.document.node(id);
-        node.is_some_and(|node| node.component.is_some()) || self.document.origin(id).is_some()
+        let is_component = |node: &Node| node.component.is_some() || node.component_set.is_some();
+        node.is_some_and(is_component) || self.document.origin(id).is_some()
     }
 
     /// Whether this component was deleted while instances still use it.
@@ -42,7 +43,10 @@ impl Editor {
     }
 
     pub(crate) fn can_create_component(&self) -> bool {
-        self.selected_nodes().any(|node| node.component.is_none())
+        // A set cannot be a component itself.
+        self.selected_nodes()
+            .all(|node| node.component_set.is_none())
+            && self.selected_nodes().any(|node| node.component.is_none())
     }
 
     /// The component that all selected instances show.
@@ -373,7 +377,8 @@ fn split(shown: &Node, prop: Prop, is_root: bool) -> Vec<Prop> {
         | Prop::Layout(_)
         | Prop::Sizing(_)
         | Prop::Limits(_)
-        | Prop::Component(_) => vec![],
+        | Prop::Component(_)
+        | Prop::ComponentSet(_) => vec![],
         prop => vec![prop],
     }
 }

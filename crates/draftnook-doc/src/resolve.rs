@@ -186,6 +186,7 @@ impl Document {
                 .iter_mut()
                 .for_each(|child| *child = new_id(*child));
             new.component = None;
+            new.component_set = None;
             nodes.insert(new_id(old), new);
         }
         let root = nodes.get_mut(&id)?;
@@ -236,14 +237,14 @@ impl Node {
 }
 
 impl Subtree {
-    /// Components become instances of themselves, if they still exist.
-    pub fn with_instances(mut self, exists: impl Fn(NodeId) -> bool) -> Self {
+    /// Components become instances of themselves, if `name` knows them.
+    pub fn with_instances(mut self, name: impl Fn(NodeId) -> Option<String>) -> Self {
         let mut copy = Self {
             root: self.root,
             nodes: BTreeMap::new(),
         };
         // The component keeps its ID, so its instance needs another one.
-        let is_component = |node: &Node, id| node.component.is_some() && exists(id);
+        let is_component = |node: &Node, id| node.component.is_some() && name(id).is_some();
         let new_id = |nodes: &BTreeMap<NodeId, Node>, id: NodeId| match nodes.get(&id) {
             Some(node) if is_component(node, id) => id.inside(id),
             _ => id,
@@ -257,6 +258,15 @@ impl Subtree {
             };
             if key != id {
                 node = node.into_instance(Instance::new(id));
+                node.name = name(id).unwrap_or(node.name);
+            }
+            // Instances cannot be variants.
+            if node
+                .children
+                .iter()
+                .any(|child| new_id(&self.nodes, *child) != *child)
+            {
+                node.component_set = None;
             }
             open.extend(&node.children);
             for child in &mut node.children {

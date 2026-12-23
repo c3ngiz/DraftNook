@@ -25,6 +25,7 @@ mod styles;
 mod text;
 mod typing;
 mod variables;
+mod variants;
 mod view;
 
 pub use auto_layout::sizing_of;

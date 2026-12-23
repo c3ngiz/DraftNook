@@ -21,6 +21,7 @@ mod style;
 mod text;
 mod validate;
 mod variable;
+mod variant;
 
 pub use asset::{Asset, AssetId, ImageFormat, ImageMode, MAX_IMAGE_PIXELS};
 pub use auto_layout::{Align, Alignment, AutoLayout, Direction, Gap, Limits, Sizing};
@@ -38,6 +39,7 @@ pub use node::{
     StrokePosition, Transform,
 };
 pub use op::{Op, OpError, PageProp, Prop, Subtree};
+pub use variant::{Variant, combined_names, parse_variant, variant_name};
 
 pub use outline::{FillRule, Outline};
 pub use resolve::Origin;
