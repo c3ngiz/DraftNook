@@ -103,7 +103,7 @@ mod tests {
     use super::*;
     use crate::{Command, Modifiers};
     use draftnook_doc::kurbo::Rect;
-    use draftnook_doc::{Color, Document, Node, Parent};
+    use draftnook_doc::{AutoLayout, Color, Direction, Document, Node, NodeKind, Parent, Sizing};
 
     #[test]
     fn the_angle_follows_the_pointer_across_half_a_turn() {
@@ -119,6 +119,66 @@ mod tests {
             let actual = angle_between(at(from), at(to), before, step);
             assert!((actual - expected).abs() < 1e-9, "{actual} for {expected}");
         }
+    }
+
+    #[test]
+    fn turning_a_group_and_back_changes_nothing() {
+        let mut document = Document::new();
+        let page = Parent::Page(document.add_page("Page 1"));
+        let rect = Rect::new(0.0, 0.0, 200.0, 100.0);
+        let mut frame = Node::frame(page, "Frame", rect);
+        frame.layout = Some(AutoLayout::new(Direction::Row));
+        let frame = document.add_node(frame).unwrap();
+        let group = Node::new(Parent::Node(frame), "Group", Rect::ZERO, NodeKind::Group);
+        let group = document.add_node(group).unwrap();
+        for (x, parent) in [(0.0, group), (50.0, group), (0.0, frame)] {
+            let rect = Rect::new(x, 0.0, x + 40.0, 40.0);
+            let mut node = Node::rectangle(Parent::Node(parent), "Item", rect, Color::hex(0));
+            if parent == frame {
+                node.sizing[0] = Sizing::Fill;
+            }
+            document.add_node(node).unwrap();
+        }
+        let mut editor = Editor::new(document);
+        let before = editor.document.clone();
+        editor.selection = vec![group];
+        let turn = |editor: &mut Editor, from: (f64, f64), to: (f64, f64)| {
+            let center = editor
+                .scene()
+                .item(editor.selection[0])
+                .unwrap()
+                .bounds()
+                .center();
+            let at = |(x, y): (f64, f64)| center + Vec2::new(x, y);
+            editor.pointer_down(at(from), Modifiers::NONE);
+            editor.pointer_move(at(to), Modifiers::NONE);
+            editor.pointer_up();
+        };
+        turn(&mut editor, (55.0, 30.0), (-30.0, 55.0));
+        let size = editor.scene().item(group).unwrap().bounds().size();
+        assert!((size.width - 40.0).abs() < 1e-3, "{size:?}");
+        turn(&mut editor, (-30.0, 55.0), (55.0, 30.0));
+        assert_eq!(editor.document, before);
+
+        // A layer that fills the frame keeps the size that it has.
+        let item = *editor
+            .document
+            .node(frame)
+            .unwrap()
+            .children
+            .last()
+            .unwrap();
+        let size = editor.document.node(item).unwrap().size;
+        editor.selection = vec![item];
+        let half = size / 2.0;
+        turn(
+            &mut editor,
+            (half.width + 8.0, half.height + 8.0),
+            (-60.0, 60.0),
+        );
+        let node = editor.document.node(item).unwrap();
+        assert_eq!((node.size, node.sizing), (size, [Sizing::Fixed; 2]));
+        assert!(!node.transform.is_upright());
     }
 
     #[test]
