@@ -60,7 +60,8 @@ pub fn chip(ui: &mut Ui, theme: &Theme, label: &str, name: &str, action: &str) -
     let size = vec2(ui.available_width(), height::CONTROL);
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
     let enabled = ui.is_enabled();
-    response.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, format!("{label} {name}")));
+    let text = format!("{label} {name}");
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, text.trim()));
     paint::control(ui, theme, &response, theme.border_subtle);
     let mut area = rect.shrink2(vec2(space::S, 0.0));
     if !label.is_empty() {
@@ -92,6 +93,8 @@ pub fn field_button(ui: &Ui, theme: &Theme, field: Rect, icon: Icon, name: &str)
     let id = ui.scope_id().with(name);
     let button = right_end(field);
     let response = ui.interact(button, id, Sense::click());
+    // Screen readers also find it while nobody can see it.
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, ui.is_enabled(), name));
     if ui.rect_contains_pointer(field) || response.has_focus() {
         paint::frame(
             ui,

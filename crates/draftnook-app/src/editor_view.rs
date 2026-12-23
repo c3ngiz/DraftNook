@@ -827,7 +827,8 @@ impl EditorApp {
                     self.tool(ui, tool);
                     let items = group.iter();
                     let items = items.map(|(command, ..)| menus::item(&self.editor, *command));
-                    self.tool_menu(ui, "More tools", &items.collect::<Vec<_>>());
+                    let name = format!("More tools like {}", tool.0.info().name);
+                    self.tool_menu(ui, &name, &items.collect::<Vec<_>>());
                 });
             }
         });
