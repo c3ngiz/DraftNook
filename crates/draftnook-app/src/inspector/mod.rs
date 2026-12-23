@@ -12,7 +12,7 @@ mod typography;
 
 use std::ops::RangeInclusive;
 
-use draftnook_doc::{Node, NodeKind, Prop};
+use draftnook_doc::{Color, Node, NodeKind, Prop};
 use draftnook_editor::{Command, Edit, Editor, Layers, StopPlace};
 use draftnook_ui::tokens::space;
 use draftnook_ui::{Icon, Theme, fonts, icon_button, number_field};
@@ -26,6 +26,8 @@ pub struct Requests {
     pub edit: Option<Edit>,
     pub command: Option<Command>,
     pub stop: Option<StopPlace>,
+    /// Selects the layers with this color.
+    pub color: Option<Color>,
 }
 
 pub fn show(ui: &mut Ui, theme: &Theme, editor: &Editor) -> Requests {
@@ -47,6 +49,7 @@ pub fn show(ui: &mut Ui, theme: &Theme, editor: &Editor) -> Requests {
         colors: &colors,
         stop: None,
     };
+    let mut color = None;
     let edit = ScrollArea::vertical()
         // Fields of other layers are other fields. Otherwise, a number that is still
         // being typed could end up in the layer that was clicked meanwhile.
@@ -55,14 +58,21 @@ pub fn show(ui: &mut Ui, theme: &Theme, editor: &Editor) -> Requests {
             let position = position::show(ui, theme, &layers);
             let appearance = appearance::show(ui, theme, &layers);
             let typography = typography::show(ui, theme, editor, &layers);
-            let edit = position.or(appearance).or(typography);
-            if !layers.all(|node| node.kind != NodeKind::Group) {
-                return edit.or(effects::show(ui, &look, &layers));
+            let mut edit = position.or(appearance).or(typography);
+            if layers.all(|node| node.kind != NodeKind::Group) {
+                let fills = paints::fills(ui, &mut look, &layers);
+                let strokes = paints::strokes(ui, &mut look, &layers);
+                edit = edit.or(fills).or(strokes);
             }
-            let fills = paints::fills(ui, &mut look, &layers);
-            let strokes = paints::strokes(ui, &mut look, &layers);
             let effects = effects::show(ui, &look, &layers);
-            edit.or(fills).or(strokes).or(effects)
+            edit = edit.or(effects);
+            // For a single layer, the lists above already show all of them.
+            if layers.count() > 1 || !layers.all(|node| node.children.is_empty()) {
+                let (colors, chosen) = paints::selection_colors(ui, &look);
+                color = chosen;
+                edit = edit.or(colors);
+            }
+            edit
         })
         .inner;
     let stop = look.stop;
@@ -70,6 +80,7 @@ pub fn show(ui: &mut Ui, theme: &Theme, editor: &Editor) -> Requests {
         edit,
         command,
         stop,
+        color,
     }
 }
 

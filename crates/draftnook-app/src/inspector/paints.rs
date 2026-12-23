@@ -294,6 +294,43 @@ pub fn eye(ui: &mut Ui, theme: &Theme, visible: bool) -> bool {
     icon_button(ui, theme, icon, name, None, false).clicked()
 }
 
+/// More would make the panel slow, and nobody looks through them.
+const MAX_COLORS: usize = 30;
+
+/// All colors of several layers. Also returns the one whose layers should be selected.
+pub fn selection_colors(ui: &mut Ui, look: &Look) -> (Option<Edit>, Option<Color>) {
+    let (theme, editor) = (look.theme, look.editor);
+    let used = editor.selection_colors();
+    if used.is_empty() {
+        return (None, None);
+    }
+    let (mut result, mut target) = (None, None);
+    section(ui, theme, "Selection colors", None, |ui| {
+        for (index, used) in used.iter().take(MAX_COLORS).enumerate() {
+            ui.push_id(index, |ui| {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = space::XS;
+                    let width = ui.available_width() - height::CONTROL - space::XS;
+                    if let Some(edit) = color(ui, theme, rgba(used.shown), width, look.colors) {
+                        let ops = editor.replace_color(used.saved, to_color(edit.color));
+                        let done = edit.done;
+                        result = Some(Edit { ops, done });
+                    }
+                    let name = "Select layers with this color";
+                    if icon_button(ui, theme, Icon::Crosshair, name, None, false).clicked() {
+                        target = Some(used.saved);
+                    }
+                })
+            });
+        }
+        if let Some(more) = used.len().checked_sub(MAX_COLORS).filter(|more| *more > 0) {
+            let text = format!("And {more} more");
+            ui.label(RichText::new(text).color(theme.text_muted));
+        }
+    });
+    (result, target)
+}
+
 /// Color, hex text and visibility of one fill. `place` says whether it belongs to a
 /// stroke, and its index in the list.
 fn row(
