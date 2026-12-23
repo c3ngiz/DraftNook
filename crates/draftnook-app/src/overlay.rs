@@ -48,6 +48,10 @@ pub fn show(ui: &Ui, theme: &Theme, editor: &Editor, pointer: Option<Point>) {
     if let Some(frame) = editor.drop_target() {
         outline(ui, theme, editor, frame.transform, frame.size, 3.0);
     }
+    for (transform, area) in editor.drop_cells() {
+        let transform = transform * Affine::translate(area.origin().to_vec2());
+        outline(ui, theme, editor, transform, area.size(), 3.0);
+    }
     if let Some(line) = editor.insertion_line() {
         let ends = [line.p0, line.p1].map(|end| position(ui, editor, end));
         let stroke = Stroke::new(3.0, theme.canvas_selection);

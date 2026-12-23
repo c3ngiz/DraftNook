@@ -1,5 +1,6 @@
 //! What happens between pressing and releasing the mouse button.
 
+mod cells;
 mod cropping;
 mod gradients;
 mod inserting;
@@ -526,6 +527,15 @@ impl Editor {
         let [id] = self.selection[..] else {
             return self.resize_all(gesture, handle);
         };
+        let mut handle = handle;
+        let mut ops = vec![];
+        if let Some((rest, cells)) = self.resize_cells(gesture, handle, id) {
+            ops = cells;
+            let Some(rest) = rest else {
+                return Some(ops);
+            };
+            handle = rest;
+        }
         let node = self.document.measured(id)?;
         let item = gesture.before.item(id)?;
         let distance = self.resize_snap(gesture, handle).offset;
@@ -555,7 +565,7 @@ impl Editor {
             let old = (node.transform, node.size);
             resize(old, handle, distance, gesture.modifiers)
         };
-        let mut ops = place(&self.document, id, transform, size);
+        ops.extend(place(&self.document, id, transform, size));
         ops.extend(self.resize_crop(transform, size));
         Some(ops)
     }
@@ -586,13 +596,12 @@ impl Editor {
                 (parent, children.map_or(0, <[_]>::len))
             }),
         };
-        if gesture.modifiers.alt {
-            return self.insert_copies(&moving.copies, target, distance);
-        }
-        match target {
+        let ops = match target {
+            _ if gesture.modifiers.alt => self.insert_copies(&moving.copies, target, distance),
             Some((parent, index)) => self.move_into(&moving.layers, parent, index, distance),
             None => self.move_layers_by(&moving.layers, distance),
-        }
+        };
+        self.with_cells(gesture, moving, ops)
     }
 
     /// Where a drag puts the selection. `None` if it ends in the frame where it started.
@@ -656,7 +665,9 @@ impl Editor {
         if self.is_dragging() {
             return;
         }
-        if let Some(direction) = self.along_layout(distance) {
+        if let Some(ops) = self.nudge_cells(distance) {
+            self.commit(ops);
+        } else if let Some(direction) = self.along_layout(distance) {
             match direction {
                 Ordering::Greater => self.reorder(Order::Forward),
                 Ordering::Less => self.reorder(Order::Backward),

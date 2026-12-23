@@ -37,7 +37,7 @@ pub use document::{Document, NodeId, Page, PageId};
 pub use effect::{Effect, EffectKind, Shadow};
 pub use export::{ExportFormat, ExportScale, ExportSetting, InvalidScale};
 pub use gradient::{Gradient, GradientKind, GradientStop};
-pub use grid::{Grid, InvalidTrack, MAX_TRACKS, Track};
+pub use grid::{Grid, GridPlacement, InvalidTrack, MAX_TRACKS, Track};
 pub use guide::{GuideKind, GuideTracks, LayoutGuide, MAX_GUIDE_TRACKS};
 pub use history::History;
 pub use home_screen::home_screens;

@@ -234,6 +234,7 @@ impl Document {
             locked: node.locked,
             absolute: node.absolute,
             constraints: node.constraints,
+            grid: node.grid,
             exports: node.exports.clone(),
             ..root.clone()
         };
@@ -262,6 +263,7 @@ impl Node {
             locked: self.locked,
             absolute: self.absolute,
             constraints: self.constraints,
+            grid: self.grid,
             exports: self.exports,
             links: self.links,
             bindings,

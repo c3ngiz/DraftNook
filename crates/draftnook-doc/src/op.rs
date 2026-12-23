@@ -9,9 +9,9 @@ use crate::node::is_length;
 use crate::validate::{MAX_DEPTH, check_tree};
 use crate::{
     AssetId, AutoLayout, BindTarget, Collection, CollectionId, Color, Component, Constraint,
-    Document, Effect, ExportSetting, Fill, LayoutGuide, Limits, ModeId, Modes, Node, NodeId,
-    NodeKind, Page, PageId, Parent, PropertyId, PropertyKind, PropertyValue, Sizing, Stroke, Style,
-    StyleId, StyleKind, Transform, VariableId,
+    Document, Effect, ExportSetting, Fill, GridPlacement, LayoutGuide, Limits, ModeId, Modes, Node,
+    NodeId, NodeKind, Page, PageId, Parent, PropertyId, PropertyKind, PropertyValue, Sizing,
+    Stroke, Style, StyleId, StyleKind, Transform, VariableId,
 };
 
 /// A change of the document. There is no other way to change one, so undo, saving and
@@ -84,6 +84,7 @@ pub enum Prop {
     Limits([Limits; 2]),
     Guides(Vec<LayoutGuide>),
     Constraints([Constraint; 2]),
+    Grid(Option<GridPlacement>),
     Absolute(bool),
     CornerRadii([f64; 4]),
     Kind(NodeKind),
@@ -427,6 +428,7 @@ impl Prop {
             Self::Effects(new) => Self::Effects(mem::replace(&mut node.effects, new)),
             Self::Guides(new) => Self::Guides(mem::replace(&mut node.guides, new)),
             Self::Limits(new) => Self::Limits(mem::replace(&mut node.limits, new)),
+            Self::Grid(new) => Self::Grid(mem::replace(&mut node.grid, new)),
             Self::Constraints(new) => Self::Constraints(mem::replace(&mut node.constraints, new)),
             Self::Absolute(new) => Self::Absolute(mem::replace(&mut node.absolute, new)),
             Self::Sizing(new) => Self::Sizing(mem::replace(&mut node.sizing, new)),
@@ -517,6 +519,7 @@ impl Prop {
             Self::Strokes(strokes) => strokes.iter().all(Stroke::is_valid),
             Self::Effects(effects) => effects.iter().all(Effect::is_valid),
             Self::Guides(guides) => guides.iter().all(LayoutGuide::is_valid),
+            Self::Grid(place) => place.is_none_or(|place| place.is_valid()),
             Self::Limits(limits) => limits.iter().all(|limits| limits.is_valid()),
             Self::Layout(layout) => layout.as_ref().is_none_or(AutoLayout::is_valid),
             Self::Exports(exports) => exports.iter().all(ExportSetting::is_valid),
@@ -545,6 +548,7 @@ impl Node {
         Prop::Exports(self.exports.clone()).check()?;
         Prop::Layout(self.layout.clone()).check()?;
         Prop::Limits(self.limits).check()?;
+        Prop::Grid(self.grid).check()?;
         Prop::Guides(self.guides.clone()).check()?;
         Prop::CornerRadii(self.corner_radii).check()
     }
@@ -617,6 +621,12 @@ mod tests {
             )),
             set(Prop::Absolute(true)),
             set(Prop::Constraints([Constraint::Both; 2])),
+            set(Prop::Grid(Some(GridPlacement {
+                column: 1,
+                row: 2,
+                column_span: 1,
+                row_span: 3,
+            }))),
             set(Prop::Guides(vec![LayoutGuide::NEW])),
             set(Prop::Visible(false)),
             set(Prop::Locked(true)),

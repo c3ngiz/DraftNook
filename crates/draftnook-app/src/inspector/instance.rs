@@ -142,6 +142,7 @@ fn name(prop: &Prop) -> &'static str {
         Prop::Sizing(_) => "resizing",
         Prop::Guides(_) => "layout guides",
         Prop::Limits(_) => "size limits",
+        Prop::Grid(_) => "cells",
         Prop::Constraints(_) => "constraints",
         Prop::Absolute(_) => "place in the layout",
         Prop::CornerRadii(_) => "corners",
