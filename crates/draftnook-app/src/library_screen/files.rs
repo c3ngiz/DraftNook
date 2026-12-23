@@ -2,7 +2,7 @@ use std::cmp::Reverse;
 use std::path::Path;
 use std::time::SystemTime;
 
-use draftnook_library::{Entry, Listing, Trashed, name};
+use draftnook_library::{Entry, Listing, Trashed, matches, name};
 use draftnook_ui::tokens::{height, space};
 use draftnook_ui::{
     ButtonKind, Card, Icon, Theme, button, card, card_height, dropdown, fonts, icon_button,
@@ -64,7 +64,7 @@ impl LibraryScreen {
                 }
                 return action;
             }
-            Some((Ok(_), trashed)) if self.place == Place::Trash => {
+            Some((Ok(_), trashed)) if self.place == Place::Trash && self.search.is_empty() => {
                 return action.or(self.trash(ui, theme, trashed));
             }
             Some((Ok(listing), _)) => listing,
@@ -72,10 +72,16 @@ impl LibraryScreen {
         for problem in &listing.problems {
             ui.label(RichText::new(problem).color(theme.status_danger));
         }
-        let items = self.items(listing);
+        let items = self.items(root, listing);
         if items.is_empty() {
-            ui.label("No designs yet");
-            ui.weak("“New design” creates one here.");
+            let (title, hint) = match &self.place {
+                _ if !self.search.is_empty() => ("Nothing found", ""),
+                Place::Recent => ("Nothing opened yet", ""),
+                Place::Starred => ("No stars yet", "The menu of a design adds one."),
+                _ => ("No designs yet", "“New design” creates one here."),
+            };
+            ui.label(title);
+            ui.weak(hint);
             return action;
         }
         if let Some(selected) = &self.selected
@@ -126,13 +132,16 @@ impl LibraryScreen {
         let title =
             |text: String| RichText::new(text).font(fonts::semibold(fonts::size::DIALOG_TITLE));
         let folder = match &self.place {
-            Place::Folder(folder) => folder,
-            Place::All => {
-                ui.label(title("All designs".to_owned()));
-                return None;
-            }
-            Place::Trash => {
-                ui.label(title("Trash".to_owned()));
+            Place::Folder(folder) if self.search.is_empty() => folder,
+            place => {
+                let text = match place {
+                    _ if !self.search.is_empty() => "Search",
+                    Place::Recent => "Recent",
+                    Place::Starred => "Starred",
+                    Place::Trash => "Trash",
+                    _ => "All designs",
+                };
+                ui.label(title(text.to_owned()));
                 return None;
             }
         };
@@ -157,19 +166,28 @@ impl LibraryScreen {
     }
 
     /// What this place contains, in order.
-    fn items<'a>(&self, listing: &'a Listing) -> Vec<Item<'a>> {
+    fn items<'a>(&self, root: &Path, listing: &'a Listing) -> Vec<Item<'a>> {
+        let is_searching = !self.search.is_empty();
         let is_here = |path: &Path| match &self.place {
-            Place::All | Place::Trash => true,
+            // The search covers the whole library.
+            _ if is_searching => matches(root, path, &self.search),
             Place::Folder(folder) => path.parent() == Some(folder),
+            Place::Recent => self.index.recency(root, path).is_some(),
+            Place::Starred => self.index.is_starred(root, path),
+            Place::All | Place::Trash => true,
         };
         let mut entries: Vec<_> = listing.files.iter().collect();
         entries.retain(|entry| is_here(&entry.path));
         match self.order {
+            _ if self.place == Place::Recent && !is_searching => {
+                entries.sort_by_key(|entry| self.index.recency(root, &entry.path));
+            }
             Order::Newest => entries.sort_by_key(|entry| Reverse(entry.modified)),
             Order::Name => entries.sort_by_key(|entry| entry.name().to_lowercase()),
         }
-        let folders = listing.folders.iter().filter(|_| self.place != Place::All);
-        let folders = folders.filter(|path| is_here(path));
+        let shows_folders = is_searching || matches!(self.place, Place::Folder(_));
+        let folders = listing.folders.iter();
+        let folders = folders.filter(|path| shows_folders && is_here(path));
         let folders = folders.map(|path| Item { path, entry: None });
         let files = entries.into_iter().map(|entry| Item {
             path: &entry.path,
@@ -228,6 +246,9 @@ impl LibraryScreen {
             let looks = [(Look::Grid, "Grid"), (Look::List, "List")];
             if segmented_control(ui, theme, &mut look, &looks) {
                 self.look = look.unwrap_or(self.look);
+            }
+            if self.place == Place::Recent && self.search.is_empty() {
+                return;
             }
             let mut order = Some(self.order);
             let orders = [(Order::Newest, "Newest first"), (Order::Name, "Name")];
@@ -333,11 +354,12 @@ impl LibraryScreen {
             Look::Grid => {
                 let folder = item.path.parent().filter(|folder| *folder != root);
                 let detail = match folder {
-                    Some(folder) if self.place == Place::All => {
+                    Some(folder) if self.place != Place::Folder(folder.to_owned()) => {
                         format!("{} · {date}", draftnook_library::name(folder))
                     }
                     _ => date,
                 };
+                let is_starred = self.index.is_starred(root, item.path);
                 let picture = item
                     .entry
                     .and_then(|entry| self.thumbnails.get(ui.ctx(), entry));
@@ -347,6 +369,7 @@ impl LibraryScreen {
                     picture,
                     icon: item.entry.map_or(Icon::Folder, |_| Icon::File),
                     selected,
+                    is_starred,
                 };
                 card(ui, theme, width, &content)
             }

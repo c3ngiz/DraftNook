@@ -10,9 +10,10 @@ use std::process::Command;
 use std::sync::mpsc::{Receiver, channel};
 use std::thread;
 
+use draftnook_file::FileError;
 use draftnook_library::{
-    Listing, Trashed, create_folder, delete_forever, discard, duplicate, move_into, name, rename,
-    restore, scan, trash,
+    Index, Listing, Trashed, create_folder, delete_forever, discard, duplicate, move_into, name,
+    rename, restore, scan, trash,
 };
 use draftnook_ui::tokens::{radius, space};
 use draftnook_ui::{
@@ -45,6 +46,8 @@ pub enum Request {
 #[derive(Debug, Clone, PartialEq)]
 enum Place {
     All,
+    Recent,
+    Starred,
     Folder(PathBuf),
     Trash,
 }
@@ -56,6 +59,7 @@ enum Action {
     NewFolder(PathBuf),
     StartRenaming(PathBuf),
     Rename(PathBuf, String),
+    Star(PathBuf, bool),
     Discard(PathBuf),
     Restore(Trashed),
     /// Asks before everything in the trash is deleted.
@@ -74,6 +78,7 @@ enum Choice {
     Open,
     Rename,
     Duplicate,
+    Star,
     Reveal,
     Discard,
 }
@@ -91,6 +96,8 @@ pub struct LibraryScreen {
     /// A change during a scan could be missed. So another one follows.
     is_outdated: bool,
     place: Place,
+    search: String,
+    index: Index,
     selected: Option<PathBuf>,
     /// With the name that was typed so far.
     renaming: Option<(PathBuf, String)>,
@@ -110,6 +117,8 @@ impl LibraryScreen {
             scanning: None,
             is_outdated: true,
             place: Place::All,
+            search: String::new(),
+            index: Index::default(),
             selected: None,
             renaming: None,
             dragged: None,
@@ -124,7 +133,7 @@ impl LibraryScreen {
     pub fn folder(&self) -> Option<&Path> {
         match &self.place {
             Place::Folder(folder) => Some(folder),
-            Place::All | Place::Trash => self.root.as_deref(),
+            _ => self.root.as_deref(),
         }
     }
 
@@ -155,6 +164,7 @@ impl LibraryScreen {
             && self.is_outdated
         {
             self.is_outdated = false;
+            self.index = Index::load(root);
             let (send, receive) = channel();
             let (root, ctx) = (root.clone(), ctx.clone());
             thread::spawn(move || {
@@ -204,8 +214,13 @@ impl LibraryScreen {
             Action::Ask(request) => return Some(request),
             Action::Show(place) => {
                 self.place = place;
+                self.search.clear();
                 self.selected = None;
                 return None;
+            }
+            Action::Star(path, star) => {
+                let changed = Index::set_star(&root, &path, star);
+                return self.update_index(changed);
             }
             Action::Reveal(path) => {
                 // Without quotes around the path alone, Explorer would misread spaces.
@@ -226,7 +241,7 @@ impl LibraryScreen {
                 self.renaming = Some((path.clone(), name(path)));
             }),
             Action::Rename(path, name) => {
-                rename(&path, &name).inspect(|new| self.follow(&path, new))
+                rename(&path, &name).inspect(|new| self.follow(&root, &path, new))
             }
             Action::Duplicate(path) => duplicate(&path).inspect(|new| {
                 self.selected = Some(new.clone());
@@ -235,7 +250,7 @@ impl LibraryScreen {
             Action::Restore(trashed) => restore(&root, &trashed),
             Action::DeleteForever(trashed) => delete_forever(&trashed).map(|()| root),
             Action::Move(path, folder) => {
-                move_into(&path, &folder).inspect(|new| self.follow(&path, new))
+                move_into(&path, &folder).inspect(|new| self.follow(&root, &path, new))
             }
         };
         self.is_outdated = true;
@@ -319,7 +334,15 @@ impl LibraryScreen {
             item(Choice::Open, "Open", ""),
             item(Choice::Rename, "Rename", "F2"),
         ];
+        let root = self.root.as_deref()?;
+        let is_starred = self.index.is_starred(root, path);
         if is_file {
+            let label = if is_starred {
+                "Remove star"
+            } else {
+                "Add star"
+            };
+            items.push(item(Choice::Star, label, ""));
             items.push(item(Choice::Duplicate, "Duplicate", ""));
         }
         items.push(item(Choice::Reveal, "Show in Explorer", ""));
@@ -332,6 +355,7 @@ impl LibraryScreen {
                 Choice::Open => Action::Show(Place::Folder(path)),
                 Choice::Rename => Action::StartRenaming(path),
                 Choice::Duplicate => Action::Duplicate(path),
+                Choice::Star => Action::Star(path, !is_starred),
                 Choice::Reveal => Action::Reveal(path),
                 Choice::Discard => Action::Discard(path),
             },
@@ -352,8 +376,25 @@ impl LibraryScreen {
         (new != name(&path)).then_some(Action::Rename(path, new))
     }
 
-    /// Stays in a folder that has moved.
-    fn follow(&mut self, old: &Path, new: &Path) {
+    /// Remembers that a design was opened.
+    pub fn opened(&mut self, path: &Path) -> Option<Request> {
+        let changed = Index::opened(self.root.as_deref()?, path);
+        self.update_index(changed)
+    }
+
+    fn update_index(&mut self, changed: Result<Index, FileError>) -> Option<Request> {
+        match changed {
+            Ok(index) => self.index = index,
+            Err(error) => return Some(Request::Tell(error.to_string())),
+        }
+        None
+    }
+
+    /// Stays in a folder that has moved, and keeps the star.
+    fn follow(&mut self, root: &Path, old: &Path, new: &Path) {
+        if let Ok(index) = Index::moved(root, old, new) {
+            self.index = index;
+        }
         if self.selected.as_deref() == Some(old) {
             self.selected = Some(new.to_owned());
         }
