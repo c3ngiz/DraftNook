@@ -259,20 +259,40 @@ impl<'a> Iterator for Siblings<'a> {
 /// A page that does not exist gives an empty scene.
 pub fn build(document: &Document, page: PageId, fonts: &Fonts) -> Scene {
     let nodes = document.page(page).map(|page| &page.children[..]);
-    let builder = Builder { document, fonts };
-    builder.scene(nodes.unwrap_or_default(), &mut vec![])
+    let builder = Builder {
+        document,
+        fonts,
+        cut: None,
+    };
+    builder.scene(nodes.unwrap_or_default(), Affine::IDENTITY, &mut vec![])
+}
+
+/// Only this layer and what is inside of it, at its place on the page. A frame is cut at
+/// its border, even if it shows more on the canvas.
+pub fn build_layer(document: &Document, node: NodeId, fonts: &Fonts) -> Scene {
+    let builder = Builder {
+        document,
+        fonts,
+        cut: Some(node),
+    };
+    let parent = document
+        .node(node)
+        .map(|node| document.to_page(node.parent));
+    builder.scene(&[node], parent.unwrap_or_default(), &mut vec![])
 }
 
 struct Builder<'a> {
     document: &'a Document,
     fonts: &'a Fonts,
+    /// This frame hides what sticks out of it.
+    cut: Option<NodeId>,
 }
 
 impl Builder<'_> {
     /// `sources` are the layers of the patterns that lead here.
-    fn scene(&self, nodes: &[NodeId], sources: &mut Vec<NodeId>) -> Scene {
+    fn scene(&self, nodes: &[NodeId], parent: Affine, sources: &mut Vec<NodeId>) -> Scene {
         let mut scene = Scene::default();
-        self.add(&mut scene, nodes, Affine::IDENTITY);
+        self.add(&mut scene, nodes, parent);
         let fills = scene.items.iter().flat_map(|item| {
             let strokes = item.strokes.iter().map(|stroke| &stroke.fill);
             item.fills.iter().chain(strokes)
@@ -284,7 +304,7 @@ impl Builder<'_> {
                 continue;
             }
             sources.push(source);
-            let pattern = self.scene(&[source], sources);
+            let pattern = self.scene(&[source], Affine::IDENTITY, sources);
             sources.pop();
             scene.patterns.insert(source, pattern);
         }
@@ -292,7 +312,11 @@ impl Builder<'_> {
     }
 
     fn add(&self, scene: &mut Scene, nodes: &[NodeId], parent: Affine) {
-        let Self { document, fonts } = self;
+        let Self {
+            document,
+            fonts,
+            cut,
+        } = self;
         for id in nodes {
             let Some(node) = document.node(*id).filter(|node| node.visible) else {
                 continue;
@@ -317,7 +341,10 @@ impl Builder<'_> {
             }
             let painted = painted.inflate(reach, reach);
             let extent = transform.transform_rect_bbox(painted);
-            let clip = matches!(node.kind, NodeKind::Frame { clip: true });
+            let clip = match node.kind {
+                NodeKind::Frame { clip } => clip || *cut == Some(*id),
+                _ => false,
+            };
             let mut effects = node.effects.clone();
             // A group has no shape of its own.
             effects

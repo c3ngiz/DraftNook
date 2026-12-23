@@ -5,9 +5,9 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 
 use base64::Engine;
 use base64::prelude::BASE64_STANDARD as BASE64;
-use draftnook_doc::kurbo::{Affine, Point, Rect, Size, Vec2};
+use draftnook_doc::kurbo::{Point, Rect, Size, Vec2};
 use draftnook_doc::{
-    Asset, Document, Fill, Node, NodeId, NodeKind, Op, Parent, Subtree, TextContent, TextSizing,
+    Asset, Fill, Node, NodeId, NodeKind, Op, Parent, Subtree, TextContent, TextSizing,
 };
 use serde::{Deserialize, Serialize};
 
@@ -96,7 +96,7 @@ impl Editor {
     /// A copy with new IDs, whose root lies directly on the page.
     fn copied(&mut self, id: NodeId) -> Option<Copied> {
         let mut subtree = self.document.copy(id)?;
-        let parent = to_page(&self.document, self.document.node(id)?.parent);
+        let parent = self.document.to_page(self.document.node(id)?.parent);
         let root = subtree.nodes.get_mut(&subtree.root)?;
         let place = parent * root.transform.to_affine(root.size);
         root.transform = root.transform.with_affine(place, root.size);
@@ -135,7 +135,7 @@ impl Editor {
             return;
         };
         let distance = self.paste_distance(&layers, parent, place);
-        let to_parent = to_page(&self.document, parent).translation();
+        let to_parent = self.document.to_page(parent).translation();
         self.insert_new(layers, parent, index, |layer| match (place, parent) {
             (PastePlace::Same, Parent::Node(_)) => to_parent - layer.origin.to_vec2(),
             _ => distance,
@@ -328,7 +328,7 @@ impl Editor {
     /// Inserts layers whose root has its transform given for the page. It is changed
     /// here, so that it means the same inside the parent.
     pub(crate) fn insert_at(&self, mut subtree: Subtree, parent: Parent, index: usize) -> Op {
-        let from_page = to_page(&self.document, parent).inverse();
+        let from_page = self.document.to_page(parent).inverse();
         if let Some(node) = subtree.nodes.get_mut(&subtree.root) {
             let place = from_page * node.transform.to_affine(node.size);
             node.transform = node.transform.with_affine(place, node.size);
@@ -362,24 +362,11 @@ fn hash(text: &str) -> u64 {
     hasher.finish()
 }
 
-/// Converts coordinates inside the parent into coordinates of the page. Unlike the
-/// scene, this also knows hidden layers.
-pub(crate) fn to_page(document: &Document, mut parent: Parent) -> Affine {
-    let mut transform = Affine::IDENTITY;
-    while let Parent::Node(id) = parent
-        && let Some(node) = document.node(id)
-    {
-        transform = node.transform.to_affine(node.size) * transform;
-        parent = node.parent;
-    }
-    transform
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::Command;
-    use draftnook_doc::Color;
+    use draftnook_doc::{Color, Document};
 
     /// A frame at (100, 0) with a rectangle at (10, 20) inside it.
     fn editor() -> (Editor, NodeId, NodeId) {
