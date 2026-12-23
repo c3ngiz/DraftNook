@@ -14,6 +14,7 @@ mod home_screen;
 mod node;
 mod op;
 mod outline;
+mod resolve;
 pub mod sample;
 mod text;
 mod validate;
@@ -35,6 +36,7 @@ pub use node::{
 pub use op::{Op, OpError, PageProp, Prop, Subtree};
 
 pub use outline::{FillRule, Outline};
+pub use resolve::Origin;
 pub use text::{TextAlign, TextCase, TextContent, TextList, TextSizing, VerticalAlign};
 
 /// Positions, sizes and transforms, so that other crates use the same version.
