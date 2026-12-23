@@ -10,6 +10,7 @@ mod constraints;
 mod document;
 mod effect;
 mod export;
+mod expression;
 mod gradient;
 mod grid;
 mod group;
@@ -41,6 +42,7 @@ pub use constraints::Constraint;
 pub use document::{Document, NodeId, Page, PageId, RulerLines};
 pub use effect::{Blur, Effect, EffectKind, Glass, Noise, Progress, Shadow, Texture};
 pub use export::{ExportFormat, ExportScale, ExportSetting, InvalidScale};
+pub use expression::ExpressionError;
 pub use gradient::{Gradient, GradientKind, GradientStop};
 pub use grid::{Grid, GridPlacement, InvalidTrack, MAX_TRACKS, Track};
 pub use guide::{GuideKind, GuideTracks, LayoutGuide, MAX_GUIDE_TRACKS};
@@ -57,8 +59,8 @@ pub use variant::{Variant, combined_names, parse_variant, variant_name};
 
 pub use outline::{FillRule, Outline};
 pub use prototype::{
-    Action, Device, Easing, Flow, Interaction, Overlay, OverlayPlace, Scroll, Side, Transition,
-    TransitionKind, Trigger, WhenScrolled,
+    Action, Branch, Device, Easing, Flow, Interaction, MAX_CONDITIONS, Overlay, OverlayPlace,
+    Scroll, Side, Transition, TransitionKind, Trigger, WhenScrolled,
 };
 pub use resolve::Origin;
 pub use text::{TextAlign, TextCase, TextContent, TextList, TextSizing, VerticalAlign};

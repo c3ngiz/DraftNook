@@ -3,14 +3,16 @@
 use std::mem;
 
 use draftnook_doc::{
-    Action, Device, Easing, Flow, Interaction, Node, NodeId, Op, Overlay, OverlayPlace, Page,
-    PageProp, Parent, Prop, Scroll, Side, Transition, TransitionKind, Trigger, WhenScrolled,
-    web_link,
+    Action, Branch, Collection, CollectionId, Device, Easing, ExpressionError, Flow, Interaction,
+    MAX_CONDITIONS, Mode, ModeId, Node, NodeId, Op, Overlay, OverlayPlace, Page, PageProp, Parent,
+    Prop, Scroll, Side, Transition, TransitionKind, Trigger, WhenScrolled, web_link,
 };
 use draftnook_editor::{Edit, Editor, Layers};
 use draftnook_ui::tokens::{radius, space};
 use draftnook_ui::{ButtonKind, Theme, button, checkbox, dropdown, section, text_field};
 use eframe::egui::{RichText, ScrollArea, Sense, Stroke, Ui, vec2};
+
+mod actions;
 
 use super::paints::list;
 use super::{Number, named_row};
@@ -32,12 +34,13 @@ const PLACES: [(OverlayPlace, &str); 6] = [
     (OverlayPlace::Below, "Below the layer"),
 ];
 
-const KINDS: [(TransitionKind, &str); 5] = [
+const KINDS: [(TransitionKind, &str); 6] = [
     (TransitionKind::Instant, "Instant"),
     (TransitionKind::Dissolve, "Dissolve"),
     (TransitionKind::Move, "Move in"),
     (TransitionKind::Push, "Push"),
     (TransitionKind::Slide, "Slide in"),
+    (TransitionKind::Smart, "Smart animate"),
 ];
 
 const SIDES: [(Side, &str); 4] = [
@@ -51,6 +54,13 @@ const SIDES: [(Side, &str); 4] = [
 const WAYS: [(TransitionKind, &str); 2] = [
     (TransitionKind::Instant, "Instant"),
     (TransitionKind::Move, "Animate"),
+];
+
+/// For the action that changes an instance.
+const CHANGES: [(TransitionKind, &str); 3] = [
+    (TransitionKind::Instant, "Instant"),
+    (TransitionKind::Dissolve, "Dissolve"),
+    (TransitionKind::Smart, "Smart animate"),
 ];
 
 const SCROLLS: [(Scroll, &str); 4] = [
@@ -187,19 +197,21 @@ fn interactions(ui: &mut Ui, theme: &Theme, editor: &Editor, layers: &Layers) ->
             if let Trigger::Delay(_) = new.trigger {
                 numbers = numbers.take().or(delay(ui, theme, layers, index));
             }
-            for (position, action) in new.actions.iter_mut().enumerate() {
-                let edit = ui.push_id(position, |ui| {
-                    action_rows(ui, theme, editor, action);
-                    let place = [index, position];
-                    let scrolls = matches!(action, Action::ScrollTo { .. });
-                    let transition = action.transition_mut()?;
-                    transition_rows(ui, theme, layers, transition, place, scrolls)
-                });
-                numbers = numbers.take().or(edit.inner);
-            }
+            let mut place = [index, 0];
+            let edit = actions::show(ui, theme, editor, layers, &mut new.actions, &mut place, 0);
+            numbers = numbers.take().or(edit);
             (new != *old).then_some((new, true))
         },
     );
+    let document = editor.document();
+    let mut selection = editor.selection().iter();
+    let is_interactive = |id: &NodeId| {
+        let component = document.instance(*id).map(|shown| shown.component);
+        component.is_some_and(|id| document.interactions(id).next().is_some())
+    };
+    if selection.any(is_interactive) {
+        ui.weak("Also does what its component does.");
+    }
     let Some((change, done)) = result else {
         return numbers;
     };
@@ -306,14 +318,14 @@ fn delay(ui: &mut Ui, theme: &Theme, layers: &Layers, index: usize) -> Option<Ed
     )
 }
 
-fn action_rows(ui: &mut Ui, theme: &Theme, editor: &Editor, action: &mut Action) {
+fn action_rows(ui: &mut Ui, theme: &Theme, editor: &Editor, action: &mut Action, depth: usize) {
     let old = action.clone();
     // Another action keeps as much as it can use.
     let target = old.target().flatten();
     let transition = old.transition().copied().unwrap_or_default();
     let overlay = Overlay::default();
     let url = "https://".to_owned();
-    let actions = [
+    let mut actions = vec![
         (Action::Navigate { target, transition }, "Navigate to"),
         (Action::Back, "Back"),
         (Action::ScrollTo { target, transition }, "Scroll to"),
@@ -329,6 +341,39 @@ fn action_rows(ui: &mut Ui, theme: &Theme, editor: &Editor, action: &mut Action)
         (Action::SwapOverlay { target, transition }, "Swap overlay"),
         (Action::CloseOverlay, "Close overlay"),
     ];
+    let change = Action::ChangeTo { target, transition };
+    let layer = editor.selection().first();
+    let has_variants = layer.is_some_and(|layer| !editor.targets(*layer, &change).is_empty());
+    if has_variants || matches!(old, Action::ChangeTo { .. }) {
+        actions.push((change, "Change to"));
+    }
+    let collections = editor.document().collections();
+    let variables = collections.iter().flat_map(|all| &all.variables);
+    let variables = variables.map(|variable| (Some(variable.id), variable.name.as_str()));
+    let variables: Vec<_> = variables.collect();
+    let set = Action::SetVariable {
+        variable: None,
+        to: String::new(),
+    };
+    if !variables.is_empty() || matches!(old, Action::SetVariable { .. }) {
+        actions.push((set, "Set variable"));
+    }
+    let modes = mode_names(collections);
+    if !modes.is_empty() || matches!(old, Action::SetMode { .. }) {
+        actions.push((Action::SetMode { mode: None }, "Set mode"));
+    }
+    if depth < MAX_CONDITIONS || matches!(old, Action::If { .. }) {
+        // What happened always until now happens under a condition.
+        let branch = Branch {
+            condition: String::new(),
+            actions: vec![old],
+        };
+        let condition = Action::If {
+            branches: vec![branch],
+            otherwise: vec![],
+        };
+        actions.push((condition, "If"));
+    }
     kind(ui, theme, "Action", action, &actions);
     if let Action::OpenLink { url } = action {
         let error = web_link(url)
@@ -336,9 +381,32 @@ fn action_rows(ui: &mut Ui, theme: &Theme, editor: &Editor, action: &mut Action)
             .then_some("Needs https:// or http://");
         text_field(ui, theme, "Address", url, error);
     }
-    let Some(layer) = editor.selection().first() else {
+    let Some(layer) = layer else {
         return;
     };
+    match action {
+        Action::SetVariable { variable, to } => {
+            chosen(ui, theme, "Variable", variable, variables);
+            if let Some(variable) = *variable {
+                let modes = editor.document().modes_at(*layer);
+                formula(
+                    ui,
+                    theme,
+                    editor,
+                    "New value, like count + 1",
+                    to,
+                    |typed| editor.document().new_value(variable, typed, &modes).err(),
+                );
+            }
+        }
+        Action::SetMode { mode } => {
+            let modes = modes
+                .iter()
+                .map(|(mode, name)| (Some(*mode), name.as_str()));
+            chosen(ui, theme, "Mode", mode, modes.collect());
+        }
+        _ => {}
+    }
     let targets = editor.targets(*layer, action);
     let is_possible = editor.document().is_possible(editor.page(), action);
     if let Some(target) = action.target_mut() {
@@ -374,6 +442,54 @@ fn action_rows(ui: &mut Ui, theme: &Theme, editor: &Editor, action: &mut Action)
     }
 }
 
+/// Like "Colors: Dark". A collection with a single mode has nothing to choose.
+fn mode_names(collections: &[Collection]) -> Vec<((CollectionId, ModeId), String)> {
+    let choices = collections.iter().filter(|all| all.modes.len() > 1);
+    let modes = choices.flat_map(|all| {
+        let name = |mode: &Mode| format!("{}: {}", all.name, mode.name);
+        all.modes
+            .iter()
+            .map(move |mode| ((all.id, mode.id), name(mode)))
+    });
+    modes.collect()
+}
+
+/// A dropdown for something that is not decided at first, and that can be deleted later.
+fn chosen<T: Copy + PartialEq>(
+    ui: &mut Ui,
+    theme: &Theme,
+    name: &str,
+    value: &mut Option<T>,
+    mut options: Vec<(Option<T>, &str)>,
+) {
+    options.insert(0, (None, "Choose…"));
+    if !options.iter().any(|(option, _)| option == value) {
+        options.push((*value, "Deleted"));
+    }
+    let mut now = Some(*value);
+    if dropdown(ui, theme, name, &mut now, &options) {
+        *value = now.flatten();
+    }
+}
+
+fn formula(
+    ui: &mut Ui,
+    theme: &Theme,
+    editor: &Editor,
+    name: &str,
+    stored: &mut String,
+    check: impl Fn(&str) -> Option<ExpressionError>,
+) {
+    let old = editor.document().typed_formula(stored);
+    let mut typed = old.clone();
+    // An error says at which character of the shown text it is.
+    let error = check(&typed).map(|error| error.to_string());
+    text_field(ui, theme, name, &mut typed, error.as_deref());
+    if typed != old {
+        *stored = editor.document().stored_formula(&typed);
+    }
+}
+
 /// `place` is the position of the interaction in its layer, and of the action in it.
 fn transition_rows(
     ui: &mut Ui,
@@ -381,9 +497,8 @@ fn transition_rows(
     layers: &Layers,
     transition: &mut Transition,
     place: [usize; 2],
-    scrolls: bool,
+    kinds: &[(TransitionKind, &str)],
 ) -> Option<Edit> {
-    let kinds = if scrolls { &WAYS[..] } else { &KINDS };
     let mut chosen = Some(transition.kind);
     if dropdown(ui, theme, "Transition", &mut chosen, kinds) {
         transition.kind = chosen.unwrap_or(transition.kind);
@@ -391,7 +506,7 @@ fn transition_rows(
     if transition.kind == TransitionKind::Instant {
         return None;
     }
-    if transition.kind.has_side() && !scrolls {
+    if transition.kind.has_side() && kinds.len() == KINDS.len() {
         let mut from = Some(transition.from);
         if dropdown(ui, theme, "Side", &mut from, &SIDES) {
             transition.from = from.unwrap_or(transition.from);
@@ -442,7 +557,8 @@ fn transition_number(
 ) -> Option<Edit> {
     let read = |node: &Node| {
         let interaction = node.interactions.get(interaction)?;
-        interaction.actions.get(action)?.transition().map(&get)
+        let actions = interaction.all_actions();
+        actions.get(action)?.transition().map(&get)
     };
     number.show(
         ui,
@@ -452,7 +568,7 @@ fn transition_number(
         |node, value| {
             let mut interactions = node.interactions.clone();
             let entry = interactions.get_mut(interaction);
-            let action = entry.and_then(|entry| entry.actions.get_mut(action));
+            let action = entry.and_then(|entry| entry.action_mut(action));
             if let Some(transition) = action.and_then(Action::transition_mut) {
                 set(transition, value);
             }
