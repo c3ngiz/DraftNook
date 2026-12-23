@@ -6,8 +6,6 @@ use egui::epaint::text::VariationCoords;
 use egui::{FontData, FontDefinitions, FontFamily, FontId, RichText};
 pub use lucide_icons::Icon;
 
-static INTER: &[u8] = include_bytes!("../assets/InterVariable.ttf");
-
 const SEMIBOLD: &str = "inter-semibold";
 const ICONS: &str = "lucide";
 
@@ -22,12 +20,12 @@ pub mod size {
 }
 
 /// Our fonts first, then egui's own as a fallback for characters Inter does not have.
-pub(crate) fn definitions() -> FontDefinitions {
+pub(crate) fn definitions(inter: &'static [u8]) -> FontDefinitions {
     let mut fonts = FontDefinitions::default();
     let fallback = fonts.families[&FontFamily::Proportional].clone();
 
     for (name, weight) in [("inter", 400.0), (SEMIBOLD, 600.0)] {
-        let mut data = FontData::from_static(INTER);
+        let mut data = FontData::from_static(inter);
         data.tweak.coords = VariationCoords::new([(b"wght", weight)]);
         fonts.font_data.insert(name.to_owned(), Arc::new(data));
     }
@@ -75,7 +73,7 @@ mod tests {
     #[test]
     fn semibold_is_wider_than_regular() {
         let ctx = egui::Context::default();
-        crate::apply(&ctx, &crate::tokens::DARK);
+        crate::apply(&ctx, &crate::tokens::DARK, crate::testing::INTER);
         let mut widths = [0.0; 2];
         let output = ctx.run_ui(egui::RawInput::default(), |ui| {
             widths = [regular(100.0), semibold(100.0)].map(|font| {

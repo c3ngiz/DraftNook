@@ -16,6 +16,7 @@ draftnook-editor.workspace = true
 draftnook-file.workspace = true
 draftnook-render.workspace = true
 draftnook-scene.workspace = true
+draftnook-text.workspace = true
 draftnook-ui.workspace = true
 eframe.workspace = true
 rfd.workspace = true
