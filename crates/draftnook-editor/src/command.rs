@@ -28,6 +28,15 @@ pub enum Command {
     BringForward,
     SendBackward,
     SendToBack,
+    AlignLeft,
+    AlignCenters,
+    AlignRight,
+    AlignTop,
+    AlignMiddles,
+    AlignBottom,
+    DistributeHorizontally,
+    DistributeVertically,
+    TidyUp,
     Rename,
     ToggleVisible,
     ToggleLocked,
@@ -104,6 +113,27 @@ pub const COMMANDS: &[CommandInfo] = &[
         "Send to back",
         &["Ctrl+Shift+Down", "["],
     ),
+    info(Command::AlignLeft, "Align left", &["Alt+A"]),
+    info(
+        Command::AlignCenters,
+        "Align horizontal centers",
+        &["Alt+H"],
+    ),
+    info(Command::AlignRight, "Align right", &["Alt+D"]),
+    info(Command::AlignTop, "Align top", &["Alt+W"]),
+    info(Command::AlignMiddles, "Align vertical centers", &["Alt+V"]),
+    info(Command::AlignBottom, "Align bottom", &["Alt+S"]),
+    info(
+        Command::DistributeHorizontally,
+        "Distribute horizontally",
+        &["Alt+Shift+H"],
+    ),
+    info(
+        Command::DistributeVertically,
+        "Distribute vertically",
+        &["Alt+Shift+V"],
+    ),
+    info(Command::TidyUp, "Tidy up", &["Ctrl+Alt+T"]),
     info(Command::Rename, "Rename", &["Ctrl+R"]),
     info(Command::ToggleVisible, "Show or hide", &["Ctrl+Shift+H"]),
     info(Command::ToggleLocked, "Lock or unlock", &["Ctrl+Shift+L"]),
@@ -182,6 +212,16 @@ impl Editor {
                 self.selected_nodes().any(is_text) || !self.selected_children().is_empty()
             }
             Command::PasteProperties => self.copied_look.is_some() && !self.selection.is_empty(),
+            Command::AlignLeft
+            | Command::AlignCenters
+            | Command::AlignRight
+            | Command::AlignTop
+            | Command::AlignMiddles
+            | Command::AlignBottom => self.can_align(),
+            Command::DistributeHorizontally | Command::DistributeVertically => {
+                self.selection.len() > 2
+            }
+            Command::TidyUp => self.selection.len() > 1,
             Command::Ungroup => self.can_ungroup(),
             Command::SelectParent => !self.selected_parents().is_empty(),
             Command::Cut
@@ -240,6 +280,15 @@ impl Editor {
             Command::BringForward => self.reorder(Order::Forward),
             Command::SendBackward => self.reorder(Order::Backward),
             Command::SendToBack => self.reorder(Order::Back),
+            Command::AlignLeft
+            | Command::AlignCenters
+            | Command::AlignRight
+            | Command::AlignTop
+            | Command::AlignMiddles
+            | Command::AlignBottom => self.align(command),
+            Command::DistributeHorizontally => self.distribute(true),
+            Command::DistributeVertically => self.distribute(false),
+            Command::TidyUp => self.tidy_up(),
             // The app handles files, the clipboard and picks colors. For a new name, it opens a text
             // field and then calls `Editor::rename`.
             Command::NewFile

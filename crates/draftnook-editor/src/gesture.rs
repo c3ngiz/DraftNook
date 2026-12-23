@@ -578,7 +578,7 @@ impl Editor {
         }
     }
 
-    fn move_layers_by(&self, nodes: &[NodeId], distance: Vec2) -> Vec<Op> {
+    pub(crate) fn move_layers_by(&self, nodes: &[NodeId], distance: Vec2) -> Vec<Op> {
         if distance == Vec2::ZERO {
             return vec![];
         }
