@@ -1,0 +1,165 @@
+//! Keeps the size of text layers in step with their text.
+
+use std::collections::BTreeSet;
+
+use draftnook_doc::kurbo::{Affine, Size};
+use draftnook_doc::{
+    Document, Node, NodeId, NodeKind, Op, OpError, Prop, TextAlign, TextContent, TextSizing,
+};
+use draftnook_text::Fonts;
+
+use crate::Editor;
+
+impl Editor {
+    /// The document after these operations, and the operations with everything added that
+    /// follows from them: a longer text, for example, needs a larger layer.
+    pub(crate) fn settle(&self, mut ops: Vec<Op>) -> Result<(Document, Vec<Op>), OpError> {
+        let mut document = self.document.clone();
+        let mut touched = BTreeSet::new();
+        for op in &ops {
+            document.apply(op.clone())?;
+            match op {
+                Op::Set {
+                    node,
+                    prop: Prop::Size(_) | Prop::Kind(_),
+                } => _ = touched.insert(*node),
+                Op::Insert { subtree, .. } => touched.extend(subtree.ids()),
+                _ => {}
+            }
+        }
+        for id in touched {
+            let Some(node) = document.node(id) else {
+                continue;
+            };
+            for prop in fit(&self.fonts, self.document.node(id), node) {
+                let op = Op::Set { node: id, prop };
+                document.apply(op.clone())?;
+                ops.push(op);
+            }
+        }
+        Ok((document, ops))
+    }
+
+    /// The text of a layer, or `None` if it is of another kind.
+    pub fn text(&self, id: NodeId) -> Option<&TextContent> {
+        match &self.document.node(id)?.kind {
+            NodeKind::Text(content) => Some(content),
+            _ => None,
+        }
+    }
+}
+
+/// What must change so that the layer fits its text again.
+fn fit(fonts: &Fonts, old: Option<&Node>, node: &Node) -> Vec<Prop> {
+    let NodeKind::Text(content) = &node.kind else {
+        return vec![];
+    };
+    let mut props = vec![];
+    let mut content = content.clone();
+    if let Some(old) = old
+        && let NodeKind::Text(old_content) = &old.kind
+        && old_content.sizing == content.sizing
+        && old.size != node.size
+    {
+        // Someone else than the text has changed the size, so it no longer follows there.
+        content.sizing = match content.sizing {
+            _ if old.size.height != node.size.height => TextSizing::Fixed,
+            TextSizing::AutoWidth => TextSizing::AutoHeight,
+            sizing => sizing,
+        };
+        if content.sizing != old_content.sizing {
+            props.push(Prop::Kind(NodeKind::Text(content.clone())));
+        }
+    }
+    let needed = fonts.layout(&content, node.size).size;
+    let size = match content.sizing {
+        // Rounded up, so that a line never breaks because of a rounding error.
+        TextSizing::AutoWidth => Size::new(needed.width.ceil(), needed.height),
+        TextSizing::AutoHeight => Size::new(node.size.width, needed.height),
+        TextSizing::Fixed => node.size,
+    };
+    if size != node.size {
+        // Centered text grows to both sides.
+        let part = match content.align {
+            TextAlign::Left | TextAlign::Justified => 0.0,
+            TextAlign::Center => 0.5,
+            TextAlign::Right => 1.0,
+        };
+        let grown = Affine::translate(((node.size.width - size.width) * part, 0.0));
+        let place = node.transform.to_affine(node.size) * grown;
+        props.push(Prop::Size(size));
+        props.push(Prop::Transform(node.transform.with_affine(place, size)));
+    }
+    props
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use draftnook_doc::Parent;
+    use draftnook_doc::kurbo::Rect;
+
+    fn editor(content: TextContent) -> (Editor, NodeId) {
+        let mut editor = Editor::new(Document::new());
+        let page = Parent::Page(editor.page());
+        let rect = Rect::new(100.0, 0.0, 100.0, 0.0);
+        let node = Node::new(page, "Text", rect, NodeKind::Text(content));
+        let id = editor.document.reserve_id();
+        editor.commit(vec![Op::Insert {
+            subtree: draftnook_doc::Subtree::single(id, node),
+            parent: page,
+            index: 0,
+        }]);
+        (editor, id)
+    }
+
+    fn set(editor: &mut Editor, node: NodeId, prop: Prop) -> (Size, TextSizing) {
+        editor.commit(vec![Op::Set { node, prop }]);
+        let size = editor.document().node(node).unwrap().size;
+        (size, editor.text(node).unwrap().sizing)
+    }
+
+    #[test]
+    fn the_layer_follows_the_text() {
+        let (mut editor, id) = editor(TextContent::new("One"));
+        let small = editor.document().node(id).unwrap().size;
+        let mut content = TextContent::new("One and two");
+        let kind = NodeKind::Text(content.clone());
+        let (wide, _) = set(&mut editor, id, Prop::Kind(kind));
+        assert!(wide.width > 2.0 * small.width && wide.height == small.height);
+        content.text.push_str("\nThree");
+        let kind = NodeKind::Text(content);
+        let (tall, _) = set(&mut editor, id, Prop::Kind(kind));
+        assert_eq!(tall.width, wide.width);
+        assert!((tall.height - 2.0 * small.height).abs() < 1e-9);
+        editor.run(crate::Command::Undo);
+        assert_eq!(editor.document().node(id).unwrap().size, wide);
+    }
+
+    #[test]
+    fn a_new_size_changes_the_sizing() {
+        let (mut editor, id) = editor(TextContent::new("One and two"));
+        let old = editor.document().node(id).unwrap().size;
+        let narrow = Size::new(40.0, old.height);
+        let (size, sizing) = set(&mut editor, id, Prop::Size(narrow));
+        assert_eq!(sizing, TextSizing::AutoHeight);
+        assert!((size.height - 3.0 * old.height).abs() < 1e-9, "{size:?}");
+        assert_eq!(size.width, 40.0);
+        let fixed = Size::new(60.0, 200.0);
+        assert_eq!(
+            set(&mut editor, id, Prop::Size(fixed)),
+            (fixed, TextSizing::Fixed)
+        );
+    }
+
+    #[test]
+    fn right_aligned_text_grows_to_the_left() {
+        let mut content = TextContent::new("One");
+        content.align = TextAlign::Right;
+        let (mut editor, id) = editor(content.clone());
+        content.text.push_str(" and two");
+        set(&mut editor, id, Prop::Kind(NodeKind::Text(content)));
+        let bounds = editor.scene().item(id).unwrap().bounds();
+        assert!((bounds.x1 - 100.0).abs() < 1e-9, "{bounds:?}");
+    }
+}

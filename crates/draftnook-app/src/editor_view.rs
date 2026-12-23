@@ -193,12 +193,14 @@ impl EditorApp {
             .iter()
             .position(|(_, tool, _)| *tool == self.editor.tool);
         self.last_shape = shape.unwrap_or(self.last_shape);
-        let tools = [
+        let left = [
             (Command::MoveTool, Tool::Move, Icon::MousePointer2),
             (Command::FrameTool, Tool::Frame, Icon::Frame),
             SHAPES[self.last_shape],
         ];
-        let buttons = tools.len() as f32;
+        // Between both parts is the arrow that opens the menu with the shapes.
+        let right = [(Command::TextTool, Tool::Text, Icon::Type)];
+        let buttons = (left.len() + right.len()) as f32;
         let width = buttons * (height::TOOLBAR_CONTROL + space::XS) + space::XS + ARROW_WIDTH;
         let size = vec2(width, height::TOOLBAR_CONTROL + 2.0 * space::XS);
         let center = ui.max_rect().center_bottom() - vec2(0.0, space::L + size.y / 2.0);
@@ -211,13 +213,8 @@ impl EditorApp {
             // The free space between two buttons must not start a gesture on the canvas.
             ui.interact(rect, ui.scope_id().with("toolbar"), Sense::DRAG);
             ui.spacing_mut().item_spacing.x = space::XS;
-            for (command, tool, icon) in tools {
-                let info = command.info();
-                let shortcut = Some(info.shortcut()).filter(|text| !text.is_empty());
-                let selected = self.editor.tool == tool;
-                if tool_button(ui, &self.theme, icon, info.name, shortcut, selected).clicked() {
-                    self.run(command);
-                }
+            for tool in left {
+                self.tool(ui, tool);
             }
             ui.spacing_mut().item_spacing.x = 0.0;
             let shapes = SHAPES.map(|(command, ..)| menu_item(command));
@@ -225,7 +222,20 @@ impl EditorApp {
             if let Some(command) = arrow_menu(ui, &self.theme, "Shapes", control, &shapes) {
                 self.run(command);
             }
+            ui.spacing_mut().item_spacing.x = space::XS;
+            for tool in right {
+                self.tool(ui, tool);
+            }
         });
+    }
+
+    fn tool(&mut self, ui: &mut Ui, (command, tool, icon): (Command, Tool, Icon)) {
+        let info = command.info();
+        let shortcut = Some(info.shortcut()).filter(|text| !text.is_empty());
+        let selected = self.editor.tool == tool;
+        if tool_button(ui, &self.theme, icon, info.name, shortcut, selected).clicked() {
+            self.run(command);
+        }
     }
 
     fn inspector(&mut self, ui: &mut Ui) {

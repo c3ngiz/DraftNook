@@ -4,7 +4,8 @@ use std::sync::Arc;
 
 use draftnook_doc::kurbo::{Affine, Point, Rect, Size, Vec2};
 use draftnook_doc::{
-    Color, Fill, LineEnd, Node, NodeId, NodeKind, Op, Parent, Prop, Stroke, Subtree, Transform,
+    Color, Fill, LineEnd, Node, NodeId, NodeKind, Op, Parent, Prop, Stroke, Subtree, TextContent,
+    TextSizing, Transform,
 };
 use draftnook_scene::{Scene, SceneItem};
 
@@ -22,8 +23,10 @@ const HIT_REACH: f64 = 4.0;
 const CLICK_SIZE: Size = Size::new(100.0, 100.0);
 
 pub const NEW_FILL: Color = Color::hex(0xBDB8AE);
+/// For new text and lines.
+const INK: Color = Color::hex(0x1B1A18);
 pub const NEW_STROKE: Stroke = Stroke {
-    fill: Fill::solid(Color::hex(0x1B1A18)),
+    fill: Fill::solid(INK),
     width: 1.0,
 };
 
@@ -38,6 +41,7 @@ pub enum Tool {
     Arrow,
     Polygon,
     Star,
+    Text,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -370,6 +374,9 @@ impl Editor {
         let rect = if gesture.moved {
             let distance = self.page_point(gesture.now) - start;
             drawn_rect(start, distance, gesture.modifiers)
+        } else if tool == Tool::Text {
+            // The first line is centered on the pointer.
+            Rect::from_origin_size(start - Vec2::new(0.0, 10.0), Size::ZERO)
         } else {
             Rect::from_origin_size(start, CLICK_SIZE)
         };
@@ -441,6 +448,16 @@ fn new_layer(tool: Tool, parent: Parent, rect: Rect) -> Node {
                 inner_ratio: 0.4,
             };
             Node::shape(parent, "Star", rect, NEW_FILL, kind)
+        }
+        Tool::Text => {
+            let content = TextContent {
+                sizing: match rect.width() {
+                    0.0 => TextSizing::AutoWidth,
+                    _ => TextSizing::AutoHeight,
+                },
+                ..TextContent::new("Text")
+            };
+            Node::shape(parent, "Text", rect, INK, NodeKind::Text(content))
         }
         Tool::Line => new_line(parent, "Line", LineEnd::Plain),
         Tool::Arrow => new_line(parent, "Arrow", LineEnd::Arrow),

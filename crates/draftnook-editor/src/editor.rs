@@ -132,7 +132,10 @@ impl Editor {
 
     /// Changes the document as one undo step. An impossible change does nothing.
     pub fn commit(&mut self, ops: Vec<Op>) {
-        if let Err(error) = self.history.commit(&mut self.document, ops) {
+        let result = self
+            .settle(ops)
+            .and_then(|(_, ops)| self.history.commit(&mut self.document, ops));
+        if let Err(error) = result {
             debug_assert!(
                 error.is_limit(),
                 "the editor created an impossible change: {error}"
@@ -143,14 +146,14 @@ impl Editor {
 
     /// Shows what the operations would do, without doing it.
     pub(crate) fn preview(&mut self, ops: Vec<Op>) {
-        let mut copy = self.document.clone();
-        for op in ops {
-            if let Err(error) = copy.apply(op) {
-                debug_assert!(error.is_limit(), "impossible preview: {error}");
+        match self.settle(ops) {
+            Ok((document, _)) => {
+                self.scene = Arc::new(draftnook_scene::build(&document, self.page, &self.fonts));
+                self.preview = Some(document);
             }
+            // The canvas keeps showing the last possible state.
+            Err(error) => debug_assert!(error.is_limit(), "impossible preview: {error}"),
         }
-        self.scene = Arc::new(draftnook_scene::build(&copy, self.page, &self.fonts));
-        self.preview = Some(copy);
     }
 
     /// Everything that depends on the document is updated here.

@@ -86,6 +86,10 @@ impl Subtree {
             nodes: BTreeMap::from([(id, node)]),
         }
     }
+
+    pub fn ids(&self) -> impl Iterator<Item = NodeId> {
+        self.nodes.keys().copied()
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

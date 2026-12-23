@@ -140,12 +140,12 @@ fn add_paragraph(
     let mut ends: Vec<_> = starts.chain([start + text.len()]).collect();
     ends.reverse();
     let mut next = start;
-    for run in buffer.layout_runs() {
+    for (index, run) in buffer.layout_runs().enumerate() {
         let clusters = clusters(run.glyphs, start);
         let range = next..ends.pop().unwrap_or(next).max(next);
         next = range.end;
-        let line_top = top + f64::from(run.line_top);
-        let baseline = top + f64::from(run.line_y);
+        let line_top = top + index as f64 * height;
+        let baseline = line_top + f64::from(run.line_y - run.line_top);
         for glyph in run.glyphs {
             let size = f64::from(glyph.font_size);
             glyphs.push(Glyph {

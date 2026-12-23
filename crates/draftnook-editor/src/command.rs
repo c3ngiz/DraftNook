@@ -27,6 +27,7 @@ pub enum Command {
     EllipseTool,
     LineTool,
     ArrowTool,
+    TextTool,
     PolygonTool,
     StarTool,
 }
@@ -62,6 +63,7 @@ pub const COMMANDS: &[CommandInfo] = &[
     info(Command::EllipseTool, "Ellipse", &["O"]),
     info(Command::LineTool, "Line", &["L"]),
     info(Command::ArrowTool, "Arrow", &["Shift+L"]),
+    info(Command::TextTool, "Text", &["T"]),
     info(Command::PolygonTool, "Polygon", &[]),
     info(Command::StarTool, "Star", &[]),
 ];
@@ -111,6 +113,7 @@ impl Editor {
             | Command::EllipseTool
             | Command::LineTool
             | Command::ArrowTool
+            | Command::TextTool
             | Command::PolygonTool
             | Command::StarTool => true,
             Command::SelectChildren => !self.selected_children().is_empty(),
@@ -172,6 +175,7 @@ impl Editor {
             Command::EllipseTool => self.tool = Tool::Ellipse,
             Command::LineTool => self.tool = Tool::Line,
             Command::ArrowTool => self.tool = Tool::Arrow,
+            Command::TextTool => self.tool = Tool::Text,
             Command::PolygonTool => self.tool = Tool::Polygon,
             Command::StarTool => self.tool = Tool::Star,
         }
