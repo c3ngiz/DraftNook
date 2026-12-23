@@ -36,7 +36,7 @@ impl Editor {
         };
         let wrapper = Node::new(parent, name, rect, kind);
         let to_wrapper = wrapper.transform.to_affine(wrapper.size).inverse() * from_page;
-        let id = self.document.reserve_id();
+        let id = self.source.reserve_id();
         let mut ops = vec![Op::Insert {
             subtree: Subtree::single(id, wrapper),
             parent,

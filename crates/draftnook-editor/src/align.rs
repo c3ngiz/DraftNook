@@ -14,9 +14,13 @@ impl Editor {
     /// around them.
     fn align_target(&self) -> Option<Rect> {
         if let [id] = self.selection[..] {
-            let Parent::Node(parent) = self.document.node(id)?.parent else {
+            let node = self.document.node(id)?;
+            let Parent::Node(parent) = node.parent else {
                 return None;
             };
+            if self.document.layout_around(node).is_some() {
+                return None;
+            }
             return Some(self.scene().item(parent)?.bounds());
         }
         let bounds = self.layer_bounds().into_iter().map(|(_, bounds)| bounds);
@@ -28,7 +32,12 @@ impl Editor {
     }
 
     fn layer_bounds(&self) -> Vec<(NodeId, Rect)> {
-        let ids = self.top_selection().into_iter();
+        // An auto layout decides about its own layers.
+        let is_free = |id: &NodeId| {
+            let node = self.document.node(*id);
+            node.is_some_and(|node| self.document.layout_around(node).is_none())
+        };
+        let ids = self.top_selection().into_iter().filter(is_free);
         let bounds = ids.filter_map(|id| Some((id, self.scene().item(id)?.bounds())));
         bounds.collect()
     }

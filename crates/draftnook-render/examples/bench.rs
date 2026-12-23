@@ -7,8 +7,10 @@
 use std::hint::black_box;
 use std::time::Instant;
 
-use draftnook_doc::kurbo::{Affine, Point, Rect, Vec2};
-use draftnook_doc::{Color, Document, Effect, EffectKind, Node, Parent, Shadow, sample};
+use draftnook_doc::kurbo::{Affine, Point, Rect, Size, Vec2};
+use draftnook_doc::{
+    Color, Document, Effect, EffectKind, Node, Parent, Shadow, TextContent, home_screens, sample,
+};
 
 const RUNS: usize = 15;
 const WIDTH: u32 = 2560;
@@ -17,6 +19,19 @@ const HEIGHT: u32 = 1440;
 fn main() {
     cards("1,000 layers", sample::cards(1000));
     cards("200 cards with shadows", shadows());
+    layouts();
+}
+
+fn layouts() {
+    let fonts = draftnook_text::Fonts::new();
+    let measure_text = |text: &TextContent| fonts.layout(text, Size::ZERO).size;
+    let document = home_screens(28, measure_text);
+    let screens = document.pages()[0].children.iter();
+    let layers: usize = screens.map(|id| document.with_descendants(*id).len()).sum();
+    println!("{layers} layers in auto layouts");
+    measure("Calculate the layout", || {
+        draftnook_scene::laid_out(&document, &fonts)
+    });
 }
 
 fn shadows() -> Document {

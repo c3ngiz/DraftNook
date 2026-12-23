@@ -91,6 +91,8 @@ pub const MAIN: &[(&str, Sections)] = &[
 const GROUPING: &[Command] = &[
     Command::Group,
     Command::WrapInFrame,
+    Command::AddAutoLayout,
+    Command::RemoveAutoLayout,
     Command::Ungroup,
     Command::FillWithPattern,
 ];

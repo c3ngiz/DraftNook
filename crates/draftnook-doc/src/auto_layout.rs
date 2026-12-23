@@ -1,0 +1,105 @@
+use serde::{Deserialize, Serialize};
+
+use crate::node::is_length;
+
+/// A frame with this arranges its content by itself, like the flexbox of CSS. The positions
+/// of its children in the document are ignored then.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AutoLayout {
+    pub direction: Direction,
+    /// Between two children.
+    pub gap: Gap,
+    /// Between the border and the children: top, right, bottom, left.
+    pub padding: [f64; 4],
+    pub align: Alignment,
+    /// Children without enough space continue in another row, this far below. Only for
+    /// rows.
+    #[serde(default)]
+    pub wrap: Option<f64>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Direction {
+    /// From left to right.
+    Row,
+    /// From top to bottom.
+    Column,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub enum Gap {
+    Fixed(f64),
+    /// The first and the last child touch the padding, and the rest is spread evenly.
+    Auto,
+}
+
+/// Where the children are if the frame is larger than they need.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct Alignment {
+    pub horizontal: Align,
+    pub vertical: Align,
+    /// In a row, the first lines of all texts stand on the same height. This replaces
+    /// the vertical alignment.
+    pub baseline: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum Align {
+    /// Left or top.
+    #[default]
+    Start,
+    Center,
+    End,
+}
+
+/// How a layer gets its size in one direction.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum Sizing {
+    /// The size in the document.
+    #[default]
+    Fixed,
+    /// As large as the content. Only for frames with an auto layout. Texts have their own
+    /// setting, see `TextSizing`.
+    Hug,
+    /// Shares the free space of the frame around it with others that do the same. Only
+    /// for layers inside of an auto layout.
+    Fill,
+}
+
+/// Borders for a size that is not fixed.
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
+pub struct Limits {
+    pub min: Option<f64>,
+    /// The minimum wins if it is larger.
+    pub max: Option<f64>,
+}
+
+impl Limits {
+    pub(crate) fn is_valid(self) -> bool {
+        [self.min, self.max].into_iter().flatten().all(is_length)
+    }
+}
+
+impl AutoLayout {
+    pub const fn new(direction: Direction) -> Self {
+        Self {
+            direction,
+            gap: Gap::Fixed(0.0),
+            padding: [0.0; 4],
+            align: Alignment {
+                horizontal: Align::Start,
+                vertical: Align::Start,
+                baseline: false,
+            },
+            wrap: None,
+        }
+    }
+
+    pub(crate) fn is_valid(&self) -> bool {
+        let gap = match self.gap {
+            Gap::Fixed(gap) => gap,
+            Gap::Auto => 0.0,
+        };
+        is_length(gap) && self.wrap.is_none_or(is_length) && self.padding.into_iter().all(is_length)
+    }
+}

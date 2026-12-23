@@ -1,4 +1,5 @@
-//! The layers of the page as a tree (LAY-8). The layer in front is at the top.
+//! The layers of the page as a tree (LAY-8). The layer in front is at the top. In an auto
+//! layout, it is the first one.
 
 use std::collections::HashSet;
 
@@ -243,7 +244,11 @@ impl LayerTree {
         filter: &str,
         rows: &mut Vec<Row>,
     ) {
-        for id in document.children(parent).unwrap_or_default().iter().rev() {
+        let mut children = document.children(parent).unwrap_or_default().to_vec();
+        if !has_layout(document, parent) {
+            children.reverse();
+        }
+        for id in &children {
             let Some(node) = document.node(*id) else {
                 continue;
             };
@@ -309,22 +314,40 @@ fn drop_place(document: &Document, rows: &[Row], y: f32) -> Option<DropPlace> {
     }
     let below = part >= 0.5;
     if below && row.open == Some(true) {
-        // The next row is the front child of this one.
-        return Some(into(Marker::Line {
+        // The next row is a child of this one.
+        let place = into(Marker::Line {
             row: index + 1,
             depth: row.depth + 1,
-        }));
+        });
+        return Some(DropPlace {
+            index: if node.auto_layout().is_some() {
+                0
+            } else {
+                place.index
+            },
+            ..place
+        });
     }
-    // Rows start with the front layer, but children start with the back one.
+    // Rows start with the front layer, but children start with the back one. An auto
+    // layout has the same order in both.
     let (_, place) = document.place(row.node)?;
     Some(DropPlace {
         parent: row.parent,
-        index: place + usize::from(!below),
+        index: place + usize::from(below == has_layout(document, row.parent)),
         marker: Marker::Line {
             row: index + usize::from(below),
             depth: row.depth,
         },
     })
+}
+
+fn has_layout(document: &Document, parent: Parent) -> bool {
+    match parent {
+        Parent::Node(id) => document
+            .node(id)
+            .is_some_and(|node| node.auto_layout().is_some()),
+        Parent::Page(_) => false,
+    }
 }
 
 pub fn icon(node: &Node) -> Icon {
@@ -345,8 +368,8 @@ pub fn icon(node: &Node) -> Icon {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use draftnook_doc::Node;
     use draftnook_doc::kurbo::Rect;
+    use draftnook_doc::{AutoLayout, Direction, Node, Op, Prop};
 
     /// A page with the frame "Card", which holds "Title" and "Button", and a "Banner" in
     /// front of it.
@@ -402,6 +425,26 @@ mod tests {
         ] {
             let place = drop_place(&document, &rows, row * height::CONTROL).unwrap();
             assert_eq!((place.parent, place.index), (parent, index), "row {row}");
+        }
+    }
+
+    #[test]
+    fn an_auto_layout_is_listed_from_first_to_last() {
+        let (mut document, page, [card, title, button, _]) = example();
+        let prop = Prop::Layout(Some(AutoLayout::new(Direction::Column)));
+        document.apply(Op::Set { node: card, prop }).unwrap();
+        let mut tree = LayerTree::default();
+        tree.open_parents(&document, title);
+        let rows = tree.rows(&document, page);
+        // The rows are Banner, Card, Title and Button.
+        assert_eq!([rows[2].node, rows[3].node], [title, button]);
+        for (row, index) in [(1.9, 0), (2.1, 0), (2.9, 1), (3.1, 1), (3.9, 2), (1.5, 2)] {
+            let place = drop_place(&document, &rows, row * height::CONTROL).unwrap();
+            assert_eq!(
+                (place.parent, place.index),
+                (Parent::Node(card), index),
+                "row {row}"
+            );
         }
     }
 

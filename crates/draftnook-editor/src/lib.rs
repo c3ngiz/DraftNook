@@ -2,6 +2,7 @@
 
 mod align;
 mod arrange;
+mod auto_layout;
 mod clipboard;
 mod colors;
 mod command;
@@ -21,6 +22,7 @@ mod text;
 mod typing;
 mod view;
 
+pub use auto_layout::sizing_of;
 pub use clipboard::PastePlace;
 pub use colors::UsedColor;
 pub use command::{COMMANDS, Command, CommandInfo};

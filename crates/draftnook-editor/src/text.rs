@@ -4,11 +4,13 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use draftnook_doc::kurbo::{Affine, Size};
 use draftnook_doc::{
-    Document, Node, NodeId, NodeKind, Op, OpError, Parent, Prop, TextAlign, TextContent, TextSizing,
+    Document, Node, NodeId, NodeKind, Op, OpError, Parent, Prop, Sizing, TextAlign, TextContent,
+    TextSizing,
 };
 use draftnook_text::Fonts;
 
 use crate::Editor;
+use crate::auto_layout::keep_places;
 use crate::group::remove_empty;
 
 impl Editor {
@@ -58,9 +60,12 @@ impl Editor {
 
     /// The document after these operations, and the operations with everything added that
     /// follows from them: a longer text, for example, needs a larger layer.
-    pub(crate) fn settle(&self, mut ops: Vec<Op>) -> Result<(Document, Vec<Op>), OpError> {
-        let mut document = self.document.clone();
+    pub(crate) fn settle(&self, new: Vec<Op>) -> Result<(Document, Vec<Op>), OpError> {
+        let mut ops = keep_places(&self.document, &new);
+        ops.extend(new);
+        let mut document = self.source.clone();
         let mut touched = BTreeSet::new();
+        let mut resized = BTreeSet::new();
         let mut parents = BTreeSet::new();
         for op in &ops {
             if let Op::Remove { node } | Op::Move { node, .. } = op
@@ -70,10 +75,14 @@ impl Editor {
             }
             document.apply(op.clone())?;
             match op {
-                Op::Set {
-                    node,
-                    prop: Prop::Size(_) | Prop::Kind(_),
-                } => _ = touched.insert(*node),
+                Op::Set { node, prop } => match prop {
+                    Prop::Size(_) => {
+                        touched.insert(*node);
+                        resized.insert(*node);
+                    }
+                    Prop::Kind(_) => _ = touched.insert(*node),
+                    _ => {}
+                },
                 Op::Insert { subtree, .. } => touched.extend(subtree.ids()),
                 _ => {}
             }
@@ -82,7 +91,10 @@ impl Editor {
             let Some(node) = document.node(id) else {
                 continue;
             };
-            for prop in fit(&self.fonts, self.document.node(id), node) {
+            let old = self.document.node(id).filter(|_| resized.contains(&id));
+            let mut props = fit(&self.fonts, old, node);
+            props.extend(old.and_then(|old| fixed(old, node)));
+            for prop in props {
                 let op = Op::Set { node: id, prop };
                 document.apply(op.clone())?;
                 ops.push(op);
@@ -101,7 +113,22 @@ impl Editor {
     }
 }
 
-/// What must change so that the layer fits its text again.
+/// A layer that someone gave another size no longer follows its content or its frame in
+/// this direction.
+fn fixed(old: &Node, node: &Node) -> Option<Prop> {
+    let [mut horizontal, mut vertical] = node.sizing;
+    if old.size.width != node.size.width {
+        horizontal = Sizing::Fixed;
+    }
+    if old.size.height != node.size.height {
+        vertical = Sizing::Fixed;
+    }
+    let sizing = [horizontal, vertical];
+    (sizing != node.sizing).then_some(Prop::Sizing(sizing))
+}
+
+/// What must change so that the layer fits its text again. `old` is the layer before
+/// someone gave it another size.
 fn fit(fonts: &Fonts, old: Option<&Node>, node: &Node) -> Vec<Prop> {
     let NodeKind::Text(content) = &node.kind else {
         return vec![];
@@ -148,15 +175,15 @@ fn fit(fonts: &Fonts, old: Option<&Node>, node: &Node) -> Vec<Prop> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use draftnook_doc::Parent;
     use draftnook_doc::kurbo::Rect;
+    use draftnook_doc::{AutoLayout, Direction, Parent};
 
     fn editor(content: TextContent) -> (Editor, NodeId) {
         let mut editor = Editor::new(Document::new());
         let page = Parent::Page(editor.page());
         let rect = Rect::new(100.0, 0.0, 100.0, 0.0);
         let node = Node::new(page, "Text", rect, NodeKind::Text(content));
-        let id = editor.document.reserve_id();
+        let id = editor.source.reserve_id();
         editor.commit(vec![Op::Insert {
             subtree: draftnook_doc::Subtree::single(id, node),
             parent: page,
@@ -202,6 +229,41 @@ mod tests {
             set(&mut editor, id, Prop::Size(fixed)),
             (fixed, TextSizing::Fixed)
         );
+    }
+
+    #[test]
+    fn a_button_follows_its_label_until_it_is_resized() {
+        let mut document = Document::new();
+        let page = Parent::Page(document.add_page("Page 1"));
+        let mut button = Node::frame(page, "Button", Rect::new(0.0, 0.0, 9.0, 9.0));
+        button.layout = Some(AutoLayout {
+            padding: [16.0; 4],
+            ..AutoLayout::new(Direction::Row)
+        });
+        button.sizing = [Sizing::Hug; 2];
+        let button = document.add_node(button).unwrap();
+        let kind = |text: &str| NodeKind::Text(TextContent::new(text));
+        let label = Node::new(Parent::Node(button), "Label", Rect::ZERO, kind("Save"));
+        let label = document.add_node(label).unwrap();
+        let mut editor = Editor::new(document);
+        let size = |editor: &Editor, id| editor.document().node(id).unwrap().size;
+        for text in ["Save", "Save as..."] {
+            set(&mut editor, label, Prop::Kind(kind(text)));
+            let expected = size(&editor, label) + Size::new(32.0, 32.0);
+            assert_eq!(size(&editor, button), expected);
+        }
+
+        let hugged = size(&editor, button);
+        let wide = Size::new(300.0, hugged.height);
+        editor.commit(vec![Op::Set {
+            node: button,
+            prop: Prop::Size(wide),
+        }]);
+        assert_eq!(size(&editor, button), wide);
+        let sizing = editor.document().node(button).unwrap().sizing;
+        assert_eq!(sizing, [Sizing::Fixed, Sizing::Hug]);
+        editor.run(crate::Command::Undo);
+        assert_eq!(size(&editor, button), hugged);
     }
 
     #[test]

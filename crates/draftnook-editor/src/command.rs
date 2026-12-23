@@ -27,6 +27,8 @@ pub enum Command {
     Delete,
     Group,
     WrapInFrame,
+    AddAutoLayout,
+    RemoveAutoLayout,
     Ungroup,
     FillWithPattern,
     BringToFront,
@@ -108,6 +110,12 @@ pub const COMMANDS: &[CommandInfo] = &[
     info(Command::Delete, "Delete", &["Delete", "Backspace"]),
     info(Command::Group, "Group", &["Ctrl+G"]),
     info(Command::WrapInFrame, "Wrap in frame", &["Ctrl+Alt+G"]),
+    info(Command::AddAutoLayout, "Add auto layout", &["Shift+A"]),
+    info(
+        Command::RemoveAutoLayout,
+        "Remove auto layout",
+        &["Alt+Shift+A"],
+    ),
     info(Command::Ungroup, "Ungroup", &["Ctrl+Shift+G"]),
     info(
         Command::FillWithPattern,
@@ -259,6 +267,7 @@ impl Editor {
             Command::TidyUp => self.selection.len() > 1,
             Command::DeletePage => self.document.pages().len() > 1,
             Command::Ungroup => self.can_ungroup(),
+            Command::RemoveAutoLayout => self.has_auto_layout(),
             Command::SelectParent => !self.selected_parents().is_empty(),
             Command::Cut
             | Command::Copy
@@ -269,6 +278,7 @@ impl Editor {
             | Command::Delete
             | Command::Group
             | Command::WrapInFrame
+            | Command::AddAutoLayout
             | Command::BringToFront
             | Command::BringForward
             | Command::SendBackward
@@ -296,11 +306,11 @@ impl Editor {
         }
         match command {
             Command::Undo => {
-                self.history.undo(&mut self.document);
+                self.history.undo(&mut self.source);
                 self.refresh();
             }
             Command::Redo => {
-                self.history.redo(&mut self.document);
+                self.history.redo(&mut self.source);
                 self.refresh();
             }
             Command::Duplicate => self.duplicate(),
@@ -312,6 +322,8 @@ impl Editor {
                 self.commit(ids.map(|node| Op::Remove { node }).collect());
             }
             Command::Group => self.wrap_selection(NodeKind::Group),
+            Command::AddAutoLayout => self.add_auto_layout(),
+            Command::RemoveAutoLayout => self.remove_auto_layout(),
             Command::WrapInFrame => self.wrap_selection(NodeKind::Frame { clip: false }),
             Command::Ungroup => self.ungroup(),
             Command::FillWithPattern => self.fill_with_pattern(),
@@ -386,7 +398,7 @@ impl Editor {
         }
     }
 
-    fn selected_nodes(&self) -> impl Iterator<Item = &Node> {
+    pub(crate) fn selected_nodes(&self) -> impl Iterator<Item = &Node> {
         self.selection
             .iter()
             .filter_map(|id| self.document.node(*id))

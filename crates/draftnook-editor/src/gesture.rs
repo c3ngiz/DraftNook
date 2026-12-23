@@ -2,8 +2,10 @@
 
 mod cropping;
 mod gradients;
+mod inserting;
 mod snapping;
 
+use std::cmp::Ordering;
 use std::sync::Arc;
 
 use draftnook_doc::kurbo::{Affine, Point, Rect, Size, Vec2};
@@ -18,7 +20,7 @@ pub(crate) use cropping::add_hidden_part;
 pub use gradients::{GradientHandles, StopPlace};
 
 use crate::Editor;
-use crate::arrange::in_page_order;
+use crate::arrange::{Order, in_page_order};
 use crate::clipboard::{Copied, copied_ids};
 use crate::group::{place, stretch};
 use crate::pick::{PickMode, pick};
@@ -170,7 +172,7 @@ impl Editor {
             }
             tool => Action::Draw {
                 tool,
-                id: self.document.reserve_id(),
+                id: self.source.reserve_id(),
             },
         };
         self.start(action, now, modifiers);
@@ -297,7 +299,8 @@ impl Editor {
             return;
         }
         self.prepare_copies();
-        let ops = self.gesture_ops();
+        let ops = self.preview_insertion();
+        let ops = ops.unwrap_or_else(|| self.gesture_ops());
         self.preview(ops);
     }
 
@@ -575,25 +578,52 @@ impl Editor {
 
     /// Moves the layers or their copies, and puts them into the frame under the pointer.
     fn drag_layers(&self, gesture: &Gesture, moving: &Moving, distance: Vec2) -> Vec<Op> {
-        let target = self.new_container(gesture, moving);
+        let target = match self.insertion(gesture, moving) {
+            Some(insertion) => Some((insertion.parent, insertion.index)),
+            None => self.new_container(gesture, moving).map(|parent| {
+                let children = self.document.children(parent);
+                (parent, children.map_or(0, <[_]>::len))
+            }),
+        };
         if gesture.modifiers.alt {
             return self.insert_copies(&moving.copies, target, distance);
         }
-        let Some(target) = target else {
-            return self.move_layers_by(&moving.layers, distance);
-        };
-        let front = self.document.children(target).map_or(0, <[_]>::len);
-        self.move_into(&moving.layers, target, front, distance)
+        match target {
+            Some((parent, index)) => self.move_into(&moving.layers, parent, index, distance),
+            None => self.move_layers_by(&moving.layers, distance),
+        }
     }
 
     /// Where a drag puts the selection. `None` if it ends in the frame where it started.
     fn new_container(&self, gesture: &Gesture, moving: &Moving) -> Option<Parent> {
-        let at = |screen| {
-            let page = self.view.to_page(screen);
-            self.container_at(&gesture.before, page, &moving.layers)
+        let target = self.container(gesture, moving, gesture.now);
+        let start = match self.layout_of(moving) {
+            Some(layout) => layout,
+            None => self.container(gesture, moving, gesture.start),
         };
-        let target = at(gesture.now);
-        (target != at(gesture.start)).then_some(target)
+        let is_old = |id: &NodeId| {
+            let node = self.document.node(*id);
+            node.is_some_and(|node| node.parent == target)
+        };
+        (target != start && !moving.layers.iter().all(is_old)).then_some(target)
+    }
+
+    fn container(&self, gesture: &Gesture, moving: &Moving, screen: Point) -> Parent {
+        let page = self.view.to_page(screen);
+        let target = self.container_at(&gesture.before, page, &moving.layers);
+        // Inside of an auto layout, a drag goes past the other layers and not into them.
+        match (self.layout_of(moving), target) {
+            (Some(Parent::Node(layout)), Parent::Node(id)) if self.is_inside(id, &[layout]) => {
+                Parent::Node(layout)
+            }
+            _ => target,
+        }
+    }
+
+    /// The auto layout from which the layers are taken.
+    fn layout_of(&self, moving: &Moving) -> Option<Parent> {
+        let node = self.document.node(*moving.layers.first()?)?;
+        self.document.layout_around(node).map(|_| node.parent)
     }
 
     /// The frame that would receive the layers if the current drag ended now.
@@ -620,8 +650,18 @@ impl Editor {
     }
 
     /// Moves the selection by a distance on the page, for example with the arrow keys.
+    /// Inside of an auto layout, this changes the order.
     pub fn nudge(&mut self, distance: Vec2) {
-        if !self.is_dragging() {
+        if self.is_dragging() {
+            return;
+        }
+        if let Some(direction) = self.along_layout(distance) {
+            match direction {
+                Ordering::Greater => self.reorder(Order::Forward),
+                Ordering::Less => self.reorder(Order::Backward),
+                Ordering::Equal => {}
+            }
+        } else {
             let ops = self.move_layers_by(&self.top_selection(), distance);
             self.commit(ops);
         }
@@ -705,7 +745,7 @@ impl Editor {
         let center = self.page_point(self.canvas_size().to_rect().center());
         let rect = Rect::from_center_size(center, size);
         let rect = rect.with_origin(rect.origin().round());
-        let id = self.document.reserve_id();
+        let id = self.source.reserve_id();
         let node = Node::frame(Parent::Page(self.page), name, rect);
         self.commit(Vec::from_iter(self.insert(id, node)));
         self.selection = vec![id];
@@ -888,7 +928,7 @@ mod tests {
         let outer = editor.scene().items[0].node;
         let rect = Rect::new(20.0, 20.0, 40.0, 40.0);
         let inner = Node::rectangle(Parent::Node(outer), "Inner", rect, Color::hex(0));
-        let inner = editor.document.add_node(inner).unwrap();
+        let inner = editor.source.add_node(inner).unwrap();
         let turned = Transform {
             rotation: 90.0,
             ..Transform::at(Point::ZERO)
