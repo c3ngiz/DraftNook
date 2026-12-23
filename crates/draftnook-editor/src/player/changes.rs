@@ -126,8 +126,8 @@ pub(super) mod tests {
     use super::*;
     use draftnook_doc::kurbo::{Point, Rect, Vec2};
     use draftnook_doc::{
-        Action, BindTarget, Collection, Component, Instance, Interaction, Mode, ModeId, Node,
-        Parent, Transition, Trigger, Variable, VariableKind,
+        Action, BindTarget, Branch, Collection, Component, Instance, Interaction, Mode, ModeId,
+        Node, Parent, Transition, Trigger, Variable, VariableKind,
     };
     use std::sync::Arc;
 
@@ -418,5 +418,58 @@ pub(super) mod tests {
 
         // Starting again knows nothing of it.
         assert_eq!(widths(&example.play()), [40.0, 40.0]);
+    }
+
+    #[test]
+    fn exactly_one_branch_runs() {
+        let mut example = example();
+        let document = &mut example.document;
+        let mode = document.reserve_mode_id();
+        let count = document.reserve_variable_id();
+        let collection = Collection {
+            id: document.reserve_collection_id(),
+            name: "All".to_owned(),
+            modes: vec![Mode {
+                id: mode,
+                name: "Mode 1".to_owned(),
+            }],
+            variables: vec![Variable {
+                id: count,
+                name: "count".to_owned(),
+                kind: VariableKind::Number,
+                values: BTreeMap::from([(mode, VariableValue::Number(0.0))]),
+            }],
+        };
+        document
+            .apply(Op::SetCollections(vec![collection]))
+            .unwrap();
+        let set = |formula: &str| Action::SetVariable {
+            variable: Some(count),
+            to: formula.to_owned(),
+        };
+        let branch = |condition: &str, action| Branch {
+            condition: condition.to_owned(),
+            actions: vec![action],
+        };
+        // Counts to two and then starts again. A condition with an error is not fulfilled.
+        let limit = Action::If {
+            branches: vec![
+                branch("count +", set("100")),
+                branch("count > 2", set("0")),
+                branch("count > 1", set("count + 0.5")),
+            ],
+            otherwise: vec![set("count + 0.25"), set("count - 0.25")],
+        };
+        let [first, _] = example.switches;
+        let clicked = [set("count + 1"), limit].map(|action| (Trigger::Click, action));
+        example.react(first, &clicked);
+        let mut player = example.play();
+        let mut counted = vec![];
+        for _ in 0..4 {
+            click(&mut player, 10.0);
+            let value = player.document.variable_value(count, &Modes::new());
+            counted.push(value.cloned().unwrap());
+        }
+        assert_eq!(counted, [1.0, 2.5, 0.0, 1.0].map(VariableValue::Number));
     }
 }

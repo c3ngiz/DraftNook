@@ -59,8 +59,8 @@ pub use variant::{Variant, combined_names, parse_variant, variant_name};
 
 pub use outline::{FillRule, Outline};
 pub use prototype::{
-    Action, Device, Easing, Flow, Interaction, Overlay, OverlayPlace, Scroll, Side, Transition,
-    TransitionKind, Trigger, WhenScrolled,
+    Action, Branch, Device, Easing, Flow, Interaction, MAX_CONDITIONS, Overlay, OverlayPlace,
+    Scroll, Side, Transition, TransitionKind, Trigger, WhenScrolled,
 };
 pub use resolve::Origin;
 pub use text::{TextAlign, TextCase, TextContent, TextList, TextSizing, VerticalAlign};

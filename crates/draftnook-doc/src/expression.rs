@@ -283,7 +283,12 @@ impl Tree {
             Self::Value(value) => value,
             Self::Name(name, at) => match variable(&name) {
                 Some(value) => value,
-                None => return error(at, format!("There is no variable “{name}”")),
+                None => {
+                    return error(
+                        at,
+                        format!("There is no variable “{name}”. Names with a / look like {{a/b}}"),
+                    );
+                }
             },
             Self::Minus(tree, at) => VariableValue::Number(-number(tree.value(variable)?, at)?),
             Self::Not(tree, at) => VariableValue::Boolean(!boolean(tree.value(variable)?, at)?),
@@ -395,6 +400,12 @@ impl Document {
             Some(VariableKind::Boolean) => error(0, "The result has to be true or false"),
             None => error(0, "The variable is gone"),
         }
+    }
+
+    /// Whether a condition is fulfilled, where these modes are chosen.
+    pub fn is_fulfilled(&self, condition: &str, modes: &Modes) -> Result<bool, ExpressionError> {
+        let result = self.calculate(condition, |id| self.variable_value(id, modes).cloned())?;
+        boolean(result, 0)
     }
 
     /// From what somebody typed to what is saved. Names that do not exist stay as they are.

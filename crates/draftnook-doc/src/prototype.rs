@@ -6,6 +6,9 @@ use kurbo::{CubicBez, ParamCurve, Size};
 
 use crate::{CollectionId, Document, ModeId, NodeId, NodeKind, PageId, Parent, VariableId};
 
+/// How many conditions can lie in each other.
+pub const MAX_CONDITIONS: usize = 4;
+
 /// The longest delay or transition, in milliseconds.
 const MAX_TIME: f64 = 60_000.0;
 
@@ -103,6 +106,18 @@ pub enum Action {
     SetMode {
         mode: Option<(CollectionId, ModeId)>,
     },
+    /// Runs the first branch whose condition is true, or else the last list.
+    If {
+        branches: Vec<Branch>,
+        otherwise: Vec<Action>,
+    },
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Branch {
+    /// A formula, as `Document::stored_formula` returns it.
+    pub condition: String,
+    pub actions: Vec<Action>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -302,14 +317,120 @@ impl Interaction {
             Trigger::Delay(time) => is_time(time),
             _ => true,
         };
-        let actions = self.actions.iter().filter_map(Action::transition);
+        let is_shallow = self
+            .actions
+            .iter()
+            .all(|action| action.depth() <= MAX_CONDITIONS);
+        if !is_shallow {
+            return false;
+        }
+        let actions = self.all_actions().into_iter();
+        let actions = actions.filter_map(Action::transition);
         let mut transitions =
             actions.map(|transition| is_time(transition.duration) && transition.easing.is_valid());
         has_time && transitions.all(|is_valid| is_valid)
     }
 }
 
+impl Interaction {
+    /// Also the actions inside of conditions, each after the one it lies in.
+    pub fn all_actions(&self) -> Vec<&Action> {
+        let mut open: Vec<_> = self.actions.iter().rev().collect();
+        let mut found = vec![];
+        while let Some(action) = open.pop() {
+            found.push(action);
+            open.extend(action.inside().into_iter().flatten().rev());
+        }
+        found
+    }
+
+    /// `index` is the position in `all_actions`.
+    pub fn action_mut(&mut self, index: usize) -> Option<&mut Action> {
+        let (list, position) = find(&mut self.actions, index)?;
+        list.get_mut(position)
+    }
+
+    /// `index` is the position in `all_actions`.
+    pub fn remove_action(&mut self, index: usize) {
+        if let Some((list, position)) = find(&mut self.actions, index) {
+            list.remove(position);
+        }
+    }
+}
+
+/// The list that contains the action, and its position there.
+fn find(list: &mut Vec<Action>, mut index: usize) -> Option<(&mut Vec<Action>, usize)> {
+    let mut position = 0;
+    loop {
+        let size = list.get(position)?.size();
+        if index < size {
+            break;
+        }
+        index -= size;
+        position += 1;
+    }
+    if index == 0 {
+        return Some((list, position));
+    }
+    // The first one is the condition itself.
+    index -= 1;
+    for inner in list[position].inside_mut() {
+        let size = inner.iter().map(Action::size).sum();
+        if index < size {
+            return find(inner, index);
+        }
+        index -= size;
+    }
+    None
+}
+
 impl Action {
+    /// The lists of actions in a condition.
+    fn inside(&self) -> Vec<&[Action]> {
+        let Self::If {
+            branches,
+            otherwise,
+        } = self
+        else {
+            return vec![];
+        };
+        let branches = branches.iter().map(|branch| &branch.actions[..]);
+        branches.chain([&otherwise[..]]).collect()
+    }
+
+    fn inside_mut(&mut self) -> Vec<&mut Vec<Action>> {
+        let Self::If {
+            branches,
+            otherwise,
+        } = self
+        else {
+            return vec![];
+        };
+        let branches = branches.iter_mut().map(|branch| &mut branch.actions);
+        branches.chain([otherwise]).collect()
+    }
+
+    /// Itself and everything inside.
+    fn size(&self) -> usize {
+        let inside = self.inside().into_iter().flatten();
+        1 + inside.map(Self::size).sum::<usize>()
+    }
+
+    /// How many conditions lie in each other.
+    pub fn depth(&self) -> usize {
+        let inside = self.inside().into_iter().flatten();
+        let deepest = inside.map(Self::depth).max().unwrap_or(0);
+        deepest + usize::from(matches!(self, Self::If { .. }))
+    }
+
+    /// Changes this action and those inside of it.
+    pub fn change_all(&mut self, change: &mut dyn FnMut(&mut Self)) {
+        change(self);
+        for inner in self.inside_mut().into_iter().flatten() {
+            inner.change_all(change);
+        }
+    }
+
     /// Where it leads. `Some(None)` is not decided yet.
     pub fn target(&self) -> Option<Option<NodeId>> {
         match self {
@@ -322,7 +443,8 @@ impl Action {
             | Self::OpenLink { .. }
             | Self::CloseOverlay
             | Self::SetVariable { .. }
-            | Self::SetMode { .. } => None,
+            | Self::SetMode { .. }
+            | Self::If { .. } => None,
         }
     }
 
@@ -337,7 +459,8 @@ impl Action {
             | Self::OpenLink { .. }
             | Self::CloseOverlay
             | Self::SetVariable { .. }
-            | Self::SetMode { .. } => None,
+            | Self::SetMode { .. }
+            | Self::If { .. } => None,
         }
     }
 
@@ -352,7 +475,8 @@ impl Action {
             | Self::OpenLink { .. }
             | Self::CloseOverlay
             | Self::SetVariable { .. }
-            | Self::SetMode { .. } => None,
+            | Self::SetMode { .. }
+            | Self::If { .. } => None,
         }
     }
 
@@ -367,7 +491,8 @@ impl Action {
             | Self::OpenLink { .. }
             | Self::CloseOverlay
             | Self::SetVariable { .. }
-            | Self::SetMode { .. } => None,
+            | Self::SetMode { .. }
+            | Self::If { .. } => None,
         }
     }
 }
@@ -437,6 +562,57 @@ mod tests {
     use super::*;
     use crate::{History, Node, Op, Prop};
     use kurbo::Rect;
+
+    #[test]
+    fn actions_in_conditions_have_a_position() {
+        let link = |url: &str| Action::OpenLink {
+            url: url.to_owned(),
+        };
+        let branch = |actions| Branch {
+            condition: String::new(),
+            actions,
+        };
+        let inner = Action::If {
+            branches: vec![branch(vec![link("3")])],
+            otherwise: vec![],
+        };
+        let outer = Action::If {
+            branches: vec![branch(vec![]), branch(vec![inner, link("4")])],
+            otherwise: vec![link("5")],
+        };
+        let mut interaction = Interaction {
+            trigger: Trigger::Click,
+            actions: vec![link("0"), outer, link("6")],
+        };
+        let urls = |interaction: &Interaction| {
+            let actions = interaction.all_actions().into_iter();
+            let urls = actions.map(|action| match action {
+                Action::OpenLink { url } => url.clone(),
+                _ => "If".to_owned(),
+            });
+            urls.collect::<Vec<_>>().join(" ")
+        };
+        assert_eq!(urls(&interaction), "0 If If 3 4 5 6");
+        for index in 0..7 {
+            let expected = interaction.all_actions()[index].clone();
+            assert_eq!(interaction.action_mut(index), Some(&mut expected.clone()));
+        }
+        assert_eq!(interaction.action_mut(7), None);
+        interaction.remove_action(3);
+        interaction.remove_action(4);
+        assert_eq!(urls(&interaction), "0 If If 4 6");
+
+        // A file from somewhere else cannot use up the stack.
+        assert!(interaction.is_valid());
+        for _ in 0..MAX_CONDITIONS {
+            let actions = std::mem::take(&mut interaction.actions);
+            interaction.actions = vec![Action::If {
+                branches: vec![branch(actions)],
+                otherwise: vec![],
+            }];
+        }
+        assert!(!interaction.is_valid());
+    }
 
     #[test]
     fn every_easing_starts_and_ends_exactly() {

@@ -440,7 +440,10 @@ fn remove_foreign_links(subtree: &mut Subtree) {
         node.colors_mut().for_each(|color| *color = color.plain());
         for interaction in &mut node.interactions {
             let is_foreign = |action: &Action| {
-                matches!(action, Action::SetVariable { .. } | Action::SetMode { .. })
+                matches!(
+                    action,
+                    Action::SetVariable { .. } | Action::SetMode { .. } | Action::If { .. }
+                )
             };
             interaction.actions.retain(|action| !is_foreign(action));
         }
