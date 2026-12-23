@@ -73,7 +73,12 @@ pub fn clipboard_events(ui: &Ui) -> Vec<Event> {
     if are_blocked(ui) {
         return vec![];
     }
-    let is_clipboard = |event: &&Event| matches!(event, Event::Copy | Event::Cut | Event::Paste(_));
+    let is_clipboard = |event: &&Event| {
+        matches!(
+            event,
+            Event::Copy | Event::Cut | Event::Paste(_) | Event::PasteImage(_)
+        )
+    };
     ui.input(|input| input.events.iter().filter(is_clipboard).cloned().collect())
 }
 

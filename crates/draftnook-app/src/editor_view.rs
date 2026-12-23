@@ -24,6 +24,7 @@ use eframe::egui::{
 use crate::canvas::Canvas;
 use crate::eyedropper;
 use crate::frame_names::{self, FrameName};
+use crate::importer::Importer;
 use crate::layer_tree::LayerTree;
 use crate::missing_fonts::MissingFonts;
 use crate::page_list::PageList;
@@ -68,6 +69,7 @@ pub struct EditorApp {
     /// Whether the fonts of the document were compared with the installed ones.
     fonts_checked: bool,
     missing_fonts: Option<MissingFonts>,
+    importer: Importer,
     saver: Saver,
     save_timer: Timer,
     /// Where copies of unsaved work go. Tests and tools run without one.
@@ -111,6 +113,7 @@ impl EditorApp {
             font_loader: None,
             fonts_checked: false,
             missing_fonts: None,
+            importer: Importer::new(),
             saver: Saver::new(ctx),
             save_timer: Timer::default(),
             recovery: None,
@@ -161,7 +164,11 @@ impl EditorApp {
                 self.show_left_panel = true;
                 self.page_list.rename_current(&self.editor);
             }
-            Command::NewFile | Command::OpenFile | Command::Save | Command::SaveAs => {
+            Command::NewFile
+            | Command::OpenFile
+            | Command::Save
+            | Command::SaveAs
+            | Command::PlaceImage => {
                 self.file_command = Some(command);
             }
             Command::Palette => self.show_palette = true,
@@ -254,6 +261,7 @@ impl EditorApp {
         self.finish_loading_fonts();
         typing::read(ui, &mut self.editor);
         self.read_keys(ui);
+        self.place_files(ui);
         let names = frame_names::layout(ui, &self.theme, &self.editor);
         let response = self.read_pointer(ui, &names, escape_is_taken);
         let pointer = response
@@ -280,6 +288,7 @@ impl EditorApp {
             match event {
                 Event::Copy => self.run(ui.ctx(), Command::Copy),
                 Event::Cut => self.run(ui.ctx(), Command::Cut),
+                Event::PasteImage(image) => self.importer.read_pixels(ui.ctx(), &image),
                 Event::Paste(text) => {
                     let place = std::mem::take(&mut self.paste_place);
                     self.editor.paste(&text, place);
@@ -293,6 +302,28 @@ impl EditorApp {
         let distance = shortcuts::nudge(ui);
         if distance != Vec2::ZERO {
             self.editor.nudge(distance);
+        }
+    }
+
+    /// Starts reading dropped files, and places the ones that are finished.
+    fn place_files(&mut self, ui: &Ui) {
+        let (dropped, pointer) = ui.input(|input| {
+            let files = input.raw.dropped_files.iter();
+            let paths: Vec<_> = files.map(|file| file.path().to_owned()).collect();
+            (paths, input.pointer.latest_pos())
+        });
+        if !dropped.is_empty() {
+            self.importer.read_files(ui.ctx(), dropped, pointer);
+        }
+        while let Some(imported) = self.importer.next() {
+            let position = imported.position.filter(|at| ui.max_rect().contains(*at));
+            let position = position.map(|at| canvas_point(ui, at));
+            if !imported.documents.is_empty() {
+                self.editor.place(imported.documents, position);
+            }
+            if !imported.errors.is_empty() {
+                self.message = Some(Message::new(imported.errors.join("\n")));
+            }
         }
     }
 

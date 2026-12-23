@@ -10,12 +10,15 @@ type Sections = &'static [&'static [Command]];
 pub const MAIN: &[(&str, Sections)] = &[
     (
         "File",
-        &[&[
-            Command::NewFile,
-            Command::OpenFile,
-            Command::Save,
-            Command::SaveAs,
-        ]],
+        &[
+            &[
+                Command::NewFile,
+                Command::OpenFile,
+                Command::Save,
+                Command::SaveAs,
+            ],
+            &[Command::PlaceImage],
+        ],
     ),
     (
         "Edit",
@@ -115,7 +118,7 @@ pub const LAYERS: Sections = &[
 
 /// For the canvas where nothing is selected.
 pub const CANVAS: Sections = &[
-    &[Command::Paste, Command::PasteInPlace],
+    &[Command::Paste, Command::PasteInPlace, Command::PlaceImage],
     &[Command::ZoomActual, Command::ZoomFit],
 ];
 

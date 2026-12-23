@@ -12,6 +12,7 @@ mod group;
 mod measure;
 mod pages;
 mod pick;
+mod placing;
 mod resize;
 mod snap;
 mod text;

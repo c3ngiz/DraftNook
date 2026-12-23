@@ -2,7 +2,7 @@
 
 use std::collections::HashSet;
 
-use draftnook_doc::{Document, NodeId, NodeKind, PageId, Parent};
+use draftnook_doc::{Document, Node, NodeId, NodeKind, PageId, Parent};
 use draftnook_editor::{Command, Editor};
 use draftnook_ui::tokens::{height, radius};
 use draftnook_ui::{
@@ -112,7 +112,7 @@ impl LayerTree {
         ];
         let content = TreeRow {
             name: &node.name,
-            icon: icon(&node.kind),
+            icon: icon(node),
             depth: row.depth,
             open: row.open,
             selected: editor.selection().contains(&row.node),
@@ -327,10 +327,11 @@ fn drop_place(document: &Document, rows: &[Row], y: f32) -> Option<DropPlace> {
     })
 }
 
-pub fn icon(kind: &NodeKind) -> Icon {
-    match kind {
+pub fn icon(node: &Node) -> Icon {
+    match node.kind {
         NodeKind::Frame { .. } => Icon::Frame,
         NodeKind::Group => Icon::Group,
+        NodeKind::Rectangle if node.assets().next().is_some() => Icon::Image,
         NodeKind::Rectangle => Icon::Square,
         NodeKind::Ellipse { .. } => Icon::Circle,
         NodeKind::Line { .. } => Icon::Minus,

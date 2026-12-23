@@ -1,0 +1,188 @@
+//! Putting imported files on the page.
+
+use draftnook_doc::kurbo::{Point, Rect, Size, Vec2};
+use draftnook_doc::{Document, Fill, Node, Parent};
+
+use crate::clipboard::Copied;
+use crate::{Editor, PastePlace};
+
+/// Between several files that are placed together.
+const GAP: f64 = 20.0;
+
+impl Editor {
+    /// Adds the layers of these documents side by side, as one undo step. Without a
+    /// point on the canvas, they go to the middle of the selected frame or the canvas.
+    pub fn place(&mut self, documents: Vec<Document>, at: Option<Point>) {
+        if self.is_dragging() {
+            return;
+        }
+        self.finish_typing();
+        let target = match at.map(|at| self.page_point(at)) {
+            Some(point) => {
+                let parent = self.container_at(self.scene(), point, &[]);
+                let children = self.document.children(parent);
+                children.map(|children| (parent, children.len()))
+            }
+            None => self.paste_target(PastePlace::Center),
+        };
+        let Some((parent, index)) = target else {
+            return;
+        };
+        let room = self.room(parent);
+        let mut layers = vec![];
+        let mut x = 0.0;
+        for mut document in documents {
+            for id in document.used_assets() {
+                if let Some(asset) = document.asset(id) {
+                    self.document.add_asset(asset.clone());
+                }
+            }
+            let pages = document.pages().iter();
+            let nodes: Vec<_> = pages.flat_map(|page| page.children.clone()).collect();
+            for id in nodes {
+                let copy = document.copy(id);
+                let copy = copy.and_then(|copy| self.document.renumber(&copy).ok());
+                let Some(mut subtree) = copy else {
+                    continue;
+                };
+                if let Some(node) = subtree.nodes.get_mut(&subtree.root) {
+                    if is_picture(node) {
+                        node.size = fit(node.size, room);
+                    }
+                    node.transform.position = Point::new(x, 0.0);
+                    x += node.size.width + GAP;
+                }
+                let origin = Point::ZERO;
+                layers.push(Copied { subtree, origin });
+            }
+        }
+        let distance = match at.map(|at| self.page_point(at)) {
+            Some(point) => {
+                let size = Vec2::new(x - GAP, tallest(&layers));
+                (point - size / 2.0).round().to_vec2()
+            }
+            None => self.paste_distance(&layers, parent, PastePlace::Center),
+        };
+        self.insert_new(layers, parent, index, |_| distance);
+    }
+
+    /// How large a new picture can be, so that it does not hide everything else.
+    fn room(&self, parent: Parent) -> Size {
+        match parent {
+            Parent::Node(id) => self.document.node(id).map(|node| node.size),
+            Parent::Page(_) => None,
+        }
+        .unwrap_or_else(|| {
+            let canvas = self.canvas_size().to_rect();
+            let area = Rect::from_points(
+                self.view.to_page(Point::ORIGIN),
+                self.view.to_page(Point::new(canvas.x1, canvas.y1)),
+            );
+            area.size() * 0.8
+        })
+    }
+}
+
+fn tallest(layers: &[Copied]) -> f64 {
+    let sizes = layers.iter().filter_map(|layer| layer.subtree.measured());
+    sizes.map(|node| node.size.height).fold(0.0, f64::max)
+}
+
+fn is_picture(node: &Node) -> bool {
+    node.children.is_empty() && node.fills.iter().any(|fill: &Fill| fill.asset().is_some())
+}
+
+/// Smaller, but never larger, with the same proportions.
+fn fit(size: Size, room: Size) -> Size {
+    let scale = (room.width / size.width).min(room.height / size.height);
+    if scale < 1.0 && scale > 0.0 {
+        (size * scale).round().max(Size::new(1.0, 1.0))
+    } else {
+        size
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Command;
+    use draftnook_doc::{Asset, Color, ImageFormat, ImageMode, Paint};
+
+    fn picture(width: u32, height: u32) -> Document {
+        let mut document = Document::new();
+        let page = Parent::Page(document.add_page("Page 1"));
+        let asset = document.add_asset(Asset {
+            format: ImageFormat::Png,
+            width,
+            height,
+            bytes: [width as u8, height as u8].as_slice().into(),
+        });
+        let rect = Rect::new(0.0, 0.0, width.into(), height.into());
+        let mut node = Node::rectangle(page, "Image", rect, Color::hex(0));
+        let mode = ImageMode::Fill;
+        node.fills[0].paint = Paint::Image { asset, mode };
+        document.add_node(node).unwrap();
+        document
+    }
+
+    /// Without layers, the view shows the point (0, 0) in the top left corner.
+    fn editor() -> Editor {
+        let mut document = Document::new();
+        document.add_page("Page 1");
+        let mut editor = Editor::new(document);
+        editor.set_canvas_size(Size::new(1000.0, 800.0));
+        editor.view = crate::View::default();
+        editor
+    }
+
+    fn rects(editor: &Editor) -> Vec<Rect> {
+        editor.selected_items().map(|item| item.bounds()).collect()
+    }
+
+    #[test]
+    fn files_lie_side_by_side_and_large_pictures_shrink() {
+        let mut editor = editor();
+        let files = || vec![picture(100, 50), picture(4000, 1000)];
+        editor.place(files(), Some(Point::new(500.0, 400.0)));
+        let expected = [
+            Rect::new(40.0, 300.0, 140.0, 350.0),
+            Rect::new(160.0, 300.0, 960.0, 500.0),
+        ];
+        assert_eq!(rects(&editor), expected);
+        editor.place(files(), None);
+        assert_eq!(rects(&editor), expected);
+        editor.run(Command::Undo);
+        editor.run(Command::Undo);
+        assert!(editor.scene().items.is_empty());
+    }
+
+    #[test]
+    fn a_picture_dropped_on_a_frame_goes_inside() {
+        let mut editor = editor();
+        editor.add_frame("Frame", Size::new(200.0, 200.0));
+        let frame = editor.selection()[0];
+        editor.place(vec![picture(400, 100)], Some(Point::new(500.0, 400.0)));
+        let node = editor.document.node(editor.selection()[0]).unwrap();
+        assert_eq!(node.parent, Parent::Node(frame));
+        assert_eq!(rects(&editor), [Rect::new(400.0, 375.0, 600.0, 425.0)]);
+    }
+
+    #[test]
+    fn copied_pictures_reach_another_window() {
+        let mut source = editor();
+        source.place(vec![picture(40, 10)], None);
+        let text = source.copy().unwrap();
+        let mut target = editor();
+        target.paste(&text, PastePlace::Center);
+        let node = target.document.node(target.selection()[0]).unwrap();
+        let asset = node.assets().next().unwrap();
+        assert_eq!(*target.document.asset(asset).unwrap().bytes, [40, 10]);
+        // The size of the picture is text that anyone could have changed.
+        for wrong in ["\"width\":0,\"height\":10,\"data\"", "\"other\""] {
+            let text = text.replace("\"width\":40,\"height\":10,\"data\"", wrong);
+            let mut target = editor();
+            target.paste(&text, PastePlace::Center);
+            target.document.validate().unwrap();
+        }
+    }
+}

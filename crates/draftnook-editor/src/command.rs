@@ -11,6 +11,7 @@ pub enum Command {
     OpenFile,
     Save,
     SaveAs,
+    PlaceImage,
     Undo,
     Redo,
     Cut,
@@ -76,6 +77,7 @@ pub const COMMANDS: &[CommandInfo] = &[
     info(Command::OpenFile, "Open…", &["Ctrl+O"]),
     info(Command::Save, "Save", &["Ctrl+S"]),
     info(Command::SaveAs, "Save as…", &["Ctrl+Shift+S"]),
+    info(Command::PlaceImage, "Place image…", &["Ctrl+Shift+K"]),
     info(Command::Undo, "Undo", &["Ctrl+Z"]),
     info(Command::Redo, "Redo", &["Ctrl+Shift+Z", "Ctrl+Y"]),
     info(Command::Cut, "Cut", &["Ctrl+X"]),
@@ -204,6 +206,7 @@ impl Editor {
             | Command::OpenFile
             | Command::Save
             | Command::SaveAs
+            | Command::PlaceImage
             | Command::Paste
             | Command::PasteInPlace
             | Command::AddPage
@@ -307,13 +310,14 @@ impl Editor {
             Command::AddPage => self.add_page(),
             Command::DuplicatePage => self.duplicate_page(self.page),
             Command::DeletePage => self.delete_page(self.page),
-            // The app handles files and the clipboard, shows the palette and picks colors. For a new name, it opens a text
-            // field and then calls `Editor::rename`.
+            // The app handles files and the clipboard, shows the palette and picks colors.
+            // For a new name, it opens a text field and then calls `Editor::rename`.
             Command::Palette
             | Command::NewFile
             | Command::OpenFile
             | Command::Save
             | Command::SaveAs
+            | Command::PlaceImage
             | Command::Copy
             | Command::Paste
             | Command::PasteInPlace

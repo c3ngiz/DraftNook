@@ -11,6 +11,7 @@ use std::time::{Duration, SystemTime};
 use draftnook_doc::Document;
 use draftnook_editor::{Command, Editor};
 use draftnook_file::{Leftover, Recovery, Stamp, stamp};
+use draftnook_import::FILE_ENDINGS;
 use draftnook_ui::{ButtonKind, MessageResult, dialog, message};
 use eframe::egui::{Context, ViewportCommand};
 use rfd::FileDialog;
@@ -62,6 +63,13 @@ pub struct Message {
     save_as: bool,
 }
 
+impl Message {
+    pub fn new(text: String) -> Self {
+        let save_as = false;
+        Self { text, save_as }
+    }
+}
+
 pub enum Question {
     Unsaved(Next),
     ChangedOnDisk,
@@ -96,6 +104,13 @@ impl EditorApp {
             Some(Command::OpenFile) => self.leave(Next::Open, ctx, frame),
             Some(Command::Save) => _ = self.save(frame),
             Some(Command::SaveAs) => _ = self.save_as(frame),
+            Some(Command::PlaceImage) => {
+                let dialog = FileDialog::new().set_parent(frame);
+                let dialog = dialog.add_filter("Images", FILE_ENDINGS);
+                if let Some(paths) = dialog.pick_files() {
+                    self.importer.read_files(ctx, paths, None);
+                }
+            }
             _ => {}
         }
         let wants_close = ctx.input(|input| input.viewport().close_requested());

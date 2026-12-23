@@ -9,6 +9,7 @@ mod eyedropper;
 mod font_preview;
 mod frame_names;
 mod gallery;
+mod importer;
 mod inspector;
 mod layer_tree;
 mod menus;
