@@ -34,6 +34,8 @@ pub struct Editor {
     pub(crate) cropping: Option<NodeId>,
     /// The layers that were copied last.
     pub(crate) copied: Vec<NodeId>,
+    /// Tells whether text on the clipboard comes from this document.
+    pub(crate) copied_text_hash: u64,
     pub(crate) duplicated: Option<Duplicated>,
     pub(crate) copied_look: Option<Node>,
     /// Unknown until the canvas was shown once.
@@ -66,6 +68,7 @@ impl Editor {
             typing: None,
             cropping: None,
             copied: vec![],
+            copied_text_hash: 0,
             duplicated: None,
             copied_look: None,
             canvas_size: None,
