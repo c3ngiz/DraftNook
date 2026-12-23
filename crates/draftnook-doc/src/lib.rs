@@ -1,6 +1,7 @@
 //! The saved document: nodes, pages, styles, variables, operations and undo.
 
 mod asset;
+mod auto_layout;
 mod color;
 mod document;
 mod effect;
@@ -16,6 +17,7 @@ mod text;
 mod validate;
 
 pub use asset::{Asset, AssetId, ImageFormat, ImageMode, MAX_IMAGE_PIXELS};
+pub use auto_layout::{AutoLayout, Direction};
 pub use color::{Color, InvalidColor};
 pub use document::{Document, NodeId, Page, PageId};
 pub use effect::{Effect, EffectKind, Shadow};
