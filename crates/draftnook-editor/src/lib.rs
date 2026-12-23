@@ -27,6 +27,7 @@ mod pages;
 mod pattern;
 mod pick;
 mod placing;
+mod player;
 mod properties;
 mod prototype;
 mod renaming;
@@ -56,6 +57,7 @@ pub use gesture::{
 };
 pub use grid::{Axis, SelectedGrid, TrackEdit};
 pub use handoff::ReadyFrame;
+pub use player::{Player, PlayerEvent, Reaction, Shown};
 pub use properties::{PropertyChoice, PropertyEdit};
 pub use renaming::Renaming;
 pub use rulers::{RULER_SIZE, RulerLine};
