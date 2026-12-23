@@ -65,10 +65,14 @@ pub fn show(ui: &mut Ui, look: &mut Look, layers: &Layers) -> Option<Edit> {
 }
 
 /// What a new effect of each kind looks like.
-const KINDS: [(EffectKind, &str); 3] = [
+const KINDS: [(EffectKind, &str); 4] = [
     (EffectKind::DropShadow(NEW_SHADOW), "Drop shadow"),
     (EffectKind::InnerShadow(NEW_SHADOW), "Inner shadow"),
     (EffectKind::LayerBlur(Blur { blur: 8.0 }), "Layer blur"),
+    (
+        EffectKind::BackgroundBlur(Blur { blur: 24.0 }),
+        "Background blur",
+    ),
 ];
 
 /// Groups only offer what works without a shape.

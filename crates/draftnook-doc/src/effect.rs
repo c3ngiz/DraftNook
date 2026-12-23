@@ -17,6 +17,8 @@ pub enum EffectKind {
     InnerShadow(Shadow),
     /// Makes the layer and everything inside it blurry.
     LayerBlur(Blur),
+    /// Makes what is behind the layer blurry, like frosted glass.
+    BackgroundBlur(Blur),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -52,7 +54,7 @@ impl Effect {
                     && is_length(shadow.blur)
                     && numbers.iter().all(|number| is_length(number.abs()))
             }
-            EffectKind::LayerBlur(blur) => is_length(blur.blur),
+            EffectKind::LayerBlur(blur) | EffectKind::BackgroundBlur(blur) => is_length(blur.blur),
         }
     }
 }
@@ -61,20 +63,20 @@ impl EffectKind {
     pub fn shadow_mut(&mut self) -> Option<&mut Shadow> {
         match self {
             Self::DropShadow(shadow) | Self::InnerShadow(shadow) => Some(shadow),
-            Self::LayerBlur(_) => None,
+            Self::LayerBlur(_) | Self::BackgroundBlur(_) => None,
         }
     }
 
     pub fn blur_mut(&mut self) -> Option<&mut Blur> {
         match self {
-            Self::LayerBlur(blur) => Some(blur),
+            Self::LayerBlur(blur) | Self::BackgroundBlur(blur) => Some(blur),
             Self::DropShadow(_) | Self::InnerShadow(_) => None,
         }
     }
 
     /// Whether it needs the shape of the layer. A group has none.
     pub fn needs_shape(&self) -> bool {
-        matches!(self, Self::InnerShadow(_))
+        matches!(self, Self::InnerShadow(_) | Self::BackgroundBlur(_))
     }
 }
 
