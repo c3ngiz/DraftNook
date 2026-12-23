@@ -4,14 +4,19 @@ mod files;
 mod sidebar;
 
 use std::io;
+use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::sync::mpsc::{Receiver, channel};
 use std::thread;
 
-use draftnook_library::{Listing, create_folder, name, rename, scan};
-use draftnook_ui::tokens::space;
-use draftnook_ui::{ButtonKind, Theme, button, fonts, rename_field};
-use eframe::egui::{CentralPanel, Context, Event, Frame, Key, Margin, Panel, Rect, RichText, Ui};
+use draftnook_library::{Listing, create_folder, duplicate, move_into, name, rename, scan};
+use draftnook_ui::tokens::{radius, space};
+use draftnook_ui::{ButtonKind, MenuItem, Theme, button, context_menu, fonts, rename_field};
+use eframe::egui::{
+    self, Align2, CentralPanel, Context, CursorIcon, Event, Frame, Id, Key, LayerId, Margin, Panel,
+    Rect, Response, RichText, Stroke, StrokeKind, Ui, vec2,
+};
 
 use crate::thumbnails::Thumbnails;
 use files::{Look, Order};
@@ -45,7 +50,20 @@ enum Action {
     NewFolder(PathBuf),
     StartRenaming(PathBuf),
     Rename(PathBuf, String),
+    Duplicate(PathBuf),
+    /// Shows it in Explorer.
+    Reveal(PathBuf),
+    /// Moves the first one into the second one.
+    Move(PathBuf, PathBuf),
     Ask(Request),
+}
+
+#[derive(Clone, Copy)]
+enum Choice {
+    Open,
+    Rename,
+    Duplicate,
+    Reveal,
 }
 
 pub struct LibraryScreen {
@@ -61,6 +79,7 @@ pub struct LibraryScreen {
     selected: Option<PathBuf>,
     /// With the name that was typed so far.
     renaming: Option<(PathBuf, String)>,
+    dragged: Option<PathBuf>,
     look: Look,
     order: Order,
     thumbnails: Thumbnails,
@@ -76,6 +95,7 @@ impl LibraryScreen {
             place: Place::All,
             selected: None,
             renaming: None,
+            dragged: None,
             look: Look::Grid,
             order: Order::Newest,
             thumbnails: Thumbnails::new(ctx),
@@ -151,6 +171,7 @@ impl LibraryScreen {
             .frame(frame.inner_margin(Margin::same(space::XL as i8)))
             .show(ui, |ui| self.files(ui, theme, &root, listing.as_ref()));
         self.listing = listing;
+        self.drag(ui);
         sidebar
             .inner
             .or(files.inner)
@@ -165,6 +186,12 @@ impl LibraryScreen {
                 self.selected = None;
                 return None;
             }
+            Action::Reveal(path) => {
+                // Without quotes around the path alone, Explorer would misread spaces.
+                let argument = format!("/select,\"{}\"", path.display());
+                let started = Command::new("explorer").raw_arg(argument).spawn();
+                return started.err().map(|error| Request::Tell(error.to_string()));
+            }
             Action::StartRenaming(path) => {
                 let old = name(&path);
                 self.renaming = Some((path, old));
@@ -176,9 +203,93 @@ impl LibraryScreen {
             Action::Rename(path, name) => {
                 rename(&path, &name).inspect(|new| self.follow(&path, new))
             }
+            Action::Duplicate(path) => duplicate(&path).inspect(|new| {
+                self.selected = Some(new.clone());
+            }),
+            Action::Move(path, folder) => {
+                move_into(&path, &folder).inspect(|new| self.follow(&path, new))
+            }
         };
         self.is_outdated = true;
         result.err().map(|error| Request::Tell(error.to_string()))
+    }
+
+    /// The name follows the pointer until it is released.
+    fn drag(&mut self, ui: &Ui) {
+        let Some(path) = &self.dragged else {
+            return;
+        };
+        let (pointer, is_down, is_cancelled) = ui.input(|input| {
+            let pointer = &input.pointer;
+            let is_cancelled = input.key_pressed(Key::Escape);
+            (pointer.latest_pos(), pointer.primary_down(), is_cancelled)
+        });
+        if let Some(pointer) = pointer {
+            let layer = LayerId::new(egui::Order::Tooltip, Id::unique("dragged design"));
+            let painter = ui.ctx().layer_painter(layer);
+            let at = pointer + vec2(space::L, 0.0);
+            let font = fonts::regular(fonts::size::BODY);
+            let color = ui.visuals().text_color();
+            painter.text(at, Align2::LEFT_CENTER, name(path), font, color);
+        }
+        ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
+        // The folder below the pointer has seen the release already.
+        if is_cancelled || !is_down {
+            self.dragged = None;
+        }
+    }
+
+    /// Marks a folder below the pointer. When the pointer is released there, the dragged
+    /// design moves into it.
+    fn drop_target(&self, ui: &Ui, theme: &Theme, area: Rect, folder: &Path) -> Option<Action> {
+        let dragged = self
+            .dragged
+            .as_deref()
+            .filter(|dragged| *dragged != folder)?;
+        if !ui.rect_contains_pointer(area) {
+            return None;
+        }
+        let outline = Stroke::new(2.0, theme.accent);
+        ui.painter()
+            .rect_stroke(area, radius::CONTROL, outline, StrokeKind::Inside);
+        let is_released = ui.input(|input| input.pointer.primary_released());
+        is_released.then(|| Action::Move(dragged.to_owned(), folder.to_owned()))
+    }
+
+    /// The menu for a design or a folder.
+    fn menu(
+        &self,
+        ui: &Ui,
+        theme: &Theme,
+        response: &Response,
+        path: &Path,
+        is_file: bool,
+    ) -> Option<Action> {
+        let item = |action, label, shortcut| MenuItem {
+            action,
+            label,
+            shortcut,
+            enabled: true,
+        };
+        let mut items = vec![
+            item(Choice::Open, "Open", ""),
+            item(Choice::Rename, "Rename", "F2"),
+        ];
+        if is_file {
+            items.push(item(Choice::Duplicate, "Duplicate", ""));
+        }
+        items.push(item(Choice::Reveal, "Show in Explorer", ""));
+        let is_clicked = response.secondary_clicked();
+        let path = path.to_owned();
+        Some(
+            match context_menu(ui, theme, response, is_clicked, &[items])? {
+                Choice::Open if is_file => Action::Ask(Request::Open(path)),
+                Choice::Open => Action::Show(Place::Folder(path)),
+                Choice::Rename => Action::StartRenaming(path),
+                Choice::Duplicate => Action::Duplicate(path),
+                Choice::Reveal => Action::Reveal(path),
+            },
+        )
     }
 
     fn is_renaming(&self, path: &Path) -> bool {
