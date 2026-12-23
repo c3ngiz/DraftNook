@@ -1,6 +1,6 @@
 # Milestone 10: rich appearance
 
-**Status:** built  
+**Status:** done, merged on 2026-12-23  
 **Branch:** `m10-rich-appearance`  
 **Based on:** [MVP.md](../../MVP.md), section 9, M10  
 **Features:** APP-3, APP-5, APP-6, APP-12  
@@ -148,8 +148,8 @@ Code and names in this plan are a design, not finished code. Compare them with t
 - [ ] The balance card looks like the reference, side by side
 - [x] The benchmark with 200 shadows is written into this file
 - [x] MVP.md section 11 is fulfilled: old files open, gallery and command list are up to date, MVP.md matches the result
-- [ ] You have read the commits, tried the app and agreed to merge
-- [ ] `m10-rich-appearance` is merged into `main` with `git merge --no-ff`
+- [ ] You have read the commits and tried the app (merged before that, as you asked)
+- [x] `m10-rich-appearance` is merged into `main` with `git merge --no-ff`
 
 ## Questions to check your understanding
 
