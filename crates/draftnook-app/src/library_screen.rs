@@ -32,6 +32,7 @@ const SIDEBAR_WIDTH: f32 = 220.0;
 /// What the screen cannot do itself.
 pub enum Request {
     Open(PathBuf),
+    OpenInNewWindow(PathBuf),
     New,
     /// Asks for a file that can be anywhere.
     OpenOther,
@@ -76,6 +77,7 @@ enum Action {
 #[derive(Clone, Copy)]
 enum Choice {
     Open,
+    OpenInNewWindow,
     Rename,
     Duplicate,
     Star,
@@ -337,6 +339,7 @@ impl LibraryScreen {
         let root = self.root.as_deref()?;
         let is_starred = self.index.is_starred(root, path);
         if is_file {
+            items.insert(1, item(Choice::OpenInNewWindow, "Open in new window", ""));
             let label = if is_starred {
                 "Remove star"
             } else {
@@ -353,6 +356,7 @@ impl LibraryScreen {
             match context_menu(ui, theme, response, is_clicked, &[items])? {
                 Choice::Open if is_file => Action::Ask(Request::Open(path)),
                 Choice::Open => Action::Show(Place::Folder(path)),
+                Choice::OpenInNewWindow => Action::Ask(Request::OpenInNewWindow(path)),
                 Choice::Rename => Action::StartRenaming(path),
                 Choice::Duplicate => Action::Duplicate(path),
                 Choice::Star => Action::Star(path, !is_starred),
