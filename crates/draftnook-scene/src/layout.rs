@@ -143,9 +143,7 @@ fn sizing(document: &Document, node: &Node) -> [Sizing; 2] {
             }
         }
         // For a turned layer, it is not clear which side should fill the frame.
-        Sizing::Fill
-            if !is_inside || node.kind == NodeKind::Group || !node.transform.is_upright() =>
-        {
+        Sizing::Fill if !is_inside || node.kind.is_group() || !node.transform.is_upright() => {
             Sizing::Fixed
         }
         sizing => sizing,

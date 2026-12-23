@@ -128,7 +128,7 @@ Node
 ├─ bindings: property → variable, styles, and modes for everything inside
 ├─ component: makes a frame a component
 ├─ interactions, export settings, dev annotations
-└─ kind: Frame | Group | Section | Rectangle | Ellipse | Line | Polygon | Star
+└─ kind: Frame | Group | Boolean | Section | Rectangle | Ellipse | Line | Polygon | Star
          | Path | Boolean | Text | ComponentSet | Instance
          | Sticky | Connector | Stamp | Table | CodeBlock
 ```
@@ -505,7 +505,7 @@ Boards and decks use the same document, renderer and file format as designs, wit
 | `Ctrl+Shift+E` | Export | `Ctrl+\` or `Ctrl+.` | Hide interface |
 | `Shift+R` / `Shift+G` | Rulers / layout guides | `Ctrl+Shift+3` | Outline view |
 | `Shift+S` | Section | `Shift+H` / `Shift+V` | Flip |
-| `Ctrl+J` | Join points | | |
+| `Ctrl+J` | Join points | `Alt+Shift+U/S/I/E` | Union, subtract, intersect, exclude |
 
 Single-letter shortcuts are off while typing. Matching follows the typed character, so German and other keyboard layouts work. Alternatives must exist for keys that need AltGr, such as `[`, `]` and `\`.
 

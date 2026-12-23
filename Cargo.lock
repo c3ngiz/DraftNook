@@ -966,6 +966,7 @@ version = "0.1.0"
 dependencies = [
  "draftnook-doc",
  "draftnook-text",
+ "draftnook-vector",
  "taffy",
 ]
 

@@ -2,8 +2,8 @@
 
 use egui::containers::menu::SubMenu;
 use egui::{
-    Align2, Color32, Key, Popup, Response, Role, Sense, Separator, SetOpenCommand, Ui, WidgetInfo,
-    vec2,
+    Align2, Color32, Key, Popup, Response, Role, Sense, Separator, SetOpenCommand, Ui, Vec2,
+    WidgetInfo, vec2,
 };
 
 use crate::fonts::{self, Icon};
@@ -50,24 +50,31 @@ pub fn menu_button<T: Copy>(
     open(ui, theme, &response, items)
 }
 
-/// A narrow button with only an arrow, for more choices next to another button.
-pub fn arrow_menu<T: Copy>(
+/// A button with only an icon that opens a menu, for example an arrow next to another button.
+pub fn icon_menu<T: Copy>(
     ui: &mut Ui,
     theme: &Theme,
+    icon: Icon,
     name: &str,
-    height: f32,
+    size: Vec2,
     items: &[MenuItem<T>],
 ) -> Option<T> {
-    let (rect, response) = ui.allocate_exact_size(vec2(ARROW_WIDTH, height), Sense::click());
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
     let enabled = ui.is_enabled();
     response.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, name));
     paint::control(ui, theme, &response, Color32::TRANSPARENT);
+    let (size, color) = match icon {
+        Icon::ChevronDown => (fonts::size::BODY, theme.text_muted),
+        _ => (fonts::size::ICON, theme.text_primary),
+    };
+    let text = char::from(icon);
+    let center = rect.center();
     ui.painter().text(
-        rect.center(),
+        center,
         Align2::CENTER_CENTER,
-        char::from(Icon::ChevronDown),
-        fonts::icon_font(fonts::size::BODY),
-        theme.text_muted,
+        text,
+        fonts::icon_font(size),
+        color,
     );
     open(ui, theme, &response, items)
 }

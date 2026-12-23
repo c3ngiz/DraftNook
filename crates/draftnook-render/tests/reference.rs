@@ -10,10 +10,10 @@ use std::path::Path;
 
 use draftnook_doc::kurbo::{Affine, BezPath, Point, Rect, Size};
 use draftnook_doc::{
-    Asset, AssetId, Color, Dashes, Document, Effect, EffectKind, Fill, FillRule, Gradient,
-    GradientKind, GradientStop, ImageFormat, ImageMode, LineCap, LineEnd, LineJoin, Node, NodeKind,
-    Op, Outline, Paint, Parent, Prop, Shadow, Stroke, StrokePosition, TextAlign, TextCase,
-    TextContent, TextList, TextSizing, VerticalAlign, home_screens,
+    Asset, AssetId, BooleanOperation, Color, Dashes, Document, Effect, EffectKind, Fill, FillRule,
+    Gradient, GradientKind, GradientStop, ImageFormat, ImageMode, LineCap, LineEnd, LineJoin, Node,
+    NodeKind, Op, Outline, Paint, Parent, Prop, Shadow, Stroke, StrokePosition, TextAlign,
+    TextCase, TextContent, TextList, TextSizing, VerticalAlign, home_screens,
 };
 use draftnook_render::{Pixmap, render};
 use draftnook_text::Fonts;
@@ -34,6 +34,45 @@ fn overlapping_transparent_rectangles() {
         document.add_node(node).unwrap();
     }
     compare("overlapping", &document, Affine::IDENTITY);
+}
+
+#[test]
+fn boolean_groups() {
+    let mut document = Document::new();
+    let page = document.add_page("Page 1");
+    let group = |parent, (x, y): (f64, f64), operation| {
+        let rect = Rect::from_origin_size((x, y), (0.0, 0.0));
+        let mut node = Node::new(parent, "Group", rect, NodeKind::Boolean { operation });
+        node.fills = vec![Fill::solid(Color::hex(0x7C3AED))];
+        node.strokes = vec![Stroke::border(Color::hex(0xF2A33A), 2.0)];
+        node
+    };
+    for (operation, at) in [
+        (BooleanOperation::Union, (10.0, 5.0)),
+        (BooleanOperation::Subtract, (65.0, 5.0)),
+        (BooleanOperation::Intersect, (10.0, 45.0)),
+        (BooleanOperation::Exclude, (65.0, 45.0)),
+    ] {
+        let outer = group(Parent::Page(page), at, operation);
+        let outer = document.add_node(outer).unwrap();
+        // The first part is a ring, which is a boolean group itself.
+        let ring = group(Parent::Node(outer), (0.0, 0.0), BooleanOperation::Subtract);
+        let ring = document.add_node(ring).unwrap();
+        let round = NodeKind::FULL_ELLIPSE;
+        for (parent, rect, kind) in [
+            (ring, Rect::new(0.0, 0.0, 30.0, 30.0), round.clone()),
+            (ring, Rect::new(8.0, 8.0, 22.0, 22.0), round),
+            (
+                outer,
+                Rect::new(15.0, 12.0, 45.0, 35.0),
+                NodeKind::Rectangle,
+            ),
+        ] {
+            let node = Node::shape(Parent::Node(parent), "Part", rect, Color::hex(0), kind);
+            document.add_node(node).unwrap();
+        }
+    }
+    compare("boolean_groups", &document, Affine::IDENTITY);
 }
 
 #[test]

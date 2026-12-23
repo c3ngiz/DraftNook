@@ -1,4 +1,4 @@
-use draftnook_doc::{Node, NodeId, NodeKind, Op, Parent};
+use draftnook_doc::{BooleanOperation, Node, NodeId, NodeKind, Op, Parent};
 
 use crate::arrange::Order;
 use crate::{Editor, Tool};
@@ -31,6 +31,10 @@ pub enum Command {
     Delete,
     Group,
     WrapInFrame,
+    Union,
+    Subtract,
+    Intersect,
+    Exclude,
     AddAutoLayout,
     RemoveAutoLayout,
     CreateComponent,
@@ -140,6 +144,10 @@ pub const COMMANDS: &[CommandInfo] = &[
     info(Command::Delete, "Delete", &["Delete", "Backspace"]),
     info(Command::Group, "Group", &["Ctrl+G"]),
     info(Command::WrapInFrame, "Wrap in frame", &["Ctrl+Alt+G"]),
+    info(Command::Union, "Union", &["Alt+Shift+U"]),
+    info(Command::Subtract, "Subtract", &["Alt+Shift+S"]),
+    info(Command::Intersect, "Intersect", &["Alt+Shift+I"]),
+    info(Command::Exclude, "Exclude", &["Alt+Shift+E"]),
     info(Command::AddAutoLayout, "Add auto layout", &["Shift+A"]),
     info(
         Command::RemoveAutoLayout,
@@ -303,6 +311,10 @@ impl Command {
                 | Self::Duplicate
                 | Self::Group
                 | Self::WrapInFrame
+                | Self::Union
+                | Self::Subtract
+                | Self::Intersect
+                | Self::Exclude
                 | Self::AddAutoLayout
                 | Self::RemoveAutoLayout
                 | Self::CreateComponent
@@ -421,6 +433,9 @@ impl Editor {
                 self.has_auto_layout() && ids.all(|id| self.document.instance(*id).is_none())
             }
             Command::JoinPoints => self.can_join_points(),
+            Command::Union | Command::Subtract | Command::Intersect | Command::Exclude => {
+                self.can_combine()
+            }
             Command::SelectParent => !self.selected_parents().is_empty(),
             Command::SelectSameFill
             | Command::SelectSameStroke
@@ -520,6 +535,10 @@ impl Editor {
             Command::DetachInstance => self.detach_instances(),
             Command::RestoreComponent => self.restore_component(),
             Command::WrapInFrame => self.wrap_selection(NodeKind::Frame { clip: false }),
+            Command::Union => self.combine(BooleanOperation::Union),
+            Command::Subtract => self.combine(BooleanOperation::Subtract),
+            Command::Intersect => self.combine(BooleanOperation::Intersect),
+            Command::Exclude => self.combine(BooleanOperation::Exclude),
             Command::Ungroup => self.ungroup(),
             Command::FillWithPattern => self.fill_with_pattern(),
             Command::BringToFront => self.reorder(Order::Front),

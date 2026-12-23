@@ -92,6 +92,9 @@ fn draw_content(pixmap: &mut Pixmap, scene: &Scene, index: usize, item: &SceneIt
             pixmap.fill_path(&path, &paint, FillRule::Winding, transform, None);
         }
     }
+    if item.is_combined {
+        return;
+    }
     let children = scene.children(index);
     if !item.clip || !needs_clip(item, children.clone(), view, visible(pixmap)) {
         draw(pixmap, scene, children, view);

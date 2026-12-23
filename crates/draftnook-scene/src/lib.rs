@@ -9,10 +9,11 @@ use draftnook_doc::kurbo::{
     Size, Vec2,
 };
 use draftnook_doc::{
-    Asset, AssetId, Document, Effect, EffectKind, Fill, FillRule, LineEnd, MAX_LENGTH, Node,
-    NodeId, NodeKind, PageId, Stroke, kurbo,
+    Asset, AssetId, BooleanOperation, Document, Effect, EffectKind, Fill, FillRule, LineEnd,
+    MAX_LENGTH, Node, NodeId, NodeKind, PageId, Stroke, kurbo,
 };
 use draftnook_text::{Fonts, TextLayout};
+use draftnook_vector::combine;
 
 mod grid;
 mod layout;
@@ -53,6 +54,8 @@ pub struct SceneItem {
     /// The shape of the layer. For text, this is its box.
     pub path: BezPath,
     pub fill_rule: FillRule,
+    /// The path already contains the shapes of the layers inside, so they are not drawn.
+    pub is_combined: bool,
     pub kind: ShapeKind,
     pub text: Option<Arc<TextLayout>>,
     pub fills: Vec<Fill>,
@@ -290,9 +293,14 @@ pub fn outlines(document: &Document, page: PageId, fonts: &Fonts, line: &Stroke)
     for item in &mut scene.items {
         let is_group = document
             .node(item.node)
-            .is_some_and(|node| node.kind == NodeKind::Group);
+            .is_some_and(|node| node.kind.is_group());
+        // Shows the parts and not the result.
+        item.is_combined = false;
         item.fills.clear();
         item.effects.clear();
+        if is_group {
+            item.path = BezPath::new();
+        }
         item.strokes = if is_group { vec![] } else { vec![line.clone()] };
         item.opacity = 1.0;
         item.clip = false;
@@ -365,13 +373,19 @@ impl Builder<'_> {
                 continue;
             };
             let inside = parent * node.transform.to_affine(node.size);
-            let is_group = node.kind == NodeKind::Group;
+            let combined = self.combined(node);
+            // A group paints nothing itself.
+            let is_group = node.kind.is_group() && combined.is_none();
             let Some(node) = document.measured(*id) else {
                 continue;
             };
             let transform = parent * node.transform.to_affine(node.size);
             let index = scene.items.len();
-            let path = path(&node);
+            let is_combined = combined.is_some();
+            let path = match combined {
+                Some(path) => transform.inverse() * inside * path,
+                None => path(&node),
+            };
             let kind = ShapeKind::of(&node, &path);
             let reach = SceneItem::stroke_reach(kind, &node.strokes);
             let text = match &node.kind {
@@ -407,6 +421,7 @@ impl Builder<'_> {
                     NodeKind::Path(outline) => outline.fill_rule,
                     _ => FillRule::NonZero,
                 },
+                is_combined,
                 text,
                 fills: node.fills.clone(),
                 strokes: node.strokes.clone(),
@@ -421,9 +436,8 @@ impl Builder<'_> {
 
             // Only now it is known how many items lie inside, and how far they reach.
             scene.items[index].end = scene.items.len();
-            if !clip {
+            if !clip && !is_combined {
                 let content = scene.children(index).map(|(_, child)| child.extent);
-                // A group itself paints nothing.
                 let own = (!is_group).then_some(extent).into_iter();
                 let all = own.chain(content).reduce(|all, child| all.union(child));
                 scene.items[index].extent = all.unwrap_or(extent);
@@ -431,6 +445,45 @@ impl Builder<'_> {
             let item = &mut scene.items[index];
             item.extent = item.with_shadows();
         }
+    }
+}
+
+impl Builder<'_> {
+    /// The shape of a boolean group, in its own coordinates. `None` for other layers, and if
+    /// the calculation fails.
+    fn combined(&self, node: &Node) -> Option<BezPath> {
+        let NodeKind::Boolean { operation } = node.kind else {
+            return None;
+        };
+        combine(operation, &self.parts(node))
+    }
+
+    fn parts(&self, group: &Node) -> Vec<(BezPath, FillRule)> {
+        let parts = group.children.iter().filter_map(|id| self.shape(*id));
+        parts.collect()
+    }
+
+    /// The shape of a layer in the coordinates of its parent. Moving the parent does not
+    /// change it, so the result of the last time can be used again.
+    fn shape(&self, id: NodeId) -> Option<(BezPath, FillRule)> {
+        let node = self.document.node(id).filter(|node| node.visible)?;
+        let place = node.transform.to_affine(node.size);
+        if node.kind == NodeKind::Group {
+            let path = combine(BooleanOperation::Union, &self.parts(node))?;
+            return Some((place * path, FillRule::NonZero));
+        }
+        if let Some(path) = self.combined(node) {
+            return Some((place * path, FillRule::NonZero));
+        }
+        let (path, fill_rule) = match &node.kind {
+            NodeKind::Text(content) => {
+                let text = self.fonts.layout(content, node.size);
+                (text.path.clone(), FillRule::NonZero)
+            }
+            NodeKind::Path(outline) => (path(node), outline.fill_rule),
+            _ => (path(node), FillRule::NonZero),
+        };
+        Some((place * closed(&path), fill_rule))
     }
 }
 
@@ -471,7 +524,8 @@ fn path(node: &Node) -> BezPath {
         } => star(node.size, *points, Some(*inner_ratio)),
         NodeKind::Line { start, end } => line(node, *start, *end),
         // Clicks between the layers of a group do not hit it.
-        NodeKind::Group => BezPath::new(),
+        // The shape of a boolean group is calculated elsewhere, if that is possible.
+        NodeKind::Group | NodeKind::Boolean { .. } => BezPath::new(),
         NodeKind::Path(outline) => outline.stretched(node.size),
         // Its component is missing. This way, it can still be found and removed.
         NodeKind::Instance(_) => Rect::from_origin_size(Point::ZERO, node.size).to_path(0.1),

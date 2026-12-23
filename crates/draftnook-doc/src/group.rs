@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 
 use kurbo::{Affine, Rect, Size};
 
-use crate::{Document, Node, NodeId, NodeKind, Subtree};
+use crate::{Document, Node, NodeId, Subtree};
 
 impl Document {
     /// A layer with its real box. This is the node itself, except for groups: they get
@@ -26,7 +26,7 @@ impl Subtree {
 
 fn measured(nodes: &BTreeMap<NodeId, Node>, id: NodeId) -> Option<Cow<'_, Node>> {
     let node = nodes.get(&id)?;
-    if node.kind != NodeKind::Group {
+    if !node.kind.is_group() {
         return Some(Cow::Borrowed(node));
     }
     let children = node.children.iter().filter_map(|id| {

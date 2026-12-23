@@ -257,6 +257,11 @@ pub enum NodeKind {
     /// Holds layers together, but has no look of its own. Its `size` stays zero, see
     /// `Document::measured`.
     Group,
+    /// A group whose layers are combined into one shape. Only the operation is saved. The
+    /// shape follows from the layers, so they can still be changed.
+    Boolean {
+        operation: BooleanOperation,
+    },
     /// An area that organizes the canvas, with its name as the title. It lies on a page or
     /// in another section, never in a frame, because it is not part of a design.
     Section,
@@ -288,6 +293,26 @@ pub enum NodeKind {
     Text(TextContent),
     /// Shows a component. It has no children in the document, see `Document::resolved`.
     Instance(Instance),
+}
+
+impl NodeKind {
+    /// Whether the size follows from the layers inside, see `Document::measured`.
+    pub fn is_group(&self) -> bool {
+        matches!(self, Self::Group | Self::Boolean { .. })
+    }
+}
+
+/// How the shapes of several layers become one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum BooleanOperation {
+    /// What is in any of them.
+    Union,
+    /// What is in the layer at the back, but in none of the others.
+    Subtract,
+    /// What is in all of them.
+    Intersect,
+    /// What is in an odd number of them. For two layers, this leaves out what they share.
+    Exclude,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -322,6 +347,7 @@ impl NodeKind {
             Self::Instance(instance) => instance.is_valid(),
             Self::Frame { .. }
             | Self::Group
+            | Self::Boolean { .. }
             | Self::Section
             | Self::Rectangle
             | Self::Line { .. } => true,

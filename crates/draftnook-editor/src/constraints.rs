@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 
 use draftnook_doc::kurbo::Size;
-use draftnook_doc::{Node, NodeId, NodeKind, Op, Parent, Prop};
+use draftnook_doc::{Node, NodeId, Op, Parent, Prop};
 
 use crate::Editor;
 
@@ -12,7 +12,7 @@ impl Editor {
     pub fn has_constraints(&self, node: &Node) -> bool {
         let document = &self.document;
         // The layers of a group follow, and not the group.
-        if node.kind == NodeKind::Group || document.layout_around(node).is_some() {
+        if node.kind.is_group() || document.layout_around(node).is_some() {
             return false;
         }
         let mut parent = node.parent;
@@ -159,7 +159,8 @@ mod tests {
     use crate::Command;
     use draftnook_doc::kurbo::Rect;
     use draftnook_doc::{
-        AutoLayout, Color, Component, Constraint, Direction, Document, Instance, Sizing, Transform,
+        AutoLayout, Color, Component, Constraint, Direction, Document, Instance, NodeKind, Sizing,
+        Transform,
     };
 
     const SIZE: Size = Size::new(100.0, 100.0);
