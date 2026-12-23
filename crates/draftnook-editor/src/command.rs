@@ -34,6 +34,7 @@ pub enum Command {
     AddAutoLayout,
     RemoveAutoLayout,
     CreateComponent,
+    CombineVariants,
     GoToComponent,
     ResetInstance,
     DetachInstance,
@@ -134,6 +135,7 @@ pub const COMMANDS: &[CommandInfo] = &[
         "Create component",
         &["Ctrl+Alt+K"],
     ),
+    info(Command::CombineVariants, "Combine as variants", &[]),
     info(Command::GoToComponent, "Go to main component", &[]),
     info(Command::ResetInstance, "Reset all changes", &[]),
     info(Command::DetachInstance, "Detach instance", &["Ctrl+Alt+B"]),
@@ -247,6 +249,7 @@ impl Command {
                 | Self::AddAutoLayout
                 | Self::RemoveAutoLayout
                 | Self::CreateComponent
+                | Self::CombineVariants
                 | Self::DetachInstance
                 | Self::Ungroup
                 | Self::FillWithPattern
@@ -327,6 +330,7 @@ impl Editor {
             Command::DeletePage => self.document.pages().len() > 1,
             Command::Ungroup => self.can_ungroup(),
             Command::CreateComponent => self.can_create_component(),
+            Command::CombineVariants => self.can_combine_variants(),
             Command::GoToComponent => {
                 let component = self.selected_component();
                 component.is_some_and(|id| self.removed_layer(id).is_none())
@@ -404,6 +408,7 @@ impl Editor {
             Command::AddAutoLayout => self.add_auto_layout(),
             Command::RemoveAutoLayout => self.remove_auto_layout(),
             Command::CreateComponent => self.create_component(),
+            Command::CombineVariants => self.combine_variants(),
             Command::GoToComponent => self.go_to_component(),
             Command::ResetInstance => self.reset_instances(),
             Command::DetachInstance => self.detach_instances(),

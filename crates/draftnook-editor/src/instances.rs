@@ -4,11 +4,12 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use draftnook_doc::{
     BindTarget, Component, Document, Node, NodeId, NodeKind, Op, Origin, Override, Page, PageId,
-    Parent, Prop, Sizing, TextContent,
+    Parent, Prop, Property, PropertyValue, Sizing, TextContent,
 };
 
 use crate::Editor;
 use crate::deletion::hide_linked_colors;
+use crate::properties::set_default;
 
 impl Editor {
     /// Frames become components. Everything else gets a frame first.
@@ -32,7 +33,8 @@ impl Editor {
     /// Whether this is a component, an instance or a part of one.
     pub fn is_component(&self, id: NodeId) -> bool {
         let node = self.document.node(id);
-        node.is_some_and(|node| node.component.is_some()) || self.document.origin(id).is_some()
+        let is_component = |node: &Node| node.component.is_some() || node.component_set.is_some();
+        node.is_some_and(is_component) || self.document.origin(id).is_some()
     }
 
     /// Whether this component was deleted while instances still use it.
@@ -42,7 +44,10 @@ impl Editor {
     }
 
     pub(crate) fn can_create_component(&self) -> bool {
-        self.selected_nodes().any(|node| node.component.is_none())
+        // A set cannot be a component itself.
+        self.selected_nodes()
+            .all(|node| node.component_set.is_none())
+            && self.selected_nodes().any(|node| node.component.is_none())
     }
 
     /// The component that all selected instances show.
@@ -63,24 +68,50 @@ impl Editor {
             .iter()
             .filter_map(|id| self.document.origin(*id));
         let instances: BTreeSet<_> = origins.map(|origin| origin.instance).collect();
-        let components = self.source.components().map(|(_, component)| component);
         let is_allowed = |component: &NodeId| {
             let mut instances = instances.iter();
             !instances.any(|instance| self.source.contains(*component, *instance))
         };
-        components.filter(is_allowed).collect()
+        self.offered(self.selected_component(), is_allowed)
+    }
+
+    /// The components to choose from for a property, the preferred ones first.
+    pub fn property_options(&self, property: &Property, current: Option<NodeId>) -> Vec<NodeId> {
+        let mut places: BTreeSet<_> = self
+            .selection
+            .iter()
+            .filter_map(|id| Some(self.document.origin(*id)?.instance))
+            .collect();
+        if let Some(owner) = self.selected_owner() {
+            places.extend(self.source.layers_with(owner, property.id));
+        }
+        let is_allowed = |component: &NodeId| {
+            let mut places = places.iter();
+            !places.any(|place| self.source.contains(*component, *place))
+        };
+        let mut options = self.offered(current, is_allowed);
+        options.sort_by_key(|id| !property.preferred.contains(id));
+        options
+    }
+
+    fn offered(
+        &self,
+        current: Option<NodeId>,
+        is_allowed: impl Fn(&NodeId) -> bool,
+    ) -> Vec<NodeId> {
+        let components = self.source.components().map(|(_, component)| component);
+        // One variant stands for its set. If the set is shown already, that is the one.
+        let current_set = current.and_then(|id| self.source.set_of(id));
+        let is_listed = |component: &NodeId| match self.source.set_of(*component) {
+            set if set.is_some() && set == current_set => Some(*component) == current,
+            _ => self.source.default_variant(*component) == *component,
+        };
+        components.filter(is_listed).filter(is_allowed).collect()
     }
 
     /// The selected instances show another component.
     pub fn swap_component(&mut self, new: NodeId) {
-        self.change_instances(|document, node, origin| {
-            if let Some(shown) = &origin.shows {
-                document.swap_component(node, &origin.path, shown.component, new);
-                if !origin.path.is_empty() {
-                    forget_same(document, node, &origin.path, &Prop::Swap(new));
-                }
-            }
-        });
+        self.change_instances(|document, node, origin| show(document, node, origin, new));
     }
 
     /// What this layer, as a part of an instance, shows differently than the component.
@@ -197,7 +228,7 @@ impl Editor {
     }
 
     /// Changes the instances in the document that show the selected layers.
-    fn change_instances(&mut self, change: impl Fn(&Document, &mut Node, &Origin)) {
+    pub(crate) fn change_instances(&mut self, change: impl Fn(&Document, &mut Node, &Origin)) {
         let mut changed = BTreeMap::new();
         for origin in self
             .selection
@@ -252,7 +283,14 @@ impl Editor {
                     Some(origin) if !is_whole && (!origin.path.is_empty() || !prop.is_own()) => {
                         Vec::from_iter(self.overridden(document, node, prop))
                     }
-                    _ => vec![Op::Set { node, prop }],
+                    _ => {
+                        let default = default_change(document, node, &prop);
+                        default
+                            .into_iter()
+                            .flatten()
+                            .chain([Op::Set { node, prop }])
+                            .collect()
+                    }
                 }
             }
             op => vec![op],
@@ -265,8 +303,9 @@ impl Editor {
         let old = document.node(origin.instance)?;
         let mut new = old.clone();
         for prop in split(shown, prop, origin.path.is_empty()) {
-            new.change(&origin.path, prop.clone());
-            forget_same(document, &mut new, &origin.path, &prop);
+            let (path, prop) = document.as_value(&origin.path, prop);
+            new.change(&path, prop.clone());
+            forget_same(document, &mut new, &path, &prop);
         }
         (new != *old).then_some(Op::Set {
             node: origin.instance,
@@ -275,10 +314,40 @@ impl Editor {
     }
 }
 
+/// Gives an instance, or one inside of it, another component.
+pub(crate) fn show(document: &Document, node: &mut Node, origin: &Origin, new: NodeId) {
+    let Some(shown) = &origin.shows else {
+        return;
+    };
+    document.swap_component(node, &origin.path, shown.component, new);
+    if !origin.path.is_empty() {
+        let (path, prop) = document.as_value(&origin.path, Prop::Swap(new));
+        forget_same(document, node, &path, &prop);
+    }
+}
+
+/// A property decides about this layer of a component, so its default has to change.
+fn default_change(document: &Document, node: NodeId, prop: &Prop) -> Option<Vec<Op>> {
+    let value = match prop {
+        Prop::Kind(NodeKind::Text(content)) => PropertyValue::Text(content.text.clone()),
+        Prop::Kind(NodeKind::Instance(shown)) => PropertyValue::Component(shown.component),
+        prop => PropertyValue::from_prop(prop)?,
+    };
+    let (owner, property) = document.linked(node, value.kind())?;
+    (property.default != value).then(|| set_default(document, owner, property.id, &value))
+}
+
 /// What is the same as in the component should follow it again.
-fn forget_same(document: &Document, node: &mut Node, path: &[NodeId], prop: &Prop) {
+pub(crate) fn forget_same(document: &Document, node: &mut Node, path: &[NodeId], prop: &Prop) {
     let mut plain = node.clone();
     plain.reset(path, prop);
+    if let Prop::Value(id, _) = prop {
+        let value = |node: &Node| document.value_in(node, path, *id);
+        if value(node) == value(&plain) {
+            *node = plain;
+        }
+        return;
+    }
     let shown = |node: &Node| {
         let mut shown = document.shown_in(node, path)?;
         hide_linked_colors(&mut shown);
@@ -373,7 +442,9 @@ fn split(shown: &Node, prop: Prop, is_root: bool) -> Vec<Prop> {
         | Prop::Layout(_)
         | Prop::Sizing(_)
         | Prop::Limits(_)
-        | Prop::Component(_) => vec![],
+        | Prop::Component(_)
+        | Prop::ComponentSet(_)
+        | Prop::Link(..) => vec![],
         prop => vec![prop],
     }
 }

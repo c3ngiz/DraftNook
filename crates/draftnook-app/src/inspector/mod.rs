@@ -9,22 +9,27 @@ mod effects;
 mod export;
 pub mod instance;
 pub mod paints;
+mod picker;
 mod position;
+mod properties;
 mod stroke;
 pub mod styles;
 mod typography;
 pub mod variables;
+mod variants;
 
 use std::ops::RangeInclusive;
 
 use draftnook_doc::{Color, Node, NodeKind, Prop};
 use draftnook_editor::{Command, Edit, Editor, Layers, StopPlace};
-use draftnook_ui::tokens::space;
-use draftnook_ui::{Icon, Theme, fonts, icon_button, number_field};
-use eframe::egui::{Align, Label, Layout, RichText, ScrollArea, Ui};
+use draftnook_ui::tokens::{height, space};
+use draftnook_ui::{Icon, Theme, fonts, icon_button, number_field, pair};
+use eframe::egui::{Align, Label, Layout, RichText, ScrollArea, Ui, vec2};
 
 use crate::exporter::File;
 use crate::layer_tree;
+use crate::previews::Previews;
+use picker::Picker;
 
 /// What the inspector asks for in one frame.
 #[derive(Default)]
@@ -39,7 +44,7 @@ pub struct Requests {
     pub style: Option<styles::Request>,
 }
 
-pub fn show(ui: &mut Ui, theme: &Theme, editor: &Editor) -> Requests {
+pub fn show(ui: &mut Ui, theme: &Theme, editor: &Editor, previews: &mut Previews) -> Requests {
     let colors = editor.document().colors(editor.page());
     let colors: Vec<_> = colors.into_iter().map(paints::rgba).collect();
     let mut look = paints::Look {
@@ -73,7 +78,19 @@ pub fn show(ui: &mut Ui, theme: &Theme, editor: &Editor) -> Requests {
         // being typed could end up in the layer that was clicked meanwhile.
         .id_salt(editor.selection())
         .show(ui, |ui| {
-            instance = instance::show(ui, theme, editor);
+            let mut picker = Picker {
+                theme,
+                editor,
+                previews,
+            };
+            instance = instance::show(ui, &mut picker);
+            let set = variants::set(ui, theme, editor);
+            instance = instance.take().or(set.map(instance::Request::Variant));
+            let property = properties::define(ui, &mut picker);
+            let property = property.or_else(|| properties::link(ui, theme, editor, &layers));
+            instance = instance
+                .take()
+                .or(property.map(instance::Request::Property));
             let position = position::show(ui, theme, editor, &layers);
             // The layout belongs to the component.
             let ids = editor.selection().iter();
@@ -117,6 +134,17 @@ pub fn show(ui: &mut Ui, theme: &Theme, editor: &Editor) -> Requests {
         instance,
         style,
     }
+}
+
+/// A name on the left and its control on the right.
+fn named_row<T>(ui: &mut Ui, name: &str, control: impl FnOnce(&mut Ui) -> T) -> T {
+    let label = |ui: &mut Ui| {
+        let size = vec2(ui.available_width(), height::CONTROL);
+        ui.allocate_ui_with_layout(size, Layout::left_to_right(Align::Center), |ui| {
+            ui.add(Label::new(name).truncate());
+        });
+    };
+    pair(ui, label, |ui| ui.push_id(name, control).inner).1
 }
 
 fn header(

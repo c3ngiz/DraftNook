@@ -1,20 +1,26 @@
 //! The component that an instance shows, and what the instance changes about it.
 
 use draftnook_doc::{NodeId, NodeKind, Override, Prop};
-use draftnook_editor::{Command, Editor};
+use draftnook_editor::{Command, Editor, PropertyEdit, VariantEdit};
 use draftnook_ui::tokens::{height, space};
-use draftnook_ui::{Icon, Theme, fonts, icon_button, search_dropdown, section};
-use eframe::egui::{Align, Align2, Label, Layout, Rect, Ui, vec2};
+use draftnook_ui::{Icon, Theme, icon_button, section};
+use eframe::egui::{Align, Label, Layout, Ui, vec2};
+
+use super::picker::Picker;
+use super::{properties, variants};
 
 pub enum Request {
     /// Show this component instead.
     Swap(NodeId),
+    Variant(VariantEdit),
+    Property(PropertyEdit),
     Reset(Override),
     Run(Command),
 }
 
 /// Only for instances and the layers inside of them.
-pub fn show(ui: &mut Ui, theme: &Theme, editor: &Editor) -> Option<Request> {
+pub fn show(ui: &mut Ui, picker: &mut Picker) -> Option<Request> {
+    let (theme, editor) = (picker.theme, picker.editor);
     let document = editor.document();
     let ids = editor.selection();
     if !ids.iter().all(|id| document.origin(*id).is_some()) {
@@ -23,40 +29,39 @@ pub fn show(ui: &mut Ui, theme: &Theme, editor: &Editor) -> Option<Request> {
     let is_instance = ids.iter().all(|id| document.instance(*id).is_some());
     let (_, request) = section(ui, theme, "Instance", None, |ui| {
         let chosen = is_instance
-            .then(|| component(ui, theme, editor))
+            .then(|| {
+                picker.pick(
+                    ui,
+                    "Component",
+                    editor.selected_component(),
+                    &editor.swap_options(),
+                )
+            })
             .flatten()
             .map(Request::Swap);
+        let owner = editor
+            .selected_component()
+            .map(|component| document.property_owner(component));
+        let owner = owner.and_then(|owner| document.node(owner)?.as_component());
+        if let Some(owner) = owner.filter(|_| is_instance) {
+            properties::about(ui, theme, owner);
+        }
+        let variant = is_instance
+            .then(|| variants::choose(ui, theme, editor))
+            .flatten()
+            .map(Request::Variant);
+        let property = is_instance
+            .then(|| properties::fill_in(ui, picker))
+            .flatten()
+            .map(Request::Property);
         let command = commands(ui, theme, editor).map(Request::Run);
         let reset = match ids {
             [id] => changes(ui, theme, editor, *id).map(Request::Reset),
             _ => None,
         };
-        chosen.or(command).or(reset)
+        chosen.or(variant).or(property).or(command).or(reset)
     });
     request
-}
-
-fn component(ui: &mut Ui, theme: &Theme, editor: &Editor) -> Option<NodeId> {
-    let current = editor.selected_component();
-    let name = |id: NodeId| {
-        let node = editor.document().node(id);
-        node.map_or("", |node| node.name.as_str())
-    };
-    let options = editor.swap_options();
-    let names: Vec<_> = options.iter().map(|id| name(*id)).collect();
-    let index = options.iter().position(|id| Some(*id) == current);
-    let label = current.map_or("Mixed", name);
-    let draw = |ui: &mut Ui, area: Rect, index: usize| {
-        ui.painter().with_clip_rect(area).text(
-            area.left_center(),
-            Align2::LEFT_CENTER,
-            names[index],
-            fonts::regular(fonts::size::BODY),
-            theme.text_primary,
-        );
-    };
-    let new = search_dropdown(ui, theme, "Component", label, &names, index, draw)?;
-    Some(options[new]).filter(|new| Some(*new) != current)
 }
 
 fn commands(ui: &mut Ui, theme: &Theme, editor: &Editor) -> Option<Command> {
@@ -101,7 +106,11 @@ fn changes(ui: &mut Ui, theme: &Theme, editor: &Editor, id: NodeId) -> Option<Ov
         let layer = editor.changed_layer(id, change);
         // Such a change has no effect, but it can be removed.
         let layer = layer.map_or("Deleted layer", |node| node.name.as_str());
-        let label = format!("{layer}: {}", name(&change.prop));
+        let what = match &change.prop {
+            Prop::Value(id, _) => editor.property_name(*id).unwrap_or("deleted property"),
+            prop => name(prop),
+        };
+        let label = format!("{layer}: {what}");
         let size = vec2(ui.available_width(), height::CONTROL);
         let layout = Layout::right_to_left(Align::Center);
         let row = |ui: &mut Ui| {
@@ -138,12 +147,13 @@ fn name(prop: &Prop) -> &'static str {
         Prop::Kind(NodeKind::Frame { .. }) => "clip content",
         Prop::Kind(_) => "shape",
         Prop::Text(_) => "text",
-        Prop::Swap(_) | Prop::Component(_) => "component",
+        Prop::Swap(_) | Prop::Component(_) | Prop::ComponentSet(_) => "component",
         Prop::Opacity(_) => "opacity",
         Prop::Visible(_) => "visibility",
         Prop::Locked(_) => "lock",
         Prop::Binding(..) => "variable",
         Prop::Mode(..) => "mode",
         Prop::Style(..) => "style",
+        Prop::Link(..) | Prop::Value(..) => "property",
     }
 }

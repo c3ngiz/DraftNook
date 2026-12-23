@@ -362,6 +362,9 @@ pub fn icon(document: &Document, id: NodeId) -> Icon {
     let Some(node) = document.node(id) else {
         return Icon::Square;
     };
+    if node.component_set.is_some() {
+        return Icon::Boxes;
+    }
     if node.component.is_some() {
         return Icon::Component;
     }

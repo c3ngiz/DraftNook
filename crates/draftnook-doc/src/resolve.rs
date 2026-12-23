@@ -6,7 +6,10 @@ use std::collections::BTreeMap;
 use kurbo::Rect;
 
 use crate::validate::MAX_DEPTH;
-use crate::{BindTarget, Document, Instance, Node, NodeId, NodeKind, Parent, Subtree};
+use crate::{
+    BindTarget, Document, Instance, Node, NodeId, NodeKind, Parent, PropertyId, PropertyValue,
+    Subtree,
+};
 
 /// Ten components that each contain the next one ten times would need more memory than any
 /// computer has. Instances beyond this limit stay empty.
@@ -29,6 +32,9 @@ impl Document {
     /// are the same every time.
     pub fn resolved(&self) -> Self {
         let mut result = self.clone();
+        for (id, node) in &mut result.nodes {
+            self.fill_in(*id, node, None);
+        }
         let nodes = self.nodes.iter();
         let mut open: Vec<_> = nodes
             .filter(|(_, node)| node.instance().is_some())
@@ -115,7 +121,31 @@ impl Document {
 
     /// What an instance shows, as ordinary layers. Instances inside of it stay instances.
     pub fn detached(&self, instance: NodeId) -> Option<Subtree> {
-        self.collapsed_if(instance, |id| id != instance)
+        let mut layers = self.collapsed_if(instance, |id| id != instance)?;
+        // The properties stay behind in the component.
+        layers
+            .nodes
+            .values_mut()
+            .for_each(|node| node.links.clear());
+        Some(layers)
+    }
+
+    /// The value of a property for an instance, or for one inside of it.
+    pub fn value_in(
+        &self,
+        instance: &Node,
+        path: &[NodeId],
+        id: PropertyId,
+    ) -> Option<PropertyValue> {
+        let shown = instance.instance()?;
+        let Some((first, rest)) = path.split_first() else {
+            let mut properties = self.properties(shown.component).iter();
+            let property = properties.find(|property| property.id == id)?;
+            return Some(shown.value(property).unwrap_or(&property.default).clone());
+        };
+        let root = NodeId::default();
+        let mut content = self.expanded(root, instance)?.nodes;
+        self.value_in(&content.remove(&root.inside(*first))?, rest, id)
     }
 
     fn collapsed_if(&self, root: NodeId, stays: impl Fn(NodeId) -> bool) -> Option<Subtree> {
@@ -186,6 +216,8 @@ impl Document {
                 .iter_mut()
                 .for_each(|child| *child = new_id(*child));
             new.component = None;
+            new.component_set = None;
+            self.fill_in(old, &mut new, Some(instance));
             nodes.insert(new_id(old), new);
         }
         let root = nodes.get_mut(&id)?;
@@ -229,6 +261,7 @@ impl Node {
             locked: self.locked,
             absolute: self.absolute,
             exports: self.exports,
+            links: self.links,
             bindings,
             ..Self::new(self.parent, self.name, rect, NodeKind::Instance(instance))
         }
@@ -236,14 +269,14 @@ impl Node {
 }
 
 impl Subtree {
-    /// Components become instances of themselves, if they still exist.
-    pub fn with_instances(mut self, exists: impl Fn(NodeId) -> bool) -> Self {
+    /// Components become instances of themselves, if `name` knows them.
+    pub fn with_instances(mut self, name: impl Fn(NodeId) -> Option<String>) -> Self {
         let mut copy = Self {
             root: self.root,
             nodes: BTreeMap::new(),
         };
         // The component keeps its ID, so its instance needs another one.
-        let is_component = |node: &Node, id| node.component.is_some() && exists(id);
+        let is_component = |node: &Node, id| node.component.is_some() && name(id).is_some();
         let new_id = |nodes: &BTreeMap<NodeId, Node>, id: NodeId| match nodes.get(&id) {
             Some(node) if is_component(node, id) => id.inside(id),
             _ => id,
@@ -257,6 +290,15 @@ impl Subtree {
             };
             if key != id {
                 node = node.into_instance(Instance::new(id));
+                node.name = name(id).unwrap_or(node.name);
+            }
+            // Instances cannot be variants.
+            if node
+                .children
+                .iter()
+                .any(|child| new_id(&self.nodes, *child) != *child)
+            {
+                node.component_set = None;
             }
             open.extend(&node.children);
             for child in &mut node.children {

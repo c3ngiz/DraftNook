@@ -7,7 +7,8 @@ use base64::Engine;
 use base64::prelude::BASE64_STANDARD as BASE64;
 use draftnook_doc::kurbo::{Point, Rect, Size, Vec2};
 use draftnook_doc::{
-    Asset, Fill, Node, NodeId, NodeKind, Op, Parent, Prop, Subtree, TextContent, TextSizing,
+    Asset, Fill, Node, NodeId, NodeKind, Op, Parent, Prop, Property, PropertyKind, Subtree,
+    TextContent, TextSizing,
 };
 use serde::{Deserialize, Serialize};
 
@@ -101,7 +102,8 @@ impl Editor {
 
     /// A copy with new IDs. A copied component is an instance.
     pub(crate) fn copy_of(&mut self, id: NodeId) -> Option<Subtree> {
-        let subtree = self.document.collapsed(id)?.with_instances(|_| true);
+        let name = |id| self.document.component_name(id).map(str::to_owned);
+        let subtree = self.document.collapsed(id)?.with_instances(name);
         self.source.renumber(&subtree).ok()
     }
 
@@ -151,8 +153,8 @@ impl Editor {
                 continue;
             }
             if is_ours {
-                let exists = |id| self.source.node(id).is_some();
-                layer.subtree = layer.subtree.clone().with_instances(exists);
+                let name = |id| self.source.component_name(id).map(str::to_owned);
+                layer.subtree = layer.subtree.clone().with_instances(name);
             } else {
                 if let Some(plain) = layer.plain.take() {
                     layer.subtree = plain;
@@ -404,6 +406,15 @@ fn remove_foreign_links(subtree: &mut Subtree) {
     let ids: BTreeSet<_> = subtree.nodes.keys().copied().collect();
     let is_known = |fill: &Fill| fill.pattern().is_none_or(|source| ids.contains(&source));
     for node in subtree.nodes.values_mut() {
+        let components = node.component.iter_mut().chain(&mut node.component_set);
+        // Instances are ordinary layers by now, so there is nothing to exchange.
+        let is_plain = |property: &Property| property.default.kind() != PropertyKind::Component;
+        components.for_each(|component| component.properties.retain(is_plain));
+    }
+    let properties = subtree.nodes.values().flat_map(Node::properties);
+    let properties: BTreeSet<_> = properties.map(|property| property.id).collect();
+    for node in subtree.nodes.values_mut() {
+        node.links.retain(|_, id| properties.contains(id));
         node.fills.retain(&is_known);
         node.strokes.retain(|stroke| is_known(&stroke.fill));
         // The same number is another variable here.

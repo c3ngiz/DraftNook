@@ -15,18 +15,20 @@ mod home_screen;
 mod node;
 mod op;
 mod outline;
+mod property;
 mod resolve;
 pub mod sample;
 mod style;
 mod text;
 mod validate;
 mod variable;
+mod variant;
 
 pub use asset::{Asset, AssetId, ImageFormat, ImageMode, MAX_IMAGE_PIXELS};
 pub use auto_layout::{Align, Alignment, AutoLayout, Direction, Gap, Limits, Sizing};
 pub use bind::BindTarget;
 pub use color::{Color, InvalidColor};
-pub use component::{Component, Instance, Override};
+pub use component::{Component, Instance, Override, web_link};
 pub use document::{Document, NodeId, Page, PageId};
 pub use effect::{Effect, EffectKind, Shadow};
 pub use export::{ExportFormat, ExportScale, ExportSetting, InvalidScale};
@@ -38,6 +40,8 @@ pub use node::{
     StrokePosition, Transform,
 };
 pub use op::{Op, OpError, PageProp, Prop, Subtree};
+pub use property::{Property, PropertyId, PropertyKind, PropertyValue};
+pub use variant::{Variant, combined_names, parse_variant, variant_name};
 
 pub use outline::{FillRule, Outline};
 pub use resolve::Origin;
