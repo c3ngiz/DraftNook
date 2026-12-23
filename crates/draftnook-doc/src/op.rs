@@ -10,7 +10,8 @@ use crate::validate::{MAX_DEPTH, check_tree};
 use crate::{
     AssetId, AutoLayout, BindTarget, Collection, CollectionId, Color, Component, Document, Effect,
     ExportSetting, Fill, Limits, ModeId, Modes, Node, NodeId, NodeKind, Page, PageId, Parent,
-    Sizing, Stroke, Style, StyleId, StyleKind, Transform, VariableId,
+    PropertyId, PropertyKind, PropertyValue, Sizing, Stroke, Style, StyleId, StyleKind, Transform,
+    VariableId,
 };
 
 /// A change of the document. There is no other way to change one, so undo, saving and
@@ -90,6 +91,10 @@ pub enum Prop {
     Swap(NodeId),
     Component(Option<Component>),
     ComponentSet(Option<Component>),
+    /// Connects a layer of a component to a property, or separates them.
+    Link(PropertyKind, Option<PropertyId>),
+    /// The value of a property in an instance. Only an override can contain it.
+    Value(PropertyId, PropertyValue),
     Opacity(f64),
     Visible(bool),
     Locked(bool),
@@ -432,6 +437,14 @@ impl Prop {
             Self::ComponentSet(new) => {
                 Self::ComponentSet(mem::replace(&mut node.component_set, new))
             }
+            Self::Link(kind, new) => {
+                let old = match new {
+                    Some(new) => node.links.insert(kind, new),
+                    None => node.links.remove(&kind),
+                };
+                Self::Link(kind, old)
+            }
+            Self::Value(..) => self,
             Self::Opacity(new) => Self::Opacity(mem::replace(&mut node.opacity, new)),
             Self::Visible(new) => Self::Visible(mem::replace(&mut node.visible, new)),
             Self::Locked(new) => Self::Locked(mem::replace(&mut node.locked, new)),
@@ -477,6 +490,8 @@ impl Prop {
             | Self::Swap(_)
             | Self::Component(_)
             | Self::ComponentSet(_)
+            | Self::Link(..)
+            | Self::Value(..)
             | Self::Sizing(_)
             | Self::Name(_)
             | Self::Visible(_)

@@ -52,6 +52,8 @@ impl Editor {
             .into_iter()
             .filter_map(|id| Some((id, self.document.node(id)?.name.clone())))
             .collect();
+        let ids: Vec<_> = nodes.iter().map(|(id, _)| *id).collect();
+        let (properties, merging) = self.merged_properties(&ids);
         let names: Vec<_> = nodes.iter().map(|(_, name)| name.as_str()).collect();
         let (name, variants) = combined_names(&names);
         self.wrap_selection(NodeKind::Frame { clip: false });
@@ -65,7 +67,7 @@ impl Editor {
         transform.position -= Vec2::new(MARGIN, MARGIN);
         let props = [
             Prop::Name(name),
-            Prop::ComponentSet(Some(Component::default())),
+            Prop::ComponentSet(Some(Component { properties })),
             Prop::Transform(transform),
             Prop::Size(frame.size + Size::new(2.0 * MARGIN, 2.0 * MARGIN)),
             Prop::Fills(vec![]),
@@ -84,6 +86,8 @@ impl Editor {
                 [Prop::Name(name), Prop::Transform(transform)].map(|prop| Op::Set { node, prop }),
             );
         }
+        // The layers find their properties in the set, so it needs them first.
+        ops.extend(merging);
         self.change(ops, true);
     }
 

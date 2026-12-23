@@ -1,0 +1,145 @@
+//! Properties of components: filling them in, defining them, and linking layers to them.
+
+use draftnook_doc::{NodeKind, PropertyId, PropertyKind, PropertyValue};
+use draftnook_editor::{Editor, Layers, PropertyEdit};
+use draftnook_ui::tokens::height;
+use draftnook_ui::{FieldResult, Icon, Theme, dropdown, icon_button, section, text_field, toggle};
+use eframe::egui::{Ui, vec2};
+
+use super::named_row;
+
+/// One control for each property of the component that the selected instances show.
+pub fn fill_in(ui: &mut Ui, theme: &Theme, editor: &Editor) -> Option<PropertyEdit> {
+    let mut edit = None;
+    for choice in editor.property_choices() {
+        let property = choice.property;
+        let kind = property.default.kind();
+        let current = choice.current;
+        let new = ui.push_id(property.id, |ui| {
+            named_row(ui, &property.name, |ui| {
+                value(ui, theme, &property.name, kind, current)
+            })
+        });
+        if let Some(value) = new.inner {
+            edit = Some(PropertyEdit::SetValue(property.id, value));
+        }
+    }
+    edit
+}
+
+/// Returns a new value. `current` is `None` if there are several.
+fn value(
+    ui: &mut Ui,
+    theme: &Theme,
+    name: &str,
+    kind: PropertyKind,
+    current: Option<PropertyValue>,
+) -> Option<PropertyValue> {
+    match kind {
+        PropertyKind::Visible => {
+            let mut state = match current {
+                Some(PropertyValue::Visible(visible)) => Some(visible),
+                _ => None,
+            };
+            // The row already shows the name.
+            let changed = toggle(ui, theme, "", &mut state);
+            state.filter(|_| changed).map(PropertyValue::Visible)
+        }
+        PropertyKind::Text => {
+            let mut text = match current {
+                Some(PropertyValue::Text(text)) => text,
+                _ => "Mixed".to_owned(),
+            };
+            let result = text_field(ui, theme, name, &mut text, None);
+            (result == FieldResult::Committed).then_some(PropertyValue::Text(text))
+        }
+    }
+}
+
+/// The properties of a selected component or set, with their default values.
+pub fn define(ui: &mut Ui, theme: &Theme, editor: &Editor) -> Option<PropertyEdit> {
+    let properties = editor.document().properties(editor.selected_owner()?);
+    if properties.is_empty() {
+        return None;
+    }
+    let (_, edit) = section(ui, theme, "Properties", None, |ui| {
+        let mut edit = None;
+        for property in properties {
+            let row = ui.push_id(property.id, |ui| {
+                ui.horizontal(|ui| {
+                    let free = ui.available_width() - height::CONTROL;
+                    let size = vec2(free / 2.0 - ui.spacing().item_spacing.x, height::CONTROL);
+                    let mut name = property.name.clone();
+                    let field = |ui: &mut Ui| text_field(ui, theme, "Name", &mut name, None);
+                    let field = ui.allocate_ui(size, field).inner;
+                    let kind = property.default.kind();
+                    let default = Some(property.default.clone());
+                    let default = |ui: &mut Ui| {
+                        ui.set_min_size(size);
+                        value(ui, theme, "Default", kind, default)
+                    };
+                    let new = ui.allocate_ui(size, default).inner;
+                    let delete =
+                        icon_button(ui, theme, Icon::Trash2, "Delete property", None, false);
+                    match field {
+                        FieldResult::Committed => Some(PropertyEdit::Rename(property.id, name)),
+                        _ if delete.clicked() => Some(PropertyEdit::Delete(property.id)),
+                        _ => new.map(|new| PropertyEdit::SetDefault(property.id, new)),
+                    }
+                })
+                .inner
+            });
+            edit = edit.or(row.inner);
+        }
+        edit
+    });
+    edit
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Link {
+    None,
+    Property(PropertyId),
+    New,
+}
+
+/// For layers inside of a component: which properties decide about them.
+pub fn link(ui: &mut Ui, theme: &Theme, editor: &Editor, layers: &Layers) -> Option<PropertyEdit> {
+    let owner = editor.owner_around()?;
+    let properties = editor.document().properties(owner);
+    let mut kinds = vec![(PropertyKind::Visible, "Visibility")];
+    if layers.all(|node| matches!(node.kind, NodeKind::Text(_))) {
+        kinds.push((PropertyKind::Text, "Text"));
+    }
+    let (_, edit) = section(ui, theme, "Use a property", None, |ui| {
+        let mut edit = None;
+        for (kind, name) in kinds {
+            let fitting = properties
+                .iter()
+                .filter(|property| property.default.kind() == kind);
+            let fitting = fitting.map(|property| (Link::Property(property.id), &*property.name));
+            let mut options = vec![(Link::None, "None")];
+            options.extend(fitting);
+            options.push((Link::New, "New property"));
+            let mut link = layers.common(|node| match node.links.get(&kind) {
+                // A layer can come from another component.
+                Some(id) if properties.iter().any(|property| property.id == *id) => {
+                    Link::Property(*id)
+                }
+                _ => Link::None,
+            });
+            let changed = named_row(ui, name, |ui| {
+                dropdown(ui, theme, name, &mut link, &options)
+            });
+            if changed {
+                edit = link.map(|link| match link {
+                    Link::None => PropertyEdit::Link(kind, None),
+                    Link::Property(id) => PropertyEdit::Link(kind, Some(id)),
+                    Link::New => PropertyEdit::Create(kind),
+                });
+            }
+        }
+        edit
+    });
+    edit
+}

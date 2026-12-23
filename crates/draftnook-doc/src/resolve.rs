@@ -6,7 +6,10 @@ use std::collections::BTreeMap;
 use kurbo::Rect;
 
 use crate::validate::MAX_DEPTH;
-use crate::{BindTarget, Document, Instance, Node, NodeId, NodeKind, Parent, Subtree};
+use crate::{
+    BindTarget, Document, Instance, Node, NodeId, NodeKind, Parent, PropertyId, PropertyValue,
+    Subtree,
+};
 
 /// Ten components that each contain the next one ten times would need more memory than any
 /// computer has. Instances beyond this limit stay empty.
@@ -29,6 +32,11 @@ impl Document {
     /// are the same every time.
     pub fn resolved(&self) -> Self {
         let mut result = self.clone();
+        for (id, node) in &mut result.nodes {
+            for prop in self.linked_values(*id, None) {
+                prop.swap(node);
+            }
+        }
         let nodes = self.nodes.iter();
         let mut open: Vec<_> = nodes
             .filter(|(_, node)| node.instance().is_some())
@@ -115,7 +123,31 @@ impl Document {
 
     /// What an instance shows, as ordinary layers. Instances inside of it stay instances.
     pub fn detached(&self, instance: NodeId) -> Option<Subtree> {
-        self.collapsed_if(instance, |id| id != instance)
+        let mut layers = self.collapsed_if(instance, |id| id != instance)?;
+        // The properties stay behind in the component.
+        layers
+            .nodes
+            .values_mut()
+            .for_each(|node| node.links.clear());
+        Some(layers)
+    }
+
+    /// The value of a property for an instance, or for one inside of it.
+    pub fn value_in(
+        &self,
+        instance: &Node,
+        path: &[NodeId],
+        id: PropertyId,
+    ) -> Option<PropertyValue> {
+        let shown = instance.instance()?;
+        let Some((first, rest)) = path.split_first() else {
+            let mut properties = self.properties(shown.component).iter();
+            let property = properties.find(|property| property.id == id)?;
+            return Some(shown.value(property).unwrap_or(&property.default).clone());
+        };
+        let root = NodeId::default();
+        let mut content = self.expanded(root, instance)?.nodes;
+        self.value_in(&content.remove(&root.inside(*first))?, rest, id)
     }
 
     fn collapsed_if(&self, root: NodeId, stays: impl Fn(NodeId) -> bool) -> Option<Subtree> {
@@ -187,6 +219,9 @@ impl Document {
                 .for_each(|child| *child = new_id(*child));
             new.component = None;
             new.component_set = None;
+            for prop in self.linked_values(old, Some(instance)) {
+                prop.swap(&mut new);
+            }
             nodes.insert(new_id(old), new);
         }
         let root = nodes.get_mut(&id)?;
@@ -230,6 +265,7 @@ impl Node {
             locked: self.locked,
             absolute: self.absolute,
             exports: self.exports,
+            links: self.links,
             bindings,
             ..Self::new(self.parent, self.name, rect, NodeKind::Instance(instance))
         }

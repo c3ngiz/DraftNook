@@ -10,11 +10,15 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     BindTarget, Document, Fill, Node, NodeId, NodeKind, Op, OpError, PageId, Paint, Parent, Prop,
+    Property, PropertyId,
 };
 
-/// What makes a frame a component.
+/// What makes a frame a component. A set of components stores the same.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
-pub struct Component {}
+pub struct Component {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub properties: Vec<Property>,
+}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Instance {
@@ -39,6 +43,8 @@ impl Prop {
             (Self::Binding(this, _), Self::Binding(other, _)) => this == other,
             (Self::Mode(this, _), Self::Mode(other, _)) => this == other,
             (Self::Style(this, _), Self::Style(other, _)) => this == other,
+            (Self::Value(this, _), Self::Value(other, _)) => this == other,
+            (Self::Link(this, _), Self::Link(other, _)) => this == other,
             _ => mem::discriminant(self) == mem::discriminant(other),
         }
     }
@@ -197,6 +203,14 @@ impl Document {
     pub fn swap_component(&self, node: &mut Node, path: &[NodeId], old: NodeId, new: NodeId) {
         if let NodeKind::Instance(instance) = &mut node.kind {
             instance.overrides.retain_mut(|change| {
+                if change.path == path
+                    && let Prop::Value(id, _) = &mut change.prop
+                {
+                    // The other component can have a property with the same name.
+                    let new = self.same_property(old, *id, new);
+                    *id = new.unwrap_or(*id);
+                    return new.is_some();
+                }
                 let Some(inner) = change.path.get_mut(path.len()) else {
                     return true;
                 };
@@ -211,6 +225,17 @@ impl Document {
             });
         }
         node.change(path, Prop::Swap(new));
+        if let NodeKind::Instance(instance) = &mut node.kind {
+            self.use_values(instance);
+        }
+    }
+
+    fn same_property(&self, old: NodeId, id: PropertyId, new: NodeId) -> Option<PropertyId> {
+        let old = self.properties(old).iter().find(|old| old.id == id)?;
+        let is_same = |new: &&Property| {
+            new.id == id || new.name == old.name && new.default.kind() == old.default.kind()
+        };
+        self.properties(new).iter().find(is_same).map(|new| new.id)
     }
 
     /// The layer in `new` that has the same names and kinds around it as `layer` in `old`.

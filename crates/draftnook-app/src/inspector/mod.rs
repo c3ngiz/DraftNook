@@ -10,6 +10,7 @@ mod export;
 pub mod instance;
 pub mod paints;
 mod position;
+mod properties;
 mod stroke;
 pub mod styles;
 mod typography;
@@ -77,6 +78,11 @@ pub fn show(ui: &mut Ui, theme: &Theme, editor: &Editor) -> Requests {
             instance = instance::show(ui, theme, editor);
             let set = variants::set(ui, theme, editor);
             instance = instance.take().or(set.map(instance::Request::Variant));
+            let property = properties::define(ui, theme, editor);
+            let property = property.or_else(|| properties::link(ui, theme, editor, &layers));
+            instance = instance
+                .take()
+                .or(property.map(instance::Request::Property));
             let position = position::show(ui, theme, editor, &layers);
             // The layout belongs to the component.
             let ids = editor.selection().iter();
