@@ -47,6 +47,7 @@ use crate::settings::Settings;
 use crate::settings_dialog::SettingsDialog;
 use crate::simplify_dialog::SimplifyDialog;
 use crate::slide_list::{self, SlideList};
+use crate::slideshow::Slideshow;
 use crate::variables_screen::VariablesScreen;
 use crate::{
     assets, board, grid_handles, handoff, inspector, menus, overlay, rulers, shortcuts, tools,
@@ -127,6 +128,7 @@ pub struct EditorApp {
     settings: Settings,
     agents: Agents,
     present: Option<Present>,
+    slideshow: Option<Slideshow>,
     settings_dialog: Option<SettingsDialog>,
     /// Tests and tools run without one, so they do not change the real settings.
     settings_path: Option<PathBuf>,
@@ -210,6 +212,7 @@ impl EditorApp {
             settings: Settings::default(),
             agents: Agents::default(),
             present: None,
+            slideshow: None,
             settings_dialog: None,
             settings_path: None,
             library: None,
@@ -314,6 +317,13 @@ impl EditorApp {
                     None => {
                         self.message = Some(Message::new("This page has no frames.".to_owned()))
                     }
+                }
+            }
+            Command::Present if self.is(DocumentKind::Deck) => {
+                let fonts = Arc::clone(&self.fonts);
+                self.slideshow = Slideshow::new(&self.editor, fonts, self.file.name());
+                if self.slideshow.is_none() {
+                    self.message = Some(Message::new("All slides are hidden.".to_owned()));
                 }
             }
             Command::Present => {
@@ -1094,6 +1104,7 @@ impl eframe::App for EditorApp {
         self.agents.update(ctx, &mut self.settings);
         let editor = &self.editor;
         self.present.take_if(|present| !present.show(ctx, editor));
+        self.slideshow.take_if(|slideshow| !slideshow.show(ctx));
         // Somebody who types in another program has left this text.
         let is_here = ctx.input(|input| input.viewport().focused) != Some(false);
         let is_typing = self.editor.is_typing() && is_here;

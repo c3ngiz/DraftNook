@@ -37,6 +37,7 @@ mod settings_dialog;
 mod shortcuts;
 mod simplify_dialog;
 mod slide_list;
+mod slideshow;
 mod thumbnails;
 mod tools;
 mod typing;
