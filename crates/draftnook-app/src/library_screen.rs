@@ -1,44 +1,22 @@
 //! The start screen with all designs (S-1).
 
-use std::cmp::Reverse;
+mod files;
+mod sidebar;
+
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, channel};
 use std::thread;
-use std::time::SystemTime;
 
-use draftnook_library::{Entry, Listing, scan};
-use draftnook_ui::tokens::{height, space};
-use draftnook_ui::{
-    ButtonKind, Card, Icon, Theme, button, card, card_height, dropdown, fonts, icon_button,
-    segmented_control, table_row,
-};
-use eframe::egui::{
-    Align, CentralPanel, Context, Event, Frame, Key, Layout, Margin, Response, RichText,
-    ScrollArea, Ui, vec2,
-};
+use draftnook_library::{Listing, create_folder, name, rename, scan};
+use draftnook_ui::tokens::space;
+use draftnook_ui::{ButtonKind, Theme, button, fonts, rename_field};
+use eframe::egui::{CentralPanel, Context, Event, Frame, Key, Margin, Panel, Rect, RichText, Ui};
 
-use crate::ago::ago;
 use crate::thumbnails::Thumbnails;
+use files::{Look, Order};
 
-/// The columns on the right of a row.
-const DATE_WIDTH: f32 = 160.0;
-const SIZE_WIDTH: f32 = 80.0;
-/// Cards are at least this wide.
-const CARD_WIDTH: f32 = 200.0;
-const ORDER_WIDTH: f32 = 140.0;
-
-#[derive(Clone, Copy, PartialEq)]
-enum Look {
-    Grid,
-    List,
-}
-
-#[derive(Clone, Copy, PartialEq)]
-enum Order {
-    Newest,
-    Name,
-}
+const SIDEBAR_WIDTH: f32 = 220.0;
 
 /// What the screen cannot do itself.
 pub enum Request {
@@ -49,6 +27,25 @@ pub enum Request {
     /// Asks for another folder.
     ChooseFolder,
     UseFolder(PathBuf),
+    /// Something went wrong.
+    Tell(String),
+}
+
+/// What the right side shows.
+#[derive(Debug, Clone, PartialEq)]
+enum Place {
+    All,
+    Folder(PathBuf),
+}
+
+/// What was clicked. It happens after drawing, because it can change what is drawn.
+enum Action {
+    Show(Place),
+    /// Creates a folder inside of this one.
+    NewFolder(PathBuf),
+    StartRenaming(PathBuf),
+    Rename(PathBuf, String),
+    Ask(Request),
 }
 
 pub struct LibraryScreen {
@@ -60,7 +57,10 @@ pub struct LibraryScreen {
     scanning: Option<Receiver<io::Result<Listing>>>,
     /// A change during a scan could be missed. So another one follows.
     is_outdated: bool,
+    place: Place,
     selected: Option<PathBuf>,
+    /// With the name that was typed so far.
+    renaming: Option<(PathBuf, String)>,
     look: Look,
     order: Order,
     thumbnails: Thumbnails,
@@ -73,7 +73,9 @@ impl LibraryScreen {
             listing: None,
             scanning: None,
             is_outdated: true,
+            place: Place::All,
             selected: None,
+            renaming: None,
             look: Look::Grid,
             order: Order::Newest,
             thumbnails: Thumbnails::new(ctx),
@@ -82,7 +84,10 @@ impl LibraryScreen {
 
     /// Where new designs go.
     pub fn folder(&self) -> Option<&Path> {
-        self.root.as_deref()
+        match &self.place {
+            Place::Folder(folder) => Some(folder),
+            Place::All => self.root.as_deref(),
+        }
     }
 
     /// Reads the folders again.
@@ -94,6 +99,12 @@ impl LibraryScreen {
         if let Some(scanning) = &self.scanning
             && let Ok(listing) = scanning.try_recv()
         {
+            // The folder may have been deleted in Explorer.
+            if let (Place::Folder(folder), Ok(listing)) = (&self.place, &listing)
+                && !listing.folders.contains(folder)
+            {
+                self.place = Place::All;
+            }
             self.listing = Some(listing);
             self.scanning = None;
         }
@@ -119,130 +130,85 @@ impl LibraryScreen {
 
     pub fn show(&mut self, ui: &mut Ui, theme: &Theme) -> Option<Request> {
         self.scan(ui.ctx());
-        let frame = Frame::new()
-            .fill(theme.surface_panel)
-            .inner_margin(Margin::same(space::XL as i8));
-        let panel = CentralPanel::no_frame().frame(frame);
-        let shown = panel.show(ui, |ui| match &self.root {
-            None => welcome(ui, theme),
-            Some(_) => self.files(ui, theme),
-        });
-        shown.inner
+        let frame = Frame::new().fill(theme.surface_panel);
+        let Some(root) = self.root.clone() else {
+            let frame = frame.inner_margin(Margin::same(space::XL as i8));
+            let panel = CentralPanel::no_frame().frame(frame);
+            return panel.show(ui, |ui| welcome(ui, theme)).inner;
+        };
+        // Taken out, so the parts below can change the rest of the screen.
+        let listing = self.listing.take();
+        let folders = match &listing {
+            Some(Ok(listing)) => &listing.folders[..],
+            _ => &[],
+        };
+        let sidebar = Panel::left("library places")
+            .exact_size(SIDEBAR_WIDTH)
+            .resizable(false)
+            .frame(frame.inner_margin(Margin::same(space::S as i8)))
+            .show(ui, |ui| self.sidebar(ui, theme, &root, folders));
+        let files = CentralPanel::no_frame()
+            .frame(frame.inner_margin(Margin::same(space::XL as i8)))
+            .show(ui, |ui| self.files(ui, theme, &root, listing.as_ref()));
+        self.listing = listing;
+        sidebar
+            .inner
+            .or(files.inner)
+            .and_then(|action| self.act(action))
     }
 
-    fn files(&mut self, ui: &mut Ui, theme: &Theme) -> Option<Request> {
-        let mut request = None;
-        ui.horizontal(|ui| {
-            ui.label(RichText::new("All designs").font(fonts::semibold(fonts::size::DIALOG_TITLE)));
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if button(ui, theme, "New design", ButtonKind::Primary).clicked() {
-                    request = Some(Request::New);
-                }
-                if button(ui, theme, "Open other file…", ButtonKind::Secondary).clicked() {
-                    request = Some(Request::OpenOther);
-                }
-                let name = "Read the folders again";
-                if icon_button(ui, theme, Icon::RefreshCw, name, Some("F5"), false).clicked() {
-                    self.is_outdated = true;
-                }
-            });
-        });
-        ui.add_space(space::M);
-        let listing = match &self.listing {
-            None => {
-                ui.weak("Reading the folder…");
-                return request;
+    fn act(&mut self, action: Action) -> Option<Request> {
+        let result = match action {
+            Action::Ask(request) => return Some(request),
+            Action::Show(place) => {
+                self.place = place;
+                self.selected = None;
+                return None;
             }
-            Some(Err(error)) => {
-                let text = format!("The library folder could not be read. {error}");
-                ui.label(RichText::new(text).color(theme.status_danger));
-                if button(ui, theme, "Choose another folder", ButtonKind::Secondary).clicked() {
-                    request = Some(Request::ChooseFolder);
-                }
-                return request;
+            Action::StartRenaming(path) => {
+                let old = name(&path);
+                self.renaming = Some((path, old));
+                return None;
             }
-            Some(Ok(listing)) => listing,
+            Action::NewFolder(parent) => create_folder(&parent, "New folder").inspect(|path| {
+                self.renaming = Some((path.clone(), name(path)));
+            }),
+            Action::Rename(path, name) => {
+                rename(&path, &name).inspect(|new| self.follow(&path, new))
+            }
         };
-        for problem in &listing.problems {
-            ui.label(RichText::new(problem).color(theme.status_danger));
-        }
-        if listing.files.is_empty() {
-            ui.label("No designs yet");
-            ui.weak("“New design” creates the first one.");
-            return request;
-        }
-        let mut entries: Vec<_> = listing.files.iter().collect();
-        match self.order {
-            Order::Newest => entries.sort_by_key(|entry| Reverse(entry.modified)),
-            Order::Name => entries.sort_by_key(|entry| entry.name().to_lowercase()),
-        }
-        ui.horizontal(|ui| {
-            let mut look = Some(self.look);
-            let looks = [(Look::Grid, "Grid"), (Look::List, "List")];
-            if segmented_control(ui, theme, &mut look, &looks) {
-                self.look = look.unwrap_or(self.look);
-            }
-            let mut order = Some(self.order);
-            let orders = [(Order::Newest, "Newest first"), (Order::Name, "Name")];
-            ui.allocate_ui(vec2(ORDER_WIDTH, height::CONTROL), |ui| {
-                if dropdown(ui, theme, "Order", &mut order, &orders) {
-                    self.order = order.unwrap_or(self.order);
-                }
-            });
-        });
-        ui.add_space(space::S);
-        let columns = match self.look {
-            Look::Grid => (ui.available_width() / (CARD_WIDTH + space::L)).max(1.0) as usize,
-            Look::List => 1,
-        };
-        let gaps = (columns - 1) as f32 * space::L;
-        let width = (ui.available_width() - gaps) / columns as f32;
-        let (row_height, gap) = match self.look {
-            Look::Grid => (card_height(width), space::L),
-            Look::List => (height::CONTROL, 0.0),
-        };
-        let now = SystemTime::now();
-        ui.spacing_mut().item_spacing = vec2(space::L, gap);
-        let area = ScrollArea::vertical().auto_shrink(false);
-        let rows = entries.len().div_ceil(columns);
-        area.show_rows(ui, row_height, rows, |ui, rows| {
-            for row in rows {
-                ui.horizontal(|ui| {
-                    for entry in entries.iter().skip(row * columns).take(columns) {
-                        let selected = self.selected.as_ref() == Some(&entry.path);
-                        let response = ui.push_id(&entry.path, |ui| match self.look {
-                            Look::Grid => {
-                                let picture = self.thumbnails.get(ui.ctx(), entry);
-                                let content = Card {
-                                    name: &entry.name(),
-                                    detail: &ago(entry.modified, now),
-                                    picture,
-                                    icon: Icon::File,
-                                    selected,
-                                };
-                                card(ui, theme, width, &content)
-                            }
-                            Look::List => list_row(ui, theme, entry, selected, now),
-                        });
-                        let response = response.inner;
-                        if response.clicked() || response.gained_focus() {
-                            self.selected = Some(entry.path.clone());
-                        }
-                        if is_opened(&response) {
-                            request = Some(Request::Open(entry.path.clone()));
-                        }
-                    }
-                });
-            }
-        });
-        request
+        self.is_outdated = true;
+        result.err().map(|error| Request::Tell(error.to_string()))
     }
-}
 
-/// A double click, or Enter with the keyboard focus.
-fn is_opened(response: &Response) -> bool {
-    let is_mouse = response.ctx.input(|input| input.pointer.any_click());
-    response.double_clicked() || (response.clicked() && !is_mouse)
+    fn is_renaming(&self, path: &Path) -> bool {
+        let renaming = self.renaming.as_ref();
+        renaming.is_some_and(|(renaming, _)| renaming == path)
+    }
+
+    fn rename_field(&mut self, ui: &mut Ui, theme: &Theme, area: Rect) -> Option<Action> {
+        let (_, new) = self.renaming.as_mut()?;
+        if !rename_field(ui, theme, "Name", new, area) {
+            return None;
+        }
+        let (path, new) = self.renaming.take()?;
+        (new != name(&path)).then_some(Action::Rename(path, new))
+    }
+
+    /// Stays in a folder that has moved.
+    fn follow(&mut self, old: &Path, new: &Path) {
+        if self.selected.as_deref() == Some(old) {
+            self.selected = Some(new.to_owned());
+        }
+        if let Place::Folder(folder) = &mut self.place
+            && let Ok(inner) = folder.strip_prefix(old)
+        {
+            *folder = match inner.as_os_str().is_empty() {
+                true => new.to_owned(),
+                false => new.join(inner),
+            };
+        }
+    }
 }
 
 /// The first start asks for a folder.
@@ -270,28 +236,4 @@ fn welcome(ui: &mut Ui, theme: &Theme) -> Option<Request> {
         }
     });
     request
-}
-
-fn list_row(
-    ui: &mut Ui,
-    theme: &Theme,
-    entry: &Entry,
-    selected: bool,
-    now: SystemTime,
-) -> Response {
-    let columns = [
-        (ago(entry.modified, now), DATE_WIDTH),
-        (size_text(entry.size), SIZE_WIDTH),
-    ];
-    let columns = columns
-        .each_ref()
-        .map(|(text, width)| (text.as_str(), *width));
-    table_row(ui, theme, &entry.name(), &columns, selected)
-}
-
-fn size_text(bytes: u64) -> String {
-    match bytes {
-        0..1_000_000 => format!("{} KB", bytes.div_ceil(1000)),
-        _ => format!("{:.1} MB", bytes as f64 / 1e6),
-    }
 }

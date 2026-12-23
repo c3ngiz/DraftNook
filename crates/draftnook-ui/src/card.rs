@@ -23,16 +23,21 @@ pub fn card_height(width: f32) -> f32 {
     width * 0.75 + height::CONTROL + fonts::size::BODY + space::S
 }
 
-/// A picture with a name below it.
-pub fn card(ui: &mut Ui, theme: &Theme, width: f32, card: &Card) -> Response {
+/// A picture with a name below it. Also returns the place of the name, for a field to
+/// change it.
+pub fn card(ui: &mut Ui, theme: &Theme, width: f32, card: &Card) -> (Response, Rect) {
     let size = vec2(width, card_height(width));
     let (rect, response) = ui.allocate_exact_size(size, Sense::click_and_drag());
     response
         .widget_info(|| WidgetInfo::selected(Role::ListBoxOption, true, card.selected, card.name));
-    if !ui.is_rect_visible(rect) {
-        return response;
-    }
     let area = Rect::from_min_size(rect.min, vec2(width, width * 0.75));
+    let name = Rect::from_min_size(
+        area.left_bottom() + vec2(space::XS, space::XS),
+        vec2(width - space::S, fonts::size::BODY + space::S),
+    );
+    if !ui.is_rect_visible(rect) {
+        return (response, name);
+    }
     ui.painter()
         .rect_filled(area, radius::MENU, theme.surface_field);
     match card.picture {
@@ -64,12 +69,8 @@ pub fn card(ui: &mut Ui, theme: &Theme, width: f32, card: &Card) -> Response {
     ui.painter()
         .rect_stroke(area, radius::MENU, outline, StrokeKind::Inside);
     paint::focus_ring(ui, theme, area, &response);
-    let name = Rect::from_min_size(
-        area.left_bottom() + vec2(space::XS, space::XS),
-        vec2(width - space::S, fonts::size::BODY + space::S),
-    );
     draw_text_in(ui, name, card.name, theme.text_primary);
     let detail = name.translate(vec2(0.0, name.height() - space::XXS));
     draw_text_in(ui, detail, card.detail, theme.text_muted);
-    response
+    (response, name)
 }

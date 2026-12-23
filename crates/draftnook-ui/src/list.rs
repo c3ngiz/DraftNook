@@ -59,14 +59,14 @@ pub(crate) fn row(
 }
 
 /// A row of a table that can be selected. The name is on the left, and `columns` with
-/// their widths are on the right.
+/// their widths are on the right. Also returns the place of the name.
 pub fn table_row(
     ui: &mut Ui,
     theme: &Theme,
     name: &str,
     columns: &[(&str, f32)],
     selected: bool,
-) -> Response {
+) -> (Response, Rect) {
     let size = vec2(ui.available_width(), height::CONTROL);
     let (rect, response) = ui.allocate_exact_size(size, Sense::click_and_drag());
     response.widget_info(|| WidgetInfo::selected(Role::ListBoxOption, true, selected, name));
@@ -88,7 +88,7 @@ pub fn table_row(
         area.max.x = left - space::S;
     }
     draw_text_in(ui, area, name, theme.text_primary);
-    response
+    (response, area)
 }
 
 pub(crate) fn background(ui: &Ui, theme: &Theme, rect: Rect, is_marked: bool) {

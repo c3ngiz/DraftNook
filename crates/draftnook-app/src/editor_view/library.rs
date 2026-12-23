@@ -65,6 +65,7 @@ impl EditorApp {
                     self.use_library(ctx, folder);
                 }
             }
+            Some(Request::Tell(text)) => self.message = Some(Message::new(text)),
             None => {}
         }
     }

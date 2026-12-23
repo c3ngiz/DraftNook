@@ -1,5 +1,46 @@
 use std::path::{Path, PathBuf};
 
+use crate::LibraryError;
+
+/// Windows refuses some names, and changes others silently.
+pub(crate) fn check_name(name: &str) -> Result<(), LibraryError> {
+    let error = if name.trim().is_empty() {
+        "A name cannot be empty."
+    } else if name.contains(['<', '>', ':', '"', '/', '\\', '|', '?', '*'])
+        || name.contains(char::is_control)
+    {
+        "A name cannot contain any of these characters: < > : \" / \\ | ? *"
+    } else if name.ends_with(['.', ' ']) {
+        "A name cannot end with a dot or a space."
+    } else if name.starts_with('.') {
+        "A name cannot start with a dot, because the library hides such files."
+    } else if name.chars().count() > 200 {
+        "The name is too long."
+    } else if is_reserved(name) {
+        "Windows needs this name for itself."
+    } else {
+        return Ok(());
+    };
+    Err(LibraryError::Name(error))
+}
+
+/// Names of devices from the time of MS-DOS, also with an ending.
+fn is_reserved(name: &str) -> bool {
+    let stem = name
+        .split('.')
+        .next()
+        .unwrap_or(name)
+        .trim_end()
+        .to_uppercase();
+    let is_numbered = |device: &str| {
+        let number = stem.strip_prefix(device).unwrap_or_default();
+        matches!(number.as_bytes(), [b'1'..=b'9'])
+    };
+    ["CON", "PRN", "AUX", "NUL"].contains(&stem.as_str())
+        || is_numbered("COM")
+        || is_numbered("LPT")
+}
+
 /// A path in the folder that is not taken: `Bank.dnk`, `Bank 2.dnk` and so on.
 pub fn free_path(folder: &Path, name: &str) -> PathBuf {
     let (stem, ending) = match name.rsplit_once('.') {
@@ -22,6 +63,19 @@ pub fn free_path(folder: &Path, name: &str) -> PathBuf {
 mod tests {
     use super::*;
     use crate::testing::Folder;
+
+    #[test]
+    fn names_that_windows_forbids_are_refused() {
+        for name in [
+            "", " ", "a/b", "a\\b", "a:b", "end.", "end ", "con", "NUL.txt", "Com1", ".git",
+        ] {
+            assert!(check_name(name).is_err(), "{name}");
+        }
+        for name in ["Bank", "v1.2", "Entwürfe 🎨", "Console", "COM10", "a.b.c"] {
+            assert!(check_name(name).is_ok(), "{name}");
+        }
+        assert!(check_name(&"a".repeat(201)).is_err());
+    }
 
     #[test]
     fn taken_names_get_a_number() {
