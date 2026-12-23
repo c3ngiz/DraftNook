@@ -21,6 +21,7 @@ mod menus;
 mod missing_fonts;
 mod overlay;
 mod page_list;
+mod previews;
 mod renderer;
 mod saver;
 mod settings;

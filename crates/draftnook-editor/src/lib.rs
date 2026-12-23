@@ -19,12 +19,14 @@ mod pages;
 mod pattern;
 mod pick;
 mod placing;
+mod properties;
 mod resize;
 mod snap;
 mod styles;
 mod text;
 mod typing;
 mod variables;
+mod variants;
 mod view;
 
 pub use auto_layout::sizing_of;
@@ -38,6 +40,8 @@ pub use editor::Editor;
 pub use gesture::{
     Crop, GradientHandles, Modifiers, NEW_FILL, NEW_STROKE, SelectionBox, StopPlace, Tool,
 };
+pub use properties::{PropertyChoice, PropertyEdit};
 pub use snap::Snap;
 pub use typing::{Motion, TextCursor};
+pub use variants::{VariantChoice, VariantEdit};
 pub use view::View;

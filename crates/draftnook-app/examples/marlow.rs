@@ -12,8 +12,9 @@ use draftnook_doc::kurbo::{Affine, BezPath, Rect, Shape, Size, Vec2};
 use draftnook_doc::{
     Align, AutoLayout, Collection, Color, Component, Direction, Document, Effect, EffectKind, Fill,
     FillRule, Gap, Gradient, GradientKind, GradientStop, Instance, LineCap, LineJoin, Mode, ModeId,
-    Modes, Node, NodeId, NodeKind, Op, Outline, Paint, Parent, Prop, Shadow, Sizing, Stroke, Style,
-    StyleKind, TextContent, TextSizing, Variable, VariableKind, VariableValue,
+    Modes, Node, NodeId, NodeKind, Op, Outline, Paint, Parent, Prop, Property, PropertyKind,
+    PropertyValue, Shadow, Sizing, Stroke, Style, StyleKind, TextContent, TextSizing, Variable,
+    VariableKind, VariableValue, Variant,
 };
 use draftnook_text::Fonts;
 
@@ -387,11 +388,14 @@ impl Drawing {
     }
 
     fn instance(&self, component: &str, sizing: [Sizing; 2]) -> Node {
-        let id = self.components[component];
+        self.instance_of(self.components[component], component, sizing)
+    }
+
+    fn instance_of(&self, id: NodeId, name: &str, sizing: [Sizing; 2]) -> Node {
         let original = self.document.node(id).unwrap();
         let kind = NodeKind::Instance(Instance::new(id));
         let rect = original.size.to_rect();
-        let mut node = Node::new(any(), component, rect, kind);
+        let mut node = Node::new(any(), name, rect, kind);
         if sizing != original.sizing {
             node.change(&[], Prop::Sizing(sizing));
         }
@@ -453,10 +457,7 @@ impl Drawing {
             "surface/page",
         ]
         .map(|name| self.colors[name]);
-        let button = centered(row("Button", 8.0, [16.0, 24.0, 16.0, 24.0]));
-        let button = rounded(filled(button, self.colors["accent/fill"]), 16.0);
-        let button = self.component("Button", 0.0, 140.0, button);
-        self.add(button, self.text("Label", "Body strong", "text/on accent"));
+        self.buttons();
 
         let action = centered(column("Action", 8.0, [0.0; 4]));
         let action = self.component("Action", 160.0, 140.0, action);
@@ -562,6 +563,91 @@ impl Drawing {
             prop,
         };
         self.document.apply(op).unwrap();
+    }
+
+    /// A set with 3 sizes and 2 types. All of them have the same three properties.
+    fn buttons(&mut self) {
+        let set = frame("Button", Direction::Column, 16.0, [20.0; 4]);
+        let set = self.component("Button", 0.0, 480.0, set);
+        let mut define = |name: &str, default| {
+            let id = self.document.reserve_property_id();
+            let name = name.to_owned();
+            Property {
+                id,
+                name,
+                default,
+                preferred: vec![],
+            }
+        };
+        let icon = self.components["send"];
+        let properties = vec![
+            define("Label", PropertyValue::Text("Label".to_owned())),
+            define("Show icon", PropertyValue::Visible(false)),
+            define("Icon", PropertyValue::Component(icon)),
+        ];
+        let [label, show, icon] = [0, 1, 2].map(|index: usize| properties[index].id);
+        let component = Component {
+            properties,
+            description: "For actions. One Primary button on each screen.".to_owned(),
+            link: String::new(),
+        };
+        for prop in [Prop::Component(None), Prop::ComponentSet(Some(component))] {
+            self.document.apply(Op::Set { node: set, prop }).unwrap();
+        }
+        let sizes = [
+            ("Large", 16.0, 24.0, "Body strong"),
+            ("Medium", 12.0, 20.0, "Body strong"),
+            ("Small", 8.0, 14.0, "Small strong"),
+        ];
+        let types = [
+            ("Primary", Some("accent/fill"), "text/on accent"),
+            ("Secondary", None, "accent/text"),
+        ];
+        for (size, y, x, style) in sizes {
+            for (kind, fill, ink) in types {
+                let button = centered(row("", 8.0, [y, x, y, x]));
+                let mut button = rounded(button, 16.0);
+                button.fills = fill
+                    .map(|fill| Fill::solid(self.colors[fill]))
+                    .into_iter()
+                    .collect();
+                button.name = format!("Size={size}, Type={kind}");
+                button.component = Some(Component::default());
+                let button = self.add(set, button);
+                let mut picture = self.icon("send");
+                picture.name = "Icon".to_owned();
+                picture.links = [
+                    (PropertyKind::Visible, show),
+                    (PropertyKind::Component, icon),
+                ]
+                .into();
+                let line = self.part("send", "Line");
+                let color = Fill::solid(self.colors[ink]);
+                picture.change(
+                    &[line],
+                    Prop::Strokes(vec![Stroke {
+                        fill: color,
+                        ..self.document.node(line).unwrap().strokes[0].clone()
+                    }]),
+                );
+                self.add(button, picture);
+                let mut words = self.text("Label", style, ink);
+                words.links = [(PropertyKind::Text, label)].into();
+                self.add(button, words);
+            }
+        }
+    }
+
+    fn button(&self, size: &str, kind: &str, label: &str) -> Node {
+        let set = self.components["Button"];
+        let variants = self.document.variants(set);
+        let is_it = |(_, pairs): &&(NodeId, Variant)| pairs[0].1 == size && pairs[1].1 == kind;
+        let (id, _) = variants.iter().find(is_it).unwrap();
+        let mut node = self.instance_of(*id, "Button", WIDE);
+        let property = self.document.properties(*id)[0].id;
+        let value = PropertyValue::Text(label.to_owned());
+        node.change(&[], Prop::Value(property, value));
+        node
     }
 
     fn screen(&mut self, name: &str, index: usize) -> NodeId {
@@ -690,14 +776,10 @@ impl Drawing {
         self.add(body, self.paragraph(words, "Body", "text/muted"));
         let space = sized(column("Space", 0.0, [0.0; 4]), FULL);
         self.add(body, space);
-        let mut start = self.instance("Button", WIDE);
-        self.set_text(&mut start, "Button", "Label", "Get started");
-        self.add(body, start);
-        let link = centered(sized(row("Link", 0.0, [12.0, 0.0, 12.0, 0.0]), WIDE));
-        let link = self.add(body, link);
+        self.add(body, self.button("Large", "Primary", "Get started"));
         self.add(
-            link,
-            self.text("I have an account", "Body strong", "accent/text"),
+            body,
+            self.button("Medium", "Secondary", "I have an account"),
         );
     }
 

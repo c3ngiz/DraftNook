@@ -1,10 +1,26 @@
 # Milestone 16: variants and properties
 
-**Status:** planned  
+**Status:** done, merged on 2026-12-23  
 **Branch:** `m16-variants-and-properties`  
 **Based on:** [MVP.md](../../MVP.md), section 9, M16  
 **Features:** CMP-5, CMP-6, CMP-9  
 **Needs:** M15 merged
+
+## Result
+
+Built as planned, in 5 commits, and one more for the example. What differs from the plan:
+
+- A variant has no field `variant`. Its name is the only place for the values, as in `Size=Large, Type=Primary`. So both can never contradict each other.
+- The properties of variants are stored in their set. Combining components merges properties with the same name and type.
+- An instance stores its values in the same list as its other changes, by the ID of the property. So reset, nested instances and switching work without extra code.
+- Several layers can use the same property.
+
+Limits:
+
+- A design that is pasted into another file loses the instance-swap properties of its components, because the components they refer to are missing there (M29).
+- A copy of a variant inside its set is an instance. "Add variant" creates a new variant.
+
+Not tried in the app: opening a documentation link in the browser. The check of the address has a test.
 
 ## Goal
 
@@ -89,12 +105,12 @@ Code and names in this plan are a design, not finished code. Compare them with t
 
 ## Done when
 
-- [ ] All 5 commits exist, and the app runs at each one
-- [ ] A button with 3 sizes, 2 types, an optional icon and a label can be operated in the inspector alone
-- [ ] The Marlow example uses this button everywhere
-- [ ] MVP.md section 11 is fulfilled: old files open, gallery and command list are up to date, MVP.md matches the result
-- [ ] You have read the commits, tried the app and agreed to merge
-- [ ] `m16-variants-and-properties` is merged into `main` with `git merge --no-ff`
+- [x] All 5 commits exist, and the app runs at each one
+- [x] A button with 3 sizes, 2 types, an optional icon and a label can be operated in the inspector alone
+- [x] The Marlow example uses this button everywhere
+- [x] MVP.md section 11 is fulfilled: old files open, gallery and command list are up to date, MVP.md matches the result
+- [ ] You have read the commits and tried the app (merged before that, as you asked)
+- [x] `m16-variants-and-properties` is merged into `main` with `git merge --no-ff`
 
 ## Questions to check your understanding
 

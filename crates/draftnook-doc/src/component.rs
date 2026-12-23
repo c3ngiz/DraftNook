@@ -10,11 +10,21 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     BindTarget, Document, Fill, Node, NodeId, NodeKind, Op, OpError, PageId, Paint, Parent, Prop,
+    Property, PropertyId, PropertyKind, PropertyValue,
 };
 
-/// What makes a frame a component.
+/// What makes a frame a component. A set of components stores the same.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
-pub struct Component {}
+pub struct Component {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub properties: Vec<Property>,
+    /// For whoever uses the component.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub description: String,
+    /// As it was typed or read from a file. Only `web_link` says whether to open it.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub link: String,
+}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Instance {
@@ -32,6 +42,16 @@ pub struct Override {
     pub prop: Prop,
 }
 
+/// The address, if it is safe to open. Files can come from anywhere, and an address that
+/// is not one of a web page can start a program.
+pub fn web_link(text: &str) -> Option<&str> {
+    let text = text.trim();
+    let start = text.get(..8)?;
+    let is_plain = |letter: char| !letter.is_whitespace() && !letter.is_control();
+    let is_web = start.eq_ignore_ascii_case("https://") && text.len() > 8;
+    (is_web && text.chars().all(is_plain)).then_some(text)
+}
+
 impl Prop {
     /// Whether both change the same thing, no matter to which value.
     pub fn is_same_kind(&self, other: &Self) -> bool {
@@ -39,6 +59,8 @@ impl Prop {
             (Self::Binding(this, _), Self::Binding(other, _)) => this == other,
             (Self::Mode(this, _), Self::Mode(other, _)) => this == other,
             (Self::Style(this, _), Self::Style(other, _)) => this == other,
+            (Self::Value(this, _), Self::Value(other, _)) => this == other,
+            (Self::Link(this, _), Self::Link(other, _)) => this == other,
             _ => mem::discriminant(self) == mem::discriminant(other),
         }
     }
@@ -54,6 +76,7 @@ impl Prop {
                 | Self::Absolute(_)
                 | Self::Exports(_)
                 | Self::Swap(_)
+                | Self::Link(..)
                 | Self::Binding(BindTarget::Visible, _)
         )
     }
@@ -99,7 +122,9 @@ impl Prop {
     /// See `Node::change_links`.
     fn change_links(&mut self, change: &impl Fn(NodeId) -> NodeId) {
         match self {
-            Self::Swap(component) => *component = change(*component),
+            Self::Swap(component) | Self::Value(_, PropertyValue::Component(component)) => {
+                *component = change(*component);
+            }
             Self::Fills(fills) => {
                 fills.iter_mut().for_each(|fill| fill.change_links(change));
             }
@@ -125,6 +150,14 @@ impl Node {
     pub fn change_links(&mut self, change: impl Fn(NodeId) -> NodeId) {
         self.paints_mut()
             .for_each(|fill| fill.change_links(&change));
+        let components = self.component.iter_mut().chain(&mut self.component_set);
+        for property in components.flat_map(|component| &mut component.properties) {
+            if let PropertyValue::Component(id) = &mut property.default {
+                *id = change(*id);
+            }
+            let preferred = property.preferred.iter_mut();
+            preferred.for_each(|id| *id = change(*id));
+        }
         if let NodeKind::Instance(instance) = &mut self.kind {
             instance.component = change(instance.component);
             for Override { path, prop } in &mut instance.overrides {
@@ -155,7 +188,9 @@ impl Instance {
             .overrides
             .iter()
             .filter_map(|change| match change.prop {
-                Prop::Swap(component) => Some(component),
+                Prop::Swap(component) | Prop::Value(_, PropertyValue::Component(component)) => {
+                    Some(component)
+                }
                 _ => None,
             });
         [self.component].into_iter().chain(swapped)
@@ -176,7 +211,14 @@ impl Document {
         let node = self.nodes.get(&id);
         let children = node.into_iter().flat_map(|node| &node.children).copied();
         let instance = node.and_then(Node::instance);
-        children.chain(instance.into_iter().flat_map(Instance::components))
+        // The default of a property can be another component than the one in the layer.
+        let default = self.linked(id, PropertyKind::Component);
+        let default = default.and_then(|(_, property)| match property.default {
+            PropertyValue::Component(component) => Some(component),
+            _ => None,
+        });
+        let components = instance.into_iter().flat_map(Instance::components);
+        children.chain(components).chain(default)
     }
 
     /// The components on all pages, in the order of the pages.
@@ -197,6 +239,14 @@ impl Document {
     pub fn swap_component(&self, node: &mut Node, path: &[NodeId], old: NodeId, new: NodeId) {
         if let NodeKind::Instance(instance) = &mut node.kind {
             instance.overrides.retain_mut(|change| {
+                if change.path == path
+                    && let Prop::Value(id, _) = &mut change.prop
+                {
+                    // The other component can have a property with the same name.
+                    let new = self.same_property(old, *id, new);
+                    *id = new.unwrap_or(*id);
+                    return new.is_some();
+                }
                 let Some(inner) = change.path.get_mut(path.len()) else {
                     return true;
                 };
@@ -211,6 +261,17 @@ impl Document {
             });
         }
         node.change(path, Prop::Swap(new));
+        if let NodeKind::Instance(instance) = &mut node.kind {
+            self.use_values(instance);
+        }
+    }
+
+    fn same_property(&self, old: NodeId, id: PropertyId, new: NodeId) -> Option<PropertyId> {
+        let old = self.properties(old).iter().find(|old| old.id == id)?;
+        let is_same = |new: &&Property| {
+            new.id == id || new.name == old.name && new.default.kind() == old.default.kind()
+        };
+        self.properties(new).iter().find(is_same).map(|new| new.id)
     }
 
     /// The layer in `new` that has the same names and kinds around it as `layer` in `old`.
@@ -347,6 +408,26 @@ mod tests {
     fn instance(parent: Parent, component: NodeId) -> Node {
         let kind = NodeKind::Instance(Instance::new(component));
         Node::new(parent, "Instance", Rect::ZERO, kind)
+    }
+
+    #[test]
+    fn only_web_pages_are_links() {
+        for link in ["https://example.com/a?b=c", " HTTPS://example.com "] {
+            assert_eq!(web_link(link), Some(link.trim()));
+        }
+        let refused = [
+            "",
+            "https://",
+            "http://example.com",
+            "file:///C:/Windows/notepad.exe",
+            "javascript:alert(1)",
+            "https://example.com & calc",
+            "C:\\notes",
+            "äääää",
+        ];
+        for link in refused {
+            assert_eq!(web_link(link), None, "{link}");
+        }
     }
 
     #[test]
