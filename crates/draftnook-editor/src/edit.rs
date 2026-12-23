@@ -114,14 +114,17 @@ mod tests {
         let mut editor = Editor::new(sample::cards(10));
         let ids = editor.document().pages()[0].children.clone();
         // The first layers of two cards have the same name.
-        editor.selection = vec![ids[0], ids[5]];
+        editor.select(ids[0]);
+        editor.toggle(ids[5]);
         assert_eq!(names(&editor), Some("Card".to_owned()));
         editor.edit(rename_all(&editor, true));
         assert_eq!(names(&editor), Some("Card!".to_owned()));
         editor.run(Command::Undo);
         assert_eq!(names(&editor), Some("Card".to_owned()));
-        editor.selection.push(ids[1]);
+        editor.toggle(ids[1]);
         assert_eq!(names(&editor), None);
+        editor.toggle(ids[1]);
+        assert_eq!(editor.selection(), [ids[0], ids[5]]);
     }
 
     #[test]
