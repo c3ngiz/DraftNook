@@ -128,7 +128,7 @@ Node
 ├─ bindings: property → variable or style
 ├─ interactions, export settings, dev annotations
 └─ kind: Frame | Group | Section | Rectangle | Ellipse | Line | Polygon | Star
-         | Path | Boolean | Text | Image | Component | ComponentSet | Instance
+         | Path | Boolean | Text | Component | ComponentSet | Instance
          | Sticky | Connector | Stamp | Table | CodeBlock
 ```
 
@@ -137,7 +137,8 @@ Node
 - Fills, strokes and effects are lists from the start for the same reason.
 - An **instance** stores a reference to its component, property values and overrides. Its layers are never copied into the file. An override is addressed by the path of node IDs inside the component.
 - A **path** is one or more bezier outlines, saved like in SVG (`M0,0 L10,0`). It keeps the size for which it was drawn, and a layer of another size stretches it. Figma's branching vector networks are not reproduced.
-- Images are named by a hash of their content, so the same image is stored once.
+- An image is a fill and not a kind of layer, so every shape can show one. It is named by a hash of its content, so the same image is stored once.
+- A **pattern** is a fill that names another layer of the document. The scene stops patterns that contain themselves.
 
 ### 3.5 Operations and undo
 

@@ -1,10 +1,33 @@
 # Milestone 9: images and icons
 
-**Status:** planned  
+**Status:** built  
 **Branch:** `m09-images-and-icons`  
 **Based on:** [MVP.md](../../MVP.md), section 9, M9  
 **Features:** LAY-6, APP-4, FIL-8  
 **Needs:** M8 merged
+
+## Result
+
+All 8 commits exist, and two more: caps and joins of strokes, and drawing linear and radial gradients. Both were planned for milestone 10, but SVG files would have looked wrong without them.
+
+| Check | Result |
+|---|---|
+| fmt, clippy, tests, both windows | Passed for every commit |
+| SVG compared with resvg | Ten icons and five small pictures with gradients, groups, clipping and an image differ by at most 16 of 255 in one channel, which is one step of edge smoothing |
+| Hostile SVG files | 900 nested groups, a shape that multiplies itself 100,000 times and a link to a local file do no harm |
+| Tried in the real editor with simulated input | Dropping pictures and SVG files, cropping, messages and patterns looked right |
+| Saving with 20 photos | Not measured |
+| Dropping from Explorer, the file dialog, pasting a real screenshot | Not tried, because this needs a person |
+
+What is different from the plan:
+
+- An image is a fill of a rectangle and not its own kind of layer.
+- The ten icons are written by hand in the style of Lucide. The crate contains only a font and no SVG files.
+- An SVG file becomes one frame. Its groups stay only if they have a name or change how their content looks.
+- Masks, clip paths that are not a rectangle, dashes, filters and blend modes are named in a message. They follow in M10, M20 and M21.
+- Text in an SVG file needs its font on this computer to become paths.
+- A pattern is made with the command "Fill back layer with front layer". The fill gets a choice of its type in M10.
+- Patterns do not go along when they are pasted into another document without their source.
 
 ## Goal
 
@@ -138,10 +161,10 @@ Code and names in this plan are a design, not finished code. Compare them with t
 
 ## Done when
 
-- [ ] All 8 commits exist, and the app runs at each one
-- [ ] A photo and an icon survive saving, closing and moving the original file
-- [ ] An SVG file cannot load anything from outside
-- [ ] MVP.md section 11 is fulfilled: old files open, gallery and command list are up to date, MVP.md matches the result
+- [x] All 8 commits exist, and the app runs at each one
+- [x] A photo and an icon survive saving, closing and moving the original file
+- [x] An SVG file cannot load anything from outside
+- [x] MVP.md section 11 is fulfilled: old files open, gallery and command list are up to date, MVP.md matches the result
 - [ ] You have read the commits, tried the app and agreed to merge
 - [ ] `m09-images-and-icons` is merged into `main` with `git merge --no-ff`
 
