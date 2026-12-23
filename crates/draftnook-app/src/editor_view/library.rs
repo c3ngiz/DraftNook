@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use draftnook_doc::Document;
+use draftnook_doc::{Document, Op, PageProp};
 use draftnook_editor::Command;
 use eframe::egui::{Context, Ui};
 use rfd::FileDialog;
@@ -11,6 +11,7 @@ use super::EditorApp;
 use super::files::{CurrentFile, Message, Next};
 use crate::library_screen::{LibraryScreen, Request};
 use crate::settings::Settings;
+use crate::settings_dialog;
 use crate::shortcuts;
 
 impl EditorApp {
@@ -29,6 +30,7 @@ impl EditorApp {
                 self.message = Some(Message::new(text));
             }
         }
+        ctx.set_zoom_factor(self.settings.scale);
         self.library = Some(LibraryScreen::new(ctx, self.settings.library.clone()));
         self.in_library = true;
     }
@@ -45,9 +47,17 @@ impl EditorApp {
     }
 
     pub(super) fn library(&mut self, ui: &mut Ui) {
-        let allowed = [Command::NewFile, Command::OpenFile, Command::NewWindow];
+        let allowed = [
+            Command::NewFile,
+            Command::OpenFile,
+            Command::NewWindow,
+            Command::Settings,
+        ];
         let mut commands = shortcuts::pressed(ui).into_iter();
-        self.file_command = commands.find(|command| allowed.contains(command));
+        match commands.find(|command| allowed.contains(command)) {
+            Some(Command::Settings) => self.run(ui.ctx(), Command::Settings),
+            command => self.file_command = command,
+        }
         if let Some(library) = &mut self.library {
             self.library_request = library.show(ui, &self.theme);
         }
@@ -61,13 +71,29 @@ impl EditorApp {
             Some(Request::New) => self.go_on(Next::New, ctx, frame),
             Some(Request::OpenOther) => self.go_on(Next::Open, ctx, frame),
             Some(Request::UseFolder(folder)) => self.use_library(ctx, folder),
-            Some(Request::ChooseFolder) => {
-                if let Some(folder) = FileDialog::new().set_parent(frame).pick_folder() {
-                    self.use_library(ctx, folder);
-                }
-            }
+            Some(Request::ChooseFolder) => self.choose_library(ctx, frame),
+            Some(Request::Settings) => self.run(ctx, Command::Settings),
             Some(Request::Tell(text)) => self.message = Some(Message::new(text)),
             None => {}
+        }
+        let Some(dialog) = &mut self.settings_dialog else {
+            return;
+        };
+        match dialog.ask(ctx, &self.theme, &mut self.settings) {
+            Some(settings_dialog::Answer::ChooseLibrary) => self.choose_library(ctx, frame),
+            Some(settings_dialog::Answer::Close) => {
+                self.settings_dialog = None;
+                self.save_settings();
+            }
+            None => {}
+        }
+        // egui ignores this when nothing changed.
+        ctx.set_zoom_factor(self.settings.scale);
+    }
+
+    fn choose_library(&mut self, ctx: &Context, frame: &eframe::Frame) {
+        if let Some(folder) = FileDialog::new().set_parent(frame).pick_folder() {
+            self.use_library(ctx, folder);
         }
     }
 
@@ -111,7 +137,15 @@ impl EditorApp {
         };
         let path = draftnook_library::free_path(folder, "Untitled.dnk");
         let mut document = Document::new();
-        document.add_page("Page 1");
+        let page = document.add_page("Page 1");
+        let op = Op::SetPage {
+            page,
+            prop: PageProp::Background(self.settings.canvas),
+        };
+        if let Err(error) = document.apply(op) {
+            self.message = Some(Message::new(error.to_string()));
+            return;
+        }
         match draftnook_file::save(&document, None, &path) {
             Ok(()) => self.open(path),
             Err(error) => {

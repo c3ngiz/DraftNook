@@ -35,6 +35,7 @@ use crate::missing_fonts::MissingFonts;
 use crate::page_list::PageList;
 use crate::saver::{Saver, Timer};
 use crate::settings::Settings;
+use crate::settings_dialog::SettingsDialog;
 use crate::variables_screen::VariablesScreen;
 use crate::{assets, inspector, menus, overlay, shortcuts, tools, typing};
 use files::{CurrentFile, Message, Question};
@@ -64,13 +65,14 @@ const FRAME_PRESETS: [(&str, f64, f64); 3] = [
 ];
 
 /// Commands that make sense while something else is in the place of the canvas.
-const WITHOUT_CANVAS: [Command; 10] = [
+const WITHOUT_CANVAS: [Command; 11] = [
     Command::Palette,
     Command::Variables,
     Command::NewFile,
     Command::OpenFile,
     Command::ShowLibrary,
     Command::NewWindow,
+    Command::Settings,
     Command::Save,
     Command::SaveAs,
     Command::Undo,
@@ -101,6 +103,7 @@ pub struct EditorApp {
     /// Where copies of unsaved work go. Tests and tools run without one.
     recovery: Option<Recovery>,
     settings: Settings,
+    settings_dialog: Option<SettingsDialog>,
     /// Tests and tools run without one, so they do not change the real settings.
     settings_path: Option<PathBuf>,
     library: Option<LibraryScreen>,
@@ -166,6 +169,7 @@ impl EditorApp {
             fonts,
             recovery: None,
             settings: Settings::default(),
+            settings_dialog: None,
             settings_path: None,
             library: None,
             library_request: None,
@@ -245,6 +249,7 @@ impl EditorApp {
                 self.exporter.choose(files);
             }
             Command::Palette => self.show_palette = true,
+            Command::Settings => self.settings_dialog = Some(SettingsDialog::new(&self.settings)),
             Command::PickColor => draftnook_ui::eyedropper::start(ctx),
             Command::Copy | Command::Cut => {
                 if let Some(text) = self.editor.copy() {
@@ -436,7 +441,7 @@ impl EditorApp {
         for command in shortcuts::pressed(ui) {
             self.run(ui.ctx(), command);
         }
-        let distance = shortcuts::nudge(ui);
+        let distance = shortcuts::nudge(ui, [self.settings.step, self.settings.large_step]);
         if distance != Vec2::ZERO {
             self.editor.nudge(distance);
         }

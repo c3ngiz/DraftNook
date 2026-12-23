@@ -24,6 +24,7 @@ mod page_list;
 mod renderer;
 mod saver;
 mod settings;
+mod settings_dialog;
 mod shortcuts;
 mod thumbnails;
 mod tools;
