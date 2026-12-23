@@ -1,4 +1,4 @@
-//! Colors for the picker: conversion between ways to describe them.
+//! Colors for the picker: conversion between ways to describe them, and hex text.
 
 /// Red, green, blue and alpha, from 0 to 1.
 pub type Rgba = [f32; 4];
@@ -40,6 +40,61 @@ impl Hsb {
             self.brightness * (1.0 - self.saturation * part)
         })
     }
+
+    /// Hue, saturation and lightness.
+    pub fn to_hsl(self) -> [f32; 3] {
+        let lightness = self.brightness * (1.0 - self.saturation / 2.0);
+        let range = lightness.min(1.0 - lightness);
+        let saturation = if range <= 0.0 {
+            0.0
+        } else {
+            (self.brightness - lightness) / range
+        };
+        [self.hue, saturation, lightness]
+    }
+
+    pub fn from_hsl([hue, saturation, lightness]: [f32; 3]) -> Self {
+        let brightness = lightness + saturation * lightness.min(1.0 - lightness);
+        let saturation = if brightness == 0.0 {
+            0.0
+        } else {
+            2.0 * (1.0 - lightness / brightness)
+        };
+        Self {
+            hue,
+            saturation,
+            brightness,
+        }
+    }
+}
+
+/// Without transparency: `F2A33A`.
+pub fn to_hex([red, green, blue, _]: Rgba) -> String {
+    let byte = |part: f32| (part.clamp(0.0, 1.0) * 255.0).round() as u8;
+    format!("{:02X}{:02X}{:02X}", byte(red), byte(green), byte(blue))
+}
+
+/// Reads 3, 4, 6 or 8 digits with or without `#`. Without an alpha part, the color keeps
+/// the one of `old`.
+pub fn parse_hex(text: &str, old: Rgba) -> Option<Rgba> {
+    let text = text.trim();
+    let text = text.strip_prefix('#').unwrap_or(text);
+    let digits: Option<Vec<u32>> = text.chars().map(|digit| digit.to_digit(16)).collect();
+    let digits = digits?;
+    let parts: Vec<u32> = match digits.len() {
+        // Short for the same digit twice.
+        3 | 4 => digits.iter().map(|digit| digit * 17).collect(),
+        6 | 8 => digits
+            .chunks(2)
+            .map(|pair| pair[0] * 16 + pair[1])
+            .collect(),
+        _ => return None,
+    };
+    let mut color = old;
+    for (target, part) in color.iter_mut().zip(parts) {
+        *target = part as f32 / 255.0;
+    }
+    Some(color)
 }
 
 #[cfg(test)]
@@ -53,9 +108,11 @@ mod tests {
                 for blue in 0..=8 {
                     let rgb = [red, green, blue].map(|part| part as f32 / 8.0);
                     let hsb = Hsb::from_rgb(rgb);
-                    let back = hsb.to_rgb();
-                    let same = back.iter().zip(rgb).all(|(a, b)| (a - b).abs() < 1e-4);
-                    assert!(same, "{rgb:?} became {back:?}");
+                    let hsl = Hsb::from_hsl(hsb.to_hsl());
+                    for back in [hsb.to_rgb(), hsl.to_rgb()] {
+                        let same = back.iter().zip(rgb).all(|(a, b)| (a - b).abs() < 1e-4);
+                        assert!(same, "{rgb:?} became {back:?}");
+                    }
                 }
             }
         }
@@ -68,5 +125,22 @@ mod tests {
             (orange.hue, orange.saturation, orange.brightness),
             (30.0, 1.0, 1.0)
         );
+        assert_eq!(orange.to_hsl(), [30.0, 1.0, 0.5]);
+    }
+
+    #[test]
+    fn hex_has_four_lengths() {
+        let old = [0.0, 0.0, 0.0, 0.25];
+        assert_eq!(
+            parse_hex("#F80", old),
+            Some([1.0, 136.0 / 255.0, 0.0, 0.25])
+        );
+        assert_eq!(parse_hex("f80f", old), Some([1.0, 136.0 / 255.0, 0.0, 1.0]));
+        assert_eq!(parse_hex(" FF8800 ", old), parse_hex("#F80", old));
+        assert_eq!(parse_hex("#FF880000", old).map(|color| color[3]), Some(0.0));
+        for text in ["", "#", "FF", "FF880", "GG8800", "ÄÖÜ"] {
+            assert_eq!(parse_hex(text, old), None, "{text}");
+        }
+        assert_eq!(to_hex([1.0, 136.0 / 255.0, 0.0, 0.5]), "FF8800");
     }
 }

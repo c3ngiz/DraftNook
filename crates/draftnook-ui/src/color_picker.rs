@@ -2,11 +2,13 @@
 
 use egui::epaint::Mesh;
 use egui::{
-    Color32, Key, Modifiers, Popup, PopupCloseBehavior, Rect, RectAlign, Response, Role, Sense,
-    Shape, Stroke, StrokeKind, Ui, Vec2, WidgetInfo, lerp, vec2,
+    Align2, Color32, Key, Modifiers, Popup, PopupCloseBehavior, Rect, RectAlign, Response, Role,
+    Sense, Shape, Stroke, StrokeKind, Ui, UiBuilder, Vec2, WidgetInfo, lerp, vec2,
 };
 
 use crate::color::{Hsb, Rgba};
+use crate::color_fields::color_fields;
+use crate::fonts::{self, Icon};
 use crate::paint;
 use crate::tokens::{Theme, height, space};
 
@@ -46,9 +48,19 @@ pub fn color_button(
 
 /// Shows a color, on a pattern that makes transparency visible.
 fn swatch(ui: &Ui, theme: &Theme, rect: Rect, color: Option<Rgba>) {
-    checkerboard(ui, theme, rect);
     if let Some(color) = color {
+        checkerboard(ui, theme, rect);
         ui.painter().rect_filled(rect, 0.0, color32(color));
+    } else {
+        let font = fonts::icon_font(fonts::size::BODY);
+        let icon = char::from(Icon::Minus);
+        ui.painter().text(
+            rect.center(),
+            Align2::CENTER_CENTER,
+            icon,
+            font,
+            theme.text_muted,
+        );
     }
     let outline = Stroke::new(1.0, theme.border_strong);
     ui.painter()
@@ -80,6 +92,12 @@ pub fn color_picker(ui: &mut Ui, theme: &Theme, color: Rgba) -> Option<ColorEdit
     react(tone_area(ui, theme, &mut new));
     react(hue_slider(ui, theme, &mut new.hue));
     react(alpha_slider(ui, theme, new, &mut new_alpha));
+
+    let fields = Rect::from_min_size(ui.cursor().min, vec2(WIDTH, height::CONTROL));
+    let fields = ui.scope_builder(UiBuilder::new().max_rect(fields), |ui| {
+        color_fields(ui, theme, &mut new, &mut new_alpha)
+    });
+    let done = fields.inner.or(done);
 
     ui.data_mut(|data| data.insert_temp(id, new));
     let [red, green, blue] = new.to_rgb();
@@ -304,6 +322,24 @@ mod tests {
         });
         assert!(color[2] > 0.95 && color[0] < 0.3, "{color:?}");
         assert_eq!(edits.iter().filter(|done| **done).count(), 1);
+    }
+
+    #[test]
+    fn invalid_hex_text_keeps_the_old_color() {
+        for (text, expected, count) in [
+            ("0F0", [0.0, 1.0, 0.0, 1.0], 1),
+            ("red", [1.0, 0.0, 0.0, 1.0], 0),
+        ] {
+            let (color, edits) = run([1.0, 0.0, 0.0, 1.0], |screen, mut show| {
+                // The area, two sliders, four formats, and then the text.
+                for _ in 0..8 {
+                    screen.press(Key::Tab, &mut show);
+                }
+                screen.frame(vec![Event::Text(text.to_owned())], &mut show);
+                screen.press(Key::Enter, &mut show);
+            });
+            assert_eq!((color, edits.len()), (expected, count));
+        }
     }
 
     #[test]
