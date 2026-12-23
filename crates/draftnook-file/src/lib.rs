@@ -59,6 +59,7 @@ fn write_copy(
     let mut zip = ZipWriter::new(target);
     write_json(&mut zip, MANIFEST, &manifest)?;
     let mut document = document.clone();
+    document.remove_unused_components();
     document.remove_unused_assets();
     write_json(&mut zip, DOCUMENT, &document)?;
     for id in document.used_assets() {

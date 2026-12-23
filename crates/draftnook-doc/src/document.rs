@@ -32,6 +32,12 @@ impl NodeId {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct PageId(u64);
 
+impl PageId {
+    /// Holds components that were deleted while instances still use them. It is always the
+    /// last page, and nobody sees it.
+    pub const REMOVED: Self = Self(u64::MAX);
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Page {
     pub id: PageId,
@@ -73,8 +79,12 @@ impl Document {
         Self::default()
     }
 
+    /// Without the page for removed components.
     pub fn pages(&self) -> &[Page] {
-        &self.pages
+        match self.pages.split_last() {
+            Some((last, others)) if last.id == PageId::REMOVED => others,
+            _ => &self.pages,
+        }
     }
 
     pub fn page(&self, id: PageId) -> Option<&Page> {
@@ -212,7 +222,7 @@ impl Document {
     }
 
     pub(crate) fn is_reserved_page_id(&self, id: PageId) -> bool {
-        id.0 < self.next_id
+        id.0 < self.next_id || id == PageId::REMOVED
     }
 
     /// A layer with everything inside it.

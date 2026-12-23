@@ -1,7 +1,10 @@
 //! Components, and changes of layers that belong to an instance.
 
+use std::collections::BTreeSet;
+
 use draftnook_doc::{
-    Component, Document, Node, NodeId, NodeKind, Op, Parent, Prop, Sizing, TextContent,
+    Component, Document, Node, NodeId, NodeKind, Op, Page, PageId, Parent, Prop, Sizing,
+    TextContent,
 };
 
 use crate::Editor;
@@ -31,6 +34,12 @@ impl Editor {
         node.is_some_and(|node| node.component.is_some()) || self.document.origin(id).is_some()
     }
 
+    /// Whether this component was deleted while instances still use it.
+    pub fn is_removed(&self, component: NodeId) -> bool {
+        let place = self.source.place(component);
+        place.is_some_and(|(parent, _)| parent == Parent::Page(PageId::REMOVED))
+    }
+
     pub(crate) fn can_create_component(&self) -> bool {
         self.selected_nodes().any(|node| node.component.is_none())
     }
@@ -58,6 +67,7 @@ impl Editor {
                 let prop = Prop::Visible(false);
                 Vec::from_iter(self.overridden(document, node, prop))
             }
+            Op::Remove { node } => removal(document, node),
             Op::Set { node, prop } => {
                 let is_whole = matches!(prop, Prop::Kind(NodeKind::Instance(_)));
                 let origin = self.document.origin(node);
@@ -91,6 +101,46 @@ impl Editor {
             prop: Prop::Kind(new.kind),
         })
     }
+}
+
+/// Deletes a layer. Components that instances still need move to a page that nobody sees.
+fn removal(document: &Document, node: NodeId) -> Vec<Op> {
+    let dropped: BTreeSet<_> = document.with_descendants(node).into_iter().collect();
+    let needed = document.needed_components(&dropped);
+    let mut ops = vec![];
+    let parent = Parent::Page(PageId::REMOVED);
+    let count = match document.children(parent) {
+        Some(children) => children.len(),
+        None if needed.is_empty() => 0,
+        None => {
+            let page = Page::new(PageId::REMOVED, "Removed components");
+            let index = document.pages().len();
+            ops.push(Op::InsertPage { page, index });
+            0
+        }
+    };
+    for (offset, id) in needed.iter().enumerate() {
+        let Some(component) = document.node(*id) else {
+            continue;
+        };
+        ops.push(Op::Move {
+            node: *id,
+            parent,
+            index: count + offset,
+        });
+        // On the page, it stays where it was. This is where it comes back.
+        let place = document.to_page(component.parent);
+        let place = place * component.transform.to_affine(component.size);
+        let transform = component.transform.with_affine(place, component.size);
+        ops.push(Op::Set {
+            node: *id,
+            prop: Prop::Transform(transform),
+        });
+    }
+    if !needed.contains(&node) {
+        ops.push(Op::Remove { node });
+    }
+    ops
 }
 
 /// The changes that an instance can store. `is_root` is true for the instance itself.
@@ -211,6 +261,50 @@ mod tests {
         editor.run(Command::Undo);
         assert_eq!(editor.source.node(icon), before.node(icon));
         assert_eq!(editor.source.pages(), before.pages());
+    }
+
+    #[test]
+    fn cutting_a_component_moves_it() {
+        let (mut editor, button, label, [first, _]) = example();
+        editor.select(button);
+        let text = editor.copy().unwrap();
+        let before = editor.source.clone();
+        editor.run(Command::Cut);
+        assert!(editor.is_removed(button));
+        assert_eq!(editor.document.pages().len(), 1);
+        // The instances still show it.
+        assert_eq!(editor.document.node(first).unwrap().children.len(), 1);
+        editor.run(Command::Undo);
+        assert_eq!(editor.source.pages(), before.pages());
+        editor.run(Command::Redo);
+
+        editor.add_page();
+        editor.paste(&text, crate::PastePlace::Center);
+        assert_eq!(editor.selection, [button]);
+        assert_eq!(
+            editor.document.place(button).unwrap().0,
+            Parent::Page(editor.page())
+        );
+        // Now that it exists, pasting again creates an instance.
+        editor.paste(&text, crate::PastePlace::Center);
+        let copy = editor.selection[0];
+        assert_eq!(editor.document.instance(copy).unwrap().component, button);
+
+        // Another file does not know the component. There, it is a new one.
+        let mut other = Editor::new(Document::new());
+        other.paste(&text, crate::PastePlace::Center);
+        let node = other.source.node(other.selection[0]).unwrap();
+        assert!(node.component.is_some());
+        editor.show_page(editor.document.pages()[0].id);
+        editor.select(first);
+        let inner = editor.document.id_inside(first, &[label]);
+        let own = label_with(&editor, inner, "Own", 16.0);
+        set(&mut editor, inner, own);
+        let text = editor.copy().unwrap();
+        other.paste(&text, crate::PastePlace::Center);
+        let node = other.source.node(other.selection[0]).unwrap();
+        assert!(node.instance().is_none() && node.component.is_none());
+        assert_eq!(other.text(node.children[0]).unwrap().text, "Own");
     }
 
     #[test]
