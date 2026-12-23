@@ -197,6 +197,20 @@ pub fn color32(color: Color) -> Color32 {
     )
 }
 
+/// The reverse of `color32`.
+pub fn color(color: Color32) -> Color {
+    let [red, green, blue, alpha] = color
+        .to_srgba_unmultiplied()
+        .map(|part| f32::from(part) / 255.0);
+    Color {
+        red,
+        green,
+        blue,
+        alpha,
+        variable: None,
+    }
+}
+
 /// Converts a point of the page into a point of the window.
 pub fn position(ui: &Ui, editor: &Editor, page: Point) -> Pos2 {
     let point = editor.view.to_screen(page);
