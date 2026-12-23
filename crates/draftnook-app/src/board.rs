@@ -37,7 +37,10 @@ pub const TOOLS: [Tools; 9] = [
     ],
     &[(Command::StampTool, Tool::Stamp, Icon::Stamp)],
     &[(Command::TextTool, Tool::Text, Icon::Type)],
-    &[(Command::TableTool, Tool::Table, Icon::Table)],
+    &[
+        (Command::TableTool, Tool::Table, Icon::Table),
+        (Command::CodeTool, Tool::Code, Icon::CodeXml),
+    ],
     &[(Command::SectionTool, Tool::Section, Icon::SquareDashed)],
 ];
 

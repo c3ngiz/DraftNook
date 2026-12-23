@@ -11,7 +11,7 @@ use draftnook_doc::{Color, TextAlign, TextContent, TextList, TextSizing, Vertica
 use crate::case::Shown;
 use crate::fonts::State;
 use crate::glyph::{self, GlyphShape, OUTLINE_SIZE};
-use crate::run::{self, TextRun};
+use crate::run::{self, RunGlyph, TextRun};
 
 // All of these are relative to the size of the font.
 /// Between a bullet or number and the text.
@@ -42,6 +42,60 @@ pub struct TextLayout {
 }
 
 impl TextLayout {
+    /// The same layout, but only with the glyphs of some characters. `is_shown` gets the
+    /// place of a character in the text. Lines and size stay, and lists lose their markers.
+    pub fn only(&self, is_shown: impl Fn(usize) -> bool) -> Self {
+        let elements = self.path.elements();
+        let glyphs = self.runs.iter().flat_map(|run| {
+            let glyphs = run.glyphs.iter();
+            glyphs.map(move |glyph| (run, glyph))
+        });
+        let mut only = Self {
+            path: BezPath::new(),
+            glyphs: vec![0],
+            runs: vec![],
+            ..self.clone()
+        };
+        let mut was_shown = false;
+        for (ends, (run, glyph)) in self.glyphs.windows(2).zip(glyphs) {
+            let index = self.index_of(glyph);
+            let is_new_run = !was_shown || glyph.range.start == 0;
+            was_shown = index.is_some_and(&is_shown);
+            if !was_shown {
+                continue;
+            }
+            only.path.extend(elements[ends[0]..ends[1]].iter().copied());
+            only.glyphs.push(only.path.elements().len());
+            if is_new_run {
+                only.runs.push(TextRun {
+                    text: String::new(),
+                    glyphs: vec![],
+                    ..run.clone()
+                });
+            }
+            if let Some(last) = only.runs.last_mut() {
+                let start = last.text.len();
+                last.text.push_str(&run.text[glyph.range.clone()]);
+                last.glyphs.push(RunGlyph {
+                    range: start..last.text.len(),
+                    ..glyph.clone()
+                });
+            }
+        }
+        only
+    }
+
+    /// The place of the character in the text that this glyph shows.
+    fn index_of(&self, glyph: &RunGlyph) -> Option<usize> {
+        let mut lines = self.lines.iter();
+        let y = glyph.origin.y;
+        let line = lines.find(|line| line.rect.y0 <= y && y < line.rect.y1)?;
+        let middle = glyph.origin.x + glyph.width / 2.0;
+        let mut clusters = line.clusters.iter();
+        let cluster = clusters.find(|cluster| cluster.left <= middle && middle <= cluster.right)?;
+        Some(cluster.range.start)
+    }
+
     /// The lines under and through the text, which are part of `path`.
     pub fn decoration(&self) -> BezPath {
         let start = self.glyphs.last().copied().unwrap_or(0);
@@ -646,5 +700,20 @@ mod tests {
             let lines = lines(&content, 0.0);
             assert_eq!(lines.join("\n"), text);
         }
+    }
+
+    #[test]
+    fn parts_of_a_text_can_be_shown_alone() {
+        let content = TextContent::new("let ä = 1;\nlet b");
+        let all = Fonts::new().layout(&content, Size::ZERO);
+        let is_let = |index: usize| index < 3 || (12..15).contains(&index);
+        let (only, rest) = (all.only(is_let), all.only(|index| !is_let(index)));
+        let texts: Vec<_> = only.runs.iter().map(|run| run.text.as_str()).collect();
+        assert_eq!(texts, ["let", "let"]);
+        // Nothing moves or gets lost.
+        assert_eq!((only.size, &only.lines), (all.size, &all.lines));
+        let count = |layout: &TextLayout| (layout.path.elements().len(), layout.glyphs.len() - 1);
+        let (a, b, both) = (count(&only), count(&rest), count(&all));
+        assert_eq!((a.0 + b.0, a.1 + b.1), both);
     }
 }

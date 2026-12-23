@@ -2,8 +2,8 @@
 
 use draftnook_doc::kurbo::{Affine, Point, Rect, Size, Vec2};
 use draftnook_doc::{
-    BoardLayer, BoardShape, Color, Document, DocumentKind, Node, NodeId, NodeKind, Op, OpError,
-    Parent, Prop, Stroke, StrokePosition, Subtree, Table, TableEdit,
+    BoardLayer, BoardShape, CodeBlock, CodeLanguage, Color, Document, DocumentKind, Node, NodeId,
+    NodeKind, Op, OpError, Parent, Prop, Stroke, StrokePosition, Subtree, Table, TableEdit,
 };
 
 use draftnook_scene::SceneItem;
@@ -13,6 +13,9 @@ use crate::{Command, Editor};
 
 /// The width of a new note.
 const NOTE_SIZE: f64 = 160.0;
+const CODE_FILL: Color = Color::hex(0x24232A);
+/// What the Tab key adds to code.
+const CODE_TAB: &str = "    ";
 const SHAPE_FILL: Color = Color::hex(0xFFFFFF);
 /// Between a note and the next one.
 const NOTE_GAP: f64 = 16.0;
@@ -93,6 +96,7 @@ impl Command {
                 | Self::EraserTool
                 | Self::StampTool
                 | Self::TableTool
+                | Self::CodeTool
         );
         let is_for_board = is_for_board || self.table_edit().is_some();
         match kind {
@@ -107,6 +111,7 @@ pub(crate) fn click_size(tool: Tool) -> Option<Size> {
     match tool {
         Tool::Sticky => Some(Size::new(NOTE_SIZE, NOTE_SIZE)),
         Tool::Table => Some(Size::new(480.0, 120.0)),
+        Tool::Code => Some(Size::new(360.0, 50.0)),
         Tool::Rectangle | Tool::Rounded => Some(Size::new(140.0, 80.0)),
         Tool::Ellipse | Tool::Diamond | Tool::Polygon => Some(Size::new(160.0, 120.0)),
         _ => None,
@@ -115,6 +120,11 @@ pub(crate) fn click_size(tool: Tool) -> Option<Size> {
 
 /// What this tool draws on a board. `None` if it is the same as in a design.
 pub(crate) fn board_layer(tool: Tool, parent: Parent, area: Rect) -> Option<Node> {
+    if tool == Tool::Code {
+        let layer = BoardLayer::Code(CodeBlock::new(CodeLanguage::JavaScript));
+        let (name, kind) = (layer.name(), NodeKind::Board(layer));
+        return Some(Node::shape(parent, name, area, CODE_FILL, kind));
+    }
     if tool == Tool::Table {
         let layer = BoardLayer::Table(Table::new(3, 3));
         return Some(Node {
@@ -282,6 +292,7 @@ impl Editor {
                     }
                 }
             }
+            Some(NodeKind::Board(BoardLayer::Code(_))) => self.insert_text(CODE_TAB),
             _ => self.insert_text("\t"),
         }
     }
@@ -540,5 +551,24 @@ mod tests {
         assert!(!board.is_enabled(Command::MoveColumnLeft));
         board.finish_typing();
         assert!(!board.is_enabled(Command::AddRow));
+    }
+
+    #[test]
+    fn code_grows_with_its_text() {
+        let mut board = board();
+        board.run(Command::CodeTool);
+        click(&mut board, (500.0, 300.0));
+        let id = board.selection()[0];
+        let size = |board: &Editor| board.document().node(id).unwrap().size;
+        let before = size(&board);
+        board.insert_text("if (a) {\n");
+        board.press_tab(false);
+        board.insert_text(&format!("return \"{}\";", "long ".repeat(20)));
+        assert!(texts(&board)[0].contains("\n    return"));
+        let after = size(&board);
+        assert!(after.width > before.width && after.height > before.height);
+        // One layer of text for each color.
+        let parts = board.scene().items.iter().filter(|item| item.node == id);
+        assert_eq!(parts.filter(|item| item.part.is_some()).count(), 3);
     }
 }

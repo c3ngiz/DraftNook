@@ -1,10 +1,13 @@
 //! The panel on the right of a whiteboard. It has less than that of a design.
 
-use draftnook_doc::{BoardLayer, Color, Fill, LineEnd, Node, NodeKind, Prop};
+use draftnook_doc::{
+    BoardLayer, CodeBlock, CodeLanguage, Color, Fill, LineEnd, Node, NodeKind, Prop,
+};
 use draftnook_editor::{Command, Edit, Editor, INK_COLORS, Ink, Layers, NOTE_COLORS, Stamp, Tool};
 use draftnook_ui::tokens::space;
 use draftnook_ui::{
-    Icon, Theme, color_swatches, icon_button, section, segmented_control, toggle, tool_button,
+    Icon, Theme, color_swatches, dropdown, icon_button, section, segmented_control, toggle,
+    tool_button,
 };
 use eframe::egui::{RichText, ScrollArea, Ui, vec2};
 
@@ -43,7 +46,7 @@ pub fn show(ui: &mut Ui, theme: &Theme, look: &mut Look) -> Requests {
                 true => typography::on_board(ui, look, &layers),
                 false => typography::show(ui, look, &layers),
             };
-            let arrows = arrows(ui, theme, &layers);
+            let arrows = arrows(ui, theme, &layers).or(language(ui, theme, &layers));
             // A line has no area.
             let is_line = layers.all(|node| node.connector().is_some());
             let fills = match is_line {
@@ -215,6 +218,39 @@ fn table(ui: &mut Ui, theme: &Theme, editor: &Editor, node: &Node) -> Option<Com
             });
         }
         chosen
+    })
+    .1
+}
+
+/// For code. `None` for all other layers.
+fn language(ui: &mut Ui, theme: &Theme, layers: &Layers) -> Option<Edit> {
+    fn code(node: &Node) -> Option<&CodeBlock> {
+        match &node.kind {
+            NodeKind::Board(BoardLayer::Code(code)) => Some(code),
+            _ => None,
+        }
+    }
+    if !layers.all(|node| code(node).is_some()) {
+        return None;
+    }
+    section(ui, theme, "Code", None, |ui| {
+        let mut language = layers.common(|node| code(node).map(|code| code.language))?;
+        if !dropdown(ui, theme, "Language", &mut language, &CodeLanguage::ALL) {
+            return None;
+        }
+        let language = language?;
+        let change = |node: &Node| {
+            let code = code(node).map(|code| CodeBlock {
+                language,
+                ..code.clone()
+            });
+            let kinds = code.map(|code| NodeKind::Board(BoardLayer::Code(code)));
+            kinds.map(Prop::Kind).into_iter().collect()
+        };
+        Some(Edit {
+            ops: layers.change(change),
+            done: true,
+        })
     })
     .1
 }

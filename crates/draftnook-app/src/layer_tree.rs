@@ -417,6 +417,7 @@ pub fn icon(document: &Document, id: NodeId) -> Icon {
         NodeKind::Board(BoardLayer::Sticky { .. }) => Icon::StickyNote,
         NodeKind::Board(BoardLayer::Connector(_)) => Icon::Spline,
         NodeKind::Board(BoardLayer::Table(_)) => Icon::Table,
+        NodeKind::Board(BoardLayer::Code(_)) => Icon::CodeXml,
         NodeKind::Board(BoardLayer::Shape { shape, .. }) => match shape {
             BoardShape::Rectangle => Icon::Square,
             BoardShape::Rounded => Icon::Squircle,
