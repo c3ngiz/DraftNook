@@ -18,7 +18,7 @@ use crate::{ExportError, Exported};
 /// With `text`, letters stay text instead of becoming shapes.
 pub fn svg(scene: &Scene, scale: f64, text: bool) -> std::result::Result<Exported, ExportError> {
     let Drawing { size, parts, notes } =
-        drawing(scene, Abilities { text }).ok_or(ExportError::Empty)?;
+        drawing(scene, Abilities { text, blurs: true }).ok_or(ExportError::Empty)?;
     let mut writer = Writer::default();
     writer.parts(&parts, 1);
     let (width, height) = (Number(size.width), Number(size.height));
@@ -157,6 +157,18 @@ impl Writer {
             let shapes: String = shapes.collect();
             self.definitions += &format!("    <clipPath id=\"{id}\">{shapes}</clipPath>\n");
             text += &format!(" clip-path=\"url(#{id})\"");
+        }
+        if let Some(blur) = &group.blur {
+            let id = self.new_id("blur");
+            // Otherwise, colors are mixed in another way than everywhere else.
+            self.definitions += &format!(
+                "    <filter id=\"{id}\" filterUnits=\"userSpaceOnUse\" {} \
+                 color-interpolation-filters=\"sRGB\">\
+                 <feGaussianBlur stdDeviation=\"{}\"/></filter>\n",
+                place(blur.area),
+                Number(blur.deviation)
+            );
+            text += &format!(" filter=\"url(#{id})\"");
         }
         if let Some(mask) = &group.mask {
             let id = self.mask(mask);
@@ -345,10 +357,11 @@ fn matrix(transform: Affine) -> String {
     format!("matrix({})", numbers.join(" "))
 }
 
-/// shortcut: modes that CSS does not know are left out. Draw them as a picture.
 fn blend(mode: BlendMode) -> String {
     let name = match mode {
-        BlendMode::Normal | BlendMode::LinearBurn | BlendMode::LinearDodge => return String::new(),
+        // Never appears here, because only few formats know them.
+        BlendMode::LinearBurn | BlendMode::LinearDodge => return String::new(),
+        BlendMode::Normal => return String::new(),
         BlendMode::Darken => "darken",
         BlendMode::Multiply => "multiply",
         BlendMode::ColorBurn => "color-burn",

@@ -291,6 +291,18 @@ impl EditorApp {
                     Err(error) => self.message = Some(Message::new(error.to_string())),
                 }
             }
+            Command::CopyAsSvg => {
+                match draftnook_export::svg(&self.editor.selected_scene(), 1.0, false) {
+                    Ok(exported) => {
+                        ctx.copy_text(String::from_utf8_lossy(&exported.bytes).into_owned());
+                        let notes = Vec::from_iter(exported.notes).join(", ");
+                        if !notes.is_empty() {
+                            self.message = Some(Message::new(format!("In the SVG, {notes}.")));
+                        }
+                    }
+                    Err(error) => self.message = Some(Message::new(error.to_string())),
+                }
+            }
             Command::Paste | Command::PasteInPlace | Command::PasteOver => {
                 self.paste_place = match command {
                     Command::PasteInPlace => PastePlace::Same,
