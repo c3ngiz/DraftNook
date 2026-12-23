@@ -85,12 +85,17 @@ impl Editor {
         self.selection = vec![node];
     }
 
-    /// Adds a layer to the selection, or removes it.
+    /// Adds a layer to the selection, or removes it. A layer and its parent are never
+    /// selected together, because everything that happens to the parent includes it.
     pub fn toggle(&mut self, node: NodeId) {
         self.finish_typing();
         if let Some(index) = self.selection.iter().position(|id| *id == node) {
             self.selection.remove(index);
         } else {
+            let inside = self.document.with_descendants(node);
+            let around = |id: &NodeId| self.document.with_descendants(*id).contains(&node);
+            self.selection
+                .retain(|id| !inside.contains(id) && !around(id));
             self.selection.push(node);
         }
     }
