@@ -72,7 +72,10 @@ pub fn show(ui: &Ui, theme: &Theme, editor: &Editor, pointer: Option<Point>) {
         ctrl: input.modifiers.ctrl,
     });
     if let Some(drawing) = editor.drawing(pointer, modifiers) {
-        let stroke = Stroke::new(1.0, theme.canvas_selection);
+        let stroke = match editor.ink() {
+            Some(ink) => Stroke::new((ink.width * editor.view.zoom()) as f32, color32(ink.color)),
+            None => Stroke::new(1.0, theme.canvas_selection),
+        };
         curve(ui, editor, &drawing.line, stroke);
         for line in &drawing.snap.guides {
             guide(ui, theme, editor, *line);

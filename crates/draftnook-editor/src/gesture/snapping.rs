@@ -37,6 +37,7 @@ impl Editor {
             | Action::BlurEnd { .. }
             | Action::Pen { .. }
             | Action::Pencil { .. }
+            | Action::Erase { .. }
             | Action::CurveHandle { .. }
             | Action::Bend { .. }
             | Action::PointMarquee { .. }

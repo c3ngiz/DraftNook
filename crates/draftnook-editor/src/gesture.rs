@@ -5,6 +5,7 @@ mod cells;
 mod connecting;
 mod cropping;
 mod gradients;
+mod ink;
 mod inserting;
 mod path_editing;
 mod pen;
@@ -28,6 +29,8 @@ pub use connecting::{Connection, DraggedConnection};
 pub use cropping::Crop;
 pub(crate) use cropping::add_hidden_part;
 pub use gradients::{GradientHandles, StopPlace};
+pub(crate) use ink::Inks;
+pub use ink::{INK_COLORS, Ink};
 pub(crate) use path_editing::{PathEdit, with_contours};
 pub use path_editing::{PointIndex, SelectedPoints, ShownPath};
 pub use pen::Drawing;
@@ -84,6 +87,10 @@ pub enum Tool {
     Rounded,
     Diamond,
     Connector,
+    Marker,
+    Highlighter,
+    /// Removes lines that were drawn by hand.
+    Eraser,
 }
 
 impl Tool {
@@ -158,6 +165,10 @@ enum Action {
     /// A freehand line, with its points on the page.
     Pencil {
         points: Vec<Point>,
+    },
+    /// The lines that the eraser has touched.
+    Erase {
+        lines: Vec<NodeId>,
     },
     /// Moves the selected points of a path.
     Points {
@@ -278,7 +289,8 @@ impl Editor {
                 }
             }
             Tool::Pen => self.press_pen(now, modifiers),
-            Tool::Pencil => Action::Pencil {
+            Tool::Eraser => Action::Erase { lines: vec![] },
+            Tool::Pencil | Tool::Marker | Tool::Highlighter => Action::Pencil {
                 points: vec![self.view.to_page(now)],
             },
             tool => Action::Draw {
@@ -287,6 +299,7 @@ impl Editor {
             },
         };
         self.start(action, now, modifiers);
+        self.erase(now);
     }
 
     /// Selects what is under the pointer, so that it can be moved at once. Returns the
@@ -409,6 +422,9 @@ impl Editor {
         if (gesture.now, gesture.modifiers) == (now, modifiers) {
             return;
         }
+        if let Action::Erase { .. } = gesture.action {
+            return self.erase(now);
+        }
         gesture.now = now;
         gesture.modifiers = modifiers;
         if let Action::Pencil { points } = &mut gesture.action {
@@ -508,7 +524,10 @@ impl Editor {
                 click: Some(click), ..
             }) if !gesture.moved => self.selection = click,
             Action::Pen { closes: true } => self.finish_pen(true),
-            Action::Pencil { points } => self.finish_pencil(&points),
+            Action::Pencil { points } => match self.ink() {
+                Some(ink) => self.finish_ink(ink, &points),
+                None => self.finish_pencil(&points),
+            },
             Action::Bend { contour, index, t } if !gesture.moved => {
                 self.add_point(contour, index, t);
             }
@@ -526,6 +545,7 @@ impl Editor {
             | Action::Gradient(_)
             | Action::BlurEnd { .. }
             | Action::Pen { .. }
+            | Action::Erase { .. }
             | Action::Points { .. }
             | Action::CurveHandle { .. }
             | Action::Bend { .. }
@@ -640,6 +660,10 @@ impl Editor {
             {
                 let change = self.drag_gradient(gesture, *part);
                 change.map(|(op, _)| op).into_iter().collect()
+            }
+            Action::Erase { lines } => {
+                let lines = lines.iter();
+                lines.map(|id| Op::Remove { node: *id }).collect()
             }
             _ if !gesture.moved => vec![],
             Action::BlurEnd { is_end } => self.drag_blur_end(gesture, *is_end).unwrap_or_default(),

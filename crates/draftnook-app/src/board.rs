@@ -14,7 +14,7 @@ type Tools = &'static [(Command, Tool, Icon)];
 
 /// The buttons of the toolbar. Tools of one group share a button, which shows the one that
 /// was used last, and a menu.
-pub const TOOLS: [Tools; 6] = [
+pub const TOOLS: [Tools; 7] = [
     &[(Command::MoveTool, Tool::Move, Icon::MousePointer2)],
     &[(Command::StickyTool, Tool::Sticky, Icon::StickyNote)],
     &[
@@ -25,6 +25,15 @@ pub const TOOLS: [Tools; 6] = [
         (Command::PolygonTool, Tool::Polygon, Icon::Triangle),
     ],
     &[(Command::ConnectorTool, Tool::Connector, Icon::Spline)],
+    &[
+        (Command::MarkerTool, Tool::Marker, Icon::PenLine),
+        (
+            Command::HighlighterTool,
+            Tool::Highlighter,
+            Icon::Highlighter,
+        ),
+        (Command::EraserTool, Tool::Eraser, Icon::Eraser),
+    ],
     &[(Command::TextTool, Tool::Text, Icon::Type)],
     &[(Command::SectionTool, Tool::Section, Icon::SquareDashed)],
 ];

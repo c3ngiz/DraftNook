@@ -1,8 +1,8 @@
 //! The panel on the right of a whiteboard. It has less than that of a design.
 
 use draftnook_doc::{Color, Fill, LineEnd, Node, NodeKind, Prop};
-use draftnook_editor::{Edit, Layers, NOTE_COLORS};
-use draftnook_ui::{Theme, color_swatches, section, toggle};
+use draftnook_editor::{Edit, INK_COLORS, Ink, Layers, NOTE_COLORS};
+use draftnook_ui::{Theme, color_swatches, section, segmented_control, toggle};
 use eframe::egui::{ScrollArea, Ui};
 
 use super::paints::{self, Look};
@@ -11,6 +11,12 @@ use crate::layer_tree;
 
 pub fn show(ui: &mut Ui, theme: &Theme, look: &mut Look) -> Requests {
     let editor = look.editor;
+    if let Some(old) = editor.ink() {
+        return Requests {
+            ink: ink(ui, theme, old),
+            ..Requests::default()
+        };
+    }
     let layers = editor.layers();
     let Some(first) = layers.first() else {
         let page = editor.shown().page(editor.page());
@@ -114,4 +120,22 @@ fn arrows(ui: &mut Ui, theme: &Theme, layers: &Layers) -> Option<Edit> {
         edits.fold(None, Option::or)
     })
     .1
+}
+
+/// Shown instead of the selection while a pen is chosen.
+fn ink(ui: &mut Ui, theme: &Theme, old: Ink) -> Option<Ink> {
+    let mut ink = old;
+    section(ui, theme, "Ink", None, |ui| {
+        let colors = INK_COLORS.map(|(name, color)| (name, paints::rgba(color)));
+        if let Some(color) = color_swatches(ui, theme, &colors, Some(paints::rgba(ink.color))) {
+            ink.color = Color::new(color);
+        }
+    });
+    section(ui, theme, "Width", None, |ui| {
+        let widths = [(4.0, "4"), (8.0, "8"), (16.0, "16"), (32.0, "32")];
+        let mut width = Some(ink.width);
+        segmented_control(ui, theme, &mut width, &widths);
+        ink.width = width.unwrap_or(ink.width);
+    });
+    (ink != old).then_some(ink)
 }
