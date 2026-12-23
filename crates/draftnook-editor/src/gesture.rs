@@ -25,7 +25,7 @@ pub use cropping::Crop;
 pub(crate) use cropping::add_hidden_part;
 pub use gradients::{GradientHandles, StopPlace};
 pub(crate) use path_editing::PathEdit;
-pub use path_editing::{PointIndex, ShownPath};
+pub use path_editing::{PointIndex, SelectedPoints, ShownPath};
 pub use pen::Drawing;
 
 use crate::Editor;
@@ -449,6 +449,9 @@ impl Editor {
                 click: Some(click), ..
             }) if !gesture.moved => self.selection = click,
             Action::Pen { closes: true } => self.finish_pen(true),
+            Action::Bend { contour, index, t } if !gesture.moved => {
+                self.add_point(contour, index, t);
+            }
             Action::Points { pressed } if !gesture.moved => {
                 self.click_point(pressed, gesture.modifiers);
             }

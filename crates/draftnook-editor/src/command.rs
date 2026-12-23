@@ -499,6 +499,7 @@ impl Editor {
             Command::CopyProperties => self.copy_properties(),
             Command::PasteProperties => self.paste_properties(),
             Command::Delete if self.delete_stop() => {}
+            Command::Delete if self.path_edit.is_some() => self.delete_points(),
             Command::Cut | Command::Delete => {
                 let ids = self.top_selection().into_iter();
                 self.commit(ids.map(|node| Op::Remove { node }).collect());
