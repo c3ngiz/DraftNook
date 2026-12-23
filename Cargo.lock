@@ -941,6 +941,7 @@ name = "draftnook-render"
 version = "0.1.0"
 dependencies = [
  "draftnook-doc",
+ "draftnook-file",
  "draftnook-scene",
  "draftnook-text",
  "image",
