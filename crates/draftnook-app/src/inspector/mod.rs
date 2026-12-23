@@ -37,7 +37,7 @@ pub fn show(ui: &mut Ui, theme: &Theme, editor: &Editor) -> Requests {
             command: None,
         };
     };
-    let command = header(ui, theme, &layers, first);
+    let command = header(ui, theme, &layers, first).or(align(ui, theme, editor));
     let edit = ScrollArea::vertical()
         // Fields of other layers are other fields. Otherwise, a number that is still
         // being typed could end up in the layer that was clicked meanwhile.
@@ -94,6 +94,33 @@ fn header(ui: &mut Ui, theme: &Theme, layers: &Layers, first: &Node) -> Option<C
                 ui.add(Label::new(name).truncate());
             });
         });
+    });
+    clicked
+}
+
+/// Only visible while there is something to align to.
+fn align(ui: &mut Ui, theme: &Theme, editor: &Editor) -> Option<Command> {
+    let buttons = [
+        (Command::AlignLeft, Icon::AlignStartVertical),
+        (Command::AlignCenters, Icon::AlignCenterVertical),
+        (Command::AlignRight, Icon::AlignEndVertical),
+        (Command::AlignTop, Icon::AlignStartHorizontal),
+        (Command::AlignMiddles, Icon::AlignCenterHorizontal),
+        (Command::AlignBottom, Icon::AlignEndHorizontal),
+    ];
+    if !editor.is_enabled(Command::AlignLeft) {
+        return None;
+    }
+    let mut clicked = None;
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = space::XS;
+        for (command, icon) in buttons {
+            let info = command.info();
+            let shortcut = Some(info.shortcut());
+            if icon_button(ui, theme, icon, info.name, shortcut, false).clicked() {
+                clicked = Some(command);
+            }
+        }
     });
     clicked
 }
