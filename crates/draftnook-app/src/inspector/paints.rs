@@ -353,7 +353,7 @@ fn color_value(ui: &mut Ui, look: &Look, old: Color) -> Option<Color> {
 /// The content of the picker. The second tab only appears if there are variables.
 fn color_or_variable(ui: &mut Ui, look: &Look, button: Id, old: Color) -> Option<(Color, bool)> {
     let theme = look.theme;
-    if !look.editor.document().collections().is_empty() {
+    if !look.editor.offered_collections().is_empty() {
         let id = ui.scope_id().with("variables");
         let is_bound = old.variable.is_some();
         let mut show = ui.data(|data| data.get_temp(id).unwrap_or(is_bound));

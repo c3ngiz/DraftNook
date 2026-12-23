@@ -164,7 +164,7 @@ impl EditorApp {
                 self.variables = None;
             }
         }
-        self.publishing(ctx, frame);
+        self.sharing(ctx, frame);
         if let Some(dialog) = &mut self.renaming_dialog
             && dialog.show(ctx, &self.theme, &mut self.editor)
         {

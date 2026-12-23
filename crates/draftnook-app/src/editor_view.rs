@@ -37,6 +37,7 @@ use crate::eyedropper;
 use crate::frame_names::{self, FrameName};
 use crate::importer::Importer;
 use crate::layer_tree::LayerTree;
+use crate::libraries_dialog::LibrariesDialog;
 use crate::library_screen::{self, LibraryScreen};
 use crate::missing_fonts::MissingFonts;
 use crate::page_list::PageList;
@@ -86,11 +87,12 @@ const FRAME_PRESETS: [(&str, f64, f64); 3] = [
 ];
 
 /// Commands that make sense while something else is in the place of the canvas.
-const WITHOUT_CANVAS: [Command; 15] = [
+const WITHOUT_CANVAS: [Command; 16] = [
     Command::Present,
     Command::Palette,
     Command::Variables,
     Command::PublishLibrary,
+    Command::Libraries,
     Command::NewFile,
     Command::NewBoard,
     Command::NewDeck,
@@ -124,6 +126,7 @@ pub struct EditorApp {
     renaming_dialog: Option<RenamingDialog>,
     simplify_dialog: Option<SimplifyDialog>,
     publish_dialog: Option<PublishDialog>,
+    libraries_dialog: Option<LibrariesDialog>,
     importer: Importer,
     exporter: Exporter,
     saver: Saver,
@@ -209,6 +212,7 @@ impl EditorApp {
             renaming_dialog: None,
             simplify_dialog: None,
             publish_dialog: None,
+            libraries_dialog: None,
             importer: Importer::new(),
             exporter: Exporter::default(),
             saver: Saver::new(ctx, Arc::clone(&fonts)),
@@ -291,6 +295,7 @@ impl EditorApp {
             Command::Rename if self.editor.selection().len() > 1 => {
                 self.renaming_dialog = Some(RenamingDialog::new());
             }
+            Command::Libraries => self.show_libraries(),
             Command::Simplify => self.simplify_dialog = Some(SimplifyDialog::new(&self.editor)),
             Command::Rename => {
                 self.show_file_panel();
@@ -512,6 +517,7 @@ impl EditorApp {
                 self.dropped = Some((component, at));
             }
             Some(assets::Request::Show(component)) => self.editor.show_component(component),
+            Some(assets::Request::Libraries) => self.show_libraries(),
             None => {}
         }
     }

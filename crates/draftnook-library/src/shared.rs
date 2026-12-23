@@ -4,7 +4,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use draftnook_doc::{Document, FileId, Item, Library};
-use draftnook_file::{FileError, open_library, save_library};
+use draftnook_file::{FileError, library_info, open_library, save_library};
 use sha2::{Digest, Sha256};
 
 const FOLDER: &str = ".libraries";
@@ -78,6 +78,17 @@ pub fn load(folder: &Path, id: FileId) -> Result<Option<Library>, FileError> {
     }
 }
 
+/// All published libraries, sorted by name and without their documents. A damaged one is
+/// left out, so that it does not hide the others.
+pub fn available(folder: &Path) -> Vec<Library> {
+    let files = std::fs::read_dir(folder.join(FOLDER)).into_iter().flatten();
+    let paths = files.filter_map(|file| Some(file.ok()?.path()));
+    let paths = paths.filter(|path| path.extension().is_some_and(|ending| ending == "dnklib"));
+    let mut libraries: Vec<_> = paths.filter_map(|path| library_info(&path).ok()).collect();
+    libraries.sort_by_key(|library| library.name.to_lowercase());
+    libraries
+}
+
 /// Replaces the last published state.
 pub fn publish(folder: &Path, library: &Library) -> Result<(), FileError> {
     std::fs::create_dir_all(folder.join(FOLDER))?;
@@ -128,6 +139,11 @@ mod tests {
 
         // Nothing has changed, also not after moving the component to another place.
         let old = load(&folder.path, id).unwrap().unwrap();
+        folder.write(".libraries/damaged.dnklib");
+        let names = available(&folder.path)
+            .into_iter()
+            .map(|library| library.name);
+        assert_eq!(names.collect::<Vec<_>>(), ["Design"]);
         assert_eq!(old.items, first.items);
         assert_eq!(old.document.nodes().count(), 2);
         let set = |document: &mut Document, prop| {

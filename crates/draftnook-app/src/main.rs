@@ -21,6 +21,7 @@ mod handoff;
 mod importer;
 mod inspector;
 mod layer_tree;
+mod libraries_dialog;
 mod library_screen;
 mod menus;
 mod missing_fonts;

@@ -298,6 +298,11 @@ impl Document {
         *self.file_id.get_or_insert_with(FileId::random)
     }
 
+    /// `None` for a file that was never published.
+    pub fn published_id(&self) -> Option<FileId> {
+        self.file_id
+    }
+
     /// Makes a copied file a library of its own.
     pub fn renew_file_id(&mut self) {
         self.file_id = Some(FileId::random());

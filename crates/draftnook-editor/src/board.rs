@@ -52,6 +52,7 @@ impl Command {
             self,
             Self::Variables
                 | Self::PublishLibrary
+                | Self::Libraries
                 | Self::Present
                 | Self::DevMode
                 | Self::ExportPdf

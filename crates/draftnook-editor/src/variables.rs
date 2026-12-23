@@ -6,7 +6,7 @@ use draftnook_doc::{
 };
 use draftnook_scene::fitted;
 
-use crate::Editor;
+use crate::{Editor, LoadedLibrary};
 
 impl Editor {
     /// Connects these properties of the selected layers to a variable, or separates them.
@@ -110,7 +110,10 @@ impl Editor {
     pub fn variable_value(&self, id: VariableId) -> Option<&VariableValue> {
         let first = self.selection.first();
         let modes = first.map(|id| self.document.modes_at(*id));
-        self.document.variable_value(id, &modes.unwrap_or_default())
+        let modes = modes.unwrap_or_default();
+        let others = self.libraries().iter().map(LoadedLibrary::document);
+        let mut documents = [&self.document].into_iter().chain(others);
+        documents.find_map(|document| document.variable_value(id, &modes))
     }
 
     /// The color of a variable, which stays connected to it.

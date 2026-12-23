@@ -96,6 +96,18 @@ impl Document {
         &self.libraries
     }
 
+    /// The components that were copied from this library, one variant for each set.
+    pub fn copied_components(&self, library: FileId) -> Vec<NodeId> {
+        let copies = self.libraries.copies.iter();
+        let ids = copies.filter(|(_, copy)| copy.library == library);
+        let ids = ids.map(|(id, _)| NodeId(id.0));
+        let components = ids.filter_map(|id| match self.node(id)?.component_set {
+            Some(_) => self.variants(id).first().map(|(variant, _)| *variant),
+            None => self.node(id)?.component.is_some().then_some(id),
+        });
+        components.collect()
+    }
+
     /// The item that has to be copied to get this. `None` if it is not in this document,
     /// or if nothing depends on it.
     fn item_with(&self, (kind, id): Link) -> Option<ItemId> {

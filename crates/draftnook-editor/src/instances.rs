@@ -107,7 +107,17 @@ impl Editor {
             set if set.is_some() && set == current_set => Some(*component) == current,
             _ => self.source.default_variant(*component) == *component,
         };
-        components.filter(is_listed).filter(is_allowed).collect()
+        let shared = self.library_components().into_iter();
+        let shared = shared.flat_map(|(_, _, components)| components);
+        // The current one stands for its set, also if that comes from a library.
+        let is_current =
+            |id: &NodeId| current_set.is_some() && self.source.set_of(*id) == current_set;
+        let shared = shared.map(|id| current.filter(|_| is_current(&id)).unwrap_or(id));
+        components
+            .filter(is_listed)
+            .chain(shared)
+            .filter(is_allowed)
+            .collect()
     }
 
     /// The selected instances show another component.

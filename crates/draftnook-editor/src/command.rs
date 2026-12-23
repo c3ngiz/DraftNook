@@ -9,6 +9,7 @@ pub enum Command {
     Palette,
     Variables,
     PublishLibrary,
+    Libraries,
     /// Plays the prototype.
     Present,
     DevMode,
@@ -165,6 +166,7 @@ pub const COMMANDS: &[CommandInfo] = &[
     info(Command::ExportSlide, "Export this slide as PDF…", &[]),
     info(Command::Variables, "Variables", &[]),
     info(Command::PublishLibrary, "Publish as library…", &[]),
+    info(Command::Libraries, "Libraries…", &[]),
     info(Command::Present, "Present", &["Ctrl+Alt+Enter", "F5"]),
     info(Command::DevMode, "Dev mode", &["Shift+D"]),
     info(Command::Undo, "Undo", &["Ctrl+Z"]),
@@ -433,6 +435,7 @@ impl Editor {
             Command::Palette
             | Command::Variables
             | Command::PublishLibrary
+            | Command::Libraries
             | Command::DevMode
             | Command::Present
             | Command::NewFile
@@ -700,6 +703,7 @@ impl Editor {
             Command::Palette
             | Command::Variables
             | Command::PublishLibrary
+            | Command::Libraries
             | Command::NewFile
             | Command::NewBoard
             | Command::NewDeck
