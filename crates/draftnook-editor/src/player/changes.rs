@@ -36,6 +36,12 @@ impl Changes {
         Some(instance)
     }
 
+    /// Forgets what was changed between these two moments. What somebody changed again
+    /// afterwards stays.
+    pub(super) fn take_back(&mut self, [before, after]: &[Self; 2]) {
+        take_back(&mut self.variants, &before.variants, &after.variants);
+    }
+
     /// The design with all changes.
     pub(super) fn apply(&self, design: &Document) -> Document {
         let mut document = design.clone();
@@ -48,6 +54,23 @@ impl Changes {
             let _ = document.apply(op);
         }
         document
+    }
+}
+
+fn take_back<K: Ord + Clone, V: PartialEq + Clone>(
+    now: &mut BTreeMap<K, V>,
+    before: &BTreeMap<K, V>,
+    after: &BTreeMap<K, V>,
+) {
+    for (key, value) in after {
+        let old = before.get(key);
+        if old == Some(value) || now.get(key) != Some(value) {
+            continue;
+        }
+        match old {
+            Some(old) => now.insert(key.clone(), old.clone()),
+            None => now.remove(key),
+        };
     }
 }
 
@@ -219,5 +242,70 @@ pub(super) mod tests {
         player.tick(60.0);
         assert_eq!(example.shown(&player), [off, off]);
         assert_eq!(player.next_change(), None);
+    }
+
+    #[test]
+    fn a_button_reacts_to_the_pointer_and_does_its_own_things() {
+        let mut example = example();
+        let (off, on) = (example.off, example.on);
+        let document = &mut example.document;
+        let mut pressed = document.node(on).unwrap().clone();
+        pressed.name = "State=Pressed".to_owned();
+        let pressed = document.add_node(pressed).unwrap();
+        example.react(off, &[(Trigger::Hover, change_to(on))]);
+        example.react(on, &[(Trigger::Press, change_to(pressed))]);
+        // The second one opens the first one's screen again, which leaves this one as it is.
+        let [_, second] = example.switches;
+        let away = Rect::new(0.0, 500.0, 100.0, 600.0);
+        let away = Node::frame(Parent::Page(example.page), "Away", away);
+        let away = example.document.add_node(away).unwrap();
+        let go = Action::Navigate {
+            target: Some(away),
+            transition: Transition::default(),
+        };
+        example.react(second, &[(Trigger::Click, go)]);
+        example.react(away, &[(Trigger::Click, Action::Back)]);
+
+        let mut player = example.play();
+        let at = |x: f64| Point::new(x, 10.0);
+        player.handle(PlayerEvent::Move(at(10.0)));
+        assert_eq!(example.shown(&player), [on, off]);
+        player.handle(PlayerEvent::Press(at(10.0)));
+        assert_eq!(example.shown(&player), [pressed, off]);
+        player.handle(PlayerEvent::Release(at(10.0)));
+        assert_eq!(example.shown(&player), [on, off]);
+
+        // Leaving while the button is down ends both, and letting go outside does nothing.
+        player.handle(PlayerEvent::Press(at(10.0)));
+        player.handle(PlayerEvent::Move(at(45.0)));
+        assert_eq!(example.shown(&player), [off, off]);
+        player.handle(PlayerEvent::Release(at(45.0)));
+        assert_eq!(example.shown(&player), [off, off]);
+
+        // What it does on its own comes on top. On another screen, hovering is over as well.
+        player.handle(PlayerEvent::Move(at(60.0)));
+        click(&mut player, 60.0);
+        assert_eq!(player.screen(), away);
+        player.handle(PlayerEvent::Move(at(95.0)));
+        assert_eq!(player.screen(), away);
+        click(&mut player, 95.0);
+        assert_eq!(player.screen(), example.screen);
+        assert_eq!(example.shown(&player), [off, off]);
+    }
+
+    #[test]
+    fn a_click_while_hovering_is_not_taken_back() {
+        let mut example = example();
+        let (off, on) = (example.off, example.on);
+        example.react(off, &[(Trigger::Hover, change_to(on))]);
+        let mut hovered = example.document.node(on).unwrap().clone();
+        hovered.name = "State=Done".to_owned();
+        let done = example.document.add_node(hovered).unwrap();
+        example.react(on, &[(Trigger::Click, change_to(done))]);
+        let mut player = example.play();
+        player.handle(PlayerEvent::Move(Point::new(10.0, 10.0)));
+        click(&mut player, 10.0);
+        player.handle(PlayerEvent::Move(Point::new(45.0, 10.0)));
+        assert_eq!(example.shown(&player), [done, off]);
     }
 }

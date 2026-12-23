@@ -383,6 +383,13 @@ impl Document {
         }
     }
 
+    /// What a layer does: for an instance, its own interactions and those of its component.
+    pub fn interactions(&self, layer: NodeId) -> impl Iterator<Item = &Interaction> {
+        let component = self.instance(layer).map(|shown| shown.component);
+        let nodes = [Some(layer), component].into_iter().flatten();
+        nodes.flat_map(|id| self.node(id).map_or(&[][..], |node| &node.interactions))
+    }
+
     /// Whether the action leads somewhere. The target can be gone, or on another page.
     pub fn is_possible(&self, page: PageId, action: &Action) -> bool {
         let Some(target) = action.target() else {
