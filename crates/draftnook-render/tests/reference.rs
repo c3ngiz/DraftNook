@@ -10,10 +10,11 @@ use std::path::Path;
 
 use draftnook_doc::kurbo::{Affine, BezPath, Point, Rect, Size};
 use draftnook_doc::{
-    Asset, AssetId, BooleanOperation, Color, Dashes, Document, Effect, EffectKind, Fill, FillRule,
-    Gradient, GradientKind, GradientStop, ImageFormat, ImageMode, LineCap, LineEnd, LineJoin,
-    MaskMode, Node, NodeKind, Op, Outline, Paint, Parent, Prop, Shadow, Stroke, StrokePosition,
-    TextAlign, TextCase, TextContent, TextList, TextSizing, VerticalAlign, home_screens,
+    Asset, AssetId, BlendMode, Blur, BooleanOperation, Color, Dashes, Document, Effect, EffectKind,
+    Fill, FillRule, Glass, Gradient, GradientKind, GradientStop, ImageFormat, ImageMode, LineCap,
+    LineEnd, LineJoin, MaskMode, Node, NodeKind, Noise, Op, Outline, Paint, Parent, Progress, Prop,
+    Shadow, Stroke, StrokePosition, TextAlign, TextCase, TextContent, TextList, TextSizing,
+    Texture, VerticalAlign, home_screens,
 };
 use draftnook_render::{Pixmap, render};
 use draftnook_text::Fonts;
@@ -73,6 +74,259 @@ fn boolean_groups() {
         }
     }
     compare("boolean_groups", &document, Affine::IDENTITY);
+}
+
+#[test]
+fn blend_modes() {
+    let mut document = Document::new();
+    let page = Parent::Page(document.add_page("Page 1"));
+    let colors = [0x7C3AED, 0xF2A33A, 0xFFFFFF].map(Color::hex);
+    let mut back = Node::rectangle(page, "Back", Rect::new(0.0, 0.0, 120.0, 90.0), colors[0]);
+    let down = Affine::rotate(std::f64::consts::FRAC_PI_2);
+    back.fills = vec![gradient(GradientKind::Linear, &colors, down)];
+    document.add_node(back).unwrap();
+    // The upper half of each square belongs to the layer, and the lower half to its fill.
+    for (index, (mode, name)) in BlendMode::ALL.into_iter().enumerate() {
+        let (column, row) = ((index % 6) as f64, (index / 6) as f64);
+        let at = Point::new(4.0 + column * 19.0, 4.0 + row * 28.0);
+        let rect = Rect::from_origin_size(at, (16.0, 12.0));
+        let colors = [0xCC4010, 0x20A0C0].map(|color| Color::hex(color).with_alpha(0.9));
+        let fill = gradient(GradientKind::Linear, &colors, Affine::IDENTITY);
+        let mut layer = Node::rectangle(page, name, rect, colors[0]);
+        layer.fills = vec![fill.clone()];
+        layer.blend = Some(mode);
+        document.add_node(layer).unwrap();
+        let below = rect + draftnook_doc::kurbo::Vec2::new(0.0, 12.0);
+        let mut layer = Node::rectangle(page, name, below, colors[0]);
+        layer.fills = vec![Fill {
+            blend: mode,
+            ..fill
+        }];
+        document.add_node(layer).unwrap();
+    }
+    compare("blend_modes", &document, Affine::IDENTITY);
+}
+
+/// Multiplying reaches through a frame with round corners that cuts its content, but not out
+/// of one that is transparent or has a mode of its own.
+#[test]
+fn layers_see_the_colors_behind_their_frame() {
+    let color = |opacity, blend, clip| {
+        let mut document = Document::new();
+        let page = Parent::Page(document.add_page("Page 1"));
+        let rect = Rect::new(0.0, 0.0, 60.0, 60.0);
+        let back = Node::rectangle(page, "Back", rect, Color::hex(0xFF0000));
+        document.add_node(back).unwrap();
+        let mut frame = Node::frame(page, "Frame", rect);
+        frame.fills.clear();
+        frame.kind = NodeKind::Frame { clip };
+        frame.corner_radii = [20.0; 4];
+        (frame.opacity, frame.blend) = (opacity, blend);
+        let frame = Parent::Node(document.add_node(frame).unwrap());
+        let mut layer = Node::rectangle(frame, "Layer", rect, Color::hex(0x00FF00));
+        layer.blend = Some(BlendMode::Multiply);
+        document.add_node(layer).unwrap();
+        let id = document.pages()[0].id;
+        let scene = draftnook_scene::build(&document, id, &Fonts::new());
+        let picture = render(&scene, Affine::IDENTITY, 60, 60).unwrap();
+        let [corner, center] = [(1, 1), (30, 30)].map(|(x, y)| {
+            let pixel = picture.pixel(x, y).unwrap();
+            [pixel.red(), pixel.green(), pixel.blue()]
+        });
+        assert_eq!(corner, if clip { [255, 0, 0] } else { center });
+        center
+    };
+    for clip in [false, true] {
+        assert_eq!(color(1.0, None, clip), [0, 0, 0]);
+        assert_eq!(color(1.0, Some(BlendMode::Normal), clip), [0, 255, 0]);
+    }
+}
+
+#[test]
+fn smooth_corners() {
+    let mut document = Document::new();
+    let page = Parent::Page(document.add_page("Page 1"));
+    for (column, smoothing) in [0.0, 0.6, 1.0].into_iter().enumerate() {
+        let x = 5.0 + 38.0 * column as f64;
+        for (y, height, position) in [
+            (5.0, 34.0, StrokePosition::Inside),
+            (46.0, 34.0, StrokePosition::Outside),
+        ] {
+            let rect = Rect::new(x, y, x + 34.0, y + height);
+            let mut node = Node::rectangle(page, "Icon", rect, Color::hex(0x7C3AED));
+            node.corner_radii = [9.0; 4];
+            node.corner_smoothing = smoothing;
+            node.strokes = vec![Stroke {
+                position,
+                ..Stroke::solid(Color::hex(0xF2A33A), 3.0)
+            }];
+            document.add_node(node).unwrap();
+        }
+    }
+    compare("smooth_corners", &document, Affine::IDENTITY);
+}
+
+#[test]
+fn grain() {
+    let mut document = Document::new();
+    let page = Parent::Page(document.add_page("Page 1"));
+    let noise = EffectKind::Noise(Noise {
+        size: 2.0,
+        density: 0.3,
+        color: Color::hex(0),
+    });
+    let texture = EffectKind::Texture(Texture {
+        size: 5.0,
+        depth: 3.0,
+    });
+    for (index, effects) in [vec![noise], vec![texture], vec![noise, texture]]
+        .into_iter()
+        .enumerate()
+    {
+        let x = 5.0 + 38.0 * index as f64;
+        let rect = Rect::new(x, 10.0, x + 34.0, 80.0);
+        let mut node = Node::rectangle(page, "Paper", rect, Color::hex(0xF2A33A));
+        node.corner_radii = [8.0; 4];
+        node.effects = effects.into_iter().map(Effect::new).collect();
+        document.add_node(node).unwrap();
+    }
+    compare("grain", &document, Affine::IDENTITY);
+}
+
+/// Stripes with a pane on them.
+fn pane(effect: EffectKind) -> Document {
+    let mut document = Document::new();
+    let page = Parent::Page(document.add_page("Page 1"));
+    for column in 0..12 {
+        let x = f64::from(column) * 10.0;
+        let color = Color::hex(if column % 2 == 0 { 0x7C3AED } else { 0xF2A33A });
+        let rect = Rect::new(x, 0.0, x + 10.0, 90.0);
+        let stripe = Node::rectangle(page, "Stripe", rect, color);
+        document.add_node(stripe).unwrap();
+    }
+    let rect = Rect::new(15.0, 15.0, 105.0, 75.0);
+    let color = Color::hex(0xFFFFFF).with_alpha(0.1);
+    let mut node = Node::rectangle(page, "Glass", rect, color);
+    node.corner_radii = [20.0; 4];
+    node.effects = vec![Effect::new(effect)];
+    document.add_node(node).unwrap();
+    document
+}
+
+#[test]
+fn glass() {
+    let blur = Blur::new(3.0);
+    let glass = |strength| {
+        EffectKind::Glass(Glass {
+            blur,
+            depth: 14.0,
+            strength,
+            angle: -45.0,
+        })
+    };
+    compare("glass", &pane(glass(0.8)), Affine::IDENTITY);
+    let picture = |effect| {
+        let document = pane(effect);
+        let page = document.pages()[0].id;
+        let scene = draftnook_scene::build(&document, page, &Fonts::new());
+        render(&scene, Affine::IDENTITY, 120, 90).unwrap()
+    };
+    let (none, only_blur) = (
+        picture(glass(0.0)),
+        picture(EffectKind::BackgroundBlur(blur)),
+    );
+    assert_eq!(none.data(), only_blur.data());
+}
+
+#[test]
+fn glass_shows_what_is_behind_it_now() {
+    let mut document = pane(EffectKind::BackgroundBlur(Blur::new(3.0)));
+    let page = document.pages()[0].clone();
+    let picture = |document: &Document| {
+        let scene = draftnook_scene::build(document, page.id, &Fonts::new());
+        render(&scene, Affine::IDENTITY, 120, 90).unwrap()
+    };
+    let before = picture(&document);
+    // The second time, the blurry picture comes from the cache.
+    assert_eq!(before.data(), picture(&document).data());
+    let fills = Prop::Fills(vec![Fill::solid(Color::hex(0))]);
+    let stripe = page.children[5];
+    let change = Op::Set {
+        node: stripe,
+        prop: fills,
+    };
+    document.apply(change).unwrap();
+    let after = picture(&document);
+    assert_ne!(before.pixel(55, 45), after.pixel(55, 45));
+    assert_eq!(before.pixel(90, 45), after.pixel(90, 45));
+}
+
+#[test]
+fn blurs() {
+    let mut document = Document::new();
+    let page = Parent::Page(document.add_page("Page 1"));
+    let mut add = |parent, rect, color, effect: Option<EffectKind>| {
+        let mut node = Node::frame(parent, "Layer", rect);
+        node.fills = vec![Fill::solid(color)];
+        node.corner_radii = [6.0; 4];
+        node.effects = effect.into_iter().map(Effect::new).collect();
+        Parent::Node(document.add_node(node).unwrap())
+    };
+    for column in 0..6 {
+        let x = f64::from(column) * 20.0;
+        let color = Color::hex(if column % 2 == 0 { 0x7C3AED } else { 0xF2A33A });
+        add(page, Rect::new(x, 0.0, x + 20.0, 60.0), color, None);
+    }
+    let white = Color::hex(0xFFFFFF);
+    let ink = Color::hex(0);
+    let glass = EffectKind::BackgroundBlur(Blur::new(12.0));
+    let card = Rect::new(10.0, 10.0, 80.0, 50.0);
+    // What is inside of the glass stays sharp.
+    let card = add(page, card, white.with_alpha(0.3), Some(glass));
+    add(card, Rect::new(10.0, 10.0, 40.0, 14.0), ink, None);
+    let soft = EffectKind::LayerBlur(Blur::new(5.0));
+    let soft = add(page, Rect::new(90.0, 20.0, 112.0, 80.0), white, Some(soft));
+    add(soft, Rect::new(5.0, 5.0, 17.0, 55.0), ink, None);
+    compare("blurs", &document, Affine::IDENTITY);
+}
+
+#[test]
+fn progressive_blurs() {
+    let mut document = Document::new();
+    let page = Parent::Page(document.add_page("Page 1"));
+    let mut add = |parent, rect, color, effect: Option<EffectKind>| {
+        let mut node = Node::frame(parent, "Layer", rect);
+        node.fills = vec![Fill::solid(color)];
+        node.effects = effect.into_iter().map(Effect::new).collect();
+        Parent::Node(document.add_node(node).unwrap())
+    };
+    let (white, ink) = (Color::hex(0xFFFFFF), Color::hex(0));
+    // Sharp on the left, blurry on the right.
+    let progress = Progress {
+        start: Point::new(0.3, 0.5),
+        end: Point::new(0.9, 0.5),
+    };
+    for (y, is_background) in [(10.0, false), (50.0, true)] {
+        let blur = Blur {
+            progress: Some(progress),
+            ..Blur::new(8.0)
+        };
+        let row = Rect::new(20.0, y, 100.0, y + 30.0);
+        let row = match is_background {
+            false => add(page, row, white, Some(EffectKind::LayerBlur(blur))),
+            true => add(page, row, white, None),
+        };
+        for column in 0..8 {
+            let x = f64::from(column) * 10.0;
+            add(row, Rect::new(x, 0.0, x + 5.0, 30.0), ink, None);
+        }
+        if is_background {
+            let glass = EffectKind::BackgroundBlur(blur);
+            let rect = Rect::new(20.0, y, 100.0, y + 30.0);
+            add(page, rect, white.with_alpha(0.0), Some(glass));
+        }
+    }
+    compare("progressive_blurs", &document, Affine::IDENTITY);
 }
 
 #[test]

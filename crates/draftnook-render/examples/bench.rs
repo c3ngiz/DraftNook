@@ -9,7 +9,8 @@ use std::time::Instant;
 
 use draftnook_doc::kurbo::{Affine, Point, Rect, Size, Vec2};
 use draftnook_doc::{
-    Color, Document, Effect, EffectKind, Node, Parent, Shadow, TextContent, home_screens, sample,
+    Blur, Color, Document, Effect, EffectKind, Glass, Node, Parent, Shadow, TextContent,
+    home_screens, sample,
 };
 
 const RUNS: usize = 15;
@@ -19,6 +20,7 @@ const HEIGHT: u32 = 1440;
 fn main() {
     cards("1,000 layers", sample::cards(1000));
     cards("200 cards with shadows", shadows());
+    cards("50 blurred and 20 glass layers", glass());
     layouts();
 }
 
@@ -51,6 +53,29 @@ fn shadows() -> Document {
             color: Color::hex(0).with_alpha(0.25),
         }))];
         document.add_node(card);
+    }
+    document
+}
+
+/// On 1,000 layers, so that there is something behind them.
+fn glass() -> Document {
+    let mut document = sample::cards(1000);
+    let page = Parent::Page(document.pages()[0].id);
+    let blurred = EffectKind::BackgroundBlur(Blur::new(24.0));
+    let glass = EffectKind::Glass(Glass {
+        blur: Blur::new(4.0),
+        depth: 16.0,
+        strength: 0.8,
+        angle: -45.0,
+    });
+    for index in 0..70 {
+        let origin = Point::new(f64::from(index % 10) * 250.0, f64::from(index / 10) * 200.0);
+        let rect = Rect::from_origin_size(origin, (200.0, 150.0));
+        let color = Color::hex(0xFFFFFF).with_alpha(0.2);
+        let mut pane = Node::rectangle(page, "Pane", rect, color);
+        pane.corner_radii = [20.0; 4];
+        pane.effects = vec![Effect::new(if index < 50 { blurred } else { glass })];
+        document.add_node(pane);
     }
     document
 }

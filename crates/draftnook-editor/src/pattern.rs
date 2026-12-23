@@ -1,6 +1,6 @@
 //! Filling one layer with repetitions of another one.
 
-use draftnook_doc::{Fill, NodeId, NodeKind, Op, Paint, Prop};
+use draftnook_doc::{Color, Fill, NodeId, NodeKind, Op, Paint, Prop};
 
 use crate::Editor;
 use crate::arrange::in_page_order;
@@ -31,8 +31,7 @@ impl Editor {
                 spacing: 0.0,
                 scale: 1.0,
             },
-            opacity: 1.0,
-            visible: true,
+            ..Fill::solid(Color::hex(0))
         });
         let prop = Prop::Fills(fills);
         self.commit(vec![Op::Set { node, prop }]);

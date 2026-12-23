@@ -5,12 +5,12 @@ use std::slice;
 use std::sync::Arc;
 
 use draftnook_doc::kurbo::{
-    Affine, BezPath, Ellipse, ParamCurveNearest, PathEl, Point, Rect, RoundedRectRadii, Shape,
-    Size, Vec2,
+    Affine, BezPath, Ellipse, ParamCurveNearest, PathEl, Point, Rect, Shape, Size, Vec2,
 };
 use draftnook_doc::{
-    Asset, AssetId, BooleanOperation, Document, Effect, EffectKind, Fill, FillRule, LineEnd,
-    MAX_LENGTH, MaskMode, Node, NodeId, NodeKind, PageId, Stroke, kurbo,
+    Asset, AssetId, BlendMode, Blur, BooleanOperation, Color, Document, Effect, EffectKind, Fill,
+    FillRule, LineEnd, MAX_LENGTH, MaskMode, Node, NodeId, NodeKind, PageId, Stroke, Texture,
+    kurbo,
 };
 use draftnook_text::{Fonts, TextLayout};
 use draftnook_vector::{closed, combine};
@@ -22,7 +22,7 @@ mod text;
 
 pub use grid::{GridPlaces, grid_places};
 pub use layout::laid_out;
-pub use stroke::{ShapeKind, StrokePart, StrokeShape};
+pub use stroke::{Corners, ShapeKind, StrokePart, StrokeShape};
 pub use text::fitted;
 
 /// How far curves may differ from the exact shape. At the largest zoom of 6400% this is
@@ -37,6 +37,8 @@ const MAX_PATTERN_DEPTH: usize = 4;
 /// they cannot disagree.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Scene {
+    /// The color of the page. Only `render_page` draws it.
+    pub background: Option<Color>,
     pub items: Vec<SceneItem>,
     /// The images that the items use.
     pub assets: BTreeMap<AssetId, Asset>,
@@ -63,6 +65,8 @@ pub struct SceneItem {
     pub effects: Vec<Effect>,
     /// Belongs to the layer together with everything inside it.
     pub opacity: f64,
+    /// `None` draws everything inside directly on what is behind it.
+    pub blend: Option<BlendMode>,
     /// The layer is not drawn, but hides parts of the items after it in the same parent.
     pub mask: Option<MaskMode>,
     /// Hides everything inside this layer that is outside of its path.
@@ -76,8 +80,8 @@ pub struct SceneItem {
 }
 
 impl SceneItem {
-    /// The extent together with its shadows.
-    fn with_shadows(&self) -> Rect {
+    /// The extent together with what its effects add.
+    fn with_effects(&self) -> Rect {
         let mut all = self.extent;
         for effect in self.effects.iter().filter(|effect| effect.visible) {
             let EffectKind::DropShadow(shadow) = effect.kind else {
@@ -88,7 +92,27 @@ impl SceneItem {
             let reach = shadow.reach().max(0.0);
             all = all.union(self.extent.inflate(reach, reach) + offset);
         }
-        all
+        let blur = self.layer_blur().map_or(0.0, |blur| blur.reach());
+        let reach = blur + self.texture().map_or(0.0, |texture| texture.depth);
+        all.inflate(reach, reach)
+    }
+
+    pub fn texture(&self) -> Option<Texture> {
+        let mut effects = self.effects.iter().filter(|effect| effect.visible);
+        effects.find_map(|effect| match effect.kind {
+            EffectKind::Texture(texture) => Some(texture),
+            _ => None,
+        })
+    }
+
+    /// The strongest one. Two would look like one that is only a little stronger.
+    pub fn layer_blur(&self) -> Option<Blur> {
+        let effects = self.effects.iter().filter(|effect| effect.visible);
+        let blurs = effects.filter_map(|effect| match effect.kind {
+            EffectKind::LayerBlur(blur) if blur.blur > 0.0 => Some(blur),
+            _ => None,
+        });
+        blurs.max_by(|a, b| a.blur.total_cmp(&b.blur))
     }
 
     /// The smallest upright rectangle around the item, in page coordinates.
@@ -289,8 +313,11 @@ pub fn build(document: &Document, page: PageId, fonts: &Fonts) -> Scene {
         cut: &[],
         shows_hidden: false,
     };
-    let page = (Affine::IDENTITY, nodes.unwrap_or_default());
-    builder.scene(&[page], &mut vec![])
+    let place = (Affine::IDENTITY, nodes.unwrap_or_default());
+    Scene {
+        background: document.page(page).map(|page| page.background),
+        ..builder.scene(&[place], &mut vec![])
+    }
 }
 
 /// The shapes of all layers, even of hidden ones, as lines on nothing.
@@ -319,6 +346,7 @@ pub fn outlines(document: &Document, page: PageId, fonts: &Fonts, line: &Stroke)
         item.opacity = 1.0;
         item.clip = false;
         item.mask = None;
+        item.blend = None;
         // What was cut off can lie anywhere.
         item.extent = Rect::new(-MAX_LENGTH, -MAX_LENGTH, MAX_LENGTH, MAX_LENGTH);
     }
@@ -421,8 +449,7 @@ impl Builder<'_> {
             };
             let mut effects = node.effects.clone();
             // A group has no shape of its own.
-            effects
-                .retain(|effect| !is_group || !matches!(effect.kind, EffectKind::InnerShadow(_)));
+            effects.retain(|effect| !is_group || !effect.kind.needs_shape());
             for id in node.assets() {
                 if let Some(asset) = document.asset(id) {
                     scene.assets.insert(id, asset.clone());
@@ -444,6 +471,7 @@ impl Builder<'_> {
                 strokes: node.strokes.clone(),
                 effects,
                 opacity: node.opacity,
+                blend: node.blend,
                 // Without anything after it, a mask is a normal layer. Otherwise it could not
                 // be seen or exported alone.
                 mask: node.mask.filter(|_| {
@@ -466,7 +494,7 @@ impl Builder<'_> {
                 scene.items[index].extent = all.unwrap_or(extent);
             }
             let item = &mut scene.items[index];
-            item.extent = item.with_shadows();
+            item.extent = item.with_effects();
             if let Some(masked) = masked {
                 item.extent = item.extent.intersect(masked);
             }
@@ -548,10 +576,7 @@ fn path(node: &Node) -> BezPath {
             rect.to_path(TOLERANCE)
         }
         NodeKind::Frame { .. } | NodeKind::Section | NodeKind::Rectangle => {
-            let [top_left, top_right, bottom_right, bottom_left] = node.corner_radii;
-            let radii = RoundedRectRadii::new(top_left, top_right, bottom_right, bottom_left);
-            // This also limits radii that are too large for the rectangle.
-            rect.to_rounded_rect(radii).to_path(TOLERANCE)
+            Corners::of(node).path(rect)
         }
     }
 }
@@ -802,7 +827,7 @@ mod tests {
         let locked = set(Prop::Locked(true));
         assert_eq!(locked.items.len(), 2);
         assert_eq!(locked.hit_test((10.0, 10.0).into()), None);
-        assert_eq!(set(Prop::Visible(false)), Scene::default());
+        assert_eq!(set(Prop::Visible(false)).items, []);
     }
 
     #[test]
@@ -848,7 +873,7 @@ mod tests {
         let second = document.add_page("Page 2");
         let node = rectangle(Parent::Page(second), (0.0, 0.0, 10.0, 10.0));
         document.add_node(node).unwrap();
-        assert_eq!(build(&document, first, &Fonts::new()), Scene::default());
+        assert_eq!(build(&document, first, &Fonts::new()).items, []);
     }
 }
 

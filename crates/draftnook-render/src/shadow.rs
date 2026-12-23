@@ -6,15 +6,11 @@ use std::sync::{Arc, Mutex, PoisonError};
 use draftnook_doc::kurbo::{Affine, Rect, Shape, Vec2};
 use draftnook_doc::{Fill, GradientStop, LineJoin, Paint, Shadow};
 use draftnook_scene::{Scene, SceneItem, ShapeKind};
-use tiny_skia::{ColorU8, FillRule, FilterQuality, Mask, MaskType, Pixmap, PixmapPaint, Transform};
+use tiny_skia::{ColorU8, FillRule, Mask, MaskType, Pixmap, PixmapPaint, Transform};
 
-use crate::blur::blur;
+use crate::blur::{blur, enlarged, step};
 use crate::cache::Cache;
 use crate::{cap, draw_content, fill_rule, outline, visible};
-
-/// From here on, the blur is calculated with fewer pixels. Nobody can see that, because
-/// nothing in the result is smaller than the deviation.
-const MAX_DEVIATION: f64 = 8.0;
 
 /// The finished shadows, by a hash of everything they are made of. That includes the
 /// mask before the blur, so nobody has to know when a shadow changes.
@@ -213,7 +209,7 @@ fn blurred(
     draw: impl FnOnce(Affine, u32, u32) -> Option<Mask>,
 ) -> Option<(Arc<Pixmap>, i32, i32)> {
     let deviation = shadow.deviation() * view.determinant().abs().sqrt();
-    let step = (deviation / MAX_DEVIATION).log2().ceil().max(0.0).exp2();
+    let step = step(deviation);
     // Some more pixels, so that the edge is really empty.
     let reach = 3.0 * deviation + 2.0 * step;
     let extent = view.transform_rect_bbox(extent).inflate(reach, reach);
@@ -265,19 +261,4 @@ fn colored(pixels: &[f32], width: u32, [red, green, blue, alpha]: [u8; 4]) -> Op
         *to = ColorU8::from_rgba(red, green, blue, alpha).premultiply();
     }
     Some(picture)
-}
-
-fn enlarged(picture: Pixmap, step: f64) -> Option<Pixmap> {
-    if step == 1.0 {
-        return Some(picture);
-    }
-    let size = |pixels: u32| (f64::from(pixels) * step) as u32;
-    let mut large = Pixmap::new(size(picture.width()), size(picture.height()))?;
-    let paint = PixmapPaint {
-        quality: FilterQuality::Bilinear,
-        ..Default::default()
-    };
-    let transform = Transform::from_scale(step as f32, step as f32);
-    large.draw_pixmap(0, 0, picture.as_ref(), &paint, transform, None);
-    Some(large)
 }
