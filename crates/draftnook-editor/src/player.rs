@@ -14,8 +14,8 @@ use std::sync::Arc;
 
 use draftnook_doc::kurbo::{Point, Rect, Size, Vec2};
 use draftnook_doc::{
-    Action, Document, Interaction, NodeId, Overlay, OverlayPlace, PageId, Parent, Transition,
-    TransitionKind, Trigger, web_link,
+    Action, Document, NodeId, Overlay, OverlayPlace, PageId, Parent, Transition, TransitionKind,
+    Trigger, web_link,
 };
 use draftnook_scene::{Scene, SceneItem, build_layers, laid_out};
 use draftnook_text::Fonts;
@@ -88,7 +88,12 @@ struct Held {
     by_press: bool,
     /// Where the layer is that started it.
     area: Rect,
-    before: State,
+    /// How it was before, if it led to another screen or overlay.
+    state: Option<State>,
+    /// Before and after it.
+    changes: [Changes; 2],
+    /// How the changes appeared, and disappear again.
+    transition: Transition,
 }
 
 /// Something to draw on the stage.
@@ -262,12 +267,12 @@ impl Player {
             let before = sheet.clock;
             sheet.clock += time;
             for item in &sheet.scene.items {
-                let node = self.document.node(item.node);
                 let start = sheet.start(&self.document, item.node);
                 let is_due = |delay: &f64| (before - start..sheet.clock - start).contains(delay);
-                for interaction in node.map_or(&[][..], |node| &node.interactions) {
+                for interaction in self.document.interactions(item.node) {
                     if let Trigger::Delay(delay) = interaction.trigger
                         && is_due(&delay)
+                        && !due.contains(&(item.node, delay))
                     {
                         due.push((item.node, delay));
                     }
@@ -296,7 +301,7 @@ impl Player {
         for (sheet, ..) in self.sheets() {
             for item in &sheet.scene.items {
                 let clock = sheet.clock - sheet.start(&self.document, item.node);
-                for interaction in self.interactions(item.node) {
+                for interaction in self.document.interactions(item.node) {
                     if let Trigger::Delay(delay) = interaction.trigger
                         && delay >= clock
                     {
@@ -366,14 +371,26 @@ impl Player {
 
     /// Goes back to how it was before the first of these started.
     fn end_held(&mut self, is_over: impl Fn(&Held) -> bool) {
-        if let Some(first) = self.held.iter().position(is_over) {
-            let mut ended = self.held.drain(first..);
-            if let Some(held) = ended.next() {
-                self.state = held.before;
-                self.moving = None;
-                self.scrolling = None;
-            }
+        let Some(first) = self.held.iter().position(is_over) else {
+            return;
+        };
+        let ended = self.held.split_off(first);
+        let mut transition = ended[0].transition;
+        let old = self.changes.clone();
+        for held in ended.iter().rev() {
+            self.changes.take_back(&held.changes);
         }
+        let state = ended.into_iter().find_map(|held| held.state);
+        if state.is_none() && old == self.changes {
+            return;
+        }
+        if let Some(state) = state {
+            self.state = state;
+            self.moving = None;
+            self.scrolling = None;
+            transition.kind = TransitionKind::Instant;
+        }
+        self.refresh(transition);
     }
 
     /// The areas that react to the pointer, on the stage.
@@ -385,7 +402,8 @@ impl Player {
                 found.clear();
             }
             let items = sheet.scene.items.iter();
-            let hotspots = items.filter(|item| !self.interactions(item.node).is_empty());
+            let hotspots =
+                items.filter(|item| self.document.interactions(item.node).next().is_some());
             found.extend(hotspots.map(|item| on_stage(item, sheet, at)));
         }
         found
@@ -415,41 +433,51 @@ impl Player {
         found.next()
     }
 
-    fn interactions(&self, layer: NodeId) -> &[Interaction] {
-        let node = self.document.node(layer);
-        node.map_or(&[], |node| &node.interactions)
-    }
-
-    /// Runs what the deepest of these layers does after such a trigger. `Missed` means that
-    /// there is none.
+    /// Runs what the deepest of these layers does after such a trigger. An instance can do
+    /// something on its own and because of its component. `Missed` means that there is
+    /// nothing to do.
     fn fire(&mut self, path: &[NodeId], is_wanted: impl Fn(&Trigger) -> bool) -> Reaction {
         let found = path.iter().rev().find_map(|layer| {
-            let mut interactions = self.interactions(*layer).iter();
-            let wanted = interactions.find(|interaction| is_wanted(&interaction.trigger))?;
-            Some((*layer, wanted.clone()))
+            let interactions = self.document.interactions(*layer);
+            let wanted = interactions.filter(|interaction| is_wanted(&interaction.trigger));
+            let wanted: Vec<_> = wanted.cloned().collect();
+            let trigger = wanted.first()?.trigger.clone();
+            Some((*layer, trigger, wanted))
         });
-        let Some((layer, interaction)) = found else {
+        let Some((layer, trigger, interactions)) = found else {
             return Reaction::Missed;
         };
         // The first action can already remove the layer.
         let from = self.area_of(layer).unwrap_or_default();
-        match interaction.trigger {
-            Trigger::Hover | Trigger::Press => self.held.push(Held {
-                by_press: interaction.trigger == Trigger::Press,
-                area: from,
-                before: self.state.clone(),
-            }),
-            // This stays, so nothing may take it back later.
-            _ => self.held.clear(),
-        }
+        let before = (self.state.clone(), self.changes.clone());
+        let mut transition = Transition::default();
         let mut reaction = Reaction::None;
-        for action in interaction.actions {
+        for action in interactions.into_iter().flat_map(|entry| entry.actions) {
             if let Action::OpenLink { url } = &action
                 && let Some(url) = web_link(url)
             {
                 reaction = Reaction::Open(url.to_owned());
             }
+            if let Action::ChangeTo {
+                transition: how, ..
+            } = &action
+            {
+                transition = *how;
+            }
             self.run(&action, layer, from);
+        }
+        let is_moved = self.state.places() != before.0.places();
+        if let Trigger::Hover | Trigger::Press = trigger {
+            self.held.push(Held {
+                by_press: trigger == Trigger::Press,
+                area: from,
+                state: is_moved.then_some(before.0),
+                changes: [before.1, self.changes.clone()],
+                transition,
+            });
+        } else if is_moved {
+            // This stays, so nothing may take it back later.
+            self.held.iter_mut().for_each(|held| held.state = None);
         }
         reaction
     }
@@ -631,6 +659,15 @@ impl Player {
     }
 }
 
+impl State {
+    /// The screen and the overlays, and how far each of them is scrolled.
+    fn places(&self) -> Vec<(NodeId, &BTreeMap<NodeId, Vec2>)> {
+        let overlays = self.overlays.iter().map(|open| &open.sheet);
+        let sheets = [&self.screen].into_iter().chain(overlays);
+        sheets.map(|sheet| (sheet.node, &sheet.scrolled)).collect()
+    }
+}
+
 impl Sheet {
     /// What the clock said when the layer appeared.
     fn start(&self, document: &Document, layer: NodeId) -> f64 {
@@ -707,7 +744,7 @@ fn sheet(document: &Document, node: NodeId, device: Option<Size>, fonts: &Fonts)
 #[cfg(test)]
 mod tests {
     use super::*;
-    use draftnook_doc::{Node, Op, PageProp, Prop, Scroll, WhenScrolled};
+    use draftnook_doc::{Interaction, Node, Op, PageProp, Prop, Scroll, WhenScrolled};
 
     fn on(trigger: Trigger, action: Action) -> Interaction {
         Interaction {

@@ -210,6 +210,15 @@ fn interactions(ui: &mut Ui, theme: &Theme, editor: &Editor, layers: &Layers) ->
             (new != *old).then_some((new, true))
         },
     );
+    let document = editor.document();
+    let mut selection = editor.selection().iter();
+    let is_interactive = |id: &NodeId| {
+        let component = document.instance(*id).map(|shown| shown.component);
+        component.is_some_and(|id| document.interactions(id).next().is_some())
+    };
+    if selection.any(is_interactive) {
+        ui.weak("Also does what its component does.");
+    }
     let Some((change, done)) = result else {
         return numbers;
     };
