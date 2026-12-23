@@ -71,13 +71,31 @@ pub fn frames(document: &Document, page: PageId) -> Option<File> {
         let across = a.transform.position.x.total_cmp(&b.transform.position.x);
         row(a).cmp(&row(b)).then(across)
     });
+    pdf(frames.iter().map(|(id, _)| *id).collect(), &page.name)
+}
+
+/// All visible slides of a deck, one on each page.
+pub fn slides(document: &Document, name: &str) -> Option<File> {
+    let mut slides = document.slides();
+    slides.retain(|id| document.node(*id).is_some_and(|slide| slide.visible));
+    pdf(slides, name)
+}
+
+/// Named after its number.
+pub fn slide(document: &Document, slide: NodeId) -> Option<File> {
+    let slides = document.slides();
+    let index = slides.iter().position(|other| *other == slide)?;
+    pdf(vec![slide], &format!("Slide {}", index + 1))
+}
+
+fn pdf(nodes: Vec<NodeId>, name: &str) -> Option<File> {
     let setting = ExportSetting {
         format: ExportFormat::Pdf,
         ..ExportSetting::new(1.0)
     };
-    (!frames.is_empty()).then(|| File {
-        nodes: frames.iter().map(|(id, _)| *id).collect(),
-        name: FileNames::default().add(&page.name, "", setting.format.ending()),
+    (!nodes.is_empty()).then(|| File {
+        nodes,
+        name: FileNames::default().add(name, "", setting.format.ending()),
         setting,
     })
 }
@@ -331,7 +349,7 @@ fn summary(running: &Running) -> Result<String, String> {
 mod tests {
     use super::*;
     use draftnook_doc::kurbo::Rect;
-    use draftnook_doc::{Color, ExportScale, Node, Parent};
+    use draftnook_doc::{Color, DocumentKind, ExportScale, Node, Op, Parent};
 
     #[test]
     fn a_pdf_has_the_frames_in_reading_order() {
@@ -352,6 +370,36 @@ mod tests {
         assert_eq!(file.nodes, [first, second, third]);
         assert_eq!(file.name, "Page 1.pdf");
         assert_eq!(frames(&document, empty), None);
+    }
+
+    #[test]
+    fn a_deck_is_exported_in_the_order_of_its_slides() {
+        let mut deck = Document::of_kind(DocumentKind::Deck);
+        let page = Parent::Page(deck.add_page("Page 1"));
+        let mut add = |visible| {
+            let node = Node {
+                visible,
+                ..deck.new_slide().unwrap()
+            };
+            deck.add_node(node).unwrap()
+        };
+        let [first, second, third] = [add(true), add(false), add(true)];
+        let op = Op::Move {
+            node: first,
+            parent: page,
+            index: 2,
+        };
+        deck.apply(op).unwrap();
+        let file = slides(&deck, "Talk").unwrap();
+        assert_eq!(
+            (file.nodes, file.name.as_str()),
+            (vec![third, first], "Talk.pdf")
+        );
+        let file = slide(&deck, second).unwrap();
+        assert_eq!(
+            (file.nodes, file.name.as_str()),
+            (vec![second], "Slide 1.pdf")
+        );
     }
 
     #[test]
