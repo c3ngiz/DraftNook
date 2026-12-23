@@ -1,0 +1,78 @@
+<!doctype html>
+<meta charset="utf-8">
+<style>
+  * { box-sizing: border-box; margin: 0; }
+
+  .free {
+    position: relative;
+    width: 200px;
+    height: 120px;
+    overflow: hidden;
+    background: #FFFFFF;
+  }
+
+  .turned {
+    position: absolute;
+    left: 10px;
+    top: 10px;
+    width: 40px;
+    height: 20px;
+    transform: rotate(30deg);
+    background: #7C3AED;
+    outline: 2px dashed #F2A33A;
+    outline-offset: -1px;
+  }
+
+  .group {
+    position: absolute;
+    left: 80px;
+    top: 20px;
+    width: 30px;
+    height: 40px;
+  }
+
+  .left {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 10px;
+    height: 40px;
+    background: #7C3AED;
+  }
+
+  .right {
+    position: absolute;
+    left: 15px;
+    top: 0;
+    width: 15px;
+    height: 40px;
+    background: #15172A;
+  }
+
+  /* a picture: icon.svg */
+  .icon {
+    position: absolute;
+    left: 126px;
+    top: 16px;
+    width: 28px;
+    height: 18px;
+  }
+
+  /* a picture: icon.svg */
+  .icon-2 {
+    position: absolute;
+    left: 156px;
+    top: 16px;
+    width: 28px;
+    height: 18px;
+  }
+</style>
+<div class="free">
+  <div class="turned"></div>
+  <div class="group">
+    <div class="left"></div>
+    <div class="right"></div>
+  </div>
+  <img class="icon" src="icon.svg" alt="">
+  <img class="icon-2" src="icon.svg" alt="">
+</div>

@@ -2,11 +2,11 @@
 //! radii, texts and gaps.
 
 use draftnook_doc::kurbo::{Point, Size, Vec2};
-use draftnook_doc::{Node, NodeId, NodeKind, Op, Prop, Sizing, Transform, Unscaled};
+use draftnook_doc::{Node, NodeId, NodeKind, Op, Prop, Sizing, Transform, Unscaled, sizing_of};
 
 use crate::gesture::Modifiers;
 use crate::resize::{Handle, resize};
-use crate::{Editor, SelectionBox, sizing_of};
+use crate::{Editor, SelectionBox};
 
 /// Nothing can be scaled to a size that cannot be scaled back.
 const MIN_FACTOR: f64 = 0.01;

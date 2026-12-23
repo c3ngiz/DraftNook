@@ -10,6 +10,7 @@ use std::thread::{self, JoinHandle};
 use draftnook_doc::kurbo::{Point, Size, Vec2};
 use draftnook_doc::{Document, NodeId};
 use draftnook_editor::{COMMANDS, Command, Deletion, Edit, Editor, Modifiers, PastePlace, Tool};
+use draftnook_export::Language;
 use draftnook_file::Recovery;
 use draftnook_mcp::Design;
 use draftnook_scene::Scene;
@@ -28,6 +29,7 @@ use eframe::egui::{
 use crate::agents::Agents;
 use crate::canvas::Canvas;
 use crate::deleting::Deleting;
+use crate::dev_panel::DevPanel;
 use crate::exporter::{self, Exporter};
 use crate::eyedropper;
 use crate::frame_names::{self, FrameName};
@@ -43,9 +45,7 @@ use crate::settings::Settings;
 use crate::settings_dialog::SettingsDialog;
 use crate::simplify_dialog::SimplifyDialog;
 use crate::variables_screen::VariablesScreen;
-use crate::{
-    assets, dev_panel, grid_handles, inspector, menus, overlay, rulers, shortcuts, tools, typing,
-};
+use crate::{assets, grid_handles, inspector, menus, overlay, rulers, shortcuts, tools, typing};
 use files::{CurrentFile, Message, Question};
 use inspector::{instance, styles};
 
@@ -140,6 +140,7 @@ pub struct EditorApp {
     dropped: Option<(NodeId, Pos2)>,
     page_list: PageList,
     layer_tree: LayerTree,
+    dev_panel: DevPanel,
     renaming: Option<Renaming>,
     /// What the handles on the canvas changed. Applied in the next frame.
     canvas_edit: Option<Edit>,
@@ -208,6 +209,7 @@ impl EditorApp {
             dropped: None,
             page_list: PageList::default(),
             layer_tree: LayerTree::default(),
+            dev_panel: DevPanel::default(),
             renaming: None,
             canvas_edit: None,
             hides_interface: false,
@@ -320,6 +322,14 @@ impl EditorApp {
                     }
                     Err(error) => self.message = Some(Message::new(error.to_string())),
                 }
+            }
+            Command::CopyAsCss => {
+                let (document, fonts) = (self.editor.document(), self.editor.fonts());
+                let ids = self.editor.selection().iter();
+                let codes = ids
+                    .filter_map(|id| draftnook_export::code(document, *id, fonts, Language::Css));
+                let texts: Vec<_> = codes.map(|code| code.text).collect();
+                ctx.copy_text(texts.join("\n"));
             }
             Command::Paste | Command::PasteInPlace | Command::PasteOver => {
                 self.paste_place = match command {
@@ -701,7 +711,11 @@ impl EditorApp {
             }
         });
         if self.editor.is_dev_mode() {
-            return dev_panel::show(ui, &self.theme, &self.editor);
+            let files = self.dev_panel.show(ui, &self.theme, &self.editor);
+            if let Some(files) = files {
+                self.exporter.start(files);
+            }
+            return;
         }
         if self.editor.tool == Tool::Frame {
             self.frame_presets(ui);

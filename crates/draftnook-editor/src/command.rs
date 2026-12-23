@@ -25,6 +25,7 @@ pub enum Command {
     Copy,
     CopyAsPng,
     CopyAsSvg,
+    CopyAsCss,
     Paste,
     PasteInPlace,
     PasteOver,
@@ -139,6 +140,7 @@ pub const COMMANDS: &[CommandInfo] = &[
     info(Command::Copy, "Copy", &["Ctrl+C"]),
     info(Command::CopyAsPng, "Copy as PNG", &["Ctrl+Shift+C"]),
     info(Command::CopyAsSvg, "Copy as SVG", &[]),
+    info(Command::CopyAsCss, "Copy as CSS", &[]),
     info(Command::Paste, "Paste", &["Ctrl+V"]),
     info(
         Command::PasteInPlace,
@@ -477,6 +479,7 @@ impl Editor {
             | Command::Copy
             | Command::CopyAsPng
             | Command::CopyAsSvg
+            | Command::CopyAsCss
             | Command::PasteOver
             | Command::Duplicate
             | Command::CopyProperties
@@ -614,6 +617,7 @@ impl Editor {
             | Command::Copy
             | Command::CopyAsPng
             | Command::CopyAsSvg
+            | Command::CopyAsCss
             | Command::Paste
             | Command::PasteInPlace
             | Command::PasteOver

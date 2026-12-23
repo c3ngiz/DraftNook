@@ -1,0 +1,27 @@
+.grid {
+  width: 300px;
+  height: 200px;
+  display: grid;
+  grid-template-columns: 80px 1fr auto;
+  grid-template-rows: 40px;
+  gap: 4px 8px;
+  justify-items: start;
+  align-items: start;
+  padding: 10px;
+  overflow: hidden;
+  background: #FFFFFF;
+}
+
+.cell {
+  width: 30px;
+  height: 20px;
+  background: #7C3AED;
+}
+
+.cell-2 {
+  justify-self: stretch;
+  align-self: stretch;
+  grid-column: 2 / span 2;
+  grid-row: 1;
+  background: #7C3AED;
+}

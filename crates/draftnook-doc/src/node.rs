@@ -445,6 +445,13 @@ impl Fill {
         }
     }
 
+    pub fn gradient(&self) -> Option<&Gradient> {
+        match &self.paint {
+            Paint::Gradient(gradient) => Some(gradient),
+            _ => None,
+        }
+    }
+
     /// With the opacity of both the color and the fill. Nothing
     /// else has a single color.
     pub fn color(&self) -> Option<Color> {
