@@ -43,6 +43,7 @@ mod slideshow;
 mod thumbnails;
 mod tools;
 mod typing;
+mod updates_dialog;
 mod variables_screen;
 
 use std::path::PathBuf;

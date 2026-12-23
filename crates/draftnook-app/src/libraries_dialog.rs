@@ -13,6 +13,12 @@ pub struct LibrariesDialog {
     available: Vec<Library>,
 }
 
+#[derive(Clone, Copy, PartialEq)]
+pub enum Answer {
+    FindUpdates,
+    Close,
+}
+
 impl LibrariesDialog {
     pub fn new(available: Vec<Library>, editor: &Editor) -> Self {
         // A file does not need itself.
@@ -23,8 +29,7 @@ impl LibrariesDialog {
         }
     }
 
-    /// Returns whether the dialog is done.
-    pub fn show(&self, ctx: &Context, theme: &Theme, editor: &mut Editor) -> bool {
+    pub fn show(&self, ctx: &Context, theme: &Theme, editor: &mut Editor) -> Option<Answer> {
         let enabled = editor.source().libraries().enabled.clone();
         let is_missing = |id| self.available.iter().all(|all| all.id != id);
         let missing = enabled.iter().filter(|all| is_missing(all.id));
@@ -36,8 +41,12 @@ impl LibrariesDialog {
             }
             false => "Their components, styles and variables can be used in this file.",
         };
-        let choices = [((), "Close", ButtonKind::Secondary)];
-        let closed = dialog_with(ctx, theme, "Libraries", text, &choices, |ui| {
+        let mut choices = vec![(Answer::Close, "Close", ButtonKind::Secondary)];
+        if !enabled.is_empty() {
+            let secondary = ButtonKind::Secondary;
+            choices.insert(0, (Answer::FindUpdates, "Check for updates", secondary));
+        }
+        dialog_with(ctx, theme, "Libraries", text, &choices, |ui| {
             let area = ScrollArea::vertical().max_height(LIST_HEIGHT);
             area.show(ui, |ui| {
                 ui.set_width(ui.available_width());
@@ -66,7 +75,6 @@ impl LibrariesDialog {
                 }
             });
             ui.add_space(space::L);
-        });
-        closed.is_some()
+        })
     }
 }

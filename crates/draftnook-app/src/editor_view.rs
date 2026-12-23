@@ -51,6 +51,7 @@ use crate::settings_dialog::SettingsDialog;
 use crate::simplify_dialog::SimplifyDialog;
 use crate::slide_list::{self, SlideList};
 use crate::slideshow::Slideshow;
+use crate::updates_dialog::UpdatesDialog;
 use crate::variables_screen::VariablesScreen;
 use crate::{
     assets, board, grid_handles, handoff, inspector, menus, overlay, rulers, shortcuts, tools,
@@ -127,6 +128,7 @@ pub struct EditorApp {
     simplify_dialog: Option<SimplifyDialog>,
     publish_dialog: Option<PublishDialog>,
     libraries_dialog: Option<LibrariesDialog>,
+    updates_dialog: Option<UpdatesDialog>,
     importer: Importer,
     exporter: Exporter,
     saver: Saver,
@@ -213,6 +215,7 @@ impl EditorApp {
             simplify_dialog: None,
             publish_dialog: None,
             libraries_dialog: None,
+            updates_dialog: None,
             importer: Importer::new(),
             exporter: Exporter::default(),
             saver: Saver::new(ctx, Arc::clone(&fonts)),

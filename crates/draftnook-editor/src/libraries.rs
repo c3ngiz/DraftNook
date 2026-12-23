@@ -235,7 +235,7 @@ pub(crate) fn with_shared(document: &Document, op: Op) -> Op {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::Command;
     use draftnook_doc::kurbo::Rect;
@@ -247,16 +247,16 @@ mod tests {
     const RECT: Rect = Rect::new(0.0, 0.0, 60.0, 30.0);
     const RED: Color = Color::hex(0xFF0000);
 
-    struct Example {
-        library: Library,
+    pub struct Example {
+        pub library: Library,
         /// Both have a text with the name "Label".
-        small: NodeId,
-        large: NodeId,
-        colors: Collection,
-        style: StyleId,
+        pub small: NodeId,
+        pub large: NodeId,
+        pub colors: Collection,
+        pub style: StyleId,
     }
 
-    fn example() -> Example {
+    pub fn example() -> Example {
         let mut document = Document::new();
         let page = Parent::Page(document.add_page("Page 1"));
         for name in ["Small", "Large"] {
