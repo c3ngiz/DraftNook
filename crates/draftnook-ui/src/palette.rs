@@ -78,6 +78,7 @@ mod tests {
             action,
             label,
             shortcut: "",
+            enabled: true,
         };
         let items = [item('c', "Copy"), item('p', "Paste")];
         let mut results = vec![];

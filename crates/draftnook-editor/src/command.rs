@@ -38,6 +38,10 @@ pub enum Command {
     DistributeHorizontally,
     DistributeVertically,
     TidyUp,
+    AddPage,
+    DuplicatePage,
+    RenamePage,
+    DeletePage,
     Rename,
     ToggleVisible,
     ToggleLocked,
@@ -136,6 +140,10 @@ pub const COMMANDS: &[CommandInfo] = &[
         &["Alt+Shift+V"],
     ),
     info(Command::TidyUp, "Tidy up", &["Ctrl+Alt+T"]),
+    info(Command::AddPage, "Add page", &[]),
+    info(Command::DuplicatePage, "Duplicate page", &[]),
+    info(Command::RenamePage, "Rename page", &[]),
+    info(Command::DeletePage, "Delete page", &[]),
     info(Command::Rename, "Rename", &["Ctrl+R"]),
     info(Command::ToggleVisible, "Show or hide", &["Ctrl+Shift+H"]),
     info(Command::ToggleLocked, "Lock or unlock", &["Ctrl+Shift+L"]),
@@ -198,6 +206,9 @@ impl Editor {
             | Command::SaveAs
             | Command::Paste
             | Command::PasteInPlace
+            | Command::AddPage
+            | Command::DuplicatePage
+            | Command::RenamePage
             | Command::ZoomActual
             | Command::ZoomFit
             | Command::PickColor
@@ -225,6 +236,7 @@ impl Editor {
                 self.selection.len() > 2
             }
             Command::TidyUp => self.selection.len() > 1,
+            Command::DeletePage => self.document.pages().len() > 1,
             Command::Ungroup => self.can_ungroup(),
             Command::SelectParent => !self.selected_parents().is_empty(),
             Command::Cut
@@ -292,6 +304,9 @@ impl Editor {
             Command::DistributeHorizontally => self.distribute(true),
             Command::DistributeVertically => self.distribute(false),
             Command::TidyUp => self.tidy_up(),
+            Command::AddPage => self.add_page(),
+            Command::DuplicatePage => self.duplicate_page(self.page),
+            Command::DeletePage => self.delete_page(self.page),
             // The app handles files and the clipboard, shows the palette and picks colors. For a new name, it opens a text
             // field and then calls `Editor::rename`.
             Command::Palette
@@ -304,6 +319,7 @@ impl Editor {
             | Command::PasteInPlace
             | Command::PasteOver
             | Command::Rename
+            | Command::RenamePage
             | Command::PickColor => {}
             Command::ToggleVisible => {
                 let all_hidden = self.selected_nodes().all(|node| !node.visible);
