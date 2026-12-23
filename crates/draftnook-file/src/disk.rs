@@ -6,6 +6,7 @@ use std::thread;
 use std::time::{Duration, SystemTime};
 
 use draftnook_doc::Document;
+use serde::Serialize;
 use zip::ZipArchive;
 
 use crate::{FileError, read, read_manifest, write, write_copy};
@@ -16,6 +17,14 @@ pub fn open(path: &Path) -> Result<Document, FileError> {
 
 pub fn save(document: &Document, path: &Path) -> Result<(), FileError> {
     replace(path, |file| write(document, file))
+}
+
+/// For small files next to the designs, with the same safety as saving a design.
+pub fn save_json(value: &impl Serialize, path: &Path) -> Result<(), FileError> {
+    replace(path, |file| {
+        let json = serde_json::to_vec_pretty(value).map_err(io::Error::from)?;
+        Ok(file.write_all(&json)?)
+    })
 }
 
 /// Saves a recovery copy, which remembers the file that it belongs to.

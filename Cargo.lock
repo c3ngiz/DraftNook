@@ -864,12 +864,15 @@ dependencies = [
  "draftnook-export",
  "draftnook-file",
  "draftnook-import",
+ "draftnook-library",
  "draftnook-render",
  "draftnook-scene",
  "draftnook-text",
  "draftnook-ui",
  "eframe",
  "rfd",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

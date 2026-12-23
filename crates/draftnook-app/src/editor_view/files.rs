@@ -17,6 +17,7 @@ use eframe::egui::{Context, ViewportCommand};
 use rfd::FileDialog;
 
 use super::EditorApp;
+use crate::ago::ago;
 use crate::layer_tree::LayerTree;
 use crate::page_list::PageList;
 use crate::saver::{Saved, Target, Timer};
@@ -92,6 +93,7 @@ pub enum Question {
 pub enum Next {
     New,
     Open,
+    Library,
     Quit,
 }
 
@@ -113,6 +115,7 @@ impl EditorApp {
         match self.file_command.take() {
             Some(Command::NewFile) => self.leave(Next::New, ctx, frame),
             Some(Command::OpenFile) => self.leave(Next::Open, ctx, frame),
+            Some(Command::ShowLibrary) => self.leave(Next::Library, ctx, frame),
             Some(Command::Save) => _ = self.save(frame),
             Some(Command::SaveAs) => _ = self.save_as(frame),
             Some(Command::PlaceImage) => {
@@ -168,7 +171,11 @@ impl EditorApp {
             }
         }
         self.save_automatically(ctx);
-        let title = self.file.title(&self.editor);
+        self.handle_library(ctx, frame);
+        let title = match self.in_library {
+            true => "DraftNook".to_owned(),
+            false => self.file.title(&self.editor),
+        };
         if title != self.title {
             ctx.send_viewport_cmd(ViewportCommand::Title(title.clone()));
             self.title = title;
@@ -334,9 +341,13 @@ impl EditorApp {
         }
     }
 
-    fn go_on(&mut self, next: Next, ctx: &Context, frame: &eframe::Frame) {
+    pub(super) fn go_on(&mut self, next: Next, ctx: &Context, frame: &eframe::Frame) {
         match next {
-            Next::New => self.show_document(Document::new(), CurrentFile::default()),
+            Next::New => self.create_design(),
+            Next::Library => {
+                self.show_document(Document::new(), CurrentFile::default());
+                self.show_library();
+            }
             Next::Open => {
                 if let Some(path) = file_dialog(frame).pick_file() {
                     self.open(path);
@@ -366,7 +377,7 @@ impl EditorApp {
         }
     }
 
-    fn show_document(&mut self, document: Document, file: CurrentFile) {
+    pub(super) fn show_document(&mut self, document: Document, file: CurrentFile) {
         // A late result must not be mistaken for one of the new document.
         self.saver.finish();
         if let Some(recovery) = &self.recovery {
@@ -382,6 +393,7 @@ impl EditorApp {
         self.page_list = PageList::default();
         self.layer_tree = LayerTree::default();
         self.renaming = None;
+        self.in_library = false;
     }
 
     /// Returns whether the document is saved now.
@@ -473,20 +485,7 @@ fn recovery_text(leftover: &Leftover, now: SystemTime) -> String {
     )
 }
 
-fn ago(time: SystemTime, now: SystemTime) -> String {
-    // The clock of the computer may have been changed. Then this counts as "just now".
-    let seconds = now.duration_since(time).unwrap_or_default().as_secs();
-    let (count, unit) = match seconds {
-        0..60 => return "less than a minute ago".to_owned(),
-        60..3_600 => (seconds / 60, "minute"),
-        3_600..86_400 => (seconds / 3_600, "hour"),
-        _ => (seconds / 86_400, "day"),
-    };
-    let plural = if count == 1 { "" } else { "s" };
-    format!("{count} {unit}{plural} ago")
-}
-
-fn file_dialog(frame: &eframe::Frame) -> FileDialog {
+pub(super) fn file_dialog(frame: &eframe::Frame) -> FileDialog {
     FileDialog::new()
         .set_parent(frame)
         .add_filter("DraftNook design", &["dnk"])
@@ -496,20 +495,6 @@ fn file_dialog(frame: &eframe::Frame) -> FileDialog {
 mod tests {
     use super::*;
     use draftnook_doc::sample;
-
-    #[test]
-    fn ages_are_easy_to_read() {
-        let now = SystemTime::now();
-        let text = |seconds| ago(now - Duration::from_secs(seconds), now);
-        assert_eq!(text(59), "less than a minute ago");
-        assert_eq!(text(60), "1 minute ago");
-        assert_eq!(text(7_300), "2 hours ago");
-        assert_eq!(text(200_000), "2 days ago");
-        assert_eq!(
-            ago(now + Duration::from_secs(5), now),
-            "less than a minute ago"
-        );
-    }
 
     #[test]
     fn the_marker_follows_changes_and_undo() {

@@ -14,7 +14,7 @@ use zip::CompressionMethod::Stored;
 use zip::write::SimpleFileOptions;
 use zip::{ZipArchive, ZipWriter};
 
-pub use disk::{Stamp, open, save, save_copy, stamp};
+pub use disk::{Stamp, open, save, save_copy, save_json, stamp};
 pub use error::FileError;
 pub use recovery::{Leftover, Recovery};
 
