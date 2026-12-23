@@ -19,6 +19,7 @@ const WIDTH: f32 = 224.0;
 pub enum Request {
     Create(StyleKind, String),
     Rename(StyleId, String),
+    Delete(StyleId),
 }
 
 /// The button that opens the list of styles.
@@ -193,5 +194,8 @@ fn details(ui: &mut Ui, look: &mut Look, style: &Style) -> Option<Edit> {
         StyleKind::Text => typography::font(ui, look.theme, &layers),
         StyleKind::Effects => effects::show(ui, look, &layers),
     };
+    if button(ui, look.theme, "Delete style", ButtonKind::Secondary).clicked() {
+        look.request = Some(Request::Delete(style.id));
+    }
     Some(editor.change_style(style.id, edit?))
 }

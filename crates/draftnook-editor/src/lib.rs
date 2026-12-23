@@ -7,6 +7,7 @@ mod clipboard;
 mod collections;
 mod colors;
 mod command;
+mod deletion;
 mod edit;
 mod editor;
 mod find;
@@ -31,6 +32,7 @@ pub use clipboard::PastePlace;
 pub use collections::group_of;
 pub use colors::UsedColor;
 pub use command::{COMMANDS, Command, CommandInfo};
+pub use deletion::{Deletion, Uses};
 pub use edit::{Edit, Layers};
 pub use editor::Editor;
 pub use gesture::{

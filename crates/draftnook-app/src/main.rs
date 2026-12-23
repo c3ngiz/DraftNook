@@ -5,6 +5,7 @@
 
 mod assets;
 mod canvas;
+mod deleting;
 mod editor_view;
 mod exporter;
 mod eyedropper;
@@ -21,6 +22,7 @@ mod page_list;
 mod renderer;
 mod saver;
 mod shortcuts;
+mod tools;
 mod typing;
 mod variables_screen;
 

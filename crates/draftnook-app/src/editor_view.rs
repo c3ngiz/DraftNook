@@ -7,7 +7,7 @@ use std::thread::{self, JoinHandle};
 
 use draftnook_doc::kurbo::{Point, Size, Vec2};
 use draftnook_doc::{Document, NodeId};
-use draftnook_editor::{COMMANDS, Command, Editor, Modifiers, PastePlace, Tool};
+use draftnook_editor::{COMMANDS, Command, Deletion, Editor, Modifiers, PastePlace, Tool};
 use draftnook_file::Recovery;
 use draftnook_text::Fonts;
 use draftnook_ui::tokens::{height, radius, space};
@@ -22,6 +22,7 @@ use eframe::egui::{
 };
 
 use crate::canvas::Canvas;
+use crate::deleting::Deleting;
 use crate::exporter::{self, Exporter};
 use crate::eyedropper;
 use crate::frame_names::{self, FrameName};
@@ -31,7 +32,7 @@ use crate::missing_fonts::MissingFonts;
 use crate::page_list::PageList;
 use crate::saver::{Saver, Timer};
 use crate::variables_screen::VariablesScreen;
-use crate::{assets, inspector, menus, overlay, shortcuts, typing};
+use crate::{assets, inspector, menus, overlay, shortcuts, tools, typing};
 use files::{CurrentFile, Message, Question};
 use inspector::{instance, styles};
 
@@ -86,6 +87,7 @@ pub struct EditorApp {
     /// Whether the fonts of the document were compared with the installed ones.
     fonts_checked: bool,
     missing_fonts: Option<MissingFonts>,
+    deleting: Option<Deleting>,
     importer: Importer,
     exporter: Exporter,
     saver: Saver,
@@ -120,6 +122,7 @@ pub struct EditorApp {
 enum LeftPanel {
     File,
     Assets,
+    Tools,
 }
 
 /// The layer whose name is being typed.
@@ -143,6 +146,7 @@ impl EditorApp {
             font_loader: None,
             fonts_checked: false,
             missing_fonts: None,
+            deleting: None,
             importer: Importer::new(),
             exporter: Exporter::default(),
             saver: Saver::new(ctx),
@@ -296,6 +300,7 @@ impl EditorApp {
             for (panel, icon, name) in [
                 (LeftPanel::File, Icon::File, "File"),
                 (LeftPanel::Assets, Icon::Component, "Assets"),
+                (LeftPanel::Tools, Icon::Wrench, "Tools"),
             ] {
                 let is_open = self.left_panel == Some(panel) && self.variables.is_none();
                 if icon_button(ui, &self.theme, icon, name, None, is_open).clicked() {
@@ -348,6 +353,9 @@ impl EditorApp {
         let is_blocked = keys_are_taken || escape_is_taken || shortcuts::are_blocked(ui);
         if let Some(screen) = &mut self.variables {
             let stay = screen.show(ui, &self.theme, &mut self.editor);
+            if let Some(deletion) = screen.deletion.take() {
+                self.deleting = Deleting::start(&mut self.editor, deletion);
+            }
             if !stay || (escape && !is_blocked) {
                 self.variables = None;
             }
@@ -534,6 +542,9 @@ impl EditorApp {
         match requests.style {
             Some(styles::Request::Create(kind, name)) => self.editor.create_style(kind, &name),
             Some(styles::Request::Rename(style, name)) => self.editor.rename_style(style, &name),
+            Some(styles::Request::Delete(style)) => {
+                self.deleting = Deleting::start(&mut self.editor, Deletion::Style(style));
+            }
             None => {}
         }
         if let Some(color) = requests.color {
@@ -783,10 +794,14 @@ impl eframe::App for EditorApp {
                 .frame(panel)
                 .show(ui, |ui| {
                     self.file_menu(ui);
-                    ui.separator();
-                    if open == LeftPanel::Assets {
-                        self.assets(ui);
-                        return;
+                    // A section brings its own line.
+                    if open != LeftPanel::Tools {
+                        ui.separator();
+                    }
+                    match open {
+                        LeftPanel::Assets => return self.assets(ui),
+                        LeftPanel::Tools => return tools::show(ui, &self.theme, &mut self.editor),
+                        LeftPanel::File => {}
                     }
                     let page = self.page_list.show(ui, &self.theme, &mut self.editor);
                     ui.separator();

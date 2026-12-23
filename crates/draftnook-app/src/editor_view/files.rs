@@ -136,6 +136,14 @@ impl EditorApp {
         {
             self.missing_fonts = None;
         }
+        if let Some(deleting) = &self.deleting
+            && let Some(answer) = deleting.ask(ctx, &self.theme, &mut self.editor)
+        {
+            self.deleting = None;
+            if answer == crate::deleting::Answer::ShowLayers {
+                self.variables = None;
+            }
+        }
         let document = self.editor.document();
         let exported = self
             .exporter
@@ -369,6 +377,7 @@ impl EditorApp {
         self.file = file;
         self.fonts_checked = false;
         self.missing_fonts = None;
+        self.deleting = None;
         self.message = None;
         self.page_list = PageList::default();
         self.layer_tree = LayerTree::default();
