@@ -37,6 +37,7 @@ pub enum Command {
     Exclude,
     Flatten,
     Simplify,
+    OutlineStrokes,
     AddAutoLayout,
     RemoveAutoLayout,
     CreateComponent,
@@ -152,6 +153,7 @@ pub const COMMANDS: &[CommandInfo] = &[
     info(Command::Exclude, "Exclude", &["Alt+Shift+E"]),
     info(Command::Flatten, "Flatten", &["Ctrl+E"]),
     info(Command::Simplify, "Simplify path", &[]),
+    info(Command::OutlineStrokes, "Outline strokes", &["Ctrl+Alt+O"]),
     info(Command::AddAutoLayout, "Add auto layout", &["Shift+A"]),
     info(
         Command::RemoveAutoLayout,
@@ -320,6 +322,7 @@ impl Command {
                 | Self::Intersect
                 | Self::Exclude
                 | Self::Flatten
+                | Self::OutlineStrokes
                 | Self::AddAutoLayout
                 | Self::RemoveAutoLayout
                 | Self::CreateComponent
@@ -440,6 +443,7 @@ impl Editor {
             Command::JoinPoints => self.can_join_points(),
             Command::Flatten => self.can_flatten(),
             Command::Simplify => self.can_simplify(),
+            Command::OutlineStrokes => self.has_strokes(),
             Command::Union | Command::Subtract | Command::Intersect | Command::Exclude => {
                 self.can_combine()
             }
@@ -547,6 +551,7 @@ impl Editor {
             Command::Intersect => self.combine(BooleanOperation::Intersect),
             Command::Exclude => self.combine(BooleanOperation::Exclude),
             Command::Flatten => self.flatten(),
+            Command::OutlineStrokes => self.outline_strokes(),
             Command::Ungroup => self.ungroup(),
             Command::FillWithPattern => self.fill_with_pattern(),
             Command::BringToFront => self.reorder(Order::Front),

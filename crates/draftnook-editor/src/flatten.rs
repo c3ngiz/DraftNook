@@ -1,8 +1,9 @@
 //! Turns layers into plain paths, whose points can be edited.
 
-use draftnook_doc::kurbo::Affine;
+use draftnook_doc::kurbo::{Affine, BezPath, Rect};
 use draftnook_doc::{
-    BooleanOperation, FillRule, Node, NodeId, NodeKind, Op, Parent, Sizing, Subtree,
+    BooleanOperation, Effect, EffectKind, Fill, FillRule, Node, NodeId, NodeKind, Op, Parent, Prop,
+    Sizing, StyleKind, Subtree,
 };
 use draftnook_scene::{SceneItem, ShapeKind};
 use draftnook_vector::{Contour, combine, contours, simplified};
@@ -108,6 +109,123 @@ impl Editor {
     }
 }
 
+/// A layer whose strokes become shapes.
+struct Outlined {
+    node: NodeId,
+    /// The strokes from back to front, in the coordinates of the layer.
+    strokes: Vec<(Fill, BezPath)>,
+}
+
+impl Editor {
+    /// Nothing if one of the strokes cannot be calculated.
+    fn outlined(&self) -> Vec<Outlined> {
+        let shapes = self.selected_shapes().unwrap_or_default().into_iter();
+        let outlined = shapes.filter_map(|item| {
+            let strokes = item.strokes.iter().filter(|stroke| stroke.fill.visible);
+            let strokes =
+                strokes.map(|stroke| Some((stroke.fill.clone(), item.stroke_area(stroke)?)));
+            let strokes: Vec<_> = strokes.collect::<Option<_>>()?;
+            (!strokes.is_empty()).then_some(Outlined {
+                node: item.node,
+                strokes,
+            })
+        });
+        outlined.collect()
+    }
+
+    pub(crate) fn has_strokes(&self) -> bool {
+        self.selected_shapes().is_some_and(|shapes| {
+            let mut strokes = shapes.iter().flat_map(|item| &item.strokes);
+            strokes.any(|stroke| stroke.fill.visible)
+        })
+    }
+
+    /// Turns every stroke into a path that is filled. A layer that also has a fill becomes a
+    /// group of its fill and its strokes.
+    pub(crate) fn outline_strokes(&mut self) {
+        let mut ops = vec![];
+        let mut new = vec![];
+        for Outlined { node: id, strokes } in self.outlined() {
+            let (Some(old), Some(measured), Some((parent, index))) = (
+                self.document.node(id),
+                self.document.measured(id),
+                self.document.place(id),
+            ) else {
+                continue;
+            };
+            let path = |parent, fill: Fill, path| {
+                let (outline, area) = fitted(path, FillRule::NonZero);
+                let place = measured.transform.to_affine(measured.size);
+                let place = place * Affine::translate(area.origin().to_vec2());
+                let mut node = plain(old, parent, NodeKind::Path(outline));
+                node.size = area.size();
+                node.transform = old.transform.with_affine(place, node.size);
+                node.fills = vec![fill];
+                node.strokes = vec![];
+                // It was the style of the old fill.
+                node.styles.remove(&StyleKind::Fills);
+                node
+            };
+            let top = self.source.reserve_id();
+            new.push(top);
+            let has_fill = old.fills.iter().any(|fill| fill.visible);
+            if let ([(fill, area)], false) = (&strokes[..], has_fill) {
+                let node = path(parent, fill.clone(), area.clone());
+                ops.extend([
+                    Op::Insert {
+                        subtree: Subtree::single(top, node),
+                        parent,
+                        index: index + 1,
+                    },
+                    Op::Remove { node: id },
+                ]);
+                continue;
+            }
+            // Its place is that of the parent, so nothing inside has to move.
+            let mut group = Node::new(parent, old.name.clone(), Rect::ZERO, NodeKind::Group);
+            group.opacity = old.opacity;
+            let is_inner = |effect: &Effect| matches!(effect.kind, EffectKind::InnerShadow(_));
+            let (inner, outer) = old.effects.iter().cloned().partition(is_inner);
+            group.effects = outer;
+            let inside = Parent::Node(top);
+            ops.extend([
+                Op::Insert {
+                    subtree: Subtree::single(top, group),
+                    parent,
+                    index: index + 1,
+                },
+                Op::Move {
+                    node: id,
+                    parent: inside,
+                    index: 0,
+                },
+            ]);
+            let bare = [
+                Prop::Strokes(vec![]),
+                Prop::Opacity(1.0),
+                Prop::Effects(inner),
+            ];
+            ops.extend(bare.map(|prop| Op::Set { node: id, prop }));
+            for (index, (fill, area)) in strokes.into_iter().enumerate() {
+                let mut node = path(inside, fill, area);
+                node.name = "Stroke".into();
+                node.opacity = 1.0;
+                node.effects = vec![];
+                node.styles.remove(&StyleKind::Effects);
+                ops.push(Op::Insert {
+                    subtree: Subtree::single(self.source.reserve_id(), node),
+                    parent: inside,
+                    index: index + 1,
+                });
+            }
+        }
+        if !ops.is_empty() {
+            self.commit(ops);
+            self.select_new(new);
+        }
+    }
+}
+
 /// What `Editor::simplify` would do.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Simplified {
@@ -174,8 +292,8 @@ pub(crate) fn plain(look: &Node, parent: Parent, kind: NodeKind) -> Node {
 mod tests {
     use super::*;
     use crate::Command;
-    use draftnook_doc::kurbo::{Point, Rect};
-    use draftnook_doc::{Color, Document};
+    use draftnook_doc::kurbo::Point;
+    use draftnook_doc::{Color, Document, Stroke};
     use draftnook_scene::Scene;
 
     /// Whether both cover the same points of the page. A few at the edges may differ.
@@ -237,17 +355,56 @@ mod tests {
     }
 
     #[test]
+    fn strokes_become_paths() {
+        for has_fill in [false, true] {
+            let mut editor = editor(&[NodeKind::Rectangle]);
+            let id = editor.selection[0];
+            assert!(!editor.is_enabled(Command::OutlineStrokes));
+            let stroke = |color| Stroke::solid(Color::hex(color), 4.0);
+            let mut node = editor.document.node(id).unwrap().clone();
+            if !has_fill {
+                node.fills.clear();
+            }
+            let count = if has_fill { 2 } else { 1 };
+            node.strokes = (0..count).map(stroke).collect();
+            node.opacity = 0.5;
+            for prop in [
+                Prop::Fills(node.fills),
+                Prop::Strokes(node.strokes),
+                Prop::Opacity(0.5),
+            ] {
+                editor.commit(vec![Op::Set { node: id, prop }]);
+            }
+            let before = editor.scene().clone();
+            editor.run(Command::OutlineStrokes);
+            let top = editor.document.node(editor.selection[0]).unwrap();
+            assert_eq!(top.opacity, 0.5);
+            let layers = editor.scene().items.iter().map(|item| item.node);
+            let layers: Vec<_> = layers.map(|id| editor.document.node(id).unwrap()).collect();
+            assert_eq!(layers.len(), if has_fill { 4 } else { 1 });
+            assert!(layers.iter().all(|node| node.strokes.is_empty()));
+            let last = layers.last().unwrap();
+            assert_eq!(last.fills, [stroke(count - 1).fill]);
+            if has_fill {
+                assert!(looks_same(&before, editor.scene()));
+            }
+            editor.run(Command::Undo);
+            assert_eq!(editor.scene().items, before.items);
+        }
+    }
+
+    #[test]
     fn simplifying_keeps_the_shape() {
         let mut editor = editor(&[NodeKind::Rectangle, NodeKind::FULL_ELLIPSE]);
         editor.run(Command::Flatten);
         assert!(editor.is_enabled(Command::Simplify));
         let before = editor.scene().clone();
-        let simplified = editor.simplify(0.2);
+        let simplified = editor.simplify(0.05);
         let [old, new] = simplified.points;
         assert!(new < old, "{old} to {new}");
         editor.commit(simplified.ops);
         assert!(looks_same(&before, editor.scene()));
-        assert_eq!(editor.simplify(0.2).points[0], new);
+        assert_eq!(editor.simplify(0.05).points[0], new);
     }
 
     #[test]

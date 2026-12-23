@@ -75,6 +75,66 @@ fn boolean_groups() {
     compare("boolean_groups", &document, Affine::IDENTITY);
 }
 
+/// Not a comparison with a file, but of a stroke with the area that it covers.
+#[test]
+fn outlined_strokes_look_the_same() {
+    let star = NodeKind::Star {
+        points: 5,
+        inner_ratio: 0.5,
+    };
+    let line = NodeKind::Line {
+        start: LineEnd::Plain,
+        end: LineEnd::Arrow,
+    };
+    let dashes = Some(Dashes {
+        length: 12.0,
+        gap: 9.0,
+    });
+    for kind in [NodeKind::Rectangle, NodeKind::FULL_ELLIPSE, star, line] {
+        for position in [
+            StrokePosition::Inside,
+            StrokePosition::Center,
+            StrokePosition::Outside,
+        ] {
+            for (dashes, cap, join) in [
+                (None, LineCap::Butt, LineJoin::Miter),
+                (dashes, LineCap::Round, LineJoin::Round),
+                (dashes, LineCap::Butt, LineJoin::Bevel),
+            ] {
+                let mut document = Document::new();
+                let page = document.add_page("Page 1");
+                let mut rect = Rect::new(20.0, 20.0, 100.0, 70.0);
+                if let NodeKind::Line { .. } = kind {
+                    rect.y1 = rect.y0;
+                }
+                let mut node = Node::new(Parent::Page(page), "Shape", rect, kind.clone());
+                node.transform.rotation = 8.0;
+                let mut stroke = Stroke::solid(Color::hex(0x7C3AED), 7.0);
+                (stroke.dashes, stroke.cap, stroke.join) = (dashes, cap, join);
+                stroke.position = position;
+                node.strokes = vec![stroke.clone()];
+                document.add_node(node).unwrap();
+
+                let mut scene = draftnook_scene::build(&document, page, &Fonts::new());
+                let before = render(&scene, Affine::IDENTITY, 120, 90).unwrap();
+                let item = &mut scene.items[0];
+                item.path = item.stroke_area(&stroke).unwrap();
+                item.fills = vec![stroke.fill];
+                item.strokes = vec![];
+                let after = render(&scene, Affine::IDENTITY, 120, 90).unwrap();
+                let alphas = before.pixels().iter().zip(after.pixels());
+                let differ = alphas.filter(|(a, b)| a.alpha().abs_diff(b.alpha()) > 128);
+                let differ = differ.count();
+                // Dashes on a curve may end a little earlier or later.
+                assert!(
+                    differ < if dashes.is_some() { 25 } else { 5 },
+                    "{kind:?} {position:?} {cap:?}: {differ} pixels"
+                );
+            }
+        }
+    }
+}
+
 #[test]
 fn rotated_and_zoomed() {
     let mut document = Document::new();
