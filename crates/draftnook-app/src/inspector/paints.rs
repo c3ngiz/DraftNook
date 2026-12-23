@@ -2,7 +2,8 @@
 
 use draftnook_doc::kurbo::Size;
 use draftnook_doc::{
-    Color, Document, Fill, ImageMode, MAX_LENGTH, Node, Op, Page, PageProp, Paint, Prop, Stroke,
+    Color, Document, Fill, GradientKind, ImageMode, MAX_LENGTH, Node, Op, Page, PageProp, Paint,
+    Prop, Stroke,
 };
 use draftnook_editor::{Edit, Layers, NEW_FILL, NEW_STROKE};
 use draftnook_ui::tokens::{height, space};
@@ -326,6 +327,12 @@ fn image(
     layer: Size,
     fill: &Fill,
 ) -> Option<(Fill, bool)> {
+    if let Paint::Gradient(gradient) = &fill.paint {
+        ui.label(match gradient.kind {
+            GradientKind::Linear => "Linear gradient",
+            GradientKind::Radial => "Radial gradient",
+        });
+    }
     let Paint::Image { asset, mode } = fill.paint else {
         return None;
     };

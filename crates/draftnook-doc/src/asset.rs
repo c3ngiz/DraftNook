@@ -176,7 +176,7 @@ impl Fill {
     pub fn asset(&self) -> Option<AssetId> {
         match &self.paint {
             Paint::Image { asset, .. } => Some(*asset),
-            Paint::Solid(_) => None,
+            Paint::Solid(_) | Paint::Gradient(_) => None,
         }
     }
 }

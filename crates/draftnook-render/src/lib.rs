@@ -1,5 +1,6 @@
 //! Draws a scene into pixels.
 
+mod gradient;
 mod image;
 
 use draftnook_doc::kurbo::{Affine, BezPath, PathEl, Point, Rect, Shape, Size};
@@ -209,14 +210,22 @@ fn with_paint(
     view: Affine,
     draw: impl FnOnce(&tiny_skia::Paint, Option<Rect>),
 ) {
-    let (asset, mode) = match fill.paint {
+    let to_pixels = view * item.transform;
+    let (asset, mode) = match &fill.paint {
         Paint::Solid(color) => {
-            if let Some(paint) = solid(color, fill.opacity) {
+            if let Some(paint) = solid(*color, fill.opacity) {
                 draw(&paint, None);
             }
             return;
         }
-        Paint::Image { asset, mode } => (asset, mode),
+        Paint::Gradient(gradient) => {
+            let paint = gradient::paint(gradient, fill.opacity, item.size, to_pixels);
+            if let Some(paint) = paint {
+                draw(&paint, None);
+            }
+            return;
+        }
+        Paint::Image { asset, mode } => (*asset, *mode),
     };
     let Some(info) = scene.assets.get(&asset) else {
         return;
@@ -227,7 +236,6 @@ fn with_paint(
     if area.is_zero_area() || fill.opacity <= 0.0 {
         return;
     }
-    let to_pixels = view * item.transform;
     let zoom = to_pixels.determinant().abs().sqrt();
     let scale = f64::max(area.width() / size.width, area.height() / size.height) * zoom;
     let Some(picture) = image::picture(asset, info, scale) else {
@@ -261,13 +269,17 @@ fn with_paint(
 
 /// `None` for a color that cannot be seen.
 fn solid(color: Color, opacity: f64) -> Option<tiny_skia::Paint<'static>> {
+    let color = self::color(color, opacity)?;
+    let mut paint = tiny_skia::Paint::default();
+    paint.set_color(color);
+    (color.alpha() > 0.0).then_some(paint)
+}
+
+fn color(color: Color, opacity: f64) -> Option<tiny_skia::Color> {
     let part = |value: f32| value.clamp(0.0, 1.0);
     let alpha = part(color.alpha * opacity as f32);
     let (red, green, blue) = (part(color.red), part(color.green), part(color.blue));
-    let color = tiny_skia::Color::from_rgba(red, green, blue, alpha)?;
-    let mut paint = tiny_skia::Paint::default();
-    paint.set_color(color);
-    (alpha > 0.0).then_some(paint)
+    tiny_skia::Color::from_rgba(red, green, blue, alpha)
 }
 
 #[cfg(test)]

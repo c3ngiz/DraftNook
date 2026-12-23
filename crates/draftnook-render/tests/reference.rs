@@ -8,11 +8,11 @@
 
 use std::path::Path;
 
-use draftnook_doc::kurbo::{Affine, BezPath, Rect, Size};
+use draftnook_doc::kurbo::{Affine, BezPath, Point, Rect, Size};
 use draftnook_doc::{
-    Asset, AssetId, Color, Document, Fill, FillRule, ImageFormat, ImageMode, LineCap, LineEnd,
-    LineJoin, Node, NodeKind, Outline, Paint, Parent, Stroke, TextAlign, TextCase, TextContent,
-    TextList, TextSizing, VerticalAlign,
+    Asset, AssetId, Color, Document, Fill, FillRule, Gradient, GradientKind, GradientStop,
+    ImageFormat, ImageMode, LineCap, LineEnd, LineJoin, Node, NodeKind, Outline, Paint, Parent,
+    Stroke, TextAlign, TextCase, TextContent, TextList, TextSizing, VerticalAlign,
 };
 use draftnook_render::{Pixmap, render};
 use draftnook_text::Fonts;
@@ -426,4 +426,64 @@ fn text() {
         &document,
         Affine::scale(3.0) * Affine::translate((-8.0, -8.0)),
     );
+}
+
+fn gradient(kind: GradientKind, colors: &[Color], transform: Affine) -> Fill {
+    let last = (colors.len() - 1) as f64;
+    let stop = |(index, color): (usize, &Color)| GradientStop {
+        offset: index as f64 / last,
+        color: *color,
+    };
+    let stops = colors.iter().enumerate().map(stop).collect();
+    Fill {
+        paint: Paint::Gradient(Gradient {
+            kind,
+            stops,
+            transform,
+        }),
+        ..Fill::solid(Color::hex(0))
+    }
+}
+
+#[test]
+fn gradients() {
+    let mut document = Document::new();
+    let page = Parent::Page(document.add_page("Page 1"));
+    let [purple, amber, teal] = [0x7C3AED, 0xF2A33A, 0x0F766E].map(Color::hex);
+    let center = Affine::translate((0.5, 0.5)) * Affine::scale(0.5);
+    let paints = [
+        gradient(GradientKind::Linear, &[purple, amber], Affine::IDENTITY),
+        // From the top to the bottom.
+        gradient(
+            GradientKind::Linear,
+            &[teal, amber, purple, teal],
+            Affine::rotate(std::f64::consts::FRAC_PI_2),
+        ),
+        gradient(GradientKind::Radial, &[amber, purple], center),
+        gradient(GradientKind::Radial, &[teal, teal.with_alpha(0.0)], center),
+        // Without a length, only the last color is left.
+        gradient(GradientKind::Linear, &[purple, amber], Affine::scale(0.0)),
+    ];
+    for (index, fill) in paints.into_iter().enumerate() {
+        let (x, y) = ((index % 2) as f64, (index / 2) as f64);
+        let origin = Point::new(8.0 + 55.0 * x, 6.0 + 29.0 * y);
+        let rect = Rect::from_origin_size(origin, (45.0, 24.0));
+        let mut node = Node::rectangle(page, "Rectangle", rect, Color::hex(0));
+        node.fills = vec![fill];
+        document.add_node(node).unwrap();
+    }
+    // Turned with its layer, and on a line without a height.
+    let rect = Rect::new(66.0, 72.0, 100.0, 72.0);
+    let kind = NodeKind::Line {
+        start: LineEnd::Plain,
+        end: LineEnd::Arrow,
+    };
+    let mut line = Node::new(page, "Line", rect, kind);
+    line.transform.rotation = 20.0;
+    line.strokes = vec![Stroke {
+        fill: gradient(GradientKind::Linear, &[teal, amber], Affine::IDENTITY),
+        ..Stroke::solid(Color::hex(0), 4.0)
+    }];
+    document.add_node(line).unwrap();
+    compare("gradients", &document, Affine::IDENTITY);
 }
