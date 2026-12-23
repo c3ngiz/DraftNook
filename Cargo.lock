@@ -816,6 +816,7 @@ version = "0.1.0"
 dependencies = [
  "draftnook-doc",
  "draftnook-scene",
+ "draftnook-text",
 ]
 
 [[package]]
@@ -850,6 +851,7 @@ version = "0.1.0"
 dependencies = [
  "draftnook-doc",
  "draftnook-scene",
+ "draftnook-text",
  "tiny-skia 0.12.0",
 ]
 
@@ -858,6 +860,7 @@ name = "draftnook-scene"
 version = "0.1.0"
 dependencies = [
  "draftnook-doc",
+ "draftnook-text",
 ]
 
 [[package]]

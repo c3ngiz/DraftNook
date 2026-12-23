@@ -5,7 +5,7 @@ use cosmic_text::{
     Align, Attrs, Buffer, CacheKey, CacheKeyFlags, Command, Family, LayoutGlyph, Metrics, Shaping,
     Weight, Wrap,
 };
-use draftnook_doc::kurbo::{Affine, BezPath, Rect, Size};
+use draftnook_doc::kurbo::{Affine, BezPath, Rect, Shape, Size};
 use draftnook_doc::{TextAlign, TextContent, TextSizing};
 
 use crate::fonts::State;
@@ -25,6 +25,8 @@ pub struct TextLayout {
     pub lines: Vec<Line>,
     /// The outlines of all glyphs.
     pub path: BezPath,
+    /// What the outlines cover. Some letters reach out of their line.
+    pub bounds: Rect,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -92,6 +94,7 @@ pub(crate) fn layout(state: &mut State, content: &TextContent, size: Size) -> Te
     TextLayout {
         size: Size::new(widest, lines.last().map_or(0.0, |line| line.rect.y1)),
         lines,
+        bounds: path.bounding_box(),
         path,
     }
 }
@@ -241,7 +244,6 @@ fn outline(state: &mut State, glyph: &LayoutGlyph) -> Arc<BezPath> {
 mod tests {
     use super::*;
     use crate::Fonts;
-    use draftnook_doc::kurbo::Shape;
 
     fn lines(content: &TextContent, width: f64) -> Vec<String> {
         let layout = Fonts::new().layout(content, Size::new(width, 0.0));
