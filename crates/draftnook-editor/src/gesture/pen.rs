@@ -4,10 +4,12 @@
 //! undo step, and undo can take back single points before.
 
 use draftnook_doc::kurbo::{Affine, BezPath, Point, Rect, Shape, Size, Vec2};
-use draftnook_doc::{FillRule, Node, NodeKind, Op, Outline, Stroke};
+use draftnook_doc::{FillRule, Node, NodeKind, Op, Outline, Parent, Stroke};
 use draftnook_vector::{Anchor, Contour, path};
 
+use super::snapping::SNAP_REACH;
 use super::{Action, HANDLE_REACH, INK};
+use crate::snap::{self, Snap};
 use crate::{Editor, Modifiers, Tool};
 
 /// Sizes below this could not be saved. They only come from rounding errors.
@@ -19,6 +21,8 @@ pub struct Drawing {
     /// With a preview of the part that the next click would add.
     pub line: BezPath,
     pub anchors: Vec<Anchor>,
+    /// Where the next point is in line with others.
+    pub snap: Snap,
 }
 
 impl Editor {
@@ -29,28 +33,73 @@ impl Editor {
             anchors: anchors.clone(),
             is_closed: false,
         };
+        let mut snap = Snap::default();
         if let Some(pointer) = pointer.filter(|_| self.gesture.is_none()) {
-            let next = self.pen_point(pointer, modifiers);
+            let next;
+            (next, snap) = self.pen_point(pointer, modifiers);
             contour.anchors.push(Anchor::corner(next));
         }
         Some(Drawing {
             line: path(&[contour]),
             anchors,
+            snap,
         })
     }
 
     /// With Shift, the line from the last point only runs in steps of 45 degrees.
-    fn pen_point(&self, screen: Point, modifiers: Modifiers) -> Point {
+    fn pen_point(&self, screen: Point, modifiers: Modifiers) -> (Point, Snap) {
         let last = self.pen.as_ref().and_then(|anchors| anchors.last());
         if self.is_on_start(screen)
             && let Some(first) = self.pen.as_ref().and_then(|anchors| anchors.first())
         {
-            return first.point;
+            return (first.point, Snap::default());
         }
         match last.filter(|_| modifiers.shift) {
-            Some(last) => last.point + in_steps(self.view.to_page(screen) - last.point),
-            None => self.page_point(screen),
+            Some(last) => {
+                let distance = in_steps(self.view.to_page(screen) - last.point);
+                (last.point + distance, Snap::default())
+            }
+            None => {
+                let anchors = self.pen.iter().flatten();
+                let mut others: Vec<_> = anchors.map(|anchor| anchor.point).collect();
+                if let Some(edited) = self.edited_path() {
+                    others.extend(edited.points().map(|(_, point)| point));
+                }
+                let point = self.page_point(screen);
+                let snap = self.snap_to_points(point, &others, modifiers);
+                (point + snap.offset, snap)
+            }
         }
+    }
+
+    /// Snaps to the height and the side of other points, and to guides. Ctrl turns this
+    /// off.
+    pub(super) fn snap_to_points(
+        &self,
+        point: Point,
+        others: &[Point],
+        modifiers: Modifiers,
+    ) -> Snap {
+        if modifiers.ctrl {
+            return Snap::default();
+        }
+        let area = |point: Point| Rect::from_points(point, point);
+        let moving = snap::Moving {
+            bounds: area(point),
+            x: vec![point.x],
+            y: vec![point.y],
+        };
+        let mut edges = self.ruler_edges(&[]);
+        if let Parent::Node(frame) = self.container_at(self.scene(), point, &[], false)
+            && let Some(frame) = self.scene().item(frame)
+        {
+            let guides = self.guide_edges(frame);
+            for (all, new) in edges.iter_mut().zip(guides) {
+                all.extend(new);
+            }
+        }
+        let others: Vec<_> = others.iter().copied().map(area).collect();
+        snap::snap(&moving, &others, &edges, SNAP_REACH / self.view.zoom())
     }
 
     /// Whether a click here closes the path.
@@ -65,14 +114,43 @@ impl Editor {
         self.selection.clear();
         let closes = self.is_on_start(now);
         if !closes {
-            let point = self.pen_point(now, modifiers);
+            let point = self.pen_point(now, modifiers).0;
             let anchors = self.pen.get_or_insert_default();
             // A double-click must not leave two points in the same place.
-            if anchors.last().is_none_or(|last| last.point != point) {
-                anchors.push(Anchor::corner(point));
+            match anchors.last_mut().filter(|last| last.point == point) {
+                // After a curve, this lets the path go on as a corner.
+                Some(last) => last.after = Vec2::ZERO,
+                None => anchors.push(Anchor::corner(point)),
             }
         }
         Action::Pen { closes }
+    }
+
+    /// Dragging pulls two handles out of the new point. With Alt, only the one toward the
+    /// next point follows, so the path gets a bend.
+    pub(super) fn drag_pen(&mut self, now: Point, modifiers: Modifiers, closes: bool) {
+        let now = self.page_point(now);
+        let anchors = self.pen.as_deref_mut().unwrap_or_default();
+        let anchor = match closes {
+            true => anchors.first_mut(),
+            false => anchors.last_mut(),
+        };
+        let Some(anchor) = anchor else {
+            return;
+        };
+        let mut handle = now - anchor.point;
+        if modifiers.shift {
+            handle = in_steps(handle);
+        }
+        if closes {
+            // The path already leaves this point in its own direction.
+            anchor.before = -handle;
+            return;
+        }
+        anchor.after = handle;
+        if !modifiers.alt {
+            anchor.before = -handle;
+        }
     }
 
     /// Takes back the last point.
@@ -148,6 +226,7 @@ mod tests {
     use crate::Command;
     use crate::gesture::tests::drag;
     use draftnook_doc::Document;
+    use draftnook_doc::kurbo::PathEl;
 
     const NONE: Modifiers = Modifiers::NONE;
     const SHIFT: Modifiers = Modifiers {
@@ -165,10 +244,19 @@ mod tests {
         drag(editor, at, at, modifiers);
     }
 
-    /// The path of the only layer on the page.
+    /// The path of the only layer on the page, with whole numbers.
     fn drawn(editor: &Editor) -> String {
         let item = &editor.scene().items[0];
-        (item.transform * &item.path).to_svg()
+        let round = |point: Point| point.round() + Vec2::ZERO;
+        let elements = (item.transform * &item.path)
+            .into_iter()
+            .map(|part| match part {
+                PathEl::MoveTo(end) => PathEl::MoveTo(round(end)),
+                PathEl::LineTo(end) => PathEl::LineTo(round(end)),
+                PathEl::CurveTo(a, b, end) => PathEl::CurveTo(round(a), round(b), round(end)),
+                other => other,
+            });
+        elements.collect::<BezPath>().to_svg()
     }
 
     #[test]
@@ -215,6 +303,40 @@ mod tests {
         click(&mut editor, (10.0, 50.0), NONE);
         editor.run(Command::MoveTool);
         assert_eq!(drawn(&editor), "M10,10 L60,10 L10,50");
+    }
+
+    #[test]
+    fn dragging_draws_curves() {
+        const ALT: Modifiers = Modifiers { alt: true, ..NONE };
+        let mut editor = empty();
+        drag(&mut editor, (0.0, 0.0), (30.0, 0.0), NONE);
+        drag(&mut editor, (100.0, 100.0), (100.0, 130.0), NONE);
+        editor.pointer_down((200.0, 0.0).into(), NONE);
+        editor.pointer_move((200.0, 40.0).into(), NONE);
+        editor.pointer_move((250.0, 0.0).into(), ALT);
+        editor.pointer_up();
+        let last = editor.drawing(None, NONE).unwrap().anchors[2];
+        assert_eq!(last.before, Vec2::new(0.0, -40.0));
+        assert_eq!(last.after, Vec2::new(50.0, 0.0));
+        editor.run(Command::SelectChildren);
+        let expected = "M0,0 C30,0 100,70 100,100 C100,130 200,-40 200,0";
+        assert_eq!(drawn(&editor), expected);
+    }
+
+    #[test]
+    fn points_snap_to_the_height_of_others() {
+        let mut editor = empty();
+        click(&mut editor, (0.0, 0.0), NONE);
+        click(&mut editor, (100.0, 50.0), NONE);
+        let ctrl = Modifiers { ctrl: true, ..NONE };
+        for (modifiers, y) in [(NONE, 0.0), (ctrl, 4.0)] {
+            click(&mut editor, (200.0, 4.0), modifiers);
+            let anchors = editor.drawing(None, NONE).unwrap().anchors;
+            assert_eq!(anchors[2].point, Point::new(200.0, y));
+            editor.run(Command::Undo);
+        }
+        let hovered = editor.drawing(Some((200.0, 4.0).into()), NONE).unwrap();
+        assert_eq!(hovered.snap.guides.len(), 1);
     }
 
     #[test]

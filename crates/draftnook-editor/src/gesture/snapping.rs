@@ -10,7 +10,7 @@ use crate::snap::{self, Snap, snap};
 use crate::{Editor, Tool};
 
 /// How close an edge must be to snap to another one, in screen pixels.
-const SNAP_REACH: f64 = 6.0;
+pub(super) const SNAP_REACH: f64 = 6.0;
 
 impl Editor {
     /// Where the dragged layer meets others.
@@ -23,13 +23,16 @@ impl Editor {
             Action::Move(moving) if self.insertion(gesture, moving).is_some() => Snap::default(),
             Action::Move(moving) => self.move_snap(gesture, moving),
             Action::Resize { handle } => self.resize_snap(gesture, *handle),
+            Action::Points { pressed } => {
+                let drag = self.points_snap(gesture, *pressed);
+                drag.map(|(_, snap)| snap).unwrap_or_default()
+            }
             Action::Scale { .. }
             | Action::Rotate
             | Action::RulerLine(_)
             | Action::Crop { .. }
             | Action::Gradient(_)
             | Action::Pen { .. }
-            | Action::Points { .. }
             | Action::PointMarquee { .. }
             | Action::Marquee { .. } => Snap::default(),
         }

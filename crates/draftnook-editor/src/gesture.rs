@@ -356,6 +356,10 @@ impl Editor {
             self.select_marquee(kept);
             return;
         }
+        if let Action::Pen { closes } = gesture.action {
+            self.drag_pen(now, modifiers, closes);
+            return;
+        }
         if let Action::PointMarquee { before } = &gesture.action {
             let kept = match modifiers.shift {
                 true => before.clone(),
