@@ -1,9 +1,9 @@
 //! Turns layers into plain paths, whose points can be edited.
 
-use draftnook_doc::kurbo::{Affine, BezPath, Rect};
+use draftnook_doc::kurbo::{Affine, BezPath, Point, Rect, Size};
 use draftnook_doc::{
     BooleanOperation, Effect, EffectKind, Fill, FillRule, Node, NodeId, NodeKind, Op, Parent, Prop,
-    Sizing, StyleKind, Subtree,
+    Sizing, StyleKind, Subtree, Transform,
 };
 use draftnook_scene::{SceneItem, ShapeKind};
 use draftnook_vector::{Contour, combine, contours, simplified};
@@ -226,6 +226,72 @@ impl Editor {
     }
 }
 
+impl Editor {
+    pub(crate) fn has_only_texts(&self) -> bool {
+        let is_text = |node: &Node| matches!(node.kind, NodeKind::Text(_)) && node.visible;
+        !self.selection.is_empty() && self.selected_nodes().all(is_text)
+    }
+
+    /// Replaces each selected text with a group that has a path for every letter.
+    pub(crate) fn convert_texts(&mut self) {
+        let (mut ops, mut new) = (vec![], vec![]);
+        for id in in_page_order(&self.document, self.page, &self.top_selection()) {
+            let (Some(old), Some((parent, index)), Some(text)) = (
+                self.document.node(id),
+                self.document.place(id),
+                self.scene().item(id).and_then(|item| item.text.clone()),
+            ) else {
+                continue;
+            };
+            let elements = text.path.elements();
+            let ends = text.glyphs.iter().copied().chain([elements.len()]);
+            let ends: Vec<_> = ends.collect();
+            let letters = ends.windows(2).map(|pair| &elements[pair[0]..pair[1]]);
+            let letters = letters.map(|letter| (BezPath::from_vec(letter.to_vec()), None));
+            let colored = text.colored.iter();
+            let colored = colored.map(|(path, color)| (path.clone(), Some(*color)));
+            // Spaces have no outline.
+            let paths = letters.chain(colored).filter(|(path, _)| !path.is_empty());
+
+            let top = self.source.reserve_id();
+            new.push(top);
+            let mut group = plain(old, parent, NodeKind::Group);
+            (group.fills, group.strokes) = (vec![], vec![]);
+            (group.size, group.transform) = (Size::ZERO, Transform::at(Point::ZERO));
+            ops.push(Op::Insert {
+                subtree: Subtree::single(top, group),
+                parent,
+                index: index + 1,
+            });
+            let inside = Parent::Node(top);
+            for (index, (path, color)) in paths.enumerate() {
+                let (outline, area) = fitted(path, FillRule::NonZero);
+                let place = old.transform.to_affine(old.size);
+                let place = place * Affine::translate(area.origin().to_vec2());
+                let mut node = Node::new(inside, "Letter", area, NodeKind::Path(outline));
+                node.transform = old.transform.with_affine(place, area.size());
+                (node.fills, node.strokes) = (old.fills.clone(), old.strokes.clone());
+                match color {
+                    // Emoji bring their own colors.
+                    Some(color) => (node.fills, node.strokes) = (vec![Fill::solid(color)], vec![]),
+                    None => {
+                        let style = old.styles.get_key_value(&StyleKind::Fills);
+                        node.styles.extend(style.map(|(kind, id)| (*kind, *id)));
+                    }
+                }
+                ops.push(Op::Insert {
+                    subtree: Subtree::single(self.source.reserve_id(), node),
+                    parent: inside,
+                    index,
+                });
+            }
+            ops.push(Op::Remove { node: id });
+        }
+        self.commit(ops);
+        self.select_new(new);
+    }
+}
+
 /// What `Editor::simplify` would do.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Simplified {
@@ -292,8 +358,8 @@ pub(crate) fn plain(look: &Node, parent: Parent, kind: NodeKind) -> Node {
 mod tests {
     use super::*;
     use crate::Command;
-    use draftnook_doc::kurbo::Point;
-    use draftnook_doc::{Color, Document, Stroke};
+    use draftnook_doc::kurbo::Shape;
+    use draftnook_doc::{Color, Document, Stroke, TextContent};
     use draftnook_scene::Scene;
 
     /// Whether both cover the same points of the page. A few at the edges may differ.
@@ -391,6 +457,34 @@ mod tests {
             editor.run(Command::Undo);
             assert_eq!(editor.scene().items, before.items);
         }
+    }
+
+    #[test]
+    fn letters_become_paths_with_their_holes() {
+        let mut content = TextContent::new("Gr öße");
+        content.size = 40.0;
+        let mut editor = editor(&[NodeKind::Text(content)]);
+        // The same outlines at the same places.
+        let area = |scene: &Scene| {
+            let paths = scene
+                .items
+                .iter()
+                .map(|item| item.transform * item.painted());
+            let all: BezPath = paths.flatten().collect();
+            (all.area(), all.bounding_box())
+        };
+        let before = area(editor.scene());
+        editor.run(Command::ConvertText);
+        let group = editor.document.node(editor.selection[0]).unwrap();
+        assert_eq!(group.children.len(), 5, "one for each letter");
+        let after = area(editor.scene());
+        assert!((before.0 - after.0).abs() < 1e-6, "{before:?} {after:?}");
+        assert!((before.1.origin() - after.1.origin()).hypot() < 1e-6);
+        // The ö is an o with a hole, and two dots.
+        let NodeKind::Path(outline) = &editor.document.node(group.children[2]).unwrap().kind else {
+            panic!("not a path");
+        };
+        assert_eq!(contours(&outline.path).len(), 4);
     }
 
     #[test]

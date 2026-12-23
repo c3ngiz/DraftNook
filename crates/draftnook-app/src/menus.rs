@@ -132,6 +132,7 @@ pub const SHAPES: [Command; 4] = [
 const PATHS: &[Command] = &[
     Command::Flatten,
     Command::OutlineStrokes,
+    Command::ConvertText,
     Command::Simplify,
     Command::JoinPoints,
 ];
