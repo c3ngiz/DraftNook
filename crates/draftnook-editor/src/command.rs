@@ -6,6 +6,7 @@ use crate::{Editor, Tool};
 /// Everything that can be started with a shortcut or from a menu.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Command {
+    Palette,
     NewFile,
     OpenFile,
     Save,
@@ -66,6 +67,7 @@ pub struct CommandInfo {
 
 /// The only place where names and shortcuts are written down.
 pub const COMMANDS: &[CommandInfo] = &[
+    info(Command::Palette, "Actions", &["Ctrl+K"]),
     info(Command::NewFile, "New", &["Ctrl+N"]),
     info(Command::OpenFile, "Open…", &["Ctrl+O"]),
     info(Command::Save, "Save", &["Ctrl+S"]),
@@ -189,7 +191,8 @@ impl Editor {
             }
             Command::Undo => self.history.can_undo(),
             Command::Redo => self.history.can_redo(),
-            Command::NewFile
+            Command::Palette
+            | Command::NewFile
             | Command::OpenFile
             | Command::Save
             | Command::SaveAs
@@ -289,9 +292,10 @@ impl Editor {
             Command::DistributeHorizontally => self.distribute(true),
             Command::DistributeVertically => self.distribute(false),
             Command::TidyUp => self.tidy_up(),
-            // The app handles files, the clipboard and picks colors. For a new name, it opens a text
+            // The app handles files and the clipboard, shows the palette and picks colors. For a new name, it opens a text
             // field and then calls `Editor::rename`.
-            Command::NewFile
+            Command::Palette
+            | Command::NewFile
             | Command::OpenFile
             | Command::Save
             | Command::SaveAs

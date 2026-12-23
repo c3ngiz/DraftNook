@@ -6,6 +6,7 @@ mod clipboard;
 mod command;
 mod edit;
 mod editor;
+mod find;
 mod gesture;
 mod group;
 mod measure;

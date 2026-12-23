@@ -4,9 +4,9 @@
 
 use draftnook_ui::tokens::space;
 use draftnook_ui::{
-    ButtonKind, Icon, MenuItem, MessageResult, Rgba, Theme, button, checkbox, color_button, dialog,
-    dropdown, fonts, icon_button, menu_button, message, number_field, search_dropdown,
-    segmented_control, tabs, text_field, toggle,
+    ButtonKind, Icon, MenuItem, MessageResult, PaletteResult, Rgba, Theme, button, checkbox,
+    color_button, dialog, dropdown, fonts, icon_button, menu_button, message, number_field,
+    palette, search_dropdown, segmented_control, tabs, text_field, toggle,
 };
 use eframe::egui::{self, RichText, ScrollArea, Ui};
 
@@ -46,6 +46,7 @@ pub struct GalleryApp {
     color: Rgba,
     show_dialog: bool,
     show_message: bool,
+    show_palette: bool,
 }
 
 impl GalleryApp {
@@ -67,6 +68,7 @@ impl GalleryApp {
             color: [0.95, 0.64, 0.23, 1.0],
             show_dialog: false,
             show_message: false,
+            show_palette: false,
         }
     }
 
@@ -231,6 +233,8 @@ impl GalleryApp {
                 button(ui, &self.theme, "Show dialog", ButtonKind::Secondary).clicked();
             self.show_message |=
                 button(ui, &self.theme, "Show message", ButtonKind::Secondary).clicked();
+            self.show_palette |=
+                button(ui, &self.theme, "Show palette", ButtonKind::Secondary).clicked();
         });
         let choices = [
             ((), "Save", ButtonKind::Primary),
@@ -247,6 +251,21 @@ impl GalleryApp {
             let text = "The file could not be saved. The disk is full.";
             let result = message(ui.ctx(), &self.theme, text, Some("Save as"));
             self.show_message = result == MessageResult::Open;
+        }
+        if self.show_palette {
+            let items = COUNTRIES.map(|label| MenuItem {
+                action: (),
+                label,
+                shortcut: "",
+            });
+            // A real palette would sort by how well each item matches.
+            let find = |query: &str| {
+                let is_match = |index: &usize| COUNTRIES[*index].contains(query);
+                (0..COUNTRIES.len()).filter(is_match).collect()
+            };
+            let (hint, empty) = ("Search countries", "No matching country");
+            let result = palette(ui.ctx(), &self.theme, hint, empty, &items, find);
+            self.show_palette = result == PaletteResult::Open;
         }
     }
 
