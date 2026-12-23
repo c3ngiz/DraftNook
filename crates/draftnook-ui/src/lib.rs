@@ -31,7 +31,7 @@ pub use check::{checkbox, toggle};
 pub use choice::{segmented_control, tabs};
 pub use color::{Rgba, parse_hex, to_hex};
 pub use color_picker::{ColorEdit, arrow_keys, color_button, color_choice, paint_button};
-pub use dialog::{MessageResult, dialog, dialog_with, message};
+pub use dialog::{MessageKind, MessageResult, dialog, dialog_with, message};
 pub use dropdown::dropdown;
 pub use expression::{ExpressionError, evaluate};
 pub use fonts::{Icon, icon};

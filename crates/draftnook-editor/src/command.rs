@@ -12,10 +12,12 @@ pub enum Command {
     Save,
     SaveAs,
     PlaceImage,
+    Export,
     Undo,
     Redo,
     Cut,
     Copy,
+    CopyAsPng,
     Paste,
     PasteInPlace,
     PasteOver,
@@ -83,10 +85,12 @@ pub const COMMANDS: &[CommandInfo] = &[
         "Place image or SVG…",
         &["Ctrl+Shift+K"],
     ),
+    info(Command::Export, "Export…", &["Ctrl+Shift+E"]),
     info(Command::Undo, "Undo", &["Ctrl+Z"]),
     info(Command::Redo, "Redo", &["Ctrl+Shift+Z", "Ctrl+Y"]),
     info(Command::Cut, "Cut", &["Ctrl+X"]),
     info(Command::Copy, "Copy", &["Ctrl+C"]),
+    info(Command::CopyAsPng, "Copy as PNG", &["Ctrl+Shift+C"]),
     info(Command::Paste, "Paste", &["Ctrl+V"]),
     info(
         Command::PasteInPlace,
@@ -217,6 +221,7 @@ impl Editor {
             | Command::Save
             | Command::SaveAs
             | Command::PlaceImage
+            | Command::Export
             | Command::Paste
             | Command::PasteInPlace
             | Command::AddPage
@@ -257,6 +262,7 @@ impl Editor {
             Command::SelectParent => !self.selected_parents().is_empty(),
             Command::Cut
             | Command::Copy
+            | Command::CopyAsPng
             | Command::PasteOver
             | Command::Duplicate
             | Command::CopyProperties
@@ -333,7 +339,9 @@ impl Editor {
             | Command::Save
             | Command::SaveAs
             | Command::PlaceImage
+            | Command::Export
             | Command::Copy
+            | Command::CopyAsPng
             | Command::Paste
             | Command::PasteInPlace
             | Command::PasteOver

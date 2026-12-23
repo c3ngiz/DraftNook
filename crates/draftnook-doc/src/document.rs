@@ -1,6 +1,7 @@
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
 
+use kurbo::Affine;
 use serde::{Deserialize, Serialize};
 
 use crate::validate::check_tree;
@@ -104,6 +105,19 @@ impl Document {
             next += 1;
         }
         found
+    }
+
+    /// Converts coordinates inside the parent into coordinates of the page. Unlike the
+    /// scene, this also knows hidden layers.
+    pub fn to_page(&self, mut parent: Parent) -> Affine {
+        let mut transform = Affine::IDENTITY;
+        while let Parent::Node(id) = parent
+            && let Some(node) = self.node(id)
+        {
+            transform = node.transform.to_affine(node.size) * transform;
+            parent = node.parent;
+        }
+        transform
     }
 
     /// Whether drawing `source` also draws `node`, inside of it or in a pattern. Then
