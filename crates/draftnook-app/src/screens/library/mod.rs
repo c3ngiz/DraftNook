@@ -184,10 +184,12 @@ impl LibraryScreen {
     pub fn show(&mut self, ui: &mut Ui, theme: &Theme) -> Option<Request> {
         self.scan(ui.ctx());
         let frame = Frame::new().fill(theme.surface_panel);
+        let page = Frame::new()
+            .fill(theme.surface_app)
+            .inner_margin(Margin::same(space::XL as i8));
         let Some(root) = self.root.clone() else {
-            let frame = frame.inner_margin(Margin::same(space::XL as i8));
-            let panel = CentralPanel::no_frame().frame(frame);
-            return panel.show(ui, |ui| welcome(ui, theme)).inner;
+            let panel = CentralPanel::no_frame().frame(page);
+            return panel.show(ui, |ui| welcome(ui, &theme.on_app())).inner;
         };
         // Taken out, so the parts below can change the rest of the screen.
         let listing = self.listing.take();
@@ -200,9 +202,9 @@ impl LibraryScreen {
             .resizable(false)
             .frame(frame.inner_margin(Margin::same(space::S as i8)))
             .show(ui, |ui| self.sidebar(ui, theme, &root, folders));
-        let files = CentralPanel::no_frame()
-            .frame(frame.inner_margin(Margin::same(space::XL as i8)))
-            .show(ui, |ui| self.files(ui, theme, &root, listing.as_ref()));
+        let files = CentralPanel::no_frame().frame(page).show(ui, |ui| {
+            self.files(ui, &theme.on_app(), &root, listing.as_ref())
+        });
         let question = self.ask(ui.ctx(), theme, &listing);
         self.listing = listing;
         self.drag(ui);

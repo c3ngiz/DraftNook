@@ -6,31 +6,60 @@ use crate::fonts::{self, Icon};
 use crate::paint;
 use crate::tokens::{Theme, height, space};
 
+/// Between the icon and the text of a button.
+const ICON_GAP: f32 = 6.0;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ButtonKind {
     /// The one action a dialog or screen is about.
     Primary,
     /// Every other action.
     Secondary,
+    /// An action that is needed less often. It has no area until the pointer is over it.
+    Quiet,
     /// An action that destroys something.
     Danger,
 }
 
 pub fn button(ui: &mut Ui, theme: &Theme, label: &str, kind: ButtonKind) -> Response {
+    text_button(ui, theme, None, label, kind, height::CONTROL)
+}
+
+/// A higher button with an icon, for the actions of a whole screen.
+pub fn large_button(
+    ui: &mut Ui,
+    theme: &Theme,
+    icon: Icon,
+    label: &str,
+    kind: ButtonKind,
+) -> Response {
+    text_button(ui, theme, Some(icon), label, kind, height::LARGE_BUTTON)
+}
+
+fn text_button(
+    ui: &mut Ui,
+    theme: &Theme,
+    icon: Option<Icon>,
+    label: &str,
+    kind: ButtonKind,
+    height: f32,
+) -> Response {
     let text_color = match kind {
         ButtonKind::Primary => theme.text_on_accent,
         ButtonKind::Secondary => theme.text_primary,
+        ButtonKind::Quiet => theme.text_muted,
         ButtonKind::Danger => theme.status_danger,
     };
     let font = match kind {
         ButtonKind::Primary => fonts::semibold(fonts::size::BODY),
-        ButtonKind::Secondary | ButtonKind::Danger => fonts::medium(fonts::size::BODY),
+        _ => fonts::medium(fonts::size::BODY),
     };
     let text = ui
         .painter()
         .layout_no_wrap(label.to_owned(), font, text_color);
 
-    let size = vec2(text.size().x + 2.0 * space::M, height::CONTROL);
+    let icon_width = icon.map_or(0.0, |_| fonts::size::ICON + ICON_GAP);
+    let size = vec2(icon_width + text.size().x + 2.0 * space::M, height);
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
     let enabled = ui.is_enabled();
     response.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, label));
@@ -39,11 +68,17 @@ pub fn button(ui: &mut Ui, theme: &Theme, label: &str, kind: ButtonKind) -> Resp
     let fill = match kind {
         ButtonKind::Primary if response.hovered() && !pressed => theme.accent_hover,
         ButtonKind::Primary => theme.accent,
-        ButtonKind::Secondary | ButtonKind::Danger if pressed => theme.border_subtle,
-        ButtonKind::Secondary | ButtonKind::Danger => theme.surface_field,
+        _ if pressed => theme.border_subtle,
+        ButtonKind::Quiet if !response.hovered() => Color32::TRANSPARENT,
+        _ => theme.surface_field,
     };
     paint::control(ui, theme, &response, fill);
-    let position = Align2::CENTER_CENTER.align_size_within_rect(text.size(), rect);
+    let content = rect.shrink2(vec2(space::M, 0.0));
+    if let Some(icon) = icon {
+        let center = content.left_center() + vec2(fonts::size::ICON / 2.0, 0.0);
+        paint::icon(ui, center, icon, fonts::size::ICON, text_color);
+    }
+    let position = Align2::RIGHT_CENTER.align_size_within_rect(text.size(), content);
     ui.painter().galley(position.min, text, text_color);
     response
 }
