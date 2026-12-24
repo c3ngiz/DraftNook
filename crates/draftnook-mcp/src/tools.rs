@@ -9,11 +9,10 @@ use rmcp::{ServerHandler, tool, tool_handler, tool_router};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use crate::instances::{self, CreateInstances, NewInstance, SetVariant};
 use crate::pages::{self, CreatePage, UpdatePage};
 use crate::queue::{Design, Queue};
-use crate::system::{
-    self, BindVariable, CreateComponent, CreateInstance, SetMode, SetVariables, SetVariant,
-};
+use crate::system::{self, BindVariable, CreateComponent, SetMode, SetVariables};
 use crate::write::{self, DuplicateLayers, NewLayer, Update};
 use crate::{read, screenshot};
 
@@ -71,6 +70,8 @@ struct CreateLayers {
     /// in front of everything else.
     index: Option<usize>,
     layers: Vec<NewLayer>,
+    /// How many levels of children are in the answer. Without it, these are all.
+    depth: Option<u32>,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -186,7 +187,13 @@ impl Tools {
     )]
     async fn create_layers(&self, Parameters(new): Parameters<CreateLayers>) -> CallToolResult {
         self.answer(move |design| {
-            write::create(design, new.parent.as_deref(), new.index, &new.layers)
+            write::create(
+                design,
+                new.parent.as_deref(),
+                new.index,
+                &new.layers,
+                new.depth,
+            )
         })
         .await
     }
@@ -248,17 +255,27 @@ impl Tools {
     }
 
     #[tool(
-        description = "Adds an instance, which follows its component. Then use \
-        update_layers for the layers inside of it, for example to change a label."
+        description = "Adds an instance, which follows its component. `props` and `inside` \
+        make it different right away, for example with a width and another label. Later, \
+        update_layers does the same."
     )]
-    async fn create_instance(&self, Parameters(new): Parameters<CreateInstance>) -> CallToolResult {
-        self.answer(move |design| system::create_instance(design, &new))
+    async fn create_instance(&self, Parameters(new): Parameters<NewInstance>) -> CallToolResult {
+        self.answer(move |design| instances::create(design, &[new]))
+            .await
+    }
+
+    #[tool(description = "Does the same as create_instance for several ones, as one undo step.")]
+    async fn create_instances(
+        &self,
+        Parameters(new): Parameters<CreateInstances>,
+    ) -> CallToolResult {
+        self.answer(move |design| instances::create(design, &new.instances))
             .await
     }
 
     #[tool(description = "Lets an instance show another variant of its component.")]
     async fn set_variant(&self, Parameters(new): Parameters<SetVariant>) -> CallToolResult {
-        self.answer(move |design| system::set_variant(design, &new))
+        self.answer(move |design| instances::set_variant(design, &new))
             .await
     }
 
