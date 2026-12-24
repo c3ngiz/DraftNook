@@ -1,4 +1,7 @@
 //! Vector geometry: path editing, boolean operations and corner smoothing.
+//!
+//! `contour` and `edit` turn curves into points and back, for editing a path. The others
+//! each calculate one kind of new curves.
 
 mod areas;
 mod boolean;

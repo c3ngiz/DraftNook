@@ -1,3 +1,5 @@
+//! A card with a picture and a name, for files and components.
+
 use egui::{
     Color32, Rect, Response, Role, Sense, Stroke, StrokeKind, TextureHandle, Ui, WidgetInfo, pos2,
     vec2,

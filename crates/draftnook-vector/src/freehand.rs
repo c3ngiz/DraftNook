@@ -1,3 +1,5 @@
+//! Turns a drawn line into smooth curves.
+
 use draftnook_doc::kurbo::simplify::{SimplifyOptLevel, SimplifyOptions, simplify_bezpath};
 use draftnook_doc::kurbo::{BezPath, Point};
 
