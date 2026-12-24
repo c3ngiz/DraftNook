@@ -8,7 +8,7 @@ use draftnook_doc::{
 use draftnook_scene::{Scene, SceneItem};
 
 use super::Sheet;
-use crate::resize::turned;
+use crate::layout::resize::turned;
 
 /// A frame on its way to a layer.
 pub(super) struct Scrolling {

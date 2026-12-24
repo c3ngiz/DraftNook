@@ -7,7 +7,7 @@ use draftnook_scene::{Scene, SceneItem};
 
 use super::{Action, Gesture, HANDLE_REACH};
 use crate::Editor;
-use crate::resize::Handle;
+use crate::layout::resize::Handle;
 
 /// How visible the parts outside of the frame are.
 const HIDDEN_OPACITY: f64 = 0.35;

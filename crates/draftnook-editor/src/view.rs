@@ -1,3 +1,5 @@
+//! Which part of the page is visible, and how large.
+
 use draftnook_doc::kurbo::{Affine, Point, Rect, Size, Vec2};
 
 const MIN_ZOOM: f64 = 0.02;

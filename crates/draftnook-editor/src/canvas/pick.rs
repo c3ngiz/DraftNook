@@ -1,3 +1,5 @@
+//! Which layer a click means: the outer group, or the layer right under the pointer.
+
 use draftnook_doc::{Document, NodeId, NodeKind, Parent};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

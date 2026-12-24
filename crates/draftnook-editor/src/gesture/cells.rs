@@ -6,7 +6,7 @@ use draftnook_scene::GridPlaces;
 
 use super::{Action, Gesture, Moving};
 use crate::Editor;
-use crate::resize::Handle;
+use crate::layout::resize::Handle;
 
 /// How far below the last row a layer has to be dragged to reach a new one.
 const NEW_ROW_DISTANCE: f64 = 12.0;

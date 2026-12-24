@@ -2,7 +2,7 @@
 
 use draftnook_doc::kurbo::Point;
 
-use crate::pick::PickMode;
+use crate::canvas::pick::PickMode;
 use crate::{Command, Editor, Modifiers, Tool};
 
 impl Command {

@@ -8,9 +8,9 @@ use draftnook_vector::{AnchorKind, Contour, Side, contours, join, path};
 
 use super::pen::{Continued, fitted, in_steps, on_other};
 use super::{Action, Gesture, HANDLE_REACH};
+use crate::canvas::snap::Snap;
 use crate::gesture::placed;
-use crate::resize::turned;
-use crate::snap::Snap;
+use crate::layout::resize::turned;
 use crate::{Editor, Modifiers};
 
 /// Which contour, and which of its anchors.

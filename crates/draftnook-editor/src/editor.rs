@@ -1,3 +1,5 @@
+//! The state of an open file: document, page, selection, tool and view.
+
 use std::sync::Arc;
 
 use draftnook_doc::kurbo::{Point, Rect, Size};
@@ -8,13 +10,13 @@ use draftnook_doc::{
 use draftnook_scene::{Scene, SceneItem};
 use draftnook_text::Fonts;
 
-use crate::arrange::in_page_order;
 use crate::clipboard::Duplicated;
+use crate::components::libraries::LoadedLibrary;
 use crate::gesture::{Gesture, Inks, PathEdit, Pen, Stamp, Tool};
 use crate::handoff::ReadyFrame;
-use crate::libraries::LoadedLibrary;
+use crate::layout::arrange::in_page_order;
 use crate::pages::OtherPages;
-use crate::typing::Typing;
+use crate::text::typing::Typing;
 use crate::view::View;
 
 /// The single owner of everything that is being edited. The app shows it and passes

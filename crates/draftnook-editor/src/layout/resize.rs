@@ -1,3 +1,5 @@
+//! The calculations for changing the size of a layer, also of a rotated one.
+
 use draftnook_doc::kurbo::{Affine, Point, Rect, Size, Vec2};
 use draftnook_doc::{Node, NodeKind, Transform};
 

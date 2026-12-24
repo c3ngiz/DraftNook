@@ -1,6 +1,8 @@
+//! All commands with their names and shortcuts, when they are possible, and what they do.
+
 use draftnook_doc::{BooleanOperation, DocumentKind, Node, NodeId, NodeKind, Op, Parent};
 
-use crate::arrange::Order;
+use crate::layout::arrange::Order;
 use crate::{Editor, Tool};
 
 /// Everything that can be started with a shortcut or from a menu.
