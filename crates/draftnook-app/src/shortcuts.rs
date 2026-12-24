@@ -52,6 +52,10 @@ fn repeats(command: Command) -> bool {
             | Command::Duplicate
             | Command::BringForward
             | Command::SendBackward
+            | Command::SelectNext
+            | Command::SelectPrevious
+            | Command::ZoomIn
+            | Command::ZoomOut
     )
 }
 
@@ -207,6 +211,18 @@ mod tests {
         };
         assert_eq!(hold(Key::G), None);
         assert_eq!(hold(Key::Z), Some(Command::Undo));
+    }
+
+    #[test]
+    fn plus_minus_and_equals_zoom() {
+        let ctrl = Modifiers::CTRL | Modifiers::COMMAND;
+        for (key, wanted) in [
+            (Key::Plus, Command::ZoomIn),
+            (Key::Equals, Command::ZoomIn),
+            (Key::Minus, Command::ZoomOut),
+        ] {
+            assert_eq!(press(key, key, ctrl), Some(wanted));
+        }
     }
 
     #[test]

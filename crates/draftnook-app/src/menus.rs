@@ -62,6 +62,8 @@ pub const MAIN: &[(&str, Sections)] = &[
             &[Command::Find],
             &[
                 Command::SelectAll,
+                Command::SelectNext,
+                Command::SelectPrevious,
                 Command::SelectChildren,
                 Command::SelectParent,
             ],
@@ -77,6 +79,8 @@ pub const MAIN: &[(&str, Sections)] = &[
         "View",
         &[
             &[
+                Command::ZoomIn,
+                Command::ZoomOut,
                 Command::ZoomActual,
                 Command::ZoomFit,
                 Command::ZoomSelection,

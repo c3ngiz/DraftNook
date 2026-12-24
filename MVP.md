@@ -318,7 +318,7 @@ IDs are stable. Milestones and commit messages refer to them.
 | ID | Feature |
 |---|---|
 | CAN-1 | Pan with Space-drag, middle mouse and scroll. Zoom at the pointer with Ctrl+scroll, from 2% to 6400% |
-| CAN-2 | Zoom to 100% (`Ctrl+0`), fit all (`Shift+1`), zoom to selection (`Shift+2`) |
+| CAN-2 | Zoom in and out (`Ctrl+Plus`, `Ctrl+Minus`), to 100% (`Ctrl+0`), fit all (`Shift+1`), zoom to selection (`Shift+2`) |
 | CAN-3 | Frame names above frames, click to select, double-click to rename |
 | CAN-4 | Pixel grid at high zoom, rulers, draggable guides |
 | CAN-5 | Outline view, hide interface |
@@ -530,6 +530,7 @@ Boards and decks use the same document, renderer and file format as designs, wit
 | `Ctrl+Shift+E` | Export | `Ctrl+\` or `Ctrl+.` | Hide interface |
 | `Shift+R` / `Shift+G` | Rulers / layout guides | `Ctrl+Shift+3` | Outline view |
 | `Ctrl+A` | Select all beside the selection | `Shift+Enter` / `Enter` | Select parent / children |
+| `N` / `Shift+N` | Select next / previous layer | `Ctrl+Plus` / `Ctrl+Minus` | Zoom in / out |
 | `Shift+S` | Section | `Shift+H` / `Shift+V` | Flip |
 | `Ctrl+J` / `Ctrl+E` / `Ctrl+Alt+O` | Join points / flatten / outline strokes | `Alt+Shift+U/S/I/E` / `Ctrl+Alt+M` | Union, subtract, intersect, exclude / use as mask |
 

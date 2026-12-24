@@ -205,6 +205,8 @@ impl EditorApp {
     /// Play and zoom, on the right.
     fn view_buttons(&mut self, ui: &mut Ui) {
         let zoom = [
+            Command::ZoomIn,
+            Command::ZoomOut,
             Command::ZoomActual,
             Command::ZoomFit,
             Command::ZoomSelection,
