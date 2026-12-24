@@ -63,6 +63,44 @@ pub(crate) fn closed(
     response
 }
 
+/// A field that shows what is chosen and opens a list below it. The caller draws that list
+/// and remembers whether it is open.
+pub fn disclosure(
+    ui: &mut Ui,
+    theme: &Theme,
+    icon: Icon,
+    name: &str,
+    (label, detail): (&str, &str),
+    is_open: bool,
+) -> Response {
+    let size = vec2(ui.available_width(), height::LARGE_BUTTON);
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+    let enabled = ui.is_enabled();
+    let text = format!("{name}: {label}, {detail}");
+    response.widget_info(|| WidgetInfo::selected(Role::Button, enabled, is_open, &text));
+    paint::control(ui, theme, &response, theme.surface_field);
+    let mut area = rect.shrink2(vec2(space::S, 0.0));
+    let center = area.left_center() + vec2(fonts::size::ICON / 2.0, 0.0);
+    paint::icon(ui, center, icon, fonts::size::ICON, theme.text_muted);
+    let arrow = match is_open {
+        true => Icon::ChevronUp,
+        false => Icon::ChevronDown,
+    };
+    draw_icon(ui, area, arrow, theme.text_muted);
+    area.min.x += fonts::size::ICON + space::S;
+    area.max.x -= fonts::size::ICON + space::S;
+    let detail = ui.painter().text(
+        area.right_center(),
+        Align2::RIGHT_CENTER,
+        detail,
+        fonts::regular(fonts::size::BODY),
+        theme.text_muted,
+    );
+    area.max.x = (detail.left() - space::S).max(area.left());
+    draw_with_font(ui, area, label, fonts::row(true), theme.text_primary);
+    response
+}
+
 /// Draws a row with its label, and returns the area for more content.
 pub(crate) fn row(
     ui: &mut Ui,

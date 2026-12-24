@@ -4,14 +4,17 @@ use draftnook_doc::PageId;
 use draftnook_editor::{Command, Editor};
 use draftnook_ui::tokens::height;
 use draftnook_ui::{
-    Icon, RowAction, Theme, TreeRow, context_menu, icon_button, rename_field, tree_row,
+    ButtonKind, Icon, RowAction, Theme, TreeRow, button, context_menu, disclosure, rename_field,
+    tree_row,
 };
-use eframe::egui::{Align, Layout, Stroke, Ui};
+use eframe::egui::{Stroke, Ui};
 
 use crate::menus;
 
 #[derive(Default)]
 pub struct PageList {
+    /// Closed, only the field with the current page is there.
+    is_open: bool,
     renaming: Option<(PageId, String)>,
     dragged: Option<PageId>,
 }
@@ -21,21 +24,26 @@ impl PageList {
     pub fn rename_current(&mut self, editor: &Editor) {
         let page = editor.document().page(editor.page());
         self.renaming = page.map(|page| (page.id, page.name.clone()));
+        self.is_open = true;
     }
 
     /// Returns what was chosen in the menu of a page.
     pub fn show(&mut self, ui: &mut Ui, theme: &Theme, editor: &mut Editor) -> Option<Command> {
-        ui.horizontal(|ui| {
-            ui.weak("Pages");
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if editor.is_enabled(Command::AddPage)
-                    && icon_button(ui, theme, Icon::Plus, "Add page", None, false).clicked()
-                {
-                    editor.add_page();
-                }
-            });
-        });
-        ui.scope(|ui| {
+        let pages = editor.document().pages();
+        let index = pages.iter().position(|page| page.id == editor.page());
+        let name = index.map_or("", |index| &pages[index].name);
+        let number = index.map_or(0, |index| index + 1);
+        let place = format!("Page {number} of {}", pages.len());
+        let field = disclosure(ui, theme, Icon::File, "Page", (name, &place), self.is_open);
+        if field.clicked() {
+            self.is_open = !self.is_open;
+        }
+        if !self.is_open {
+            return None;
+        }
+        // The list is not a popup: egui only shows one of them, and the menu of a page
+        // would close it.
+        let command = ui.scope(|ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
             let top = ui.cursor().top();
             // A copy, because clicking a row can change the list.
@@ -51,8 +59,13 @@ impl PageList {
             }
             self.drop(ui, theme, editor, &pages, top);
             command
-        })
-        .inner
+        });
+        if editor.is_enabled(Command::AddPage)
+            && button(ui, theme, "Add page", ButtonKind::Secondary).clicked()
+        {
+            editor.add_page();
+        }
+        command.inner
     }
 
     fn row(
@@ -81,6 +94,7 @@ impl PageList {
         let content = TreeRow {
             name: &page.name,
             icon: Icon::File,
+            icon_color: theme.text_muted,
             depth: 0,
             open: None,
             selected: editor.page() == id,

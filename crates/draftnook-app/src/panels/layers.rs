@@ -9,9 +9,12 @@ use draftnook_doc::{
 use draftnook_editor::{Command, Editor};
 use draftnook_ui::tokens::{height, radius};
 use draftnook_ui::{
-    INDENT, Icon, RowAction, Theme, TreeRow, context_menu, rename_field, search_field, tree_row,
+    INDENT, Icon, RowAction, Theme, TreeRow, context_menu, fonts, icon_button, rename_field,
+    search_field, tree_row,
 };
-use eframe::egui::{CursorIcon, Key, Rect, ScrollArea, Stroke, StrokeKind, Ui};
+use eframe::egui::{
+    Align, Color32, CursorIcon, Key, Layout, Rect, RichText, ScrollArea, Stroke, StrokeKind, Ui,
+};
 
 use crate::menus;
 
@@ -20,6 +23,9 @@ use crate::menus;
 pub struct LayerTree {
     open: HashSet<NodeId>,
     filter: String,
+    is_searching: bool,
+    /// The search opened just now, and its field gets the focus.
+    takes_focus: bool,
     /// To notice when something was selected elsewhere.
     last_selection: Vec<NodeId>,
     /// The layer whose row is being dragged.
@@ -50,12 +56,13 @@ impl LayerTree {
         });
         // The row must be visible, or else the field is never shown.
         self.filter.clear();
+        self.is_searching = false;
         self.last_selection.clear();
     }
 
     /// Returns what was chosen in the menu of a layer.
     pub fn show(&mut self, ui: &mut Ui, theme: &Theme, editor: &mut Editor) -> Option<Command> {
-        search_field(ui, theme, "Search layers", &mut self.filter);
+        self.header(ui, theme);
         let mut scroll_to = None;
         if self.last_selection != editor.selection() {
             self.last_selection = editor.selection().to_vec();
@@ -94,6 +101,44 @@ impl LayerTree {
         output.inner
     }
 
+    /// The title, or the search in its place.
+    fn header(&mut self, ui: &mut Ui, theme: &Theme) {
+        let was_searching = self.is_searching;
+        ui.horizontal(|ui| {
+            ui.set_min_height(height::CONTROL);
+            if !was_searching {
+                ui.label(RichText::new("Layers").font(fonts::semibold(fonts::size::BODY)));
+            }
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let (icon, name) = match was_searching {
+                    true => (Icon::X, "Close the search"),
+                    false => (Icon::Search, "Search layers"),
+                };
+                let button = icon_button(ui, theme, icon, name, None, false);
+                if button.clicked() {
+                    self.is_searching = !was_searching;
+                    self.takes_focus = !was_searching;
+                    self.filter.clear();
+                }
+                if !was_searching {
+                    return;
+                }
+                let field = search_field(ui, theme, "Search layers", &mut self.filter);
+                if std::mem::take(&mut self.takes_focus) {
+                    field.request_focus();
+                    return;
+                }
+                // With a text in it, it must stay. Otherwise, nobody knows where the
+                // other layers are.
+                // A press on the button closes it when the button is released.
+                let is_left = field.lost_focus() && !button.is_pointer_button_down_on();
+                if is_left && self.filter.is_empty() {
+                    self.is_searching = false;
+                }
+            });
+        });
+    }
+
     fn row(
         &mut self,
         ui: &mut Ui,
@@ -122,6 +167,7 @@ impl LayerTree {
         let content = TreeRow {
             name: &node.name,
             icon: icon(editor.document(), row.node),
+            icon_color: icon_color(theme, editor.document(), row.node),
             depth: row.depth,
             open: row.open,
             selected: editor.selection().contains(&row.node),
@@ -376,6 +422,16 @@ fn has_layout(document: &Document, parent: Parent) -> bool {
             .node(id)
             .is_some_and(|node| node.auto_layout().is_some()),
         Parent::Page(_) => false,
+    }
+}
+
+fn icon_color(theme: &Theme, document: &Document, id: NodeId) -> Color32 {
+    let is_component = document
+        .node(id)
+        .is_some_and(|node| node.component_set.is_some() || node.component.is_some());
+    match is_component || document.instance(id).is_some() {
+        true => theme.canvas_component,
+        false => theme.text_muted,
     }
 }
 

@@ -310,6 +310,13 @@ mod tests {
                 ("line on field", theme.accent_line, theme.surface_field),
                 ("line on chosen", theme.accent_line, theme.surface_selected),
                 ("icon on chosen", theme.text_muted, theme.surface_selected),
+                (
+                    "component icon",
+                    theme.canvas_component,
+                    theme.surface_panel,
+                ),
+                ("on field", theme.canvas_component, theme.surface_field),
+                ("chosen", theme.canvas_component, theme.surface_selected),
                 ("selection", theme.canvas_selection, theme.canvas_background),
                 ("component", theme.canvas_component, theme.canvas_background),
                 ("guide", theme.canvas_guide, theme.canvas_background),

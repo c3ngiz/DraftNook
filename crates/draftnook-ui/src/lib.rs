@@ -49,8 +49,10 @@ pub use dropdown::dropdown;
 pub use expression::{ExpressionError, evaluate};
 pub use fonts::{Icon, icon};
 pub use gradient_bar::{ColorStop, gradient_bar};
-pub use list::table_row;
-pub use menu::{ARROW_WIDTH, MenuItem, context_menu, icon_menu, main_menu, menu_button};
+pub use list::{disclosure, table_row};
+pub use menu::{
+    ARROW_WIDTH, MenuItem, context_menu, icon_menu, main_menu, menu_button, title_menu,
+};
 pub use nine_places::nine_places;
 pub use number_field::{NumberChange, NumberEdit, number_field};
 pub use palette::{PaletteResult, palette};

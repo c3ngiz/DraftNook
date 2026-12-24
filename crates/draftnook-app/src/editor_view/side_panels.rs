@@ -6,6 +6,7 @@ use draftnook_editor::{Command, Deletion, Tool};
 use draftnook_ui::tokens::{height, space};
 use draftnook_ui::{
     ButtonKind, Icon, button, large_icon_button, main_menu, menu_button, segmented_control,
+    title_menu,
 };
 use eframe::egui::{Align, Layout, Ui};
 
@@ -113,7 +114,6 @@ impl EditorApp {
         let (theme, editor) = (&self.theme, &mut self.editor);
         if editor.document().kind() != DocumentKind::Deck {
             let page = self.page_list.show(ui, theme, editor);
-            ui.separator();
             return page.or(self.layer_tree.show(ui, theme, editor));
         }
         let mut shown = Some(self.shows_layers);
@@ -141,7 +141,7 @@ impl EditorApp {
             Command::SaveAs,
         ];
         let items = items.map(|command| menus::item(&self.editor, command));
-        if let Some(command) = menu_button(ui, &self.theme, "File", &self.file.name(), &items) {
+        if let Some(command) = title_menu(ui, &self.theme, "File", &self.file.name(), &items) {
             self.run(ui.ctx(), command);
         }
     }
