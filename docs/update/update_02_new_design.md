@@ -535,7 +535,7 @@ What differs from the points above:
 - Empty sections stand together below the full ones, and that includes Fill. With its first entry, a section moves up to its place.
 - The colors of a selection come last, below Export. There can be many of them, and they would push everything else out of the window.
 - Blend mode and smoothing share a row, and so do "Clip content" and the button for the visibility. That button now says "Visibility…", with the full text in its tip.
-- While the connection is off, the button for agents leads to the settings. The switch itself stays there until package D.
+- The button for agents led to the settings at first. Since package D, it opens the panel for agents.
 - A style in a field is teal like a variable, but with the icon for styles.
 - In a panel narrower than 264, play and zoom keep their own line.
 
@@ -545,7 +545,9 @@ The first layer starts 88 higher than before, which is room for three more rows.
 
 **Checked in the running app, in both themes:** the editor at 1280 × 800, 1280 × 900 and in the smallest window, the list of pages, the search for layers, adding a stroke, the button for agents, dev mode, a board and a deck. Tests press the keys and click for the list of pages (open, choose, menu, rename) and for the button that detaches a variable.
 
-**Not seen yet:** the icon that turns into "Detach" below the pointer, dragging pages, several selected layers, and the prototype tab with the new line at the top.
+**Checked later, in both themes:** several selected layers and the prototype tab. A test drags a page. The longest command in the menu "Edit" was cut off, so menus are now 256 wide and not 240.
+
+**Not seen yet:** the icon that turns into "Detach" below the pointer. Only a test clicks it.
 
 ### Package D: agents (built)
 
@@ -570,7 +572,9 @@ What differs from the points above:
 
 **Checked in the running app with a test agent:** the states off, nobody there and connected, three changed layers with their names, a click on a name, "Undo to here" over several steps, and a change of the user in between. The marks and the panel were seen in both themes. Tests cover the steps, redo, the keyboard and the place of the sign.
 
-**Not seen yet:** a problem with the connection, more than five names, more than 20 marks, marks on a board or a deck, and that opening another file empties the list.
+**Checked later:** a problem with the connection, 8 and 30 changed layers, marks on a board and on a deck, and that a new file empties the list. Each of them was seen in one theme.
+
+This showed a mistake: a second window waited for the connection, but did not take it when the first window closed, because nothing woke it up. Now it tries again every 3 seconds.
 
 ### Package E: library (built)
 
@@ -598,7 +602,14 @@ What differs from the points above:
 
 **Checked in the running app, in both themes:** all designs at 1440, 1280 and 960, a project with a folder, Recent as a list, Starred, the empty trash, a click on a star, a selected card and the row for the theme. Tests cover the star, the cut of the pictures, the count and the kind of each file.
 
-**Not seen yet:** the empty star below a real pointer, renaming and dragging on the new cards, a trash with files, many projects in a small window, files that are only in the cloud, and a scale of 150%. The time to open a library with many files was not measured.
+**Checked later, in both themes:** renaming, a trash with a file, many projects in the smallest window, and a scale of 150%. Tests rename a card, drag it into a project and click the empty star. Two things changed:
+
+- With little room, the buttons covered the title. Below 560, the title now has its own line, and the buttons for a board and a deck only show their icons.
+- The field for a new name covered half of the second line of a card. Now it covers both lines.
+
+Reading the pictures of 1000 files takes 0.10 to 0.23 seconds in a development build, with or without the kind.
+
+**Not seen yet:** the empty star below a real pointer, and files that are only in the cloud. The code never reads those files, so their cards should show the icon of a design and no picture.
 
 ## Decisions for you
 
