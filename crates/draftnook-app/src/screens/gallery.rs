@@ -6,9 +6,9 @@ use draftnook_ui::tokens::{self, space};
 use draftnook_ui::{
     ButtonKind, Card, ColorStop, Icon, MenuItem, MessageKind, MessageResult, PaletteResult, Rgba,
     Theme, ValueRow, button, card, checkbox, chip, color_button, color_swatches, dialog, dropdown,
-    fonts, gradient_bar, icon_button, live_field, menu_button, message, nine_places, number_field,
-    palette, pins, search_dropdown, segmented_control, table_row, tabs, text_area, text_field,
-    toggle, value_row,
+    fonts, gradient_bar, icon_button, large_button, live_field, menu_button, message, nine_places,
+    number_field, palette, pins, search_dropdown, segmented_control, table_row, tabs, text_area,
+    text_field, toggle, value_row,
 };
 use eframe::egui::{self, RichText, ScrollArea, Ui, vec2};
 
@@ -95,6 +95,7 @@ impl GalleryApp {
         let kinds = [
             ("Primary", ButtonKind::Primary),
             ("Secondary", ButtonKind::Secondary),
+            ("Quiet", ButtonKind::Quiet),
             ("Danger", ButtonKind::Danger),
         ];
         ui.horizontal(|ui| {
@@ -104,6 +105,13 @@ impl GalleryApp {
                 }
             }
             ui.label(format!("{} clicks", self.clicks));
+        });
+        ui.horizontal(|ui| {
+            for (label, kind) in kinds {
+                if large_button(ui, &self.theme, Icon::Plus, label, kind).clicked() {
+                    self.clicks += 1;
+                }
+            }
         });
         ui.add_enabled_ui(false, |ui| {
             ui.horizontal(|ui| {

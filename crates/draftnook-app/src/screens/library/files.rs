@@ -9,7 +9,7 @@ use draftnook_library::{Entry, Listing, Trashed, matches, name};
 use draftnook_ui::tokens::{height, space};
 use draftnook_ui::{
     ButtonKind, Card, Icon, Theme, button, card, card_height, dropdown, fonts, icon_button,
-    segmented_control, table_row,
+    large_button, segmented_control, table_row,
 };
 use eframe::egui::{
     Align, Key, Label, Layout, Rect, Response, RichText, ScrollArea, Sense, Ui, vec2,
@@ -24,6 +24,8 @@ const SIZE_WIDTH: f32 = 80.0;
 /// Cards are at least this wide.
 const CARD_WIDTH: f32 = 200.0;
 const ORDER_WIDTH: f32 = 140.0;
+/// "Open other file…" with its text, and the four buttons on its left.
+const OPEN_WITH_TEXT: f32 = 288.0;
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Look {
@@ -110,16 +112,39 @@ impl LibraryScreen {
         ui.horizontal(|ui| {
             action = self.path(ui, theme, root);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if button(ui, theme, "New design", ButtonKind::Primary).clicked() {
+                if large_button(ui, theme, Icon::Plus, "New design", ButtonKind::Primary).clicked()
+                {
                     action = Some(Action::Ask(Request::New(DocumentKind::Design)));
                 }
-                if button(ui, theme, "New board", ButtonKind::Secondary).clicked() {
+                if large_button(
+                    ui,
+                    theme,
+                    Icon::Workflow,
+                    "New board",
+                    ButtonKind::Secondary,
+                )
+                .clicked()
+                {
                     action = Some(Action::Ask(Request::New(DocumentKind::Board)));
                 }
-                if button(ui, theme, "New deck", ButtonKind::Secondary).clicked() {
+                if large_button(
+                    ui,
+                    theme,
+                    Icon::Presentation,
+                    "New deck",
+                    ButtonKind::Secondary,
+                )
+                .clicked()
+                {
                     action = Some(Action::Ask(Request::New(DocumentKind::Deck)));
                 }
-                if button(ui, theme, "Open other file…", ButtonKind::Secondary).clicked() {
+                let (icon, name) = (Icon::Folder, "Open other file…");
+                // In a small window, the title needs the room of the text.
+                let open = match ui.available_width() < OPEN_WITH_TEXT {
+                    true => icon_button(ui, theme, icon, name, None, false),
+                    false => large_button(ui, theme, icon, name, ButtonKind::Quiet),
+                };
+                if open.clicked() {
                     action = Some(Action::Ask(Request::OpenOther));
                 }
                 if let Place::Folder(folder) = &self.place

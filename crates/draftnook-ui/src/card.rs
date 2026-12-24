@@ -1,8 +1,7 @@
 //! A card with a picture and a name, for files and components.
 
 use egui::{
-    Color32, Rect, Response, Role, Sense, Stroke, StrokeKind, TextureHandle, Ui, WidgetInfo, pos2,
-    vec2,
+    Rect, Response, Role, Sense, Stroke, StrokeKind, TextureHandle, Ui, WidgetInfo, pos2, vec2,
 };
 
 use crate::fonts::{self, Icon};
@@ -66,7 +65,8 @@ pub fn card(ui: &mut Ui, theme: &Theme, width: f32, card: &Card) -> (Response, R
     let (thickness, color) = match (card.selected, response.hovered()) {
         (true, _) => (2.0, theme.accent_line),
         (false, true) => (1.0, theme.border_strong),
-        (false, false) => (1.0, Color32::TRANSPARENT),
+        // A light picture is hard to see on a light page.
+        (false, false) => (1.0, theme.border_subtle),
     };
     let outline = Stroke::new(thickness, color);
     ui.painter()

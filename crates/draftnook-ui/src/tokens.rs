@@ -154,6 +154,15 @@ pub const LIGHT: Theme = Theme {
 };
 
 impl Theme {
+    /// For controls directly on `surface_app`. Their usual area would be nearly invisible
+    /// there in the light theme.
+    pub fn on_app(&self) -> Theme {
+        Theme {
+            surface_field: self.surface_panel,
+            ..self.clone()
+        }
+    }
+
     /// For everything that floats: menus, dialogs and the toolbar.
     pub fn shadow(&self) -> Shadow {
         Shadow {
@@ -218,6 +227,7 @@ pub mod radius {
 /// Heights of controls, in points.
 pub mod height {
     pub const CONTROL: f32 = 28.0;
+    pub const LARGE_BUTTON: f32 = 32.0;
     pub const TOOLBAR_CONTROL: f32 = 36.0;
 }
 
