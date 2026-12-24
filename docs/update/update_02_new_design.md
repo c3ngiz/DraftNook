@@ -491,7 +491,11 @@ What differs from the points above:
 
 ![The light theme in the app](images/package_a_editor_light.png)
 
-Seen in the running app: the editor in both themes on a light page, the light theme on a dark page, the library in light, the main menu and Assets in dark, and a part of the gallery in both. Still to look at: the rest of "What the design does not show", and the way through the app with the keyboard.
+**Checked in the running app, in both themes:** the editor with and without a selection, the prototype tab, dev mode, Variables, Tools, Assets, the color picker, the main menu, the palette, the settings, the list of shortcuts, an empty board, a new deck, and the library as a grid, as a list and with an empty trash. A dark page and the presentation were only seen in the light theme, rulers only in the dark one.
+
+This found four mistakes, which are fixed: selected text in a field was orange on orange, the pattern behind transparent colors was nearly black, overlays in a presentation got a light shade, and the name of the new command did not fit into the menu.
+
+**Not seen yet:** the dialogs for deleting, missing fonts, libraries and updates, layers on a board, several slides, text editing on the canvas, an overlay in a presentation, and the full way through the app with Tab. The focus ring was seen on fields and in the rail. All other controls draw it with the same function.
 
 ### Package B: controls
 
