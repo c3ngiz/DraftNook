@@ -274,6 +274,23 @@ impl Editor {
         result
     }
 
+    /// Like `try_commit`, but a request that changes nothing makes no undo step, and
+    /// returns false.
+    pub fn try_commit_change(&mut self, ops: Vec<Op>) -> Result<bool, OpError> {
+        // Even without operations, settling can measure texts again.
+        if ops.is_empty() {
+            return Ok(false);
+        }
+        let (settled, ops) = self.settle(ops)?;
+        if settled == self.source {
+            return Ok(false);
+        }
+        self.source.reserve_ids_of(&settled);
+        let result = self.history.commit(&mut self.source, ops);
+        self.refresh();
+        result.map(|()| true)
+    }
+
     /// See `Document::file_id`.
     pub fn file_id(&mut self) -> FileId {
         self.source.file_id()

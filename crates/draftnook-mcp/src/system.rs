@@ -16,7 +16,7 @@ use crate::ids;
 use crate::props::read_color;
 use crate::queue::Design;
 use crate::read::{find, outcome, start};
-use crate::write::{commit, find_holder, index_in};
+use crate::write::{check_instance, commit, find_holder, index_in};
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -410,6 +410,11 @@ pub(crate) fn bind_variable(design: &mut Design, new: &BindVariable) -> Result<V
         }
         let prop = Prop::Binding(target, variable.map(|variable| variable.id));
         ops.push(Op::Set { node: id, prop });
+    }
+    for op in &ops {
+        if let Op::Set { prop, .. } = op {
+            check_instance(design, id, "property", prop)?;
+        }
     }
     let text = match variable {
         Some(_) => "Connected a variable",

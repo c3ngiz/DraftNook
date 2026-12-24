@@ -4,13 +4,14 @@ use std::collections::BTreeMap;
 
 use draftnook_doc::kurbo::{Rect, Vec2};
 use draftnook_doc::{
-    Color, LineEnd, Node, NodeId, NodeKind, Op, OpError, Parent, Subtree, TextContent,
+    Color, LineEnd, Node, NodeId, NodeKind, Op, OpError, Parent, Prop, Subtree, TextContent,
 };
 use draftnook_editor::NEW_FILL;
 use rmcp::schemars::{self, JsonSchema};
 use serde::Deserialize;
 use serde_json::Value;
 
+use crate::ids;
 use crate::props::{LayoutMode, Props, SizeMode};
 use crate::queue::{Change, Design};
 use crate::read::{find, find_parent, outcome, start};
@@ -107,7 +108,7 @@ fn build(
     let name = start(name);
     let props = with_defaults(new);
     let changes = props.changes(design.editor.document(), &node, &node);
-    for prop in changes.map_err(|error| (name.clone(), error))? {
+    for (_, prop) in changes.map_err(|error| (name.clone(), error))? {
         node = node.with(prop);
     }
     if !new.children.is_empty() && !node.is_frame() {
@@ -185,6 +186,13 @@ pub(crate) fn update(design: &mut Design, updates: &[Update]) -> Result<Value, S
             continue;
         };
         let changes = update.props.changes(document, node, &shown);
+        let changes = changes.and_then(|changes| {
+            let checked = changes.into_iter().map(|(field, prop)| {
+                check_instance(design, id, field, &prop)?;
+                Ok(prop)
+            });
+            checked.collect::<Result<Vec<_>, String>>()
+        });
         let changes = changes.map_err(|error| {
             let name = start(&node.name);
             format!(
@@ -244,6 +252,28 @@ pub(crate) fn delete(design: &mut Design, ids: &[String]) -> Result<Value, Strin
     Ok(outcome(design, &layers, false))
 }
 
+/// An instance would silently drop what its component decides about.
+pub(crate) fn check_instance(
+    design: &Design,
+    id: NodeId,
+    field: &str,
+    prop: &Prop,
+) -> Result<(), String> {
+    let document = design.editor.document();
+    let is_same = |node: &Node| node.with(prop.clone()) == *node;
+    if document.node(id).is_none_or(is_same) {
+        return Ok(());
+    }
+    match design.editor.decided_by(id, prop) {
+        None => Ok(()),
+        Some(component) => Err(format!(
+            "{field}: comes from the component \"{}\" ({}). Change it there.",
+            start(document.component_name(component).unwrap_or_default()),
+            ids::layer(component)
+        )),
+    }
+}
+
 const STRUCTURE: &str = "Nothing was changed. The structure of an instance comes from its \
     component. Change the component, or hide the layer with visible: false.";
 
@@ -292,7 +322,8 @@ pub(crate) fn index_in(
 }
 
 /// The same door as for every change with the mouse.
-/// `text` is for the user, who sees what agents do.
+/// `text` is for the user, who sees what agents do. If everything is like this already,
+/// the request has succeeded, and there is no undo step.
 pub(crate) fn commit(
     design: &mut Design,
     ops: Vec<Op>,
@@ -301,15 +332,10 @@ pub(crate) fn commit(
 ) -> Result<(), String> {
     // The user can have left a text without finishing it. That is a step of its own.
     design.editor.finish_typing();
-    let before = design.editor.position();
-    design.editor.try_commit(ops).map_err(refused)?;
-    if design.editor.position() == before {
-        return Err("Nothing was changed. Everything is like this already, \
-                    or cannot be changed here."
-            .to_owned());
+    if design.editor.try_commit_change(ops).map_err(refused)? {
+        let layers = layers.to_vec();
+        design.changes.push(Change { text, layers });
     }
-    let layers = layers.to_vec();
-    design.changes.push(Change { text, layers });
     Ok(())
 }
 

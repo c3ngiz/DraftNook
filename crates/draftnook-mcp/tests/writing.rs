@@ -168,3 +168,84 @@ fn instances_keep_their_structure_but_change_their_look() {
     assert!(!same_layers(&before, &after));
     assert!(same_layers(&before, &undone));
 }
+
+#[test]
+fn an_instance_names_what_its_component_decides() {
+    let [_, after, undone] = undone(Editor::new(Document::new()), |client| {
+        let label = json!({ "kind": "text", "props": { "text": "Label" } });
+        let card = json!({
+            "kind": "frame",
+            "props": { "name": "Card", "layout": "column", "width": 300 },
+            "children": [label],
+        });
+        let card = client.call("create_layers", json!({ "layers": [card] }));
+        let card = card.unwrap()[0]["id"].clone();
+        client
+            .call("create_component", json!({ "id": card }))
+            .unwrap();
+        let instance = client.call("create_instance", json!({ "component": card }));
+        let instance = instance.unwrap()[0].clone();
+        let (root, label) = (&instance["id"], &instance["children"][0]["id"]);
+        let update = |id: &Value, props: Value| {
+            let updates = json!([{ "id": id, "props": props }]);
+            client.call("update_layers", json!({ "updates": updates }))
+        };
+        for (id, props, field) in [
+            (root, json!({ "padding": [9, 9, 9, 9] }), "padding"),
+            (label, json!({ "width": 150 }), "width"),
+            (label, json!({ "width_mode": "fill" }), "width_mode"),
+            (label, json!({ "name": "Other" }), "name"),
+            // The color alone would work, but the position would get lost.
+            (label, json!({ "x": 40, "fill": "#FF0000" }), "x, y"),
+        ] {
+            let error = update(id, props).unwrap_err();
+            let text = format!(
+                "comes from the component \"Card\" ({})",
+                card.as_str().unwrap()
+            );
+            assert!(error.contains(field) && error.contains(&text), "{error}");
+        }
+        let gap = json!({ "collection": "Theme", "variables": [
+            { "name": "gap", "kind": "number", "values": { "Mode 1": 8 } },
+        ] });
+        let gap = client.call("set_variables", gap).unwrap()[0]["id"].clone();
+        let bind = json!({ "id": root, "property": "gap", "variable": gap });
+        let error = client.call("bind_variable", bind).unwrap_err();
+        assert!(error.contains("Card"), "{error}");
+        update(root, json!({ "width": 400, "x": 500 })).unwrap();
+        update(label, json!({ "text": "Mine", "fill": "#FF0000" })).unwrap();
+    });
+    assert_ne!(after, undone);
+}
+
+#[test]
+fn repeating_a_request_makes_no_undo_step() {
+    let editor = with_server(marlow(), |client| {
+        // Everything that was read, also inside of instances, is no change.
+        let page = client.call("get_layers", json!({ "depth": 9 })).unwrap();
+        let mut waiting = vec![page["children"].clone()];
+        let mut updates = vec![];
+        while let Some(layers) = waiting.pop() {
+            for layer in layers.as_array().into_iter().flatten() {
+                updates.push(json!({ "id": layer["id"], "props": layer["props"] }));
+                waiting.push(layer["children"].clone());
+            }
+        }
+        assert!(updates.len() > 100);
+        for update in &updates {
+            let new = json!({ "updates": [update] });
+            let answer = client.call("update_layers", new);
+            assert!(answer.is_ok(), "{update}: {answer:?}");
+        }
+    });
+    assert_eq!(editor.position(), 0);
+    let new = json!({ "collection": "New", "variables": [
+        { "name": "a", "kind": "number", "values": { "Mode 1": 1 } },
+    ] });
+    let editor = with_server(Editor::new(Document::new()), |client| {
+        for _ in 0..3 {
+            client.call("set_variables", new.clone()).unwrap();
+        }
+    });
+    assert_eq!(editor.position(), 1);
+}
