@@ -329,3 +329,43 @@ fn copies_go_to_other_parents_and_pages() {
     });
     assert_eq!(editor.document().pages().len(), 2);
 }
+
+#[test]
+fn failed_updates_can_be_skipped() {
+    let mut editor = with_server(Editor::new(Document::new()), |client| {
+        let made = client.call("create_layers", json!({ "layers": [row()] }));
+        let made = made.unwrap()[0].clone();
+        let [circle, text] = [0, 1].map(|index| &made["children"][index]["id"]);
+        let updates = json!([
+            { "id": circle, "props": { "fill": "#FF0000" } },
+            { "id": text, "props": { "radius": 4 } },
+            { "id": "4711", "props": { "x": 4 } },
+            { "id": text, "props": { "text": "New" } },
+        ]);
+        let update = |updates: &Value, skips: bool| {
+            let new = json!({ "updates": updates, "skip_failed": skips });
+            client.call("update_layers", new)
+        };
+        assert!(update(&updates, false).unwrap_err().contains("radius"));
+        let answer = update(&updates, true).unwrap();
+        assert_eq!(answer["changed"].as_array().unwrap().len(), 2);
+        assert_eq!(answer["failed"][0]["id"], *text);
+        let error = answer["failed"][0]["error"].as_str().unwrap();
+        assert!(
+            error.contains("radius") && error.contains("Dark mode"),
+            "{error}"
+        );
+        assert_eq!(answer["failed"][1]["id"], "4711");
+        let error = update(&json!([updates[1], updates[2]]), true).unwrap_err();
+        assert!(error.contains("All 2 failed"), "{error}");
+    });
+    assert_eq!(editor.position(), 2);
+    editor.run(Command::Undo);
+    // Both changes were one step.
+    let texts = editor
+        .document()
+        .nodes()
+        .filter_map(|(id, _)| editor.text(id));
+    let texts: Vec<_> = texts.map(|content| content.text.as_str()).collect();
+    assert_eq!(texts, ["Dark mode"]);
+}

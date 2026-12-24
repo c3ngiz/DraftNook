@@ -78,6 +78,10 @@ struct CreateLayers {
 #[schemars(crate = "schemars")]
 struct UpdateLayers {
     updates: Vec<Update>,
+    /// Applies the other updates if some are not possible. Then the answer has two lists:
+    /// `changed`, and `failed` with the reasons.
+    #[serde(default)]
+    skip_failed: bool,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -142,7 +146,7 @@ impl Tools {
 
     #[tool(
         description = "Shows the layers inside of a page or a layer, from back to front, \
-        with their properties. Start with a small depth and look deeper where it matters."
+        with their properties. Properties with their normal value are left out. Start with a small depth and look deeper where it matters."
     )]
     async fn get_layers(&self, Parameters(wanted): Parameters<GetLayers>) -> CallToolResult {
         let depth = wanted.depth.unwrap_or(2);
@@ -189,10 +193,11 @@ impl Tools {
 
     #[tool(
         description = "Changes properties of layers, also the text, as one undo step. \
-        Everything that is not named stays. If one part is not possible, nothing changes."
+        Everything that is not named stays. If one part is not possible, nothing changes, \
+        unless you set `skip_failed`."
     )]
     async fn update_layers(&self, Parameters(new): Parameters<UpdateLayers>) -> CallToolResult {
-        self.answer(move |design| write::update(design, &new.updates))
+        self.answer(move |design| write::update(design, &new.updates, new.skip_failed))
             .await
     }
 
