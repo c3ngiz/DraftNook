@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-24
 **Tested:** DraftNook 0.1.0, all 29 tools of the MCP server, on the open design "Untitled 2"
-**Status:** B1 to B5 are fixed, each with a test. The gaps and the other points are open  
+**Status:** B1 to B5 are fixed, each with a test. G1 and G2 are closed. The other points are open  
 **Builds on:** [update 1](update_01_mcp_server.md)
 
 ## Summary
@@ -17,7 +17,7 @@ The test also found **5 bugs**, which are fixed by now, and **2 larger gaps**:
 - Agents cannot create variants (G1), so a toggle that really switches is not possible.
 - Agents cannot see which properties follow a variable (G2).
 
-**Most useful next: G1 and G2.**
+**Both gaps are closed by now,** with `create_variants` and the field `bindings`.
 
 ![Dashboard, light](images/dashboard_light.png)
 ![Dashboard, dark](images/dashboard_dark.png)
@@ -92,11 +92,15 @@ The descriptions show how it was during the test.
 
 ## Larger gaps
 
-### G1. No variants
+### G1. No variants (closed)
+
+**Now:** `create_variants` makes a set from components, with a name and values for each.
 
 Components with names like `Toggle/State=On` stay separate. So `set_variant` and `change_to` had nothing to work with, and only their errors could be tested. **The document and the app already know component sets.** Only a tool is missing, such as `create_component_set` with a list of components.
 
-### G2. Bindings are invisible
+### G2. Bindings are invisible (closed)
+
+**Now:** `get_layers` has the field `bindings`, such as `{"padding": "v3"}`.
 
 After `bind_variable`, `get_layers` shows the number, not the variable: `width: 180`, not `v455`. An agent cannot check its own work, and cannot see that a card already follows a variable. Colors do show their variable. A field `variables: {"width": "v455"}` would be enough.
 
@@ -135,15 +139,12 @@ After `bind_variable`, `get_layers` shows the number, not the variable: `width: 
 
 ## Proposed order
 
-1. G2, so that agents can check their own work.
-2. G1, then test `set_variant` and `change_to` for real.
-3. A1, A2, I1 and I2, which are small.
-4. The rest when a design needs it.
+1. A1, A2, I1 and I2, which are small.
+2. The rest when a design needs it.
 
 ## Not tested
 
-- **Playing the prototype.** Links and flows are stored and read back correctly, but nobody clicked through them.
-- `set_variant` and `change_to` with real variants, see G1.
+- **Playing the prototype in the window.** On a copy of the dashboard, the toggle became a set. In the code of the player, two clicks switched it off and on again, in light and dark. Links and overlays were not clicked.
 - `get_selection` with a selection, and `undo` after a change by the user.
 - JPG and WebP, very large files, answers with more than 150 items, and exports above 200 KB.
 - Decks, boards and libraries.
