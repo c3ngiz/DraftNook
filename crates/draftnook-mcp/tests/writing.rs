@@ -369,3 +369,40 @@ fn failed_updates_can_be_skipped() {
     let texts: Vec<_> = texts.map(|content| content.text.as_str()).collect();
     assert_eq!(texts, ["Dark mode"]);
 }
+
+#[test]
+fn an_agent_only_undoes_its_own_changes() {
+    let create = |client: &Client| {
+        client
+            .call("create_layers", json!({ "layers": [row()] }))
+            .unwrap();
+    };
+    let undo = |client: &Client| client.call("undo", json!({}));
+    let mut editor = with_server(Editor::new(Document::new()), |client| {
+        assert!(undo(client).unwrap_err().contains("not from an agent"));
+        create(client);
+        create(client);
+        undo(client).unwrap();
+        create(client);
+        // Both, one after the other.
+        undo(client).unwrap();
+        undo(client).unwrap();
+        assert!(undo(client).is_err());
+        create(client);
+    });
+    assert_eq!(editor.document().nodes().count(), 3);
+    let row = editor.document().pages()[0].children[0];
+    editor.select(row);
+    editor.run(Command::Duplicate);
+    let mut editor = with_server(editor, |client| {
+        assert!(undo(client).unwrap_err().contains("user"));
+        create(client);
+        undo(client).unwrap();
+        assert!(undo(client).is_err());
+    });
+    assert_eq!(editor.document().nodes().count(), 6);
+    // Without the step of the user, that of the agent is the last one again.
+    editor.run(Command::Undo);
+    let editor = with_server(editor, |client| assert!(undo(client).is_ok()));
+    assert_eq!(editor.document().nodes().count(), 0);
+}

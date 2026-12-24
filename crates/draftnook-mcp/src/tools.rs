@@ -230,6 +230,14 @@ impl Tools {
             .await
     }
 
+    #[tool(
+        description = "Takes back your last change. Call it again for the one before. It \
+        stops at changes of the user."
+    )]
+    async fn undo(&self) -> CallToolResult {
+        self.answer(write::undo).await
+    }
+
     #[tool(description = "Turns a frame into a component, so that instances can show it.")]
     async fn create_component(
         &self,
