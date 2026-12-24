@@ -81,6 +81,7 @@ pub(crate) fn create_instance(design: &mut Design, new: &CreateInstance) -> Resu
     if let Some(node) = subtree.nodes.get_mut(&root) {
         node.transform.position = Point::new(new.x, new.y);
     }
+    design.editor.keep_shown_size(&mut subtree, parent);
     let op = Op::Insert {
         subtree,
         parent,
