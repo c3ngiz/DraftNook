@@ -129,3 +129,20 @@ fn a_page_is_seen_in_front_of_its_background() {
         assert!(see() != before);
     });
 }
+
+#[test]
+fn every_frame_tells_whether_it_clips() {
+    with_server(Editor::new(Document::new()), |client| {
+        let layers = json!([
+            { "kind": "frame" },
+            { "kind": "frame", "props": { "clip": false } },
+            { "kind": "text" },
+        ]);
+        client
+            .call("create_layers", json!({ "layers": layers }))
+            .unwrap();
+        let page = client.call("get_layers", json!({})).unwrap();
+        let clip = [0, 1, 2].map(|index| page["children"][index]["props"]["clip"].clone());
+        assert_eq!(clip, [json!(true), json!(false), Value::Null]);
+    });
+}

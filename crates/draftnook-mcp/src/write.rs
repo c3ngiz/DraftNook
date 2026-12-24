@@ -193,37 +193,61 @@ fn with_defaults(new: &NewLayer) -> Props {
     props
 }
 
-pub(crate) fn update(design: &mut Design, updates: &[Update]) -> Result<Value, String> {
+/// With `skips_failed`, one wrong update does not stop the others.
+pub(crate) fn update(
+    design: &mut Design,
+    updates: &[Update],
+    skips_failed: bool,
+) -> Result<Value, String> {
     check_count(updates.len())?;
     let mut ops = vec![];
     let mut changed = vec![];
+    let mut failed = vec![];
     for update in updates {
-        let id = find(design, &update.id)?;
-        let document = design.editor.document();
-        let (Some(node), Some(shown)) = (document.node(id), document.measured(id)) else {
-            continue;
-        };
-        let changes = update.props.changes(document, node, &shown);
-        let changes = changes.and_then(|changes| {
-            let checked = changes.into_iter().map(|(field, prop)| {
-                check_instance(design, id, field, &prop)?;
-                Ok(prop)
-            });
-            checked.collect::<Result<Vec<_>, String>>()
-        });
-        let changes = changes.map_err(|error| {
-            let name = start(&node.name);
-            format!(
-                "Nothing was changed. Layer {} \"{name}\": {error}",
-                start(&update.id)
-            )
-        })?;
-        ops.extend(changes.into_iter().map(|prop| Op::Set { node: id, prop }));
-        changed.push(id);
+        match update_ops(design, update) {
+            Ok((id, new)) => {
+                ops.extend(new);
+                changed.push(id);
+            }
+            Err(error) if skips_failed => failed.push((&update.id, error)),
+            Err(error) => return Err(format!("Nothing was changed. {error}")),
+        }
+    }
+    if let ([], [(_, error), ..]) = (&changed[..], &failed[..]) {
+        let count = failed.len();
+        return Err(format!(
+            "Nothing was changed. All {count} failed. The first: {error}"
+        ));
     }
     let text = format!("Changed {}", layers_text(changed.len()));
     commit(design, ops, text, &changed)?;
-    Ok(outcome(design, &changed, false))
+    let changed = outcome(design, &changed, false);
+    if !skips_failed {
+        return Ok(changed);
+    }
+    let failed = failed.iter();
+    let failed = failed.map(|(id, error)| json!({ "id": start(id), "error": error }));
+    Ok(json!({ "changed": changed, "failed": failed.collect::<Value>() }))
+}
+
+fn update_ops(design: &Design, update: &Update) -> Result<(NodeId, Vec<Op>), String> {
+    let id = find(design, &update.id)?;
+    let document = design.editor.document();
+    let node = document.node(id).ok_or("The layer is gone.")?;
+    let shown = document.measured(id).ok_or("The layer is gone.")?;
+    let changes = update.props.changes(document, node, &shown);
+    let ops = changes.and_then(|changes| {
+        let checked = changes.into_iter().map(|(field, prop)| {
+            check_instance(design, id, field, &prop)?;
+            Ok(Op::Set { node: id, prop })
+        });
+        checked.collect()
+    });
+    let ops = ops.map_err(|error: String| {
+        let name = start(&node.name);
+        format!("Layer {} \"{name}\": {error}", start(&update.id))
+    })?;
+    Ok((id, ops))
 }
 
 pub(crate) fn move_layers(
