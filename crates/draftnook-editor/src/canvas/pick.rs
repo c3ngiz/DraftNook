@@ -1,6 +1,6 @@
 //! Which layer a click means: the outer group, or the layer right under the pointer.
 
-use draftnook_doc::{Document, NodeId, NodeKind, Parent};
+use draftnook_doc::{Document, NodeId, NodeKind};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum PickMode {
@@ -53,22 +53,15 @@ pub(crate) fn pick(
 
 /// Every layer that contains a selected one.
 fn open_layers(document: &Document, selection: &[NodeId]) -> Vec<NodeId> {
-    let mut open = vec![];
-    for id in selection {
-        let mut node = document.node(*id);
-        while let Some(Parent::Node(parent)) = node.map(|node| node.parent) {
-            open.push(parent);
-            node = document.node(parent);
-        }
-    }
-    open
+    let parents = |id: &NodeId| document.with_parents(*id).skip(1);
+    selection.iter().flat_map(parents).collect()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use draftnook_doc::Node;
     use draftnook_doc::kurbo::Rect;
+    use draftnook_doc::{Node, Parent};
 
     #[test]
     fn follows_the_table_of_examples() {

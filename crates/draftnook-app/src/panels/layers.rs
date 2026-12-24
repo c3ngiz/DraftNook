@@ -276,11 +276,7 @@ impl LayerTree {
     }
 
     fn open_parents(&mut self, document: &Document, node: NodeId) {
-        let mut node = document.node(node);
-        while let Some(Parent::Node(parent)) = node.map(|node| node.parent) {
-            self.open.insert(parent);
-            node = document.node(parent);
-        }
+        self.open.extend(document.with_parents(node).skip(1));
     }
 
     fn rows(&self, document: &Document, page: PageId) -> Vec<Row> {

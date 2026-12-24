@@ -128,17 +128,12 @@ fn tokens(text: &str) -> Result<Vec<Placed>, ExpressionError> {
             },
             [Some('#'), _] => {
                 let code = while_true(char::is_alphanumeric);
-                let full = if code.len() == 7 {
-                    code.clone() + "FF"
-                } else {
-                    code.clone()
-                };
-                match full.parse::<Color>() {
-                    Ok(color) => {
+                match Color::from_web(&code) {
+                    Some(color) => {
                         let length = code.chars().count();
                         (Token::Value(VariableValue::Color(color)), length)
                     }
-                    Err(_) => return error(at, "A color looks like #FF8800"),
+                    None => return error(at, "A color looks like #FF8800"),
                 }
             }
             [Some('0'..='9' | '.'), _] => {

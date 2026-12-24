@@ -81,11 +81,9 @@ impl Document {
     /// outside, each with its set.
     pub fn sets_around(&self, layer: NodeId) -> Vec<(NodeId, NodeId)> {
         let mut found = vec![];
-        let mut next = Some(layer);
-        while let Some(id) = next {
+        for id in self.with_parents(layer) {
             let shown = self.instance(id).map_or(id, |shown| shown.component);
             found.extend(self.set_of(shown).map(|set| (id, set)));
-            next = self.node(id).and_then(|node| node.parent.node());
         }
         found
     }

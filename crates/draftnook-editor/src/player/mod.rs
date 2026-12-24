@@ -689,13 +689,13 @@ impl Player {
 }
 
 impl State {
-    /// The screen and the overlays, and how far each of them is scrolled.
     /// The screen, then the overlays from back to front.
     fn sheets_mut(&mut self) -> impl Iterator<Item = &mut Sheet> {
         let overlays = self.overlays.iter_mut().map(|open| &mut open.sheet);
         [&mut self.screen].into_iter().chain(overlays)
     }
 
+    /// The screen and the overlays, and how far each of them is scrolled.
     fn places(&self) -> Vec<(NodeId, &BTreeMap<NodeId, Vec2>)> {
         let overlays = self.overlays.iter().map(|open| &open.sheet);
         let sheets = [&self.screen].into_iter().chain(overlays);
@@ -706,13 +706,12 @@ impl State {
 impl Sheet {
     /// What the clock said when the layer appeared.
     fn start(&self, document: &Document, layer: NodeId) -> f64 {
-        let mut start: f64 = 0.0;
-        let mut next = Some(layer);
-        while let Some(id) = next.filter(|_| !self.changed.is_empty()) {
-            start = start.max(self.changed.get(&id).copied().unwrap_or_default());
-            next = document.node(id).and_then(|node| node.parent.node());
+        if self.changed.is_empty() {
+            return 0.0;
         }
-        start
+        let parents = document.with_parents(layer);
+        let times = parents.filter_map(|id| self.changed.get(&id).copied());
+        times.fold(0.0, f64::max)
     }
 }
 

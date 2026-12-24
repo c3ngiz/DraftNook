@@ -2,7 +2,7 @@
 
 use std::time::{Duration, SystemTime};
 
-use draftnook_doc::{Document, NodeId, PageId, Parent};
+use draftnook_doc::NodeId;
 use draftnook_editor::{Editor, WayBack};
 use draftnook_ui::tokens::{height, radius, space};
 use draftnook_ui::{
@@ -196,7 +196,7 @@ fn names(ui: &mut Ui, theme: &Theme, editor: &mut Editor, layers: &[NodeId]) {
     // The others were deleted since then.
     let known = layers
         .iter()
-        .filter_map(|id| Some((*id, page_of(editor.document(), *id)?)));
+        .filter_map(|id| Some((*id, editor.document().page_of(*id)?)));
     let known: Vec<_> = known.collect();
     ui.scope(|ui| {
         ui.spacing_mut().item_spacing.y = 0.0;
@@ -227,13 +227,6 @@ fn names(ui: &mut Ui, theme: &Theme, editor: &mut Editor, layers: &[NodeId]) {
     });
     if known.len() > MAX_NAMES {
         ui.weak(format!("and {} more", known.len() - MAX_NAMES));
-    }
-}
-
-fn page_of(document: &Document, layer: NodeId) -> Option<PageId> {
-    match document.node(layer)?.parent {
-        Parent::Page(page) => Some(page),
-        Parent::Node(parent) => page_of(document, parent),
     }
 }
 

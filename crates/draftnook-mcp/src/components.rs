@@ -240,8 +240,7 @@ fn property_link<'a>(
     check_name(name)?;
     let id = find(design, &new.layer)?;
     let document = design.editor.document();
-    let around = |id: &NodeId| document.node(*id)?.parent.node();
-    let mut parents = std::iter::successors(around(&id), around);
+    let mut parents = document.with_parents(id).skip(1);
     let component = parents.find(|id| {
         let node = document.node(*id);
         node.is_some_and(|node| node.component.is_some())

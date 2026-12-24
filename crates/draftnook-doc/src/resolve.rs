@@ -237,21 +237,7 @@ impl Document {
         // Whether it is visible is up to the instance.
         root.bindings.remove(&BindTarget::Visible);
         root.bindings.extend(&node.bindings);
-        root.name = node.name.clone();
-        root.parent = node.parent;
-        root.transform = node.transform;
-        root.visible = node.visible;
-        root.locked = node.locked;
-        root.absolute = node.absolute;
-        root.constraints = node.constraints;
-        root.grid = node.grid;
-        root.exports = node.exports.clone();
-        root.annotations = node.annotations.clone();
-        root.notes = node.notes.clone();
-        // Only its own ones. See `Document::interactions`.
-        root.interactions = node.interactions.clone();
-        root.when_scrolled = node.when_scrolled;
-        root.ready = node.ready.clone();
+        root.take_own(node);
         for change in &instance.overrides {
             let (target, path) = match change.path.split_first() {
                 Some((first, rest)) => (id.inside(*first), rest),
@@ -269,25 +255,33 @@ impl Document {
 impl Node {
     fn into_instance(self, instance: Instance) -> Self {
         let rect = Rect::from_origin_size(self.transform.position, self.size);
-        let mut bindings = self.bindings;
-        bindings.retain(|target, _| *target == BindTarget::Visible);
-        Self {
-            transform: self.transform,
-            visible: self.visible,
-            locked: self.locked,
-            absolute: self.absolute,
-            constraints: self.constraints,
-            grid: self.grid,
-            exports: self.exports,
-            annotations: self.annotations,
-            notes: self.notes,
-            interactions: self.interactions,
-            when_scrolled: self.when_scrolled,
-            ready: self.ready,
-            links: self.links,
-            bindings,
-            ..Self::new(self.parent, self.name, rect, NodeKind::Instance(instance))
-        }
+        let kind = NodeKind::Instance(instance);
+        let mut new = Self::new(self.parent, self.name.clone(), rect, kind);
+        new.take_own(&self);
+        new.links = self.links;
+        new.bindings = self.bindings;
+        new.bindings
+            .retain(|target, _| *target == BindTarget::Visible);
+        new
+    }
+
+    /// Takes over what an instance does not get from its component.
+    fn take_own(&mut self, from: &Self) {
+        self.name = from.name.clone();
+        self.parent = from.parent;
+        self.transform = from.transform;
+        self.visible = from.visible;
+        self.locked = from.locked;
+        self.absolute = from.absolute;
+        self.constraints = from.constraints;
+        self.grid = from.grid;
+        self.exports = from.exports.clone();
+        self.annotations = from.annotations.clone();
+        self.notes = from.notes.clone();
+        // Only its own ones. See `Document::interactions`.
+        self.interactions = from.interactions.clone();
+        self.when_scrolled = from.when_scrolled;
+        self.ready = from.ready.clone();
     }
 }
 

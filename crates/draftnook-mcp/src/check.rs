@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use draftnook_doc::kurbo::{Affine, Rect};
 use draftnook_doc::{
-    Action, Document, NodeId, NodeKind, PageId, Parent, StyleKind, TextSizing, VariableKind,
+    Action, NodeId, NodeKind, PageId, Parent, StyleKind, TextSizing, VariableKind,
 };
 use draftnook_render::{needed_contrast, text_contrasts};
 use draftnook_scene::build_layers;
@@ -42,7 +42,7 @@ pub(crate) fn check(design: &Design, wanted: &CheckDesign) -> Result<Value, Stri
             document.children(parent).unwrap_or_default().to_vec(),
             Some(page),
         ),
-        Parent::Node(id) => (vec![id], page_of(document, id)),
+        Parent::Node(id) => (vec![id], document.page_of(id)),
     };
     let count = document.with_all_descendants(&layers).len();
     if count > MAX_LAYERS {
@@ -75,17 +75,6 @@ pub(crate) fn check(design: &Design, wanted: &CheckDesign) -> Result<Value, Stri
         }));
     }
     Ok(paged(problems, wanted.skip))
-}
-
-fn page_of(document: &Document, id: NodeId) -> Option<PageId> {
-    let mut parent = document.node(id)?.parent;
-    while let Parent::Node(id) = parent {
-        parent = document.node(id)?.parent;
-    }
-    match parent {
-        Parent::Page(page) => Some(page),
-        Parent::Node(_) => None,
-    }
 }
 
 /// Texts that are hard to read, the worst ones first.

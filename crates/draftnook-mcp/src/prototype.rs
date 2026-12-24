@@ -458,7 +458,7 @@ pub(crate) fn set_interactions(
             missing.join(", ")
         ));
     }
-    let own_page = page_of(document, id).ok_or("id: this layer is not on a screen")?;
+    let own_page = page_of_screen(document, id).ok_or("id: this layer is not on a screen")?;
     let mut interactions = vec![];
     for (number, props) in new.interactions.iter().enumerate() {
         let read = read(design, own_page, props);
@@ -539,7 +539,7 @@ fn is_key(text: &str) -> bool {
 }
 
 /// The page whose screen contains this layer.
-fn page_of(document: &Document, id: NodeId) -> Option<PageId> {
+fn page_of_screen(document: &Document, id: NodeId) -> Option<PageId> {
     let screen = document.screen_of(id)?;
     let mut pages = document.pages().iter().map(|page| page.id);
     pages.find(|page| document.screens(*page).contains(&screen))
@@ -558,7 +558,8 @@ pub(crate) struct SetFlow {
 pub(crate) fn set_flow(design: &mut Design, new: &SetFlow) -> Result<Value, String> {
     let screen = find(design, &new.screen)?;
     let document = design.editor.document();
-    let id = page_of(document, screen).filter(|_| document.screen_of(screen) == Some(screen));
+    let id =
+        page_of_screen(document, screen).filter(|_| document.screen_of(screen) == Some(screen));
     let id = id.ok_or("screen: must be a frame that lies directly on a page")?;
     let mut flows = document.page(id).map_or(vec![], |page| page.flows.clone());
     let old = flows.iter().position(|flow| flow.start == screen);
