@@ -125,13 +125,11 @@ pub fn show(ui: &mut Ui, theme: &Theme, editor: &Editor, previews: &mut Previews
             let position = position::show(ui, theme, editor, &layers)
                 .or(scale)
                 .or(points);
-            // The layout belongs to the component.
             let ids = editor.selection().iter();
             let is_own = !ids
                 .clone()
                 .any(|id| editor.document().origin(*id).is_some());
-            let layout = |ui: &mut Ui| auto_layout::show(ui, theme, &layers);
-            let (layout, clicked) = ui.add_enabled_ui(is_own, layout).inner;
+            let (layout, clicked) = auto_layout::show(ui, theme, &layers, is_own);
             command = command.or(clicked);
             let appearance = appearance::show(ui, theme, &layers);
             let typography = typography::show(ui, &mut look, &layers);

@@ -21,8 +21,14 @@ const ALIGNS: [Align; 3] = [Align::Start, Align::Center, Align::End];
 /// As high as two fields below each other.
 const PLACES_HEIGHT: f32 = 2.0 * height::CONTROL + space::S;
 
-/// Only for frames.
-pub fn show(ui: &mut Ui, theme: &Theme, layers: &Layers) -> (Option<Edit>, Option<Command>) {
+/// Only for frames. In an instance, only the distances can be different. `is_own` is false
+/// there.
+pub fn show(
+    ui: &mut Ui,
+    theme: &Theme,
+    layers: &Layers,
+    is_own: bool,
+) -> (Option<Edit>, Option<Command>) {
     if !layers.all(Node::is_frame) {
         return (None, None);
     }
@@ -31,72 +37,43 @@ pub fn show(ui: &mut Ui, theme: &Theme, layers: &Layers) -> (Option<Edit>, Optio
         true => (Icon::Minus, Command::RemoveAutoLayout),
         false => (Icon::Plus, Command::AddAutoLayout),
     };
-    let action = Some((icon, command.info().name));
+    let action = is_own.then_some((icon, command.info().name));
     let (clicked, edit) = section(ui, theme, "Auto layout", action, |ui| {
-        is_on.then(|| settings(ui, theme, layers)).flatten()
+        is_on.then(|| settings(ui, theme, layers, is_own)).flatten()
     });
     (edit, clicked.then_some(command))
 }
 
-fn settings(ui: &mut Ui, theme: &Theme, layers: &Layers) -> Option<Edit> {
+fn settings(ui: &mut Ui, theme: &Theme, layers: &Layers, is_own: bool) -> Option<Edit> {
     // Remembered for all layers, and only until the app is closed.
     let id = Id::unique("separate padding");
     let mut separate = ui.data(|data| data.get_temp(id).unwrap_or(false));
-    let direction = directions(ui, theme, layers, &mut separate);
+    let direction = directions(ui, theme, layers, &mut separate, is_own);
     ui.data_mut(|data| data.insert_temp(id, separate));
     let (align, gap) = pair(
         ui,
-        |ui| places(ui, theme, layers),
+        |ui| {
+            let places = |ui: &mut Ui| places(ui, theme, layers);
+            ui.add_enabled_ui(is_own, places).inner
+        },
         |ui| gap(ui, theme, layers),
     );
     let padding = padding(ui, theme, layers, separate);
-    let tracks = tracks(ui, theme, layers);
+    let tracks = |ui: &mut Ui| tracks(ui, theme, layers);
+    let tracks = ui.add_enabled_ui(is_own, tracks).inner;
     direction.or(align).or(gap).or(padding).or(tracks)
 }
 
-fn directions(ui: &mut Ui, theme: &Theme, layers: &Layers, separate: &mut bool) -> Option<Edit> {
+fn directions(
+    ui: &mut Ui,
+    theme: &Theme,
+    layers: &Layers,
+    separate: &mut bool,
+    is_own: bool,
+) -> Option<Edit> {
     let row = ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = space::XS;
-        let mut edit = None;
-        let direction = layers.common(|node| node.layout.as_ref().map(|layout| layout.direction));
-        let has_grid = all(layers, |layout| layout.grid.is_some());
-        for (icon, name, new) in [
-            (Icon::ArrowRight, "Row", Direction::Row),
-            (Icon::ArrowDown, "Column", Direction::Column),
-        ] {
-            let is_on = direction == Some(Some(new)) && !has_grid;
-            if icon_button(ui, theme, icon, name, None, is_on).clicked() && !is_on {
-                edit = Some(change(layers, |layout| {
-                    layout.direction = new;
-                    layout.grid = None;
-                }));
-            }
-        }
-        if icon_button(ui, theme, Icon::LayoutGrid, "Grid", None, has_grid).clicked() && !has_grid {
-            edit = Some(change(layers, |layout| {
-                // The arrow keys and the mouse move layers along the rows.
-                layout.direction = Direction::Row;
-                let gap = layout.gap.length();
-                layout.gap = Gap::Fixed(gap);
-                layout.grid = Some(Grid {
-                    row_gap: gap,
-                    ..Grid::new()
-                });
-            }));
-        }
-        if is_row(layers) {
-            let is_on = all(layers, |layout| layout.wrap.is_some());
-            if icon_button(ui, theme, Icon::WrapText, "Wrap", None, is_on).clicked() {
-                edit = Some(change(layers, |layout| {
-                    layout.wrap = (!is_on).then_some(layout.gap.length());
-                }));
-            }
-            let is_on = all(layers, |layout| layout.align.baseline);
-            let name = "Align text baselines";
-            if icon_button(ui, theme, Icon::Baseline, name, None, is_on).clicked() {
-                edit = Some(change(layers, |layout| layout.align.baseline = !is_on));
-            }
-        }
+        let choices = |ui: &mut Ui| ui.horizontal(|ui| choices(ui, theme, layers)).inner;
+        let edit = ui.add_enabled_ui(is_own, choices).inner;
         ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
             if icon_button(ui, theme, Icon::Scan, "Separate padding", None, *separate).clicked() {
                 *separate = !*separate;
@@ -105,6 +82,51 @@ fn directions(ui: &mut Ui, theme: &Theme, layers: &Layers, separate: &mut bool) 
         edit
     });
     row.inner
+}
+
+fn choices(ui: &mut Ui, theme: &Theme, layers: &Layers) -> Option<Edit> {
+    ui.spacing_mut().item_spacing.x = space::XS;
+    let mut edit = None;
+    let direction = layers.common(|node| node.layout.as_ref().map(|layout| layout.direction));
+    let has_grid = all(layers, |layout| layout.grid.is_some());
+    for (icon, name, new) in [
+        (Icon::ArrowRight, "Row", Direction::Row),
+        (Icon::ArrowDown, "Column", Direction::Column),
+    ] {
+        let is_on = direction == Some(Some(new)) && !has_grid;
+        if icon_button(ui, theme, icon, name, None, is_on).clicked() && !is_on {
+            edit = Some(change(layers, |layout| {
+                layout.direction = new;
+                layout.grid = None;
+            }));
+        }
+    }
+    if icon_button(ui, theme, Icon::LayoutGrid, "Grid", None, has_grid).clicked() && !has_grid {
+        edit = Some(change(layers, |layout| {
+            // The arrow keys and the mouse move layers along the rows.
+            layout.direction = Direction::Row;
+            let gap = layout.gap.length();
+            layout.gap = Gap::Fixed(gap);
+            layout.grid = Some(Grid {
+                row_gap: gap,
+                ..Grid::new()
+            });
+        }));
+    }
+    if is_row(layers) {
+        let is_on = all(layers, |layout| layout.wrap.is_some());
+        if icon_button(ui, theme, Icon::WrapText, "Wrap", None, is_on).clicked() {
+            edit = Some(change(layers, |layout| {
+                layout.wrap = (!is_on).then_some(layout.gap.length());
+            }));
+        }
+        let is_on = all(layers, |layout| layout.align.baseline);
+        let name = "Align text baselines";
+        if icon_button(ui, theme, Icon::Baseline, name, None, is_on).clicked() {
+            edit = Some(change(layers, |layout| layout.align.baseline = !is_on));
+        }
+    }
+    edit
 }
 
 fn places(ui: &mut Ui, theme: &Theme, layers: &Layers) -> Option<Edit> {
