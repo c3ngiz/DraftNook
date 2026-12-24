@@ -170,7 +170,7 @@ const BOLD: Switch = (Icon::Bold, "Bold", |text, on| {
     text.weight = if on { 700 } else { 400 };
 });
 
-const STYLE: [Switch; 5] = [
+const STYLE: [Switch; 6] = [
     (Icon::Italic, "Italic", |text, on| text.italic = on),
     (Icon::Underline, "Underline", |text, on| text.underline = on),
     (Icon::Strikethrough, "Strikethrough", |text, on| {
@@ -189,6 +189,9 @@ const STYLE: [Switch; 5] = [
         } else {
             TextList::None
         };
+    }),
+    (Icon::Binary, "Tabular numbers", |text, on| {
+        text.tabular_numbers = on;
     }),
 ];
 

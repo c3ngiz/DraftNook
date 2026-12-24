@@ -513,6 +513,34 @@ fn a_long_title_ends_after_one_line() {
 }
 
 #[test]
+fn prices_with_tabular_numbers_have_the_same_width() {
+    with_server(Editor::new(Document::new()), |client| {
+        let [narrow, wide] = ["111", "888"].map(|text| {
+            let price = json!({ "text": text, "font_size": 40.0, "tabular_numbers": true });
+            read_back(client, "text", price)
+        });
+        let widths = |on: bool| {
+            [&narrow, &wide].map(|id| {
+                let read = set(client, id, json!({ "tabular_numbers": on })).unwrap();
+                assert_eq!(read.get("tabular_numbers").is_some(), on, "{read}");
+                read["width"].as_f64().unwrap()
+            })
+        };
+        let [plain_narrow, plain_wide] = widths(false);
+        assert!(plain_narrow < plain_wide);
+        let [narrow, wide] = widths(true);
+        assert_eq!(narrow, wide);
+        let error = client.call(
+            "create_layers",
+            json!({ "layers": [
+            { "kind": "rectangle", "props": { "tabular_numbers": true } },
+        ] }),
+        );
+        assert!(error.unwrap_err().contains("only for texts"));
+    });
+}
+
+#[test]
 fn a_badge_stays_in_the_corner_of_its_card() {
     with_server(Editor::new(Document::new()), |client| {
         // The card gets its width from the text and its limit.

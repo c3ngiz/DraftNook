@@ -221,6 +221,9 @@ fn typography(rows: &mut Rows, content: &TextContent) {
             let spacing = format!("{}%", number(content.letter_spacing));
             rows.row("Letter spacing", &spacing, "");
         }
+        if content.tabular_numbers {
+            rows.row("Numbers", "Tabular", "");
+        }
     });
     rows.section("Text", |rows| rows.row(&content.text, "", ""));
 }
