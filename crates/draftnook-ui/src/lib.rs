@@ -42,7 +42,7 @@ pub use button::{
 pub use card::{Card, card, card_height};
 pub use check::{checkbox, toggle};
 pub use chip::{ChipKind, ChipResponse, ValueRow, chip, field_button, value_row};
-pub use choice::{segmented_control, tabs};
+pub use choice::{icon_segments, segmented_control, tabs};
 pub use color::{Rgba, parse_hex, to_hex};
 pub use color_picker::{
     ColorEdit, arrow_keys, color_button, color_choice, color_swatches, paint_button,

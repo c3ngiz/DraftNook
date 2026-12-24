@@ -9,7 +9,7 @@ use draftnook_library::{Entry, Listing, Trashed, matches, name};
 use draftnook_ui::tokens::{height, space};
 use draftnook_ui::{
     ButtonKind, Card, Icon, Theme, button, card, card_height, dropdown, fonts, icon_button,
-    large_button, segmented_control, table_row,
+    icon_segments, large_button, table_row,
 };
 use eframe::egui::{
     Align, Key, Label, Layout, Rect, Response, RichText, ScrollArea, Sense, Ui, vec2,
@@ -23,9 +23,9 @@ const DATE_WIDTH: f32 = 160.0;
 const SIZE_WIDTH: f32 = 80.0;
 /// Cards are at least this wide.
 const CARD_WIDTH: f32 = 200.0;
-const ORDER_WIDTH: f32 = 140.0;
-/// "Open other file…" with its text, and the four buttons on its left.
-const OPEN_WITH_TEXT: f32 = 288.0;
+const ORDER_WIDTH: f32 = 88.0;
+/// "Open other file…" with its text, and the button on its left.
+const OPEN_WITH_TEXT: f32 = 184.0;
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Look {
@@ -55,12 +55,20 @@ impl LibraryScreen {
         listing: Option<&Scanned>,
     ) -> Option<Action> {
         let mut action = self.header(ui, theme, root);
-        ui.add_space(space::M);
-        let listing = match listing {
-            None => {
-                ui.weak("Reading the folder…");
-                return action;
+        ui.add_space(space::L);
+        let is_trash = self.place == Place::Trash && self.search.is_empty();
+        let (text, items) = match listing {
+            None => ("Reading the folder…".to_owned(), vec![]),
+            Some((Ok(listing), _)) if !is_trash => {
+                let items = self.items(root, listing);
+                (count_text(&items), items)
             }
+            Some(_) => (String::new(), vec![]),
+        };
+        self.looks(ui, theme, &text, !items.is_empty());
+        ui.add_space(space::S);
+        let listing = match listing {
+            None => return action,
             Some((Err(error), _)) => {
                 let text = format!("The library folder could not be read. {error}");
                 ui.label(RichText::new(text).color(theme.status_danger));
@@ -69,7 +77,7 @@ impl LibraryScreen {
                 }
                 return action;
             }
-            Some((Ok(_), trashed)) if self.place == Place::Trash && self.search.is_empty() => {
+            Some((Ok(_), trashed)) if is_trash => {
                 return action.or(self.trash(ui, theme, trashed));
             }
             Some((Ok(listing), _)) => listing,
@@ -77,7 +85,6 @@ impl LibraryScreen {
         for problem in &listing.problems {
             ui.label(RichText::new(problem).color(theme.status_danger));
         }
-        let items = self.items(root, listing);
         if items.is_empty() {
             let (title, hint) = match &self.place {
                 _ if !self.search.is_empty() => ("Nothing found", ""),
@@ -101,8 +108,6 @@ impl LibraryScreen {
         {
             action = self.selected.take().map(Action::Discard).or(action);
         }
-        self.looks(ui, theme);
-        ui.add_space(space::S);
         action.or(self.items_area(ui, theme, root, &items))
     }
 
@@ -151,19 +156,6 @@ impl LibraryScreen {
                     && icon_button(ui, theme, Icon::FolderPlus, "Add folder", None, false).clicked()
                 {
                     action = Some(Action::NewFolder(folder.clone()));
-                }
-                if icon_button(ui, theme, Icon::Settings, "Settings", Some("Ctrl+,"), false)
-                    .clicked()
-                {
-                    action = Some(Action::Ask(Request::Settings));
-                }
-                let (icon, name) = crate::menus::theme_button(theme);
-                if icon_button(ui, theme, icon, name, None, false).clicked() {
-                    action = Some(Action::Ask(Request::ToggleTheme));
-                }
-                let name = "Read the folders again";
-                if icon_button(ui, theme, Icon::RefreshCw, name, Some("F5"), false).clicked() {
-                    self.refresh();
                 }
             });
         });
@@ -283,21 +275,31 @@ impl LibraryScreen {
         action
     }
 
-    fn looks(&mut self, ui: &mut Ui, theme: &Theme) {
+    /// The line above the files. Without files, only reading the folders again makes sense.
+    fn looks(&mut self, ui: &mut Ui, theme: &Theme, text: &str, has_files: bool) {
         ui.horizontal(|ui| {
-            let mut look = Some(self.look);
-            let looks = [(Look::Grid, "Grid"), (Look::List, "List")];
-            if segmented_control(ui, theme, &mut look, &looks) {
-                self.look = look.unwrap_or(self.look);
-            }
-            if self.place == Place::Recent && self.search.is_empty() {
-                return;
-            }
-            let mut order = Some(self.order);
-            let orders = [(Order::Newest, "Newest first"), (Order::Name, "Name")];
-            ui.allocate_ui(vec2(ORDER_WIDTH, height::CONTROL), |ui| {
-                if dropdown(ui, theme, "Order", &mut order, &orders) {
-                    self.order = order.unwrap_or(self.order);
+            ui.label(RichText::new(text).font(fonts::semibold(fonts::size::BODY)));
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if has_files {
+                    let looks = [
+                        (Look::Grid, (Icon::LayoutGrid, "Grid")),
+                        (Look::List, (Icon::List, "List")),
+                    ];
+                    icon_segments(ui, theme, &mut self.look, &looks);
+                }
+                // Recent designs have an order of their own.
+                if has_files && (self.place != Place::Recent || !self.search.is_empty()) {
+                    let mut order = Some(self.order);
+                    let orders = [(Order::Newest, "Newest"), (Order::Name, "Name")];
+                    ui.allocate_ui(vec2(ORDER_WIDTH, height::CONTROL), |ui| {
+                        if dropdown(ui, theme, "Order", &mut order, &orders) {
+                            self.order = order.unwrap_or(self.order);
+                        }
+                    });
+                }
+                let name = "Read the folders again";
+                if icon_button(ui, theme, Icon::RefreshCw, name, Some("F5"), false).clicked() {
+                    self.refresh();
                 }
             });
         });
@@ -427,6 +429,18 @@ impl LibraryScreen {
     }
 }
 
+/// How many files there are, like "2 folders, 12 designs".
+fn count_text(items: &[Item]) -> String {
+    let designs = items.iter().filter(|item| item.entry.is_some()).count();
+    let counts = [(items.len() - designs, "folder"), (designs, "design")];
+    let texts = counts.iter().filter(|(count, _)| *count > 0);
+    let texts = texts.map(|(count, name)| match count {
+        1 => format!("1 {name}"),
+        _ => format!("{count} {name}s"),
+    });
+    texts.collect::<Vec<_>>().join(", ")
+}
+
 /// A double click, or Enter with the keyboard focus.
 fn is_opened(response: &Response) -> bool {
     let is_mouse = response.ctx.input(|input| input.pointer.any_click());
@@ -437,5 +451,31 @@ fn size_text(bytes: u64) -> String {
     match bytes {
         0..1_000_000 => format!("{} KB", bytes.div_ceil(1000)),
         _ => format!("{:.1} MB", bytes as f64 / 1e6),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn folders_and_designs_are_counted_apart() {
+        let folder = Item {
+            path: Path::new("Clients"),
+            entry: None,
+        };
+        let entry = Entry {
+            path: "A.dnk".into(),
+            modified: SystemTime::now(),
+            size: 1,
+            is_local: true,
+        };
+        let design = || Item {
+            path: &entry.path,
+            entry: Some(&entry),
+        };
+        assert_eq!(count_text(&[]), "");
+        assert_eq!(count_text(&[design(), design()]), "2 designs");
+        assert_eq!(count_text(&[folder, design()]), "1 folder, 1 design");
     }
 }
