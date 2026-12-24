@@ -1,6 +1,6 @@
 //! The state of an open file: document, page, selection, tool and view.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use draftnook_doc::kurbo::{Point, Rect, Size};
@@ -66,6 +66,8 @@ pub struct Editor {
     /// Tells whether text on the clipboard comes from this document.
     pub(crate) copied_text_hash: u64,
     pub(crate) duplicated: Option<Duplicated>,
+    /// What was selected before each step of the user, by the position after it.
+    pub(crate) selections: BTreeMap<u64, Vec<NodeId>>,
     pub(crate) copied_look: Option<Node>,
     pub(crate) hides_guides: bool,
     pub(crate) shows_rulers: bool,
@@ -128,6 +130,7 @@ impl Editor {
             copied: vec![],
             copied_text_hash: 0,
             duplicated: None,
+            selections: BTreeMap::new(),
             copied_look: None,
             hides_guides: false,
             shows_rulers: false,
@@ -404,6 +407,7 @@ impl Editor {
         if self.dev_mode {
             return;
         }
+        let before = self.position();
         let result = self.settle(ops).and_then(|(settled, ops)| {
             self.source.reserve_ids_of(&settled);
             match joins {
@@ -416,6 +420,13 @@ impl Editor {
                 error.is_limit(),
                 "the editor created an impossible change: {error}"
             );
+        }
+        if self.position() != before {
+            // Steps with a higher number were undone, and nothing leads there any more.
+            self.selections.split_off(&(before + 1));
+            let first = self.selections.remove(&before).filter(|_| joins);
+            let selection = first.unwrap_or_else(|| self.selection.clone());
+            self.selections.insert(self.position(), selection);
         }
         self.refresh();
     }
