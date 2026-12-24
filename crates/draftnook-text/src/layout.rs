@@ -190,6 +190,26 @@ fn line_width(buffer: &Buffer) -> f64 {
     widths.fold(0.0, f64::max)
 }
 
+/// cosmic-text leaves the space of the line break at the start of the line that it cuts off.
+/// Also returns how much room it took on the left.
+fn without_blank(run: LayoutRun) -> (LayoutRun, f64) {
+    let is_blank = |glyph: &&LayoutGlyph| run.text[glyph.start..glyph.end].trim().is_empty();
+    // The first glyph is where reading starts, also from right to left.
+    let count = run.glyphs.iter().take_while(is_blank).count();
+    let (blank, glyphs) = run.glyphs.split_at(count);
+    let blank: f32 = blank.iter().map(|glyph| glyph.w).sum();
+    let left = if run.rtl { 0.0 } else { f64::from(blank) };
+    let line_w = run.line_w - blank;
+    (
+        LayoutRun {
+            glyphs,
+            line_w,
+            ..run
+        },
+        left,
+    )
+}
+
 struct Paragraph<'a> {
     text: &'a str,
     /// Where it starts in the text of the layer.
@@ -283,36 +303,55 @@ impl Lines {
             // The "…" is not part of the document.
             start + range.start.min(text.len())..start + range.end.min(text.len())
         };
-        let mut buffer = shape(state, content, &shown.text, width, max_lines);
-        if !is_last && buffer.layout_runs().count() >= max_lines {
+        let mut buffer = shape(state, content, &shown.text, width, usize::MAX);
+        let count = buffer.layout_runs().count();
+        let mut is_cut = count > max_lines;
+        if is_cut {
+            buffer = shape(state, content, &shown.text, width, max_lines);
+        } else if !is_last && count == max_lines {
             // This paragraph fits, but the next one is hidden.
             let text = format!("{}…", shown.text);
             buffer = shape(state, content, &text, width, max_lines);
+            is_cut = true;
         }
+        let runs = buffer.layout_runs().enumerate().map(|(index, run)| {
+            let is_last = index + 1 == max_lines;
+            match is_cut && is_last && index > 0 {
+                true => without_blank(run),
+                false => (run, 0.0),
+            }
+        });
+        let runs: Vec<_> = runs.collect();
 
         // A line reaches to the start of the next one. The space between them has no
         // glyph, but still belongs to the text.
         let end = start + text.len();
-        let starts = buffer.layout_runs().skip(1).map(|run| {
+        let starts = runs.iter().skip(1).map(|(run, _)| {
             let first = run.glyphs.iter().map(|glyph| glyph.start).min();
             first.map_or(end, |first| stored(first..first).start)
         });
         let mut ends: Vec<_> = starts.chain([end]).collect();
         ends.reverse();
         let mut next = start;
-        for (index, run) in buffer.layout_runs().enumerate() {
+        for (index, (run, left)) in runs.iter().enumerate() {
             let range = next..ends.pop().unwrap_or(next).max(next);
             next = range.end;
             let line_top = top + index as f64 * height;
             let baseline = line_top + f64::from(run.line_y - run.line_top);
             let mut line = Line {
                 range,
-                rect: Rect::new(0.0, line_top, run.line_w.into(), line_top + height),
+                rect: Rect::new(
+                    *left,
+                    line_top,
+                    left + f64::from(run.line_w),
+                    line_top + height,
+                ),
                 baseline,
                 clusters: clusters(run.glyphs, stored),
             };
-            line.shift(Vec2::new(indent, 0.0));
-            self.add_glyphs(state, content, &run, self.lines.len(), indent, baseline);
+            let x = indent - left;
+            line.shift(Vec2::new(x, 0.0));
+            self.add_glyphs(state, content, run, self.lines.len(), x, baseline);
             self.lines.push(line);
         }
     }
@@ -693,6 +732,39 @@ mod tests {
         // Hidden paragraphs count, too.
         assert_eq!(glyphs("l\nl", Some(1)), (1, 1 + 3));
         assert_eq!(glyphs("l\nl", Some(2)), (2, 2));
+    }
+
+    #[test]
+    fn a_cut_line_starts_like_the_others() {
+        let fonts = Fonts::new();
+        let layout = |text: &str, max_lines| {
+            let mut content = TextContent::new(text);
+            content.sizing = TextSizing::AutoHeight;
+            content.max_lines = max_lines;
+            fonts.layout(&content, Size::new(120.0, 0.0))
+        };
+        for text in [
+            "lllll lllll lllll lllll lllll lllll lllll lllll lllll lllll lllll",
+            "سلام سلام سلام سلام سلام سلام سلام سلام سلام سلام سلام",
+        ] {
+            let whole = layout(text, None);
+            assert!(whole.lines.len() > 2);
+            let cut = layout(text, Some(2));
+            let [whole_line, line] = [&whole, &cut].map(|layout| &layout.lines[1]);
+            assert_eq!(line.range.start, whole_line.range.start);
+            assert_eq!(line.rect.x0, 0.0);
+            let left = |line: &Line| {
+                line.clusters
+                    .iter()
+                    .map(|part| part.left)
+                    .fold(99.0, f64::min)
+            };
+            assert_eq!(left(line), 0.0, "{text}");
+            assert!(line.rect.x1 <= 120.0);
+            // As many lines as the text has are no reason to cut it.
+            let count = whole.lines.len() as u32;
+            assert_eq!(layout(text, Some(count)).lines, whole.lines);
+        }
     }
 
     #[test]

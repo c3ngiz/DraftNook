@@ -12,7 +12,7 @@ use crate::props::Props;
 use crate::queue::Design;
 use crate::read::{find, outcome, start};
 use crate::write::{
-    Update, check_count, commit, find_holder, index_in, layers_text, prop_ops, refused,
+    Update, check_count, check_once, commit, find_holder, index_in, layers_text, prop_ops, refused,
 };
 
 /// How many levels of an instance an answer shows. An agent knows the component already.
@@ -141,6 +141,7 @@ fn change_ops(
 ) -> Result<Vec<Op>, String> {
     let mut ops = prop_ops(design, root, &new.props)?;
     let document = design.editor.document();
+    let mut changed = vec![];
     for Update { id, props } in &new.inside {
         let layer = find(design, id)?;
         let is_inside = layer != component && document.with_descendants(component).contains(&layer);
@@ -158,6 +159,8 @@ fn change_ops(
             None => vec![layer],
         };
         let shown = document.id_inside(root, &path);
+        check_once(shown, id, &changed).map_err(|error| format!("inside: {error}"))?;
+        changed.push(shown);
         let new = prop_ops(design, shown, props);
         ops.extend(new.map_err(|error| format!("inside: layer {}: {error}", start(id)))?);
     }
