@@ -74,7 +74,7 @@ Alt has two jobs: hold it to measure a distance (SEL-6), and drag with it to cop
 - **Expected:** no copy without a real drag.
 - **Cause:** `DRAG_DISTANCE` in `crates/draftnook-editor/src/gesture/mod.rs:51` is 3 px for every drag. `pointer_up` then makes the copy, also when it did not move in the end.
 - **Idea:** make no copy when it would lie exactly on its original. That also solves "back to the start". A longer distance for Alt, such as 8 px, would cover the rest.
-- **Fixed:** with Alt, nothing happens until the pointer is 8 px away from the start, also when it comes back. A copy closer than that needs `Ctrl+D` or the arrow keys.
+- **Fixed:** with Alt, nothing happens until the pointer is 8 px away from the start, also when it comes back. A copy closer than that needs `Ctrl+D` or the arrow keys. There is also no copy if snapping or whole pixels lead back to the exact start.
 
 ### B3. A held key repeats commands like Group and Add auto layout (medium)
 
@@ -97,7 +97,7 @@ Alt has two jobs: hold it to measure a distance (SEL-6), and drag with it to cop
 - **Try:** select two layers, press Delete, then `Ctrl+Z`.
 - **Result:** the layers are back, but nothing is selected.
 - **Expected:** they are selected, as in Figma, so that work can go on.
-- **Fixed:** layers that come back with undo or redo are selected.
+- **Fixed:** layers that come back with undo or redo are selected. If undo takes away the selected layers, as after `Ctrl+G` or `Ctrl+D`, the layers from before that step are selected.
 
 ### B6. `Ctrl+Shift+C` during an Alt + drag shows a wrong message (low)
 
@@ -140,4 +140,18 @@ Alt has two jobs: hold it to measure a distance (SEL-6), and drag with it to cop
 
 ## After the fixes
 
-692 tests pass, six of them new. The steps of all bugs were tried again, and 1,125 new random runs with 45,000 actions found nothing.
+694 tests pass, eight of them new. The steps of all bugs were tried again, and 1,132 new random runs with 45,280 actions found nothing.
+
+A review of the fixes found four mistakes, which are fixed too:
+
+- `Shift+1` and `Shift+2` worked only once if Shift was released before the digit.
+- Alt + drag could still leave a copy exactly on its original, beside layers to snap to or at a zoom of 32 and more.
+- Guides and the insertion line were shown with Alt while the pointer was still too close for a copy.
+- Undo after `Ctrl+G`, `Ctrl+D` and similar commands left nothing selected.
+
+Deleting many layers was slow, because for each one the whole document was searched for instances that need it. Now one search is enough. For 10,000 layers, it takes 32 ms instead of 1 s.
+
+Still open, and not new:
+
+- Alt + drag of thousands of layers is slow: 0.3 s for each movement with 2,000 layers, and about 30 s with 10,000.
+- A deleted component that instances still use stays selected, although nobody can see it.
