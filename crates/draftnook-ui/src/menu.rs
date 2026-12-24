@@ -10,7 +10,8 @@ use crate::fonts::{self, Icon};
 use crate::tokens::{Theme, height, space};
 use crate::{list, paint};
 
-const MENU_WIDTH: f32 = 240.0;
+/// Room for the longest command.
+const MENU_WIDTH: f32 = 256.0;
 pub const ARROW_WIDTH: f32 = 20.0;
 
 pub struct MenuItem<'a, T> {
