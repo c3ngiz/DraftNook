@@ -5,9 +5,8 @@ use std::path::{Path, PathBuf};
 use draftnook_doc::{Document, FileId, ItemKind, Library};
 use draftnook_file::FileError;
 use draftnook_library::{Change, differences, load, publish, snapshot};
-use draftnook_ui::tokens::space;
 use draftnook_ui::{ButtonKind, Theme, dialog, dialog_with};
-use eframe::egui::{Context, ScrollArea, Ui};
+use eframe::egui::{Context, Ui};
 
 const LIST_HEIGHT: f32 = 280.0;
 
@@ -72,9 +71,7 @@ impl PublishDialog {
         }
         choices.push((Answer::Close, "Cancel", ButtonKind::Secondary));
         dialog_with(ctx, theme, &title, &text, &choices, |ui| {
-            let area = ScrollArea::vertical().max_height(LIST_HEIGHT);
-            area.show(ui, |ui| {
-                ui.set_width(ui.available_width());
+            super::scroll_list(ui, LIST_HEIGHT, |ui| {
                 for (change, title) in [
                     (Change::New, "New"),
                     (Change::Changed, "Changed"),
@@ -90,7 +87,6 @@ impl PublishDialog {
                     }
                 }
             });
-            ui.add_space(space::L);
         })
     }
 }

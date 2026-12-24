@@ -163,6 +163,20 @@ impl EditorApp {
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
             self.question = Some(Question::Unsaved(Next::Quit));
         }
+        self.show_dialogs(ctx, frame);
+        self.save_automatically(ctx);
+        self.handle_library(ctx, frame);
+        let title = match self.in_library {
+            true => "DraftNook".to_owned(),
+            false => self.file.title(&self.editor),
+        };
+        if title != self.title {
+            ctx.send_viewport_cmd(ViewportCommand::Title(title.clone()));
+            self.title = title;
+        }
+    }
+
+    fn show_dialogs(&mut self, ctx: &Context, frame: &eframe::Frame) {
         if let Some(question) = self.question.take() {
             self.ask(question, ctx, frame);
         } else if let Some(fonts) = &mut self.missing_fonts
@@ -211,16 +225,6 @@ impl EditorApp {
                 MessageResult::Closed => self.message = None,
                 MessageResult::Action => _ = self.save_as(frame),
             }
-        }
-        self.save_automatically(ctx);
-        self.handle_library(ctx, frame);
-        let title = match self.in_library {
-            true => "DraftNook".to_owned(),
-            false => self.file.title(&self.editor),
-        };
-        if title != self.title {
-            ctx.send_viewport_cmd(ViewportCommand::Title(title.clone()));
-            self.title = title;
         }
     }
 

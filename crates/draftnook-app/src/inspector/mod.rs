@@ -20,6 +20,7 @@ mod position;
 mod properties;
 mod prototype;
 mod scale;
+mod sizing;
 mod stroke;
 pub mod styles;
 mod typography;

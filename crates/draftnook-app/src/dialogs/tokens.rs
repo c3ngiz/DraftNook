@@ -7,9 +7,9 @@ use draftnook_editor::Editor;
 use draftnook_file::{TokenFile, TokenImport, import_tokens};
 use draftnook_ui::tokens::space;
 use draftnook_ui::{ButtonKind, Theme, dialog, dialog_with};
-use eframe::egui::{Context, RichText, ScrollArea};
+use eframe::egui::{Context, RichText};
 
-use crate::dialogs::updates::{Row, changed_values, show_rows};
+use crate::dialogs::comparison::{Row, changed_values, show_rows};
 
 const LIST_HEIGHT: f32 = 380.0;
 /// Tokens are far below this. It stops somebody who chose the wrong file.
@@ -82,16 +82,13 @@ impl TokensDialog {
             (false, "Cancel", ButtonKind::Secondary),
         ];
         let answer = dialog_with(ctx, theme, title, &text, &choices, |ui| {
-            let area = ScrollArea::vertical().max_height(LIST_HEIGHT);
-            area.show(ui, |ui| {
-                ui.set_width(ui.available_width());
+            super::scroll_list(ui, LIST_HEIGHT, |ui| {
                 for (name, rows) in &self.changes {
                     ui.label(RichText::new(name).strong());
                     show_rows(ui, rows);
                     ui.add_space(space::M);
                 }
             });
-            ui.add_space(space::L);
         });
         if answer == Some(true) {
             editor.take_collections(&self.import.document);
