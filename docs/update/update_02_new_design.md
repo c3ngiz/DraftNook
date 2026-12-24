@@ -487,7 +487,7 @@ What differs from the points above:
 - In the library, the switch is a button beside Settings, because the settings are still in the header. It moves with them in package E.
 - In the rail, the sign for agents stays below Help until package C. The switch is above Help.
 - The part of the rulers that shows the selection is filled with 30% of the selection color. Otherwise, its numbers would be hard to read.
-- `surface_selected` and `shadow_float` are in the tables, but nothing uses them before package B.
+- `surface_selected` and `shadow_float` are in the tables, but only package B uses them.
 
 ![The light theme in the app](images/package_a_editor_light.png)
 
@@ -497,7 +497,7 @@ This found four mistakes, which are fixed: selected text in a field was orange o
 
 **Not seen yet:** the dialogs for deleting, missing fonts, libraries and updates, layers on a board, several slides, text editing on the canvas, an overlay in a presentation, and the full way through the app with Tab. The focus ring was seen on fields and in the rail. All other controls draw it with the same function.
 
-### Package B: controls
+### Package B: controls (built)
 
 | # | Commit | Points |
 |---|---|---|
@@ -505,6 +505,22 @@ This found four mistakes, which are fixed: selected text in a field was orange o
 | 2 | `ui: shapes and sizes of the new design` | 6 |
 | 3 | `ui: a medium weight` | 7 |
 | 4 | `ui: buttons with icons, and quiet ones` | 8 |
+
+What differs from the points above:
+
+- Icon buttons that are chosen have an outline too, like the segments. Without it, an open panel in the rail would be hard to see.
+- The row below the pointer in a menu has the color `border_subtle`. Muted text on `surface_selected` only has 4.4 : 1 in dark, which is below the 4.5 of our tests. For the same reason, all texts in a selected row of a list are strong.
+- The main button keeps the weight 600, as in the table "Text". All others have 500.
+- The files in the library are on `surface_app`, and cards have a thin edge. A light picture would melt into the light page otherwise.
+- In a small window, "Open other file…" is only an icon, because the title needs the room.
+- Numbers of notes in dev mode and the tips for clicks in the presentation are still amber. They are marks on a design and not a selection.
+- The new sizes of the cards themselves (5 : 3 and larger gaps) come with point 16.
+
+![The library in both themes](images/package_b_library.png)
+
+**Checked in the running app, in both themes:** the editor with and without a selection, dev mode, the main menu, the settings, a board with the stamps, and the library, also at the smallest width of 960. The list of files was only seen in dark.
+
+**Not seen yet:** the gallery, Variables, Tools and Assets with the new shapes, a menu row below the pointer, a quiet button below the pointer, and dragging layers. The rows are still 28 high, so the calculation for dragging did not change. In the smallest window, the toolbar of a board is wider than the canvas between both panels, as before.
 
 ### Package C: editor
 

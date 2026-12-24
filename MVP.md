@@ -257,7 +257,7 @@ Primitive tokens name raw values. Semantic tokens name a purpose and point to a 
 | `surface.app` | `#1B1A18` | `#EAE7E1` | Behind panels |
 | `surface.panel` | `#242321` | `#FAF8F5` | Side panels, toolbar, menus |
 | `surface.field` | `#302E2B` | `#EFECE6` | Inputs, segmented controls |
-| `surface.selected` | `#403C37` | `#E0DBD1` | Rows and parts that are chosen. Not used yet, see [update 2](docs/update/update_02_new_design.md) |
+| `surface.selected` | `#403C37` | `#E0DBD1` | Rows and parts that are chosen, such as an open panel |
 | `border.subtle` | `#393632` | `#DFDAD1` | Dividers |
 | `border.strong` | `#7E7A73` | `#857F75` | Control outlines that must be visible |
 | `text.primary` | `#F2F0EC` | `#1F1D1A` | Text, active icons |
@@ -274,9 +274,11 @@ Primitive tokens name raw values. Semantic tokens name a purpose and point to a 
 | `canvas.component` | `#B794F6` | `#6D28D9` | Components and instances |
 | `canvas.guide` | `#BE185D` | the same | Smart guides, gaps and distances |
 | `preview.background` | `#E4E2DD` | the same | Behind small pictures of layers |
-| `shadow.float` | black, 40% | `#3A2F1F`, 18% | Below what floats over the canvas. Not used yet |
+| `shadow.float` | black, 40% | `#3A2F1F`, 18% | Below what floats: menus, dialogs, the toolbar |
 | `status.danger` | `#F47C6C` | `#B42318` | Errors, always with text or an icon |
 | `status.success` | `#6CC08B` | `#1E7A45` | Success, always with text or an icon |
+
+**Amber areas only mean two things:** the tool in use and the main action. Everything else that is chosen is gray, with an outline or a stronger text.
 
 The tests in `tokens.rs` measure the contrast in both themes: at least 4.5:1 for text and 3:1 for lines.
 
@@ -285,9 +287,10 @@ The tests in `tokens.rs` measure the contrast in both themes: at least 4.5:1 for
 | Scale | Values |
 |---|---|
 | Spacing | 2, 4, 8, 12, 16, 24 |
-| Radius | 4 (control), 8 (menu), 12 (toolbar) |
-| Control height | 28, or 40 in the main toolbar |
-| Type | Inter: 11 label, 12 body, 13 title, 16 dialog title |
+| Radius | 4 (checkbox), 6 (control), 8 (menu), 10 (card), 14 (toolbar) |
+| Control height | 28, 32 for the buttons of a screen, 36 in the toolbar and the rail |
+| Type | Inter: 11 label, 12 body, 14 title, 16 dialog title, 22 screen title |
+| Weight | 400, 500 for buttons, tabs and chosen rows, 600 for titles and the main action |
 | Icons | Lucide, 16 px, or 20 px in the toolbar |
 
 ### 5.2 Widgets
