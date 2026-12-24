@@ -16,7 +16,7 @@ use crate::pages::{self, CreatePage, UpdatePage};
 use crate::prototype::{self, SetFlow, SetInteractions};
 use crate::queue::{Design, Queue};
 use crate::styles::{self, SetTextStyles};
-use crate::system::{self, BindVariable, CreateComponent, SetMode, SetVariables};
+use crate::system::{self, BindVariable, CreateComponent, CreateVariants, SetMode, SetVariables};
 use crate::write::{self, DuplicateLayers, NewLayer, Update};
 use crate::{read, screenshot};
 
@@ -317,6 +317,17 @@ impl Tools {
         Parameters(new): Parameters<CreateComponent>,
     ) -> CallToolResult {
         self.answer(move |design| system::create_component(design, &new))
+            .await
+    }
+
+    #[tool(
+        description = "Makes components the variants of one set, for example the states of a \
+        toggle. Then set_variant and the interaction change_to can switch between them. To \
+        add one to a set later, create a frame in the set with a name like `State=Off`, and \
+        use create_component."
+    )]
+    async fn create_variants(&self, Parameters(new): Parameters<CreateVariants>) -> CallToolResult {
+        self.answer(move |design| system::create_variants(design, &new))
             .await
     }
 

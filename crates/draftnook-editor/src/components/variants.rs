@@ -53,6 +53,40 @@ impl Editor {
             .into_iter()
             .filter_map(|id| Some((id, self.document.node(id)?.name.clone())))
             .collect();
+        if nodes.is_empty() {
+            return;
+        }
+        let names: Vec<_> = nodes.iter().map(|(_, name)| name.as_str()).collect();
+        let (name, names) = combined_names(&names);
+        let ids = nodes.iter().map(|(id, _)| *id);
+        if let Some(set) = self.combine_as(name, ids.zip(names).collect()) {
+            self.select_new(vec![set]);
+        }
+    }
+
+    /// The same for an agent, which names the set and the values. The selection stays.
+    /// `None` if it was not possible. Then nothing has changed.
+    pub fn combine_for_agent(
+        &mut self,
+        name: &str,
+        variants: &[(NodeId, Variant)],
+    ) -> Option<NodeId> {
+        self.finish_typing();
+        let variants = variants
+            .iter()
+            .map(|(id, values)| (*id, variant_name(values)));
+        // The dev mode only stops the user.
+        let dev_mode = std::mem::take(&mut self.dev_mode);
+        let set = self.combine_as(name.to_owned(), variants.collect());
+        self.dev_mode = dev_mode;
+        if set.is_some() {
+            self.agent_steps.insert(self.position());
+        }
+        set
+    }
+
+    /// Puts components with their new names into a new set.
+    fn combine_as(&mut self, name: String, nodes: Vec<(NodeId, String)>) -> Option<NodeId> {
         let ids: Vec<_> = nodes.iter().map(|(id, _)| *id).collect();
         let (properties, merging) = self.merged_properties(&ids);
         let all = ids
@@ -65,15 +99,9 @@ impl Editor {
             properties,
             ..described.cloned().unwrap_or_default()
         };
-        let names: Vec<_> = nodes.iter().map(|(_, name)| name.as_str()).collect();
-        let (name, variants) = combined_names(&names);
-        self.wrap_selection(NodeKind::Frame { clip: false });
-        let &[set] = &self.selection[..] else {
-            return;
-        };
-        let Some(frame) = self.source.node(set).cloned() else {
-            return;
-        };
+        let first = *ids.first()?;
+        let set = self.wrap_layers(ids, NodeKind::Frame { clip: false }, None)?;
+        let frame = self.source.node(set).cloned()?;
         let mut transform = frame.transform;
         transform.position -= Vec2::new(MARGIN, MARGIN);
         let props = [
@@ -88,7 +116,7 @@ impl Editor {
             .into_iter()
             .map(|prop| Op::Set { node: set, prop })
             .collect();
-        for ((node, _), name) in nodes.into_iter().zip(variants) {
+        for (node, name) in nodes {
             let Some(mut transform) = self.source.node(node).map(|node| node.transform) else {
                 continue;
             };
@@ -100,11 +128,18 @@ impl Editor {
         // The layers find their properties in the set, so it needs them first.
         ops.extend(merging);
         self.change(ops, true);
+        // With its margin, the set can be too large. The frame alone is no use.
+        if self.source.set_of(first).is_none() {
+            self.history.revert(&mut self.source);
+            self.refresh();
+            return None;
+        }
         // Merged properties can have had another default.
         let properties = self.source.properties(set).iter();
         let ops = properties
             .flat_map(|merged| set_default(&self.source, set, merged.id, &merged.default));
         self.change(ops.collect(), true);
+        Some(set)
     }
 
     /// The set that is selected itself, or through its variants.
