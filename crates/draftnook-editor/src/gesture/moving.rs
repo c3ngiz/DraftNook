@@ -22,11 +22,12 @@ impl Editor {
         let Action::Move(moving) = &gesture.action else {
             return;
         };
-        let (alt, mut moving) = (gesture.modifiers.alt, moving.clone());
-        if alt && moving.copies.is_empty() {
+        let copies = gesture.copies() == Some(true);
+        let mut moving = moving.clone();
+        if copies && moving.copies.is_empty() {
             moving.copies = self.copy_layers(&moving.layers);
         }
-        self.selection = match alt {
+        self.selection = match copies {
             true => copied_ids(&moving.copies),
             false => moving.layers.clone(),
         };
@@ -42,6 +43,9 @@ impl Editor {
         moving: &Moving,
         distance: Vec2,
     ) -> Vec<Op> {
+        let Some(copies) = gesture.copies() else {
+            return vec![];
+        };
         let target = match self.insertion(gesture, moving) {
             Some(insertion) => Some((insertion.parent, insertion.index)),
             None => {
@@ -50,7 +54,7 @@ impl Editor {
             }
         };
         let ops = match target {
-            _ if gesture.modifiers.alt => self.insert_copies(&moving.copies, target, distance),
+            _ if copies => self.insert_copies(&moving.copies, target, distance),
             Some((parent, index)) => self.move_into(&moving.layers, parent, index, distance),
             None => self.move_layers_by(&moving.layers, distance),
         };
@@ -156,7 +160,7 @@ impl Editor {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::gesture::tests::{NONE, SHIFT, bounds, drag, one_layer};
+    use crate::gesture::tests::{ALT, NONE, SHIFT, bounds, drag, one_layer};
     use crate::{Command, Modifiers};
     use draftnook_doc::kurbo::Rect;
     use draftnook_doc::{Color, Document, Node};
@@ -212,6 +216,32 @@ mod tests {
         drag(&mut editor, (20.0, 20.0), (22.0, 20.0), NONE);
         assert!(!editor.is_enabled(Command::Undo));
         assert_eq!(editor.selection.len(), 1);
+    }
+
+    #[test]
+    fn alt_only_copies_after_a_real_drag() {
+        let mut editor = one_layer(1.0);
+        drag(&mut editor, (20.0, 20.0), (25.0, 20.0), ALT);
+        assert_eq!(bounds(&editor).len(), 1);
+        assert_eq!(bounds(&editor)[0].origin(), Point::ZERO);
+        assert!(!editor.is_enabled(Command::Undo));
+
+        // Back to the start, after the copy was visible.
+        let original = editor.selection.clone();
+        editor.pointer_down((20.0, 20.0).into(), ALT);
+        editor.pointer_move((60.0, 60.0).into(), ALT);
+        assert_eq!(bounds(&editor).len(), 2);
+        editor.pointer_move((20.0, 20.0).into(), ALT);
+        assert_eq!(bounds(&editor).len(), 1);
+        editor.pointer_up();
+        assert_eq!(editor.selection, original);
+        assert!(!editor.is_enabled(Command::Undo));
+
+        drag(&mut editor, (20.0, 20.0), (60.0, 20.0), ALT);
+        assert_eq!(bounds(&editor).len(), 2);
+        assert_ne!(editor.selection, original);
+        editor.run(Command::Undo);
+        assert_eq!(bounds(&editor).len(), 1);
     }
 
     #[test]

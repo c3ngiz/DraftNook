@@ -84,12 +84,14 @@ impl Editor {
         };
         self.insertion(gesture, moving)?;
         let distance = self.distance(gesture);
-        Some(if gesture.modifiers.alt {
-            let page = Parent::Page(self.page);
-            let target = Some((page, self.front_of(page)));
-            self.insert_copies(&moving.copies, target, distance)
-        } else {
-            self.move_layers_by(&moving.layers, distance)
+        Some(match gesture.copies() {
+            Some(true) => {
+                let page = Parent::Page(self.page);
+                let target = Some((page, self.front_of(page)));
+                self.insert_copies(&moving.copies, target, distance)
+            }
+            Some(false) => self.move_layers_by(&moving.layers, distance),
+            None => vec![],
         })
     }
 
