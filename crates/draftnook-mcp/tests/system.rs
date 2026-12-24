@@ -842,6 +842,41 @@ fn variants_share_a_property() {
 }
 
 #[test]
+fn a_shared_property_keeps_the_text_style() {
+    with_server(Editor::new(Document::new()), |client| {
+        let style = json!({ "name": "Label", "font_size": 12, "font_weight": 500 });
+        let styles = client.call("set_text_styles", json!({ "styles": [style] }));
+        let style = styles.unwrap()[0]["id"].clone();
+        let components = two_components(client);
+        let variants: Vec<_> = components
+            .iter()
+            .zip(["Off", "On"])
+            .map(|(id, state)| json!({ "id": id, "values": { "State": state } }))
+            .collect();
+        let set = json!({ "name": "Toggle", "variants": variants });
+        client.call("create_variants", set).unwrap();
+        let label = |id: &Value| {
+            let read = client.call("get_layers", json!({ "id": id })).unwrap();
+            read["children"][0].clone()
+        };
+        for (id, text) in components.iter().zip(["First", "Second"]) {
+            let layer = label(id)["id"].clone();
+            let update = json!({ "id": layer, "props": { "text": text, "text_style": style } });
+            client
+                .call("update_layers", json!({ "updates": [update] }))
+                .unwrap();
+            let new = json!({ "layer": layer, "kind": "text", "name": "Label" });
+            client.call("create_property", new).unwrap();
+        }
+        for id in &components {
+            let props = label(id)["props"].clone();
+            assert_eq!(props["text"], "First");
+            assert_eq!(props["text_style"], style);
+        }
+    });
+}
+
+#[test]
 fn variables_styles_and_pages_are_renamed_and_deleted() {
     with_server(Editor::new(Document::new()), |client| {
         let colors = json!({ "collection": "Colors", "variables": [
