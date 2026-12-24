@@ -466,11 +466,24 @@ pub(crate) fn commit(
 ) -> Result<(), String> {
     // The user can have left a text without finishing it. That is a step of its own.
     design.editor.finish_typing();
-    if design.editor.try_commit_change(ops).map_err(refused)? {
+    if design.editor.commit_for_agent(ops).map_err(refused)? {
         let layers = layers.to_vec();
         design.changes.push(Change { text, layers });
     }
     Ok(())
+}
+
+pub(crate) fn undo(design: &mut Design) -> Result<Value, String> {
+    if !design.editor.undo_for_agent() {
+        return Err("Nothing was undone. The last change is not from an agent, \
+                    and only the user can take back their own."
+            .to_owned());
+    }
+    design.changes.push(Change {
+        text: "Took back a change".to_owned(),
+        layers: vec![],
+    });
+    Ok(json!({ "undone": true }))
 }
 
 /// "3 layers"
