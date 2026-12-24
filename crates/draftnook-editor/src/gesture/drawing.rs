@@ -2,19 +2,16 @@
 
 use draftnook_doc::kurbo::{Affine, Point, Rect, Size, Vec2};
 use draftnook_doc::{
-    Color, DocumentKind, LineEnd, Node, NodeId, NodeKind, Op, Parent, Subtree, TextContent,
-    TextSizing,
+    DocumentKind, LineEnd, Node, NodeId, NodeKind, Op, Parent, Subtree, TextContent, TextSizing,
 };
 
 use super::{Gesture, INK};
 use crate::board::{board_layer, click_size};
 use crate::layout::resize::line_between;
-use crate::{Editor, Modifiers, NEW_FILL, NEW_STROKE, Tool};
+use crate::{Editor, Modifiers, NEW_FILL, NEW_STROKE, SECTION_FILL, Tool};
 
 /// A click with a drawing tool creates a layer of this size.
 const CLICK_SIZE: Size = Size::new(100.0, 100.0);
-
-const SECTION_FILL: Color = Color::hex(0xF1EFEA);
 
 fn new_layer(tool: Tool, parent: Parent, rect: Rect) -> Node {
     match tool {
