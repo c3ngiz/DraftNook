@@ -12,10 +12,11 @@ use eframe::egui::{
     CursorIcon, Event, Key, PointerButton, Pos2, Rect, Response, Role, Sense, Ui, WidgetInfo, vec2,
 };
 
+use super::EditorApp;
 use crate::canvas::frame_names::{self, FrameName};
 use crate::canvas::{board, eyedropper, grid_handles, overlay, rulers, typing};
 use crate::panels::handoff;
-use crate::{EditorApp, menus, shortcuts};
+use crate::{menus, shortcuts};
 
 /// The layer whose name is being typed.
 pub(super) struct Renaming {
