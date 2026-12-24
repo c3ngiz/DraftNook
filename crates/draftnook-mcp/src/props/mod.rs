@@ -153,6 +153,9 @@ pub(crate) struct Props {
     /// In percent of the font size.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub letter_spacing: Option<f64>,
+    /// All digits get the same width, for numbers in tables and counters.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tabular_numbers: Option<bool>,
     /// Longer texts end with "…". 0 shows all lines. Needs a `width`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub max_lines: Option<u32>,
@@ -404,6 +407,7 @@ impl Props {
             props.italic = content.italic.then_some(true);
             let spacing = content.letter_spacing;
             props.letter_spacing = (spacing != 0.0).then_some(spacing);
+            props.tabular_numbers = content.tabular_numbers.then_some(true);
             props.max_lines = content.max_lines;
         }
         props
