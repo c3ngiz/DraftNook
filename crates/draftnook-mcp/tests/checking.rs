@@ -99,6 +99,9 @@ fn chart(client: &Client, kind: &str, more: Value) -> Result<Value, String> {
 #[test]
 fn numbers_become_charts() {
     with_server(Editor::new(Document::new()), |client| {
+        let id = &chart(client, "line", json!({ "values": [1, 2] })).unwrap()["id"];
+        let shown = client.call("get_layers", json!({ "id": id })).unwrap();
+        assert_eq!(shown["props"]["clip"], false);
         // The box shows that the smooth line stays between its values.
         let line = chart(
             client,
