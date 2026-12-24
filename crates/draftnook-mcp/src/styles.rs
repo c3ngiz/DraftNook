@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use crate::ids;
 use crate::props::{Props, extras, style_kind};
 use crate::queue::Design;
-use crate::read::{paged, start};
+use crate::read::{font_warning, paged, start};
 use crate::system::is_name;
 use crate::write::{NewKind, commit, plain};
 
@@ -41,7 +41,15 @@ pub(crate) fn set_text(design: &mut Design, new: &SetTextStyles) -> Result<Value
     for new in &new.styles {
         let id = set_one(design, &mut all, new)
             .map_err(|error| format!("Nothing was changed. \"{}\": {error}", start(&new.name)))?;
-        changed.push(json!({ "id": id, "name": new.name }));
+        let mut answer = json!({ "id": id, "name": new.name });
+        let warning = new
+            .font
+            .as_ref()
+            .and_then(|font| font_warning(design, font));
+        if let Some(warning) = warning {
+            answer["warning"] = warning.into();
+        }
+        changed.push(answer);
     }
     let text = "Changed the text styles".to_owned();
     commit(design, vec![Op::SetStyles(all)], text, &[])?;

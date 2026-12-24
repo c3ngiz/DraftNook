@@ -10,7 +10,8 @@ use serde_json::{Map, Value};
 
 use super::effects;
 use super::{
-    AlignMode, LayoutMode, OneOrFour, PinMode, PositionMode, Props, SizeMode, TextAlignMode,
+    AlignMode, AlignYMode, LayoutMode, OneOrFour, PinMode, PositionMode, Props, SizeMode,
+    TextAlignMode,
 };
 use crate::ids;
 use crate::read::start;
@@ -66,7 +67,7 @@ impl Props {
             .is_some_and(|value| !is_same("layout", value))
         {
             together.extend(["gap", "spread", "padding", "align_x", "align_y"]);
-            together.extend(["columns", "rows", "row_gap"]);
+            together.extend(["columns", "rows", "row_gap", "wrap"]);
         }
         // With another font size, the style would be gone without a word.
         let font = [
@@ -337,21 +338,47 @@ impl Props {
                 layout.gap = Gap::Auto;
             }
             layout.padding = self.padding.unwrap_or(layout.padding);
-            let align = |new: Option<AlignMode>, old| match new {
-                None => old,
+            let align = &mut layout.align;
+            align.horizontal = match self.align_x {
+                None => align.horizontal,
                 Some(AlignMode::Start) => Align::Start,
                 Some(AlignMode::Center) => Align::Center,
                 Some(AlignMode::End) => Align::End,
             };
-            layout.align.horizontal = align(self.align_x, layout.align.horizontal);
-            layout.align.vertical = align(self.align_y, layout.align.vertical);
+            if let Some(new) = self.align_y {
+                align.baseline = new == AlignYMode::Baseline;
+                align.vertical = match new {
+                    AlignYMode::Baseline => align.vertical,
+                    AlignYMode::Start => Align::Start,
+                    AlignYMode::Center => Align::Center,
+                    AlignYMode::End => Align::End,
+                };
+            }
+            let is_row = layout.direction == Direction::Row && layout.grid.is_none();
+            if self.align_y == Some(AlignYMode::Baseline) && !is_row {
+                return Err("align_y: baseline needs the layout \"row\"".to_owned());
+            }
+            match self.wrap {
+                Some(true) if !is_row => {
+                    return Err("wrap: needs the layout \"row\"".to_owned());
+                }
+                Some(true) => layout.wrap = layout.wrap.or(Some(layout.gap.length())),
+                Some(false) => layout.wrap = None,
+                None => {}
+            }
+            if is_row && let (Some(row_gap), Some(new)) = (&mut layout.wrap, self.row_gap) {
+                *row_gap = new;
+            }
         } else if self.gap.is_some()
             || self.spread == Some(true)
             || self.padding.is_some()
             || self.align_x.is_some()
             || self.align_y.is_some()
+            || self.wrap == Some(true)
         {
-            return Err("gap, spread, padding, align_x and align_y: need a layout".to_owned());
+            return Err(
+                "gap, spread, padding, align_x, align_y and wrap: need a layout".to_owned(),
+            );
         }
         self.change_grid(layout.as_mut())?;
         if layout != old {
@@ -359,7 +386,7 @@ impl Props {
             let is_arranged = old.zip(layout.as_ref());
             let field = match is_arranged {
                 Some((old, new)) if old.with_distances(new) == *new => "gap or padding",
-                _ => "layout, columns, rows, align_x or align_y",
+                _ => "layout, columns, rows, wrap, align_x or align_y",
             };
             changes.set(field, Prop::Layout(layout))?;
         }
@@ -367,10 +394,15 @@ impl Props {
     }
 
     fn change_grid(&self, layout: Option<&mut AutoLayout>) -> Result<(), String> {
+        let wraps = layout
+            .as_ref()
+            .is_some_and(|layout| layout.direction == Direction::Row && layout.wrap.is_some());
         let Some(grid) = layout.and_then(|layout| layout.grid.as_mut()) else {
-            let is_used = self.columns.is_some() || self.rows.is_some() || self.row_gap.is_some();
-            return match is_used {
-                true => Err("columns, rows and row_gap: need the layout \"grid\"".to_owned()),
+            if self.columns.is_some() || self.rows.is_some() {
+                return Err("columns and rows: need the layout \"grid\"".to_owned());
+            }
+            return match self.row_gap.is_some() && !wraps {
+                true => Err("row_gap: needs the layout \"grid\" or wrap: true".to_owned()),
                 false => Ok(()),
             };
         };

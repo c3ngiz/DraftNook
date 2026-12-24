@@ -106,13 +106,17 @@ pub(crate) struct Props {
     /// Like `columns`. Without it, rows are as high as their content.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub rows: Option<Tracks>,
-    /// Between the rows. A new grid uses `gap` for both.
+    /// Between the rows of a grid or of a layout with `wrap`. New ones use `gap` for both.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub row_gap: Option<f64>,
     /// For layers in a grid: column and row, counted from 0, then how many columns and rows
     /// they cover. An empty list, like none, means the next free cell.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cell: Option<Vec<u16>>,
+    /// Only for the layout `row`: children without enough space continue in another row below.
+    /// For tags. Needs a width that does not hug.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub wrap: Option<bool>,
     /// Spreads the children evenly instead of using `gap`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub spread: Option<bool>,
@@ -124,7 +128,7 @@ pub(crate) struct Props {
     pub align_x: Option<AlignMode>,
     /// Where the children are vertically.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub align_y: Option<AlignMode>,
+    pub align_y: Option<AlignYMode>,
     /// Only for frames: whether they hide what sticks out. New ones do.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub clip: Option<bool>,
@@ -292,6 +296,18 @@ pub(crate) enum AlignMode {
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 #[schemars(crate = "schemars")]
+pub(crate) enum AlignYMode {
+    Start,
+    Center,
+    End,
+    /// Only for the layout `row`: texts of different sizes stand on the same line, such as a
+    /// number and its unit.
+    Baseline,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+#[schemars(crate = "schemars")]
 pub(crate) enum TextAlignMode {
     Left,
     Center,
@@ -377,14 +393,23 @@ impl Props {
                 props.rows = (!grid.rows.is_empty()).then(|| Tracks::of(&grid.rows));
                 props.row_gap = Some(grid.row_gap);
             }
+            let is_row = layout.direction == Direction::Row && layout.grid.is_none();
+            if let Some(row_gap) = layout.wrap.filter(|_| is_row) {
+                props.wrap = Some(true);
+                props.row_gap = Some(row_gap);
+            }
             props.padding = (layout.padding != [0.0; 4]).then_some(layout.padding);
-            let align = |align| match align {
+            props.align_x = match layout.align.horizontal {
                 Align::Start => None,
                 Align::Center => Some(AlignMode::Center),
                 Align::End => Some(AlignMode::End),
             };
-            props.align_x = align(layout.align.horizontal);
-            props.align_y = align(layout.align.vertical);
+            props.align_y = match layout.align.vertical {
+                _ if layout.align.baseline && is_row => Some(AlignYMode::Baseline),
+                Align::Start => None,
+                Align::Center => Some(AlignYMode::Center),
+                Align::End => Some(AlignYMode::End),
+            };
         }
         // Always shown, because in other tools the normal value is the opposite.
         if let NodeKind::Frame { clip } = node.kind {

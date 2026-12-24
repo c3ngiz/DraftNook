@@ -106,6 +106,14 @@ impl Fonts {
         Arc::clone(&self.lock().families)
     }
 
+    /// Whether this family is installed. Others are shown as Inter.
+    pub fn has_family(&self, name: &str) -> bool {
+        self.lock()
+            .families
+            .iter()
+            .any(|family| family.name == name)
+    }
+
     fn lock(&self) -> MutexGuard<'_, State> {
         // A panic somewhere else does not damage the caches.
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
