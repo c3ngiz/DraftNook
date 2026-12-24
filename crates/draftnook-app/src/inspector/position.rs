@@ -31,13 +31,15 @@ pub fn show(ui: &mut Ui, theme: &Theme, editor: &Editor, layers: &Layers) -> Opt
     };
     let anywhere = -MAX_LENGTH..=MAX_LENGTH;
     let (_, edit) = section(ui, theme, "Position", None, |ui| {
-        // Places and sizes inside of an instance come from its component.
-        if editor.is_structure_fixed() {
+        // Places inside of an instance come from its component. Sizes can be different,
+        // but a group follows from the places of its layers.
+        let is_fixed = editor.is_structure_fixed();
+        if is_fixed && !layers.all(|node| !node.kind.is_group()) {
             ui.disable();
         }
         // An auto layout decides about the places of its layers.
-        let is_free = !editor.is_structure_fixed()
-            && layers.all(|node| editor.document().layout_around(node).is_none());
+        let is_free =
+            !is_fixed && layers.all(|node| editor.document().layout_around(node).is_none());
         let place = |ui: &mut Ui| {
             pair(
                 ui,
@@ -84,35 +86,41 @@ pub fn show(ui: &mut Ui, theme: &Theme, editor: &Editor, layers: &Layers) -> Opt
             },
         );
         let get = |node: &Node| node.transform.rotation;
-        let (angle, flipped) = pair(
-            ui,
-            |ui| {
-                angle.show(ui, theme, layers, get, |node, degrees| {
-                    vec![Prop::Transform(node.transform.with_rotation(degrees))]
-                })
-            },
-            |ui| {
-                let buttons = [
-                    // The icons are named after their middle line.
-                    (Command::FlipHorizontal, Icon::FlipVertical2),
-                    (Command::FlipVertical, Icon::FlipHorizontal2),
-                ];
-                let mut clicked = None;
-                ui.spacing_mut().item_spacing.x = space::XS;
-                ui.horizontal(|ui| {
-                    for (command, icon) in buttons {
-                        if command_button(ui, theme, command, icon) {
-                            clicked = Some(command == Command::FlipHorizontal);
+        let turned = |ui: &mut Ui| {
+            pair(
+                ui,
+                |ui| {
+                    angle.show(ui, theme, layers, get, |node, degrees| {
+                        vec![Prop::Transform(node.transform.with_rotation(degrees))]
+                    })
+                },
+                |ui| {
+                    let buttons = [
+                        // The icons are named after their middle line.
+                        (Command::FlipHorizontal, Icon::FlipVertical2),
+                        (Command::FlipVertical, Icon::FlipHorizontal2),
+                    ];
+                    let mut clicked = None;
+                    ui.spacing_mut().item_spacing.x = space::XS;
+                    ui.horizontal(|ui| {
+                        for (command, icon) in buttons {
+                            if command_button(ui, theme, command, icon) {
+                                clicked = Some(command == Command::FlipHorizontal);
+                            }
                         }
-                    }
-                });
-                let ops = editor.flip(clicked?);
-                Some(Edit::finished(ops))
-            },
-        );
+                    });
+                    let ops = editor.flip(clicked?);
+                    Some(Edit::finished(ops))
+                },
+            )
+        };
+        let (angle, flipped) = ui.add_enabled_ui(!is_fixed, turned).inner;
         let sizing = auto_layout::sizings(ui, theme, editor, layers);
-        let absolute = auto_layout::absolute(ui, theme, editor, layers);
-        let cells = auto_layout::cells(ui, theme, editor, layers);
+        let place = |ui: &mut Ui| {
+            let absolute = auto_layout::absolute(ui, theme, editor, layers);
+            (absolute, auto_layout::cells(ui, theme, editor, layers))
+        };
+        let (absolute, cells) = ui.add_enabled_ui(!is_fixed, place).inner;
         let constraints = constraints::show(ui, theme, editor, layers);
         let size = width.or(height).or(sizing);
         let place = x.or(y).or(angle).or(flipped).or(cells).or(constraints);
