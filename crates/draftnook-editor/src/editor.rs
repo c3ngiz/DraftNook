@@ -30,7 +30,7 @@ pub struct Editor {
     pub(crate) document: Document,
     pub(crate) history: History,
     /// The undo steps that agents have made. See `History::position`.
-    agent_steps: BTreeSet<u64>,
+    pub(crate) agent_steps: BTreeSet<u64>,
     pub(crate) page: PageId,
     pub(crate) fonts: Arc<Fonts>,
     pub(crate) libraries: Vec<LoadedLibrary>,

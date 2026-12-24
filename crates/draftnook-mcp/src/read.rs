@@ -12,6 +12,7 @@ use crate::ids;
 use crate::props::{Props, extras, short};
 use crate::prototype;
 use crate::queue::Design;
+use crate::system;
 
 /// How many layers, components or variables one answer can have.
 const PAGE: usize = 150;
@@ -185,6 +186,10 @@ impl Reader<'_> {
         }
         let props = serde_json::to_value(Props::of(&node, is_complete));
         answer.insert("props".into(), props.unwrap_or_default());
+        let bindings = system::bindings(self.document, &node);
+        if !bindings.is_empty() {
+            answer.insert("bindings".into(), bindings.into());
+        }
         if !node.modes.is_empty() {
             answer.insert("modes".into(), modes(self.document, &node.modes));
         }

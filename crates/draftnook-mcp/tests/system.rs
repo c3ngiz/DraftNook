@@ -601,3 +601,133 @@ fn a_text_in_an_instance_gets_another_style() {
         assert_eq!(read(&instance)["props"]["fill"], "#FF0000FF");
     });
 }
+
+/// Two components with labels, as the IDs of the components.
+fn two_components(client: &Client) -> [Value; 2] {
+    ["Off", "On"].map(|name| {
+        let id = frame(client, name);
+        let created = client.call("create_component", json!({ "id": id }));
+        created.unwrap()[0]["id"].clone()
+    })
+}
+
+#[test]
+fn components_become_variants() {
+    with_server(Editor::new(Document::new()), |client| {
+        let [off, on] = two_components(client);
+        let create = |client: &Client, first: Value, second: Value| {
+            let variants = json!([{ "id": off, "values": first }, { "id": on, "values": second }]);
+            client.call(
+                "create_variants",
+                json!({ "name": "Toggle", "variants": variants }),
+            )
+        };
+        for (first, second, reason) in [
+            (
+                json!({ "State": "Off" }),
+                json!({ "State": "Off" }),
+                "same values",
+            ),
+            (
+                json!({ "State": "Off" }),
+                json!({ "Size": "Big" }),
+                "other properties",
+            ),
+            (
+                json!({ "State": "Off" }),
+                json!({ "State": "a=b" }),
+                "without =",
+            ),
+            (json!({}), json!({}), "needs values"),
+        ] {
+            let error = create(client, first, second).unwrap_err();
+            assert!(error.contains(reason), "{reason}: {error}");
+        }
+        // Too far apart: with its margin, the set would be too large. No part of it remains.
+        let place = |x: f64| {
+            let updates = json!([{ "id": on, "props": { "x": x } }]);
+            let moved = client.call("update_layers", json!({ "updates": updates }));
+            moved.unwrap();
+        };
+        place(9_999_950.0);
+        let before = client.call("get_layers", json!({})).unwrap();
+        let error = create(client, json!({ "State": "Off" }), json!({ "State": "On" }));
+        assert!(error.unwrap_err().contains("Nothing was changed"));
+        assert_eq!(client.call("get_layers", json!({})).unwrap(), before);
+        place(100.0);
+
+        let set = create(client, json!({ "State": "Off" }), json!({ "State": "On" })).unwrap();
+        assert_eq!(set[0]["name"], "Toggle");
+        assert_eq!(set[0]["children"][1]["name"], "State=On");
+        let again = create(client, json!({ "State": "Off" }), json!({ "State": "On" }));
+        assert!(again.unwrap_err().contains("already a variant"));
+
+        // One more, in the way that the description says.
+        let new = json!({ "parent": set[0]["id"], "layers": [
+            { "kind": "frame", "props": { "name": "State=Broken", "width": 50, "height": 30 } },
+        ]});
+        let broken = client.call("create_layers", new).unwrap()[0]["id"].clone();
+        client
+            .call("create_component", json!({ "id": broken }))
+            .unwrap();
+
+        let created = client.call("create_instance", json!({ "component": off }));
+        let id = created.unwrap()[0]["id"].clone();
+        for (value, component) in [("On", &on), ("Broken", &broken)] {
+            let new = json!({ "id": id, "values": { "State": value } });
+            client.call("set_variant", new).unwrap();
+            let read = client.call("get_layers", json!({ "id": id })).unwrap();
+            assert_eq!(read["component"], *component);
+        }
+    });
+}
+
+#[test]
+fn creating_variants_is_one_undo_step() {
+    with_server(Editor::new(Document::new()), |client| {
+        let [off, on] = two_components(client);
+        let before = client.call("get_layers", json!({})).unwrap();
+        let variants = json!([
+            { "id": on, "values": { "State": "On" } },
+            { "id": off, "values": { "State": "Off" } },
+        ]);
+        let new = json!({ "name": "Toggle", "variants": variants });
+        let set = client.call("create_variants", new).unwrap();
+        // The first one is the default.
+        assert_eq!(set[0]["children"][0]["id"], on);
+        client.call("undo", json!({})).unwrap();
+        assert_eq!(client.call("get_layers", json!({})).unwrap(), before);
+    });
+}
+
+#[test]
+fn layers_name_the_variables_they_follow() {
+    with_server(Editor::new(Document::new()), |client| {
+        let new = json!({ "collection": "Sizes", "variables": [
+            { "name": "a", "kind": "number", "values": { "Mode 1": 8 } },
+            { "name": "b", "kind": "number", "values": { "Mode 1": 4 } },
+        ]});
+        let created = client.call("set_variables", new).unwrap();
+        let [a, b] = [0, 1].map(|index| created[index]["id"].clone());
+        let id = frame(client, "Card");
+        let read = |client: &Client| {
+            client.call("get_layers", json!({ "id": id })).unwrap()["bindings"].clone()
+        };
+        assert_eq!(read(client), Value::Null);
+        let bind = |property: &str, variable: &Value| {
+            let new = json!({ "id": id, "property": property, "variable": variable });
+            client.call("bind_variable", new).unwrap();
+            read(client)
+        };
+        bind("radius", &a);
+        assert_eq!(bind("padding", &a), json!({ "padding": a, "radius": a }));
+        // With a different one, each side is named.
+        let sides = json!({
+            "padding_top": b, "padding_right": a, "padding_bottom": a, "padding_left": a,
+            "radius": a,
+        });
+        assert_eq!(bind("padding_top", &b), sides);
+        bind("padding", &Value::Null);
+        assert_eq!(bind("radius", &Value::Null), Value::Null);
+    });
+}
