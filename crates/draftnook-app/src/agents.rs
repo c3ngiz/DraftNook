@@ -6,7 +6,7 @@ use std::time::{Duration, Instant, SystemTime};
 use draftnook_doc::NodeId;
 use draftnook_mcp::{Change, Design, Server, new_token};
 use draftnook_ui::tokens::space;
-use draftnook_ui::{Icon, Theme, icon_button};
+use draftnook_ui::{Icon, Theme, large_icon_button};
 use eframe::egui::{Context, Popup, Ui};
 
 use crate::ago::ago;
@@ -126,7 +126,7 @@ impl Agents {
             Some(_) => "An agent is connected",
             None => "Agents",
         };
-        let button = icon_button(ui, theme, Icon::Bot, name, None, rest.is_some());
+        let button = large_icon_button(ui, theme, Icon::Bot, name, None, rest.is_some());
         Popup::menu(&button).gap(space::XS).show(|ui| {
             ui.label(name);
             ui.weak(self.status());

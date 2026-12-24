@@ -40,6 +40,8 @@ pub fn apply_theme(ctx: &egui::Context, theme: &Theme) {
         visuals.window_stroke = Stroke::new(1.0, theme.border_subtle);
         visuals.window_corner_radius = CornerRadius::same(radius::MENU);
         visuals.menu_corner_radius = CornerRadius::same(radius::MENU);
+        visuals.window_shadow = theme.shadow();
+        visuals.popup_shadow = theme.shadow();
         visuals.extreme_bg_color = theme.surface_field;
         visuals.weak_text_color = Some(theme.text_muted);
         visuals.error_fg_color = theme.status_danger;

@@ -5,7 +5,7 @@ use draftnook_doc::kurbo::Size;
 use draftnook_editor::{Command, Deletion, Tool};
 use draftnook_ui::tokens::space;
 use draftnook_ui::{
-    ButtonKind, Icon, button, icon_button, main_menu, menu_button, segmented_control,
+    ButtonKind, Icon, button, large_icon_button, main_menu, menu_button, segmented_control,
 };
 use eframe::egui::{Align, Layout, Ui};
 
@@ -37,7 +37,7 @@ impl EditorApp {
 
     pub(super) fn rail(&mut self, ui: &mut Ui) {
         ui.vertical_centered(|ui| {
-            let logo = icon_button(ui, &self.theme, Icon::Menu, "Main menu", None, false);
+            let logo = large_icon_button(ui, &self.theme, Icon::Menu, "Main menu", None, false);
             let menus = menus::MAIN.iter();
             let menus =
                 menus.map(|(name, commands)| (*name, menus::sections(&self.editor, commands)));
@@ -57,7 +57,7 @@ impl EditorApp {
                     continue;
                 }
                 let is_open = self.left_panel == Some(panel) && self.variables.is_none();
-                if icon_button(ui, &self.theme, icon, name, None, is_open).clicked() {
+                if large_icon_button(ui, &self.theme, icon, name, None, is_open).clicked() {
                     self.left_panel = (!is_open).then_some(panel);
                     self.variables = None;
                 }
@@ -65,17 +65,17 @@ impl EditorApp {
             let is_open = self.variables.is_some();
             let name = Command::Variables.info().name;
             if self.editor.is_enabled(Command::Variables)
-                && icon_button(ui, &self.theme, Icon::Variable, name, None, is_open).clicked()
+                && large_icon_button(ui, &self.theme, Icon::Variable, name, None, is_open).clicked()
             {
                 self.run(ui.ctx(), Command::Variables);
             }
             let (icon, name) = menus::theme_button(&self.theme);
-            if icon_button(ui, &self.theme, icon, name, None, false).clicked() {
+            if large_icon_button(ui, &self.theme, icon, name, None, false).clicked() {
                 self.run(ui.ctx(), Command::ToggleTheme);
             }
             let keys = Command::Shortcuts.info().shortcut();
             let icon = Icon::CircleQuestionMark;
-            if icon_button(ui, &self.theme, icon, "Help", Some(keys), false).clicked() {
+            if large_icon_button(ui, &self.theme, icon, "Help", Some(keys), false).clicked() {
                 self.run(ui.ctx(), Command::Shortcuts);
             }
             self.agents.sign(ui, &self.theme);

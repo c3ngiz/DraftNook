@@ -4,7 +4,7 @@ use draftnook_doc::DocumentKind;
 use draftnook_editor::{Command, Tool};
 use draftnook_ui::tokens::{height, space};
 use draftnook_ui::{ARROW_WIDTH, Icon, MenuItem, icon_menu, tool_button};
-use eframe::egui::{Align, Layout, Rect, Sense, Ui, UiBuilder, vec2};
+use eframe::egui::{Align, Layout, Rect, Sense, Ui, UiBuilder, Vec2, vec2};
 
 use super::EditorApp;
 use crate::canvas::board;
@@ -19,6 +19,9 @@ pub(super) const SHAPES: [(Command, Tool, Icon); 6] = [
     (Command::PolygonTool, Tool::Polygon, Icon::Triangle),
     (Command::StarTool, Tool::Star, Icon::Star),
 ];
+
+/// Between the buttons and the edge of the bar.
+const PADDING: f32 = 6.0;
 
 impl EditorApp {
     pub(super) fn toolbar(&mut self, ui: &mut Ui) {
@@ -53,7 +56,7 @@ impl EditorApp {
             true => (1, 0.0),
             false => (buttons, ARROW_WIDTH),
         };
-        let width = buttons as f32 * (height::TOOLBAR_CONTROL + space::XS) + space::XS + arrow;
+        let width = buttons as f32 * (height::TOOLBAR_CONTROL + space::XS) - space::XS + arrow;
         self.toolbar_area(ui, width).scope(|ui| {
             if is_dev_mode {
                 return self.dev_mode_button(ui);
@@ -87,7 +90,7 @@ impl EditorApp {
         let menus = board::TOOLS.iter().filter(|group| group.len() > 1).count();
         let width = board::TOOLS.len() as f32 * (height::TOOLBAR_CONTROL + space::XS)
             + menus as f32 * ARROW_WIDTH
-            + space::XS;
+            - space::XS;
         self.toolbar_area(ui, width).scope(|ui| {
             for (index, group) in board::TOOLS.iter().enumerate() {
                 let used = group
@@ -121,14 +124,15 @@ impl EditorApp {
         }
     }
 
-    /// An empty bar at the bottom of the canvas, for buttons beside each other.
+    /// An empty bar at the bottom of the canvas, for buttons beside each other. They need
+    /// this width, without the padding.
     fn toolbar_area(&self, ui: &mut Ui, width: f32) -> Ui {
-        let size = vec2(width, height::TOOLBAR_CONTROL + 2.0 * space::XS);
+        let size = vec2(width, height::TOOLBAR_CONTROL) + Vec2::splat(2.0 * PADDING);
         let center = ui.max_rect().center_bottom() - vec2(0.0, space::L + size.y / 2.0);
         let rect = Rect::from_center_size(center, size);
         self.floating(ui, rect);
         let inside = UiBuilder::new()
-            .max_rect(rect.shrink(space::XS))
+            .max_rect(rect.shrink(PADDING))
             .layout(Layout::left_to_right(Align::Center));
         let mut ui = ui.new_child(inside);
         // The free space between two buttons must not start a gesture on the canvas.

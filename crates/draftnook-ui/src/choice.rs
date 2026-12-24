@@ -16,7 +16,8 @@ pub fn segmented_control<T: PartialEq + Copy>(
 ) -> bool {
     egui::Frame::new()
         .fill(theme.surface_field)
-        .corner_radius(radius::CONTROL)
+        // The corners inside and outside have the same center.
+        .corner_radius(radius::CONTROL + space::XXS as u8)
         .inner_margin(Margin::same(space::XXS as i8))
         .show(ui, |ui| {
             choose(ui, value, options, |ui, label, selected| {
