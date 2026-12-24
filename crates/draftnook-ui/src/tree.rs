@@ -47,7 +47,7 @@ pub fn tree_row(ui: &mut Ui, theme: &Theme, row: &TreeRow) -> TreeRowResponse {
     let (rect, response) = ui.allocate_exact_size(size, Sense::click_and_drag());
     response.widget_info(|| WidgetInfo::selected(Role::TreeItem, true, row.selected, row.name));
     let fill = if row.selected {
-        theme.accent.gamma_multiply(0.25)
+        theme.surface_selected
     } else if response.hovered() {
         theme.surface_field
     } else {

@@ -154,7 +154,7 @@ impl SearchList<'_> {
                     WidgetInfo::selected(Role::ListBoxOption, true, is_current, options[index])
                 });
                 let is_marked = row == state.marked;
-                list::background(ui, theme, rect, response.hovered() || is_marked);
+                list::marked(ui, theme, rect, response.hovered() || is_marked);
                 let mut area = rect.shrink2(vec2(space::S, 0.0));
                 if is_current {
                     list::draw_icon(ui, area, Icon::Check, theme.accent_line);
