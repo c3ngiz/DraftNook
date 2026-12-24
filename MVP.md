@@ -20,7 +20,7 @@ A local, open-source interface design tool written in Rust. This file defines ev
 | File | One zip containing JSON and images |
 | Saving | Autosave, plus Ctrl+S to save now |
 | Text | One style per text layer |
-| Interface look | Same layout as the Desigma reference, own identity. Dark, built from tokens so light can be added |
+| Interface look | Same layout as the Desigma reference, own identity. Dark and light, built from tokens |
 | Structure | Many small crates, created up front |
 | Tests | Unit tests for logic, reference images for rendering. The interface is checked by running it |
 | Plugins | External programs and AI agents use a local MCP server. No in-app plugin runtime |
@@ -209,7 +209,7 @@ my-app.dnk (zip)
 
 | Area | Content |
 |---|---|
-| Left rail | File, Assets, Tools, Variables, Help |
+| Left rail | File, Assets, Tools, Variables, theme, Help |
 | Left panel, File | File menu, page list, layer tree, search in both |
 | Left panel, Assets | Components in this file and enabled libraries, search, drag onto the canvas |
 | Left panel, Tools | Find and replace, rename layers, unused styles, missing fonts, contrast check |
@@ -250,27 +250,37 @@ The app's own interface is the first design system you will study. It lives in `
 
 ### 5.1 Tokens
 
-Primitive tokens name raw values. Semantic tokens name a purpose and point to a primitive. **Widgets may only use semantic tokens.** A light theme is then one more table.
+Primitive tokens name raw values. Semantic tokens name a purpose and point to a primitive. **Widgets may only use semantic tokens.** Each theme is one table.
 
-| Semantic token | Dark value | Use |
-|---|---|---|
-| `surface.app` | `#1B1A18` | Behind panels |
-| `surface.panel` | `#242321` | Side panels, toolbar, menus |
-| `surface.field` | `#302E2B` | Inputs, segmented controls |
-| `border.subtle` | `#393632` | Dividers |
-| `border.strong` | `#7E7A73` | Control outlines that must be visible |
-| `text.primary` | `#F2F0EC` | Text, active icons |
-| `text.muted` | `#A8A49C` | Labels, inactive icons |
-| `accent` | `#F2A33A` | Active tool, primary action, focus ring |
-| `accent.hover` | `#FFBD66` | The accent while the pointer is over it |
-| `text.on-accent` | `#1B1A18` | Text on the accent |
-| `canvas.background` | `#E4E2DD` | Default page background |
-| `canvas.selection` | `#AD4F08` | Selection, handles, size label |
-| `canvas.component` | `#6D28D9` | Components and instances |
-| `canvas.guide` | `#BE185D` | Smart guides, gaps and distances |
-| `status.danger` / `status.success` | `#F47C6C` / `#6CC08B` | Messages, always with text or an icon |
+| Semantic token | Dark | Light | Use |
+|---|---|---|---|
+| `surface.app` | `#1B1A18` | `#EAE7E1` | Behind panels |
+| `surface.panel` | `#242321` | `#FAF8F5` | Side panels, toolbar, menus |
+| `surface.field` | `#302E2B` | `#EFECE6` | Inputs, segmented controls |
+| `surface.selected` | `#403C37` | `#E0DBD1` | Rows and parts that are chosen. Not used yet, see [update 2](docs/update/update_02_new_design.md) |
+| `border.subtle` | `#393632` | `#DFDAD1` | Dividers |
+| `border.strong` | `#7E7A73` | `#857F75` | Control outlines that must be visible |
+| `text.primary` | `#F2F0EC` | `#1F1D1A` | Text, active icons |
+| `text.muted` | `#A8A49C` | `#625C53` | Labels, inactive icons |
+| `accent` | `#F2A33A` | the same | The area of the active tool and of the primary action |
+| `accent.hover` | `#FFBD66` | the same | The accent while the pointer is over it |
+| `accent.line` | `#F2A33A` | `#AD4F08` | Focus ring, text cursor, check marks, marks for dragging |
+| `text.on-accent` | `#1B1A18` | the same | Text on the accent |
+| `canvas.background` | `#151412` | `#E4E2DD` | Behind transparent pages, and the outline view |
+| `canvas.selection` | `#4DB6A6` | `#0B665F` | Selection, size label |
+| `canvas.on-selection` | `#10201D` | `#FFFFFF` | Text on the selection and component color |
+| `canvas.handle` | `#FFFFFF` | the same | The inside of handles, text on a guide |
+| `canvas.text` | `#A8A49C` | `#4F4A43` | Names of frames |
+| `canvas.component` | `#B794F6` | `#6D28D9` | Components and instances |
+| `canvas.guide` | `#BE185D` | the same | Smart guides, gaps and distances |
+| `preview.background` | `#E4E2DD` | the same | Behind small pictures of layers |
+| `shadow.float` | black, 40% | `#3A2F1F`, 18% | Below what floats over the canvas. Not used yet |
+| `status.danger` | `#F47C6C` | `#B42318` | Errors, always with text or an icon |
+| `status.success` | `#6CC08B` | `#1E7A45` | Success, always with text or an icon |
 
-Measured contrast: primary text on panels 13.8:1, muted text on panels 6.3:1 and on fields 5.5:1, text on the accent 8.3:1. The selection color has at least 3.6:1 on white, on `#141414` and on the default canvas.
+The tests in `tokens.rs` measure the contrast in both themes: at least 4.5:1 for text and 3:1 for lines.
+
+**The marks on the canvas follow the page, not the theme.** A page keeps its color in the file. So the `canvas` colors come from the table that has more contrast on this color.
 
 | Scale | Values |
 |---|---|
