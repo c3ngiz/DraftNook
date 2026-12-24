@@ -80,7 +80,8 @@ pub fn library_info(path: &Path) -> Result<Library, FileError> {
 /// picture that was saved with it. Older files have no picture.
 pub fn preview(path: &Path) -> Result<(DocumentKind, Option<Vec<u8>>), FileError> {
     let mut zip = archive(path)?;
-    let kind = read_kind(&mut zip)?;
+    // The picture is still good if only a newer version knows the kind.
+    let kind = read_kind(&mut zip).unwrap_or_default();
     Ok((kind, read_entry(&mut zip, THUMBNAIL).ok()))
 }
 
@@ -154,6 +155,26 @@ mod tests {
 
     fn files(folder: &Path) -> usize {
         fs::read_dir(folder).unwrap().count()
+    }
+
+    #[test]
+    fn a_kind_from_a_newer_version_still_has_its_picture() {
+        let folder = folder("new-kind");
+        let path = folder.join("New.dnk");
+        let mut zip = zip::ZipWriter::new(File::create(&path).unwrap());
+        let entries = [
+            (THUMBNAIL, "png"),
+            ("document.json", r#"{"kind": "Booklet"}"#),
+        ];
+        for (name, text) in entries {
+            let options = zip::write::SimpleFileOptions::default();
+            zip.start_file(name, options).unwrap();
+            zip.write_all(text.as_bytes()).unwrap();
+        }
+        zip.finish().unwrap();
+        let expected = (DocumentKind::Design, Some(b"png".to_vec()));
+        assert_eq!(preview(&path).unwrap(), expected);
+        fs::remove_dir_all(folder).unwrap();
     }
 
     #[test]
