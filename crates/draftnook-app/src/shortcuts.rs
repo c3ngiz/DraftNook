@@ -42,6 +42,15 @@ pub fn pressed(ui: &Ui) -> Vec<Command> {
     })
 }
 
+/// Whether this shortcut was pressed, also in a dialog. Nothing else gets the key then.
+pub fn take(ui: &Ui, wanted: Command) -> bool {
+    ui.input_mut(|input| {
+        let count = input.events.len();
+        input.events.retain(|event| command(event) != Some(wanted));
+        input.events.len() < count
+    })
+}
+
 /// Whether holding the key down runs the command again and again. The others run once, or
 /// a key held a little too long would make groups inside of groups.
 fn repeats(command: Command) -> bool {

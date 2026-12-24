@@ -6,7 +6,7 @@ use draftnook_doc::DocumentKind;
 use draftnook_editor::{COMMANDS, Command, PastePlace};
 use draftnook_export::Language;
 use draftnook_ui::{PaletteResult, palette};
-use eframe::egui::{Context, ViewportCommand};
+use eframe::egui::{Context, Ui, ViewportCommand};
 
 use super::EditorApp;
 use super::side_panels::LeftPanel;
@@ -17,7 +17,7 @@ use crate::dialogs::simplify::SimplifyDialog;
 use crate::screens::present::Present;
 use crate::screens::slideshow::Slideshow;
 use crate::screens::variables::VariablesScreen;
-use crate::{exporter, menus};
+use crate::{exporter, menus, shortcuts};
 
 /// Copied pictures stay sharp on screens with a high resolution.
 const COPIED_SCALE: f64 = 2.0;
@@ -207,6 +207,22 @@ impl EditorApp {
         }
     }
 
+    /// The key that opened the palette or a dialog closes it again.
+    pub(super) fn close_with_same_key(&mut self, ui: &Ui) {
+        if self.show_palette && shortcuts::take(ui, Command::Palette) {
+            self.show_palette = false;
+            // Otherwise, the field would still get the keys of the next frame.
+            ui.memory_mut(|memory| memory.stop_text_input());
+        }
+        if self.shortcuts_dialog.is_some() && shortcuts::take(ui, Command::Shortcuts) {
+            self.shortcuts_dialog = None;
+        }
+        if self.settings_dialog.is_some() && shortcuts::take(ui, Command::Settings) {
+            self.settings_dialog = None;
+            self.save_settings();
+        }
+    }
+
     pub(super) fn palette(&mut self, ctx: &Context) {
         if let Some(command) = self.chosen.take() {
             self.run(ctx, command);
@@ -235,6 +251,60 @@ impl EditorApp {
             self.recent.insert(0, command);
             self.chosen = Some(command);
             ctx.request_repaint();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use draftnook_doc::Document;
+    use eframe::App;
+    use eframe::egui::{Event, Key, Modifiers, RawInput};
+
+    #[test]
+    fn the_key_that_opens_a_dialog_closes_it() {
+        let ctx = Context::default();
+        let theme = draftnook_ui::tokens::DARK;
+        draftnook_ui::apply(&ctx, &theme, draftnook_text::INTER);
+        let mut app = EditorApp::new(&ctx, theme, Document::new());
+        let mut frame = eframe::Frame::_new_kittest();
+        let mut press = |app: &mut EditorApp, key, modifiers| {
+            for pressed in [true, false] {
+                let event = Event::Key {
+                    key,
+                    physical_key: Some(key),
+                    pressed,
+                    repeat: false,
+                    modifiers,
+                };
+                let input = RawInput {
+                    events: vec![event],
+                    ..Default::default()
+                };
+                let output = ctx.run_ui(input, |ui| app.ui(ui, &mut frame));
+                output.drop_without_applying_deltas();
+            }
+        };
+        let is_open = |app: &EditorApp| {
+            [
+                app.show_palette,
+                app.shortcuts_dialog.is_some(),
+                app.settings_dialog.is_some(),
+            ]
+        };
+        let ctrl = Modifiers::CTRL | Modifiers::COMMAND;
+        for (index, key, modifiers) in [
+            (0, Key::K, ctrl),
+            (1, Key::F1, Modifiers::NONE),
+            (2, Key::Comma, ctrl),
+        ] {
+            for _ in 0..2 {
+                press(&mut app, key, modifiers);
+                assert_eq!(is_open(&app), [0, 1, 2].map(|other| other == index));
+                press(&mut app, key, modifiers);
+                assert_eq!(is_open(&app), [false; 3]);
+            }
         }
     }
 }
