@@ -419,7 +419,7 @@ impl LibraryScreen {
 /// The first start asks for a folder.
 fn welcome(ui: &mut Ui, theme: &Theme) -> Option<Request> {
     ui.label(
-        RichText::new("Welcome to DraftNook").font(fonts::semibold(fonts::size::DIALOG_TITLE)),
+        RichText::new("Welcome to DraftNook").font(fonts::semibold(fonts::size::SCREEN_TITLE)),
     );
     ui.add_space(space::S);
     ui.label("Your designs are normal files in a normal folder. Which one should it be?");

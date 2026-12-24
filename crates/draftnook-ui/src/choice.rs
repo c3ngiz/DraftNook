@@ -43,7 +43,7 @@ pub fn tabs<T: PartialEq + Copy>(
 }
 
 fn tab(ui: &mut Ui, theme: &Theme, label: &str, selected: bool) -> Response {
-    let font = fonts::semibold(fonts::size::BODY);
+    let font = fonts::medium(fonts::size::BODY);
     let color = if selected {
         theme.text_primary
     } else {
@@ -75,7 +75,7 @@ fn segment(ui: &mut Ui, theme: &Theme, label: &str, selected: bool) -> Response 
     } else {
         theme.text_muted
     };
-    let font = fonts::regular(fonts::size::BODY);
+    let font = fonts::medium(fonts::size::BODY);
     let text = ui.painter().layout_no_wrap(label.to_owned(), font, color);
     let size = vec2(
         text.size().x + 2.0 * space::S,

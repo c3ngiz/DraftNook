@@ -6,6 +6,7 @@ use egui::epaint::text::VariationCoords;
 use egui::{FontData, FontDefinitions, FontFamily, FontId, RichText};
 pub use lucide_icons::{Icon, LUCIDE_FONT_BYTES as ICON_FONT};
 
+const MEDIUM: &str = "inter-medium";
 const SEMIBOLD: &str = "inter-semibold";
 const ICONS: &str = "lucide";
 
@@ -13,8 +14,9 @@ const ICONS: &str = "lucide";
 pub mod size {
     pub const LABEL: f32 = 11.0;
     pub const BODY: f32 = 12.0;
-    pub const TITLE: f32 = 13.0;
+    pub const TITLE: f32 = 14.0;
     pub const DIALOG_TITLE: f32 = 16.0;
+    pub const SCREEN_TITLE: f32 = 22.0;
     pub const ICON: f32 = 16.0;
 }
 
@@ -23,7 +25,7 @@ pub(crate) fn definitions(inter: &'static [u8]) -> FontDefinitions {
     let mut fonts = FontDefinitions::default();
     let fallback = fonts.families[&FontFamily::Proportional].clone();
 
-    for (name, weight) in [("inter", 400.0), (SEMIBOLD, 600.0)] {
+    for (name, weight) in [("inter", 400.0), (MEDIUM, 500.0), (SEMIBOLD, 600.0)] {
         let mut data = FontData::from_static(inter);
         data.tweak.coords = VariationCoords::new([(b"wght", weight)]);
         fonts.font_data.insert(name.to_owned(), Arc::new(data));
@@ -37,11 +39,11 @@ pub(crate) fn definitions(inter: &'static [u8]) -> FontDefinitions {
         names
     };
     let regular = with_fallback("inter");
-    let semibold = with_fallback(SEMIBOLD);
     fonts.families.insert(FontFamily::Proportional, regular);
-    fonts
-        .families
-        .insert(FontFamily::Name(SEMIBOLD.into()), semibold);
+    for name in [MEDIUM, SEMIBOLD] {
+        let family = FontFamily::Name(name.into());
+        fonts.families.insert(family, with_fallback(name));
+    }
     fonts
         .families
         .insert(FontFamily::Name(ICONS.into()), vec![ICONS.to_owned()]);
@@ -50,6 +52,19 @@ pub(crate) fn definitions(inter: &'static [u8]) -> FontDefinitions {
 
 pub fn regular(size: f32) -> FontId {
     FontId::proportional(size)
+}
+
+/// For buttons, tabs and selected rows.
+pub fn medium(size: f32) -> FontId {
+    FontId::new(size, FontFamily::Name(MEDIUM.into()))
+}
+
+/// The name in a row. The weight shows the choice as well, not only the color.
+pub(crate) fn row(selected: bool) -> FontId {
+    match selected {
+        true => medium(size::BODY),
+        false => regular(size::BODY),
+    }
 }
 
 pub fn semibold(size: f32) -> FontId {
@@ -70,12 +85,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn semibold_is_wider_than_regular() {
+    fn heavier_text_is_wider() {
         let ctx = egui::Context::default();
         crate::apply(&ctx, &crate::tokens::DARK, crate::testing::INTER);
-        let mut widths = [0.0; 2];
+        let mut widths = [0.0; 3];
         let output = ctx.run_ui(egui::RawInput::default(), |ui| {
-            widths = [regular(100.0), semibold(100.0)].map(|font| {
+            widths = [regular(100.0), medium(100.0), semibold(100.0)].map(|font| {
                 let text = "Größe ändern".to_owned();
                 let color = crate::tokens::DARK.text_primary;
                 ui.painter().layout_no_wrap(text, font, color).size().x
@@ -83,6 +98,6 @@ mod tests {
         });
         output.drop_without_applying_deltas();
         // Equal widths would mean that the font ignores the weight.
-        assert!(widths[1] > widths[0], "widths: {widths:?}");
+        assert!(widths.is_sorted_by(|a, b| a < b), "widths: {widths:?}");
     }
 }

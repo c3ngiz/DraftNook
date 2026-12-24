@@ -22,7 +22,10 @@ pub fn button(ui: &mut Ui, theme: &Theme, label: &str, kind: ButtonKind) -> Resp
         ButtonKind::Secondary => theme.text_primary,
         ButtonKind::Danger => theme.status_danger,
     };
-    let font = fonts::semibold(fonts::size::BODY);
+    let font = match kind {
+        ButtonKind::Primary => fonts::semibold(fonts::size::BODY),
+        ButtonKind::Secondary | ButtonKind::Danger => fonts::medium(fonts::size::BODY),
+    };
     let text = ui
         .painter()
         .layout_no_wrap(label.to_owned(), font, text_color);
