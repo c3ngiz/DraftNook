@@ -380,10 +380,6 @@ impl eframe::App for EditorApp {
                 .frame(panel)
                 .show(ui, |ui| {
                     self.file_menu(ui);
-                    // A section brings its own line.
-                    if open != LeftPanel::Tools {
-                        ui.separator();
-                    }
                     match open {
                         LeftPanel::Assets => return self.assets(ui),
                         LeftPanel::Tools => {

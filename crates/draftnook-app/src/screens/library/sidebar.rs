@@ -91,6 +91,7 @@ impl LibraryScreen {
         let row = TreeRow {
             name,
             icon,
+            icon_color: theme.text_muted,
             depth: 0,
             open: None,
             selected,

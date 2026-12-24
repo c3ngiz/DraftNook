@@ -12,6 +12,7 @@ pub const INDENT: f32 = 16.0;
 pub struct TreeRow<'a> {
     pub name: &'a str,
     pub icon: Icon,
+    pub icon_color: Color32,
     /// 0 for rows that are not inside another one.
     pub depth: usize,
     /// `None` for rows that have nothing to open.
@@ -28,7 +29,7 @@ pub struct TreeRow<'a> {
 pub struct RowAction<'a> {
     pub icon: Icon,
     pub name: &'a str,
-    /// Visible even when the pointer is somewhere else.
+    /// Visible even when the pointer is somewhere else. In a selected row, all are.
     pub active: bool,
 }
 
@@ -87,12 +88,12 @@ pub fn tree_row(ui: &mut Ui, theme: &Theme, row: &TreeRow) -> TreeRowResponse {
         pos2(icon_left, rect.top()),
         vec2(fonts::size::ICON, rect.height()),
     );
-    draw_icon(ui, icon, row.icon, theme.text_muted);
+    draw_icon(ui, icon, row.icon, row.icon_color);
     let mut action = None;
     let mut right = rect.right() - space::XS;
     let hovered = ui.rect_contains_pointer(rect);
     for (index, button) in row.actions.iter().enumerate().rev() {
-        if !button.active && !hovered {
+        if !button.active && !hovered && !row.selected {
             continue;
         }
         let area = Rect::from_min_max(
@@ -161,6 +162,7 @@ mod tests {
                 let row = TreeRow {
                     name: "Card",
                     icon: Icon::Frame,
+                    icon_color: DARK.text_muted,
                     depth: 1,
                     open: Some(open),
                     selected: false,
