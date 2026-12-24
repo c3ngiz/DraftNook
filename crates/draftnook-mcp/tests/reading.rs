@@ -6,9 +6,9 @@ mod common;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use common::{marlow, with_server};
-use draftnook_doc::sample;
+use draftnook_doc::{Document, sample};
 use draftnook_editor::Editor;
-use serde_json::json;
+use serde_json::{Value, json};
 
 #[test]
 fn a_large_page_comes_in_parts() {
@@ -76,5 +76,73 @@ fn screenshots_have_a_limited_size() {
         assert!((1900..=2000).contains(&widest), "{widest}");
         assert!(width(json!({ "scale": -1 })).unwrap_err().contains("scale"));
         assert!(width(json!({ "id": "4711" })).unwrap_err().contains("4711"));
+    });
+}
+
+#[test]
+fn a_large_board_is_seen_in_parts() {
+    with_server(Editor::new(Document::new()), |client| {
+        let layer = |x, y, width, height, fill| {
+            let props = json!({ "x": x, "y": y, "width": width, "height": height, "fill": fill });
+            json!({ "kind": "rectangle", "props": props })
+        };
+        let board = json!({
+            "kind": "frame",
+            "props": { "x": 100, "y": 200, "width": 3440, "height": 17632 },
+            "children": [layer(1000, 9000, 50, 40, "#FF0000")],
+        });
+        let board = client.call("create_layers", json!({ "layers": [board] }));
+        let id = board.unwrap()[0]["id"].clone();
+        let see = |new: Value| client.call("get_screenshot", new);
+        let all = see(json!({ "id": id })).unwrap()["about"].clone();
+        assert_eq!(all["scale"], 0.11);
+        assert_eq!(all["whole"], json!([0.0, 0.0, 3440.0, 17632.0]));
+        // In the coordinates of the layers inside, and for the page in those of the page.
+        let part = see(json!({ "id": id, "area": [1000, 9000, 50, 40], "scale": 2 }));
+        let part = part.unwrap();
+        assert_eq!(part["about"]["scale"], 2.0);
+        assert_eq!(part["about"]["area"], json!([1000.0, 9000.0, 50.0, 40.0]));
+        let same = see(json!({ "area": [1100, 9200, 50, 40], "scale": 2 }));
+        assert!(part["data"] == same.unwrap()["data"]);
+        // Only what exists.
+        let edge = see(json!({ "id": id, "area": [3400, 0, 500, 100] })).unwrap();
+        assert_eq!(edge["about"]["area"], json!([3400.0, 0.0, 40.0, 100.0]));
+        for area in [
+            [5000.0, 0.0, 10.0, 10.0],
+            [0.0, 0.0, -5.0, 10.0],
+            [0.0, 0.0, 1e308, 0.0],
+        ] {
+            let error = see(json!({ "id": id, "area": area })).unwrap_err();
+            assert!(error.contains("17632"), "{error}");
+        }
+    });
+}
+
+#[test]
+fn a_page_is_seen_in_front_of_its_background() {
+    with_server(Editor::new(sample::cards(12)), |client| {
+        let see = || client.call("get_screenshot", json!({})).unwrap()["data"].clone();
+        let before = see();
+        let page = client.call("list_pages", json!({})).unwrap()[0]["id"].clone();
+        let dark = json!({ "id": page, "background": "#000000" });
+        client.call("update_page", dark).unwrap();
+        assert!(see() != before);
+    });
+}
+
+#[test]
+fn every_frame_tells_whether_it_clips() {
+    with_server(Editor::new(Document::new()), |client| {
+        let layers = json!([
+            { "kind": "frame" },
+            { "kind": "frame", "props": { "clip": false } },
+            { "kind": "text" },
+        ]);
+        client
+            .call("create_layers", json!({ "layers": layers }))
+            .unwrap();
+        let page = client.call("get_layers", json!({})).unwrap();
+        let clip = [0, 1, 2].map(|index| page["children"][index]["props"]["clip"].clone());
+        assert_eq!(clip, [json!(true), json!(false), Value::Null]);
     });
 }

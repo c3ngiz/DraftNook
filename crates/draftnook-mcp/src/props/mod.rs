@@ -78,7 +78,7 @@ pub(crate) struct Props {
     /// Where the children are vertically.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub align_y: Option<AlignMode>,
-    /// Only for frames: whether they hide what sticks out.
+    /// Only for frames: whether they hide what sticks out. New ones do.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub clip: Option<bool>,
     /// Only for texts, like all of the following.
@@ -197,8 +197,9 @@ impl Props {
             props.align_x = align(layout.align.horizontal);
             props.align_y = align(layout.align.vertical);
         }
-        if matches!(node.kind, NodeKind::Frame { clip: false }) {
-            props.clip = Some(false);
+        // Always shown, because in other tools the normal value is the opposite.
+        if let NodeKind::Frame { clip } = node.kind {
+            props.clip = Some(clip);
         }
         if let NodeKind::Text(content) = &node.kind {
             props.text = Some(cut(&content.text));

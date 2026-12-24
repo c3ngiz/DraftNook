@@ -9,11 +9,12 @@ use rmcp::{ServerHandler, tool, tool_handler, tool_router};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use crate::pages::{self, CreatePage, UpdatePage};
 use crate::queue::{Design, Queue};
 use crate::system::{
-    self, BindVariable, CreateComponent, CreateInstance, SetVariables, SetVariant,
+    self, BindVariable, CreateComponent, CreateInstance, SetMode, SetVariables, SetVariant,
 };
-use crate::write::{self, NewLayer, Update};
+use crate::write::{self, DuplicateLayers, NewLayer, Update};
 use crate::{read, screenshot};
 
 const INSTRUCTIONS: &str = "Works on the design that is open in DraftNook, a design tool. \
@@ -53,7 +54,10 @@ struct List {
 struct GetScreenshot {
     /// A layer or a page. Without it, this is the page that is shown.
     id: Option<String>,
-    /// Pixels for each unit of the design. The default is 1. Large layers get fewer.
+    /// Only this part: x, y, width and height, in the same coordinates as the layers inside.
+    area: Option<[f64; 4]>,
+    /// Pixels for each unit of the design. The default is 1. No side gets more than 2000
+    /// pixels, so large layers get a smaller scale.
     scale: Option<f64>,
 }
 
@@ -74,6 +78,10 @@ struct CreateLayers {
 #[schemars(crate = "schemars")]
 struct UpdateLayers {
     updates: Vec<Update>,
+    /// Applies the other updates if some are not possible. Then the answer has two lists:
+    /// `changed`, and `failed` with the reasons.
+    #[serde(default)]
+    skip_failed: bool,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -118,6 +126,19 @@ impl Tools {
         self.answer(|design| Ok(read::pages(design))).await
     }
 
+    #[tool(description = "Creates an empty page. The user keeps seeing the current one.")]
+    async fn create_page(&self, Parameters(new): Parameters<CreatePage>) -> CallToolResult {
+        self.answer(move |design| pages::create(design, &new)).await
+    }
+
+    #[tool(
+        description = "Changes the name, the place or the background of a page. What is not \
+        named stays. Answers with all pages in their order."
+    )]
+    async fn update_page(&self, Parameters(new): Parameters<UpdatePage>) -> CallToolResult {
+        self.answer(move |design| pages::update(design, &new)).await
+    }
+
     #[tool(description = "The layers that the user has selected.")]
     async fn get_selection(&self) -> CallToolResult {
         self.answer(|design| Ok(read::selection(design))).await
@@ -125,7 +146,7 @@ impl Tools {
 
     #[tool(
         description = "Shows the layers inside of a page or a layer, from back to front, \
-        with their properties. Start with a small depth and look deeper where it matters."
+        with their properties. Properties with their normal value are left out. Start with a small depth and look deeper where it matters."
     )]
     async fn get_layers(&self, Parameters(wanted): Parameters<GetLayers>) -> CallToolResult {
         let depth = wanted.depth.unwrap_or(2);
@@ -133,7 +154,11 @@ impl Tools {
             .await
     }
 
-    #[tool(description = "Draws a layer or a page as a picture. Check your changes with it.")]
+    #[tool(
+        description = "Draws a layer or a page as a picture. Check your changes with it. \
+        Also answers with the scale, the area of the picture and that of the whole. If the \
+        scale is too small to read something, ask for one area after the other."
+    )]
     async fn get_screenshot(
         &self,
         Parameters(wanted): Parameters<GetScreenshot>,
@@ -141,11 +166,14 @@ impl Tools {
         let scale = wanted.scale.unwrap_or(1.0);
         let answer = self
             .queue
-            .ask(move |design| screenshot::png(design, wanted.id.as_deref(), scale));
+            .ask(move |design| screenshot::png(design, wanted.id.as_deref(), wanted.area, scale));
         match answer.await {
-            Ok(png) => {
+            Ok((png, about)) => {
                 let data = STANDARD.encode(png);
-                CallToolResult::success(vec![ContentBlock::image(data, "image/png")])
+                CallToolResult::success(vec![
+                    ContentBlock::image(data, "image/png"),
+                    ContentBlock::text(about.to_string()),
+                ])
             }
             Err(reason) => result(Err(reason)),
         }
@@ -165,10 +193,11 @@ impl Tools {
 
     #[tool(
         description = "Changes properties of layers, also the text, as one undo step. \
-        Everything that is not named stays. If one part is not possible, nothing changes."
+        Everything that is not named stays. If one part is not possible, nothing changes, \
+        unless you set `skip_failed`."
     )]
     async fn update_layers(&self, Parameters(new): Parameters<UpdateLayers>) -> CallToolResult {
-        self.answer(move |design| write::update(design, &new.updates))
+        self.answer(move |design| write::update(design, &new.updates, new.skip_failed))
             .await
     }
 
@@ -181,10 +210,32 @@ impl Tools {
             .await
     }
 
+    #[tool(
+        description = "Copies layers with everything inside them, or a page, as one undo \
+        step. Links between the layers lead to the copies. The copy of a component is an \
+        instance of it. Answers with the new IDs. `inside` has the old and the new ID of \
+        each layer."
+    )]
+    async fn duplicate_layers(
+        &self,
+        Parameters(new): Parameters<DuplicateLayers>,
+    ) -> CallToolResult {
+        self.answer(move |design| write::duplicate(design, &new))
+            .await
+    }
+
     #[tool(description = "Deletes layers with everything inside them, as one undo step.")]
     async fn delete_layers(&self, Parameters(old): Parameters<DeleteLayers>) -> CallToolResult {
         self.answer(move |design| write::delete(design, &old.ids))
             .await
+    }
+
+    #[tool(
+        description = "Takes back your last change. Call it again for the one before. It \
+        stops at changes of the user."
+    )]
+    async fn undo(&self) -> CallToolResult {
+        self.answer(write::undo).await
     }
 
     #[tool(description = "Turns a frame into a component, so that instances can show it.")]
@@ -226,6 +277,16 @@ impl Tools {
     )]
     async fn bind_variable(&self, Parameters(new): Parameters<BindVariable>) -> CallToolResult {
         self.answer(move |design| system::bind_variable(design, &new))
+            .await
+    }
+
+    #[tool(
+        description = "Shows a frame, an instance or a page with everything inside in \
+        another mode of the variables, such as Dark. For a dark version of a screen, use \
+        this on a copy instead of creating other variables or components."
+    )]
+    async fn set_mode(&self, Parameters(new): Parameters<SetMode>) -> CallToolResult {
+        self.answer(move |design| system::set_mode(design, &new))
             .await
     }
 

@@ -1,7 +1,7 @@
 //! Pixels: PNG and JPG.
 
-use draftnook_doc::kurbo::Affine;
-use draftnook_render::{Pixmap, PremultipliedColorU8, render};
+use draftnook_doc::kurbo::{Affine, Rect, Size};
+use draftnook_render::{Pixmap, PremultipliedColorU8, render_page};
 use draftnook_scene::Scene;
 use image::codecs::jpeg::JpegEncoder;
 use image::{ExtendedColorType, ImageEncoder};
@@ -11,7 +11,15 @@ use crate::{ExportError, MAX_SIDE};
 /// Everything in the scene, on a transparent background. The scale 2 gives twice as many
 /// pixels as the layer is wide.
 pub fn png(scene: &Scene, scale: f64) -> Result<Vec<u8>, ExportError> {
-    let picture = picture(scene, scale)?;
+    encoded(&picture(scene, scale)?)
+}
+
+/// A part of the scene, given in its coordinates, in front of its background if it has one.
+pub fn png_of(scene: &Scene, area: Rect, scale: f64) -> Result<Vec<u8>, ExportError> {
+    encoded(&drawn(scene, area, scale)?)
+}
+
+fn encoded(picture: &Pixmap) -> Result<Vec<u8>, ExportError> {
     let bytes = picture.encode_png();
     bytes.map_err(|error| ExportError::Encoding(error.to_string()))
 }
@@ -36,11 +44,14 @@ pub fn jpg(scene: &Scene, scale: f64, quality: u8) -> Result<Vec<u8>, ExportErro
 
 /// The same function draws the canvas, so both always look the same.
 pub fn picture(scene: &Scene, scale: f64) -> Result<Pixmap, ExportError> {
-    let area = scene.bounds().ok_or(ExportError::Empty)?;
+    drawn(scene, scene.bounds().ok_or(ExportError::Empty)?, scale)
+}
+
+fn drawn(scene: &Scene, area: Rect, scale: f64) -> Result<Pixmap, ExportError> {
     // Starts exactly at the layer, even if that lies between two pixels of the page.
     let view = Affine::scale(scale) * Affine::translate(-area.origin().to_vec2());
-    let [width, height] = pixels(scene, scale)?;
-    render(scene, view, width, height).ok_or(ExportError::TooLarge {
+    let [width, height] = pixels_of(area.size(), scale)?;
+    render_page(scene, view, width, height).ok_or(ExportError::TooLarge {
         width: width.into(),
         height: height.into(),
     })
@@ -48,7 +59,10 @@ pub fn picture(scene: &Scene, scale: f64) -> Result<Pixmap, ExportError> {
 
 /// The size of the picture. A started pixel counts.
 pub fn pixels(scene: &Scene, scale: f64) -> Result<[u32; 2], ExportError> {
-    let size = scene.bounds().ok_or(ExportError::Empty)?.size();
+    pixels_of(scene.bounds().ok_or(ExportError::Empty)?.size(), scale)
+}
+
+fn pixels_of(size: Size, scale: f64) -> Result<[u32; 2], ExportError> {
     // Rounding errors of the calculation must not add a pixel.
     let [width, height] = [size.width, size.height].map(|side| (side * scale - 1e-6).ceil());
     if width < 1.0 || height < 1.0 {
@@ -69,6 +83,7 @@ mod tests {
         Color, Document, Effect, EffectKind, ExportFormat, ExportScale, ExportSetting, Node,
         NodeId, NodeKind, Op, Parent, Prop, Shadow,
     };
+    use draftnook_render::render;
     use draftnook_scene::{build, build_layers};
     use draftnook_text::Fonts;
 
