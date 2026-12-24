@@ -39,7 +39,7 @@ mod tree;
 pub use button::{
     ButtonKind, button, icon_button, large_button, large_icon_button, tool_button, wide_button,
 };
-pub use card::{Card, card, card_height};
+pub use card::{Card, CardResponse, card, card_height};
 pub use check::{checkbox, toggle};
 pub use chip::{ChipKind, ChipResponse, ValueRow, chip, field_button, value_row};
 pub use choice::{icon_segments, segmented_control, tabs};

@@ -360,7 +360,7 @@ impl GalleryApp {
                     picture: None,
                     icon: Icon::File,
                     selected,
-                    is_starred: selected,
+                    star: Some(selected),
                 };
                 card(ui, &self.theme, FIELD_WIDTH / 2.0, &content);
             }
