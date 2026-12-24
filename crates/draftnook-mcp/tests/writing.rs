@@ -511,3 +511,41 @@ fn a_long_title_ends_after_one_line() {
         assert!(error.contains("letter_spacing"), "{error}");
     });
 }
+
+#[test]
+fn a_badge_stays_in_the_corner_of_its_card() {
+    with_server(Editor::new(Document::new()), |client| {
+        // The card gets its width from the text and its limit.
+        let card = json!({
+            "kind": "frame",
+            "props": { "layout": "column", "min_width": 240, "max_height": 500 },
+            "children": [
+                { "kind": "text", "props": { "text": "Card" } },
+                { "kind": "ellipse", "props": {
+                    "absolute": true, "pin_x": "end", "x": 220, "y": 8, "width": 12, "height": 12,
+                } },
+            ],
+        });
+        let card = client
+            .call("create_layers", json!({ "layers": [card] }))
+            .unwrap()[0]
+            .clone();
+        let badge = &card["children"][1]["id"];
+        let read = client.call("get_layers", json!({ "id": badge })).unwrap();
+        assert_eq!(read["props"]["x"], 220.0, "{read}");
+        assert_eq!(read["props"]["absolute"], true);
+        assert_eq!(read["props"]["pin_x"], "end");
+        let read = set(client, &card["id"], json!({ "min_width": 300 })).unwrap();
+        assert_eq!(read["width"], 300.0, "{read}");
+        let moved = set(client, badge, json!({ "y": 10 })).unwrap();
+        assert_eq!([&moved["x"], &moved["y"]], [280.0, 10.0], "{moved}");
+
+        let read = set(client, &card["id"], json!({ "min_width": 0 })).unwrap();
+        assert!(read.get("min_width").is_none() && read["max_height"] == 500.0);
+        let error = set(client, &card["id"], json!({ "max_width": -1 })).unwrap_err();
+        assert!(error.contains("max"), "{error}");
+        // Back in the column, below the text.
+        let read = set(client, badge, json!({ "absolute": false })).unwrap();
+        assert_eq!(read["x"], 0.0, "{read}");
+    });
+}

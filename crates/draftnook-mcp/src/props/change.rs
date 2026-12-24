@@ -2,12 +2,15 @@
 
 use draftnook_doc::kurbo::Point;
 use draftnook_doc::{
-    Align, AutoLayout, Color, Dashes, Direction, Document, Fill, Gap, Modes, Node, NodeKind, Prop,
-    Sizing, Stroke, StrokePosition, TextAlign, TextContent, TextSizing, VariableValue,
+    Align, AutoLayout, Color, Constraint, Dashes, Direction, Document, Fill, Gap, Limits, Modes,
+    Node, NodeKind, Prop, Sizing, Stroke, StrokePosition, TextAlign, TextContent, TextSizing,
+    VariableValue,
 };
 use serde_json::{Map, Value};
 
-use super::{AlignMode, LayoutMode, OneOrFour, PositionMode, Props, SizeMode, TextAlignMode};
+use super::{
+    AlignMode, LayoutMode, OneOrFour, PinMode, PositionMode, Props, SizeMode, TextAlignMode,
+};
 use crate::ids;
 
 const MAX_NAME: usize = 500;
@@ -29,6 +32,7 @@ impl Props {
         };
         let new = self.without_same(&Self::of(shown, true));
         new.change_box(&mut changes, shown)?;
+        new.change_place(&mut changes)?;
         new.change_look(&mut changes, document)?;
         new.change_layout(&mut changes)?;
         new.change_text(&mut changes)?;
@@ -116,6 +120,46 @@ impl Props {
             let mut content = content.clone();
             content.sizing = text_sizing(content.sizing, modes);
             changes.set_text(content)?;
+        }
+        Ok(())
+    }
+
+    /// The limits of the size, and what decides about the place besides `x` and `y`.
+    fn change_place(&self, changes: &mut Changes) -> Result<(), String> {
+        let limit = |new: Option<f64>, old| match new {
+            None => old,
+            Some(0.0) => None,
+            new => new,
+        };
+        let [x, y] = changes.node.limits;
+        let limits = [
+            Limits {
+                min: limit(self.min_width, x.min),
+                max: limit(self.max_width, x.max),
+            },
+            Limits {
+                min: limit(self.min_height, y.min),
+                max: limit(self.max_height, y.max),
+            },
+        ];
+        if limits != changes.node.limits {
+            changes.set("min_width to max_height", Prop::Limits(limits))?;
+        }
+        if let Some(absolute) = self.absolute {
+            changes.set("absolute", Prop::Absolute(absolute))?;
+        }
+        let pin = |new: Option<PinMode>, old| match new {
+            None => old,
+            Some(PinMode::Start) => Constraint::Start,
+            Some(PinMode::End) => Constraint::End,
+            Some(PinMode::Both) => Constraint::Both,
+            Some(PinMode::Center) => Constraint::Center,
+            Some(PinMode::Scale) => Constraint::Scale,
+        };
+        let [x, y] = changes.node.constraints;
+        let pins = [pin(self.pin_x, x), pin(self.pin_y, y)];
+        if pins != changes.node.constraints {
+            changes.set("pin_x or pin_y", Prop::Constraints(pins))?;
         }
         Ok(())
     }

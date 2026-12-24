@@ -1,8 +1,8 @@
 //! The properties of a layer, as agents read and write them.
 
 use draftnook_doc::{
-    Align, Direction, Fill, Gap, Node, NodeKind, Paint, Sizing, StrokePosition, TextAlign,
-    sizing_of,
+    Align, Constraint, Direction, Fill, Gap, Node, NodeKind, Paint, Sizing, StrokePosition,
+    TextAlign, sizing_of,
 };
 use rmcp::schemars::{self, JsonSchema};
 use serde::{Deserialize, Serialize};
@@ -25,7 +25,7 @@ pub(crate) struct Props {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
     /// The left side, from that of the parent. Has no effect inside of a parent with a
-    /// layout.
+    /// layout, except with `absolute`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub x: Option<f64>,
     /// The upper side, like `x`.
@@ -39,6 +39,24 @@ pub(crate) struct Props {
     pub width_mode: Option<SizeMode>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub height_mode: Option<SizeMode>,
+    /// The limits are for a size that is not fixed. 0 removes one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub min_width: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max_width: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub min_height: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max_height: Option<f64>,
+    /// The layout of the parent ignores this layer, so `x` and `y` count. For a badge.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub absolute: Option<bool>,
+    /// What happens if the parent gets wider, for layers that are not in a layout.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pin_x: Option<PinMode>,
+    /// The same for the height.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pin_y: Option<PinMode>,
     /// In degrees, clockwise.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub rotation: Option<f64>,
@@ -163,6 +181,21 @@ pub(crate) enum SizeMode {
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 #[schemars(crate = "schemars")]
+pub(crate) enum PinMode {
+    /// Keeps the distance to the left or top. This is the default.
+    Start,
+    /// Keeps the distance to the right or bottom.
+    End,
+    /// Keeps both distances, so the layer grows as well.
+    Both,
+    Center,
+    /// Place and size stay the same part of the parent.
+    Scale,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+#[schemars(crate = "schemars")]
 pub(crate) enum LayoutMode {
     None,
     Row,
@@ -203,6 +236,14 @@ impl Props {
             Sizing::Hug => Some(SizeMode::Hug),
             Sizing::Fill => Some(SizeMode::Fill),
         });
+        let [limits_x, limits_y] = node.limits;
+        let [pin_x, pin_y] = node.constraints.map(|constraint| match constraint {
+            Constraint::Start => None,
+            Constraint::End => Some(PinMode::End),
+            Constraint::Both => Some(PinMode::Both),
+            Constraint::Center => Some(PinMode::Center),
+            Constraint::Scale => Some(PinMode::Scale),
+        });
         let rotation = node.transform.rotation;
         let mut props = Self {
             name: Some(cut(&node.name)),
@@ -212,6 +253,13 @@ impl Props {
             height: Some(short(node.size.height)),
             width_mode,
             height_mode,
+            min_width: limits_x.min,
+            max_width: limits_x.max,
+            min_height: limits_y.min,
+            max_height: limits_y.max,
+            absolute: node.absolute.then_some(true),
+            pin_x,
+            pin_y,
             rotation: (rotation != 0.0).then_some(rotation),
             radius: (node.corner_radii != [0.0; 4]).then_some(OneOrFour::of(node.corner_radii)),
             opacity: (node.opacity < 1.0).then_some(node.opacity),
