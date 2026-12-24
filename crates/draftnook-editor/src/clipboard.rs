@@ -437,6 +437,8 @@ impl Editor {
 
     /// `from` is the top left corner around the originals.
     pub(crate) fn finish_copies(&mut self, from: Point, ops: Vec<Op>, copies: &[(NodeId, Copied)]) {
+        // Undo selects the originals again.
+        self.selection = copies.iter().map(|(old, _)| *old).collect();
         self.commit(ops);
         let copies = copied_ids(copies);
         self.duplicated = Some(Duplicated {

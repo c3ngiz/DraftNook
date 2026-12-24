@@ -740,8 +740,11 @@ impl Editor {
             _ => self.finish_typing(),
         }
         match command {
-            Command::Undo => self.go_through_history(History::undo),
-            Command::Redo => self.go_through_history(History::redo),
+            Command::Undo => {
+                let old = self.selections.get(&self.position()).cloned();
+                self.go_through_history(History::undo, old.unwrap_or_default());
+            }
+            Command::Redo => self.go_through_history(History::redo, vec![]),
             Command::DevMode => self.toggle_dev_mode(),
             Command::Duplicate => self.duplicate(),
             Command::CopyProperties => self.copy_properties(),
@@ -904,9 +907,11 @@ impl Editor {
         }
     }
 
-    /// Layers that come back are selected, so that work goes on where it was.
-    fn go_through_history(&mut self, step: fn(&mut History, &mut Document)) {
+    /// Layers that come back are selected, so that work goes on where it was. If the step
+    /// takes away everything that was selected, `old` is selected.
+    fn go_through_history(&mut self, step: fn(&mut History, &mut Document), old: Vec<NodeId>) {
         let before: HashSet<_> = self.source.nodes().map(|(id, _)| id).collect();
+        let had_selection = !self.selection.is_empty();
         step(&mut self.history, &mut self.source);
         self.refresh();
         let is_back = |parent: Parent| parent.node().is_some_and(|id| !before.contains(&id));
@@ -914,9 +919,12 @@ impl Editor {
         let back = nodes.filter(|(id, node)| !before.contains(id) && !is_back(node.parent));
         let back: Vec<_> = back.map(|(id, _)| id).collect();
         // Nothing of another page.
-        let back = in_page_order(&self.document, self.page, &back);
+        let on_page = |ids: &[NodeId]| in_page_order(&self.document, self.page, ids);
+        let back = on_page(&back);
         if !back.is_empty() {
             self.selection = back;
+        } else if had_selection && self.selection.is_empty() {
+            self.selection = on_page(&old);
         }
     }
 
@@ -1030,6 +1038,34 @@ mod tests {
         editor.selection = ids[..1].to_vec();
         editor.run(Command::Undo);
         assert_eq!(editor.selection, ids[..1]);
+        editor.selection = ids.clone();
+
+        for command in [
+            Command::Group,
+            Command::Duplicate,
+            Command::Union,
+            Command::CreateComponent,
+            Command::AddAutoLayout,
+            Command::Flatten,
+        ] {
+            editor.run(command);
+            let new = editor.selection.clone();
+            assert_ne!(new, ids, "{command:?}");
+            editor.run(Command::Undo);
+            assert_eq!(editor.selection, ids, "{command:?}");
+            editor.run(Command::Redo);
+            assert_eq!(editor.selection, new, "{command:?}");
+            editor.run(Command::Undo);
+        }
+
+        // A component that an instance needs only moves to a hidden page.
+        editor.run(Command::CreateComponent);
+        let component = editor.selection.clone();
+        editor.run(Command::Duplicate);
+        editor.selection = component.clone();
+        editor.run(Command::Delete);
+        editor.run(Command::Undo);
+        assert_eq!(editor.selection, component);
     }
 
     #[test]
