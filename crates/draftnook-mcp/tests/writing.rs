@@ -429,3 +429,68 @@ fn an_agent_only_undoes_its_own_changes() {
     let editor = with_server(editor, |client| assert!(undo(client).is_ok()));
     assert_eq!(editor.document().nodes().count(), 0);
 }
+
+/// Creates a layer, checks what is read, and that sending it back changes nothing.
+fn read_back(client: &Client, kind: &str, props: Value) -> Value {
+    let layer = json!({ "kind": kind, "props": props });
+    let made = client.call("create_layers", json!({ "layers": [layer] }));
+    let id = made.unwrap()[0]["id"].clone();
+    let read = client.call("get_layers", json!({ "id": id })).unwrap();
+    for (name, value) in props.as_object().unwrap() {
+        assert_eq!(read["props"][name], *value, "{name}");
+    }
+    // Also as a new layer, which has none of it yet.
+    let copy = json!({ "kind": kind, "props": read["props"] });
+    let copy = client.call("create_layers", json!({ "layers": [copy] }));
+    let copy = copy.unwrap()[0]["id"].clone();
+    let copy = client.call("get_layers", json!({ "id": copy })).unwrap();
+    assert_eq!(copy["props"], read["props"]);
+    id
+}
+
+fn set(client: &Client, id: &Value, props: Value) -> Result<Value, String> {
+    let updates = json!([{ "id": id, "props": props }]);
+    client.call("update_layers", json!({ "updates": updates }))?;
+    Ok(client.call("get_layers", json!({ "id": id })).unwrap()["props"].clone())
+}
+
+#[test]
+fn corners_and_strokes_have_details() {
+    with_server(Editor::new(Document::new()), |client| {
+        let sheet = json!({ "radius": [24.0, 24.0, 0.0, 0.0] });
+        read_back(client, "frame", sheet);
+        let line = json!({ "stroke": "#DDDDDDFF", "stroke_width": [0.0, 0.0, 1.0, 0.0] });
+        read_back(client, "frame", line);
+        let drop = json!({
+            "stroke": "#0000FFFF", "stroke_width": 2.0, "stroke_position": "center",
+            "stroke_dashes": [6.0, 4.0], "radius": 8.0,
+        });
+        let id = read_back(client, "rectangle", drop);
+        // Another color keeps the rest.
+        let read = set(client, &id, json!({ "stroke": "#FF0000" })).unwrap();
+        assert_eq!(read["stroke_dashes"], json!([6.0, 4.0]));
+        assert_eq!(read["stroke_position"], "center");
+        let read = set(client, &id, json!({ "stroke_dashes": [], "radius": 0 })).unwrap();
+        assert!(read.get("stroke_dashes").is_none() && read.get("radius").is_none());
+
+        let ellipse = read_back(client, "ellipse", json!({ "stroke": "#0000FFFF" }));
+        for (id, props, reason) in [
+            (
+                &ellipse,
+                json!({ "stroke_width": [1, 0, 0, 0] }),
+                "four sides",
+            ),
+            (&id, json!({ "stroke_dashes": [1] }), "two numbers"),
+            (&id, json!({ "stroke_dashes": [0, 0] }), "stroke_dashes"),
+            (
+                &id,
+                json!({ "stroke_width": [1, 1, 1, -1] }),
+                "stroke_width",
+            ),
+            (&id, json!({ "radius": [1, 2] }), "four numbers"),
+        ] {
+            let error = set(client, id, props).unwrap_err();
+            assert!(error.contains(reason), "{reason}: {error}");
+        }
+    });
+}

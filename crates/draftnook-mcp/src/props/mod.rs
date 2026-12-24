@@ -48,11 +48,19 @@ pub(crate) struct Props {
     /// The color of the outline, like `fill`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub stroke: Option<String>,
+    /// One number, or top, right, bottom and left. `[0, 0, 1, 0]` is a line at the bottom.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub stroke_width: Option<f64>,
-    /// Of all corners.
+    pub stroke_width: Option<OneOrFour>,
+    /// New ones are inside.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub radius: Option<f64>,
+    pub stroke_position: Option<PositionMode>,
+    /// The length of a dash and of a gap. An empty list makes the line solid.
+    /// Has no effect with four widths.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stroke_dashes: Option<Vec<f64>>,
+    /// One number, or top left, top right, bottom right and bottom left.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub radius: Option<OneOrFour>,
     /// From 0 to 1.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub opacity: Option<f64>,
@@ -96,6 +104,40 @@ pub(crate) struct Props {
     pub line_height: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub text_align: Option<TextAlignMode>,
+}
+
+/// Four sides or corners, or the same number for all of them.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(untagged, expecting = "expected one number or a list of four numbers")]
+#[schemars(crate = "schemars")]
+pub(crate) enum OneOrFour {
+    One(f64),
+    Four([f64; 4]),
+}
+
+impl OneOrFour {
+    fn of(all: [f64; 4]) -> Self {
+        match all.iter().all(|one| *one == all[0]) {
+            true => Self::One(all[0]),
+            false => Self::Four(all),
+        }
+    }
+
+    fn all(self) -> [f64; 4] {
+        match self {
+            Self::One(one) => [one; 4],
+            Self::Four(all) => all,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+#[schemars(crate = "schemars")]
+pub(crate) enum PositionMode {
+    Inside,
+    Center,
+    Outside,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -154,8 +196,6 @@ impl Props {
             Sizing::Fill => Some(SizeMode::Fill),
         });
         let rotation = node.transform.rotation;
-        let [first, ..] = node.corner_radii;
-        let is_even = node.corner_radii.iter().all(|radius| *radius == first);
         let mut props = Self {
             name: Some(cut(&node.name)),
             x: Some(short(node.transform.position.x)),
@@ -165,7 +205,7 @@ impl Props {
             width_mode,
             height_mode,
             rotation: (rotation != 0.0).then_some(rotation),
-            radius: (is_even && first > 0.0).then_some(first),
+            radius: (node.corner_radii != [0.0; 4]).then_some(OneOrFour::of(node.corner_radii)),
             opacity: (node.opacity < 1.0).then_some(node.opacity),
             visible: (!node.visible).then_some(false),
             locked: node.locked.then_some(true),
@@ -176,7 +216,15 @@ impl Props {
         }
         if let [stroke] = &node.strokes[..] {
             props.stroke = color_text(&stroke.fill);
-            props.stroke_width = stroke.even_width();
+            props.stroke_width = Some(OneOrFour::of(stroke.sides.unwrap_or([stroke.width; 4])));
+            props.stroke_position = match stroke.position {
+                // Lines have no inside.
+                _ if matches!(node.kind, NodeKind::Line { .. }) => None,
+                StrokePosition::Inside => None,
+                StrokePosition::Center => Some(PositionMode::Center),
+                StrokePosition::Outside => Some(PositionMode::Outside),
+            };
+            props.stroke_dashes = stroke.dashes.map(|dashes| vec![dashes.length, dashes.gap]);
         }
         if let Some(layout) = node.auto_layout() {
             props.layout = Some(match layout.direction {
@@ -254,10 +302,6 @@ pub(crate) fn extras(node: &Node) -> Vec<String> {
     extras.extend(paints("fill", node.fills.iter().collect()));
     let strokes = node.strokes.iter().map(|stroke| &stroke.fill);
     extras.extend(paints("stroke", strokes.collect()));
-    let is_other = |position| position != StrokePosition::Inside;
-    if node.strokes.iter().any(|stroke| is_other(stroke.position)) {
-        extras.push("stroke is not inside".to_owned());
-    }
     if !node.effects.is_empty() {
         extras.push(format!("{} effects", node.effects.len()));
     }
