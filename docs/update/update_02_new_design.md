@@ -1,6 +1,6 @@
 # Update 2: a new design with a dark and a light theme
 
-**Status:** a plan. Nothing of it is built yet, and there are six decisions for you  
+**Status:** package A is built, with the recommendations for its two decisions. Packages B to E are a plan, with four decisions for you  
 **Based on:** the design "DraftNook redesign", read through the MCP server on 2026-12-24, and the code of commit `6776def`  
 **Changes in** [MVP.md](../../MVP.md): section 5 (interface design system), and "Interface look" in the table of decisions  
 **Builds on:** [update 1](update_01_mcp_server.md) and [test 2](test_02_mcp_redesign.md), in which the design was made
@@ -473,16 +473,25 @@ These parts get the new colors and shapes by themselves, because they use the sa
 
 Each package can be used on its own. Inside a package, each line is one commit.
 
-### Package A: two themes
+### Package A: two themes (built)
 
 | # | Commit | Points |
 |---|---|---|
 | 1 | `ui: a table for the light theme` | 1 |
 | 2 | `ui: a color for lines and the focus` | 3 |
-| 3 | `app: choose the theme` | 2 |
-| 4 | `app: marks that fit the page` | 4 |
+| 3 | `app: marks that fit the page` | 4 |
+| 4 | `app: choose the theme` | 2 |
 
-Commit 4 must not come later than commit 3 in a version for users. Until then, the marks of the light theme are not checked on dark pages.
+What differs from the points above:
+
+- In the library, the switch is a button beside Settings, because the settings are still in the header. It moves with them in package E.
+- In the rail, the sign for agents stays below Help until package C. The switch is above Help.
+- The part of the rulers that shows the selection is filled with 30% of the selection color. Otherwise, its numbers would be hard to read.
+- `surface_selected` and `shadow_float` are in the tables, but nothing uses them before package B.
+
+![The light theme in the app](images/package_a_editor_light.png)
+
+Seen in the running app: the editor in both themes on a light page, the light theme on a dark page, the library in light, the main menu and Assets in dark, and a part of the gallery in both. Still to look at: the rest of "What the design does not show", and the way through the app with the keyboard.
 
 ### Package B: controls
 
