@@ -1,6 +1,7 @@
 //! Changes of the design. Each request is one undo step, or nothing at all.
 
 use std::collections::BTreeMap;
+use std::iter;
 
 use draftnook_doc::kurbo::{Rect, Vec2};
 use draftnook_doc::{
@@ -538,6 +539,27 @@ pub(crate) fn index_in(
     }
 }
 
+/// A lock is how the user says that something is finished.
+pub(crate) fn check_locks(
+    document: &Document,
+    layers: impl IntoIterator<Item = NodeId>,
+) -> Result<(), String> {
+    let around = |id: &NodeId| document.node(*id)?.parent.node();
+    for id in layers {
+        let locked = iter::successors(Some(id), around)
+            .find_map(|id| Some((id, document.node(id).filter(|node| node.locked)?)));
+        if let Some((id, node)) = locked {
+            return Err(format!(
+                "Nothing was changed. Layer {} \"{}\" is locked. If the user wants this change, \
+                 unlock it with locked: false.",
+                ids::layer(id),
+                start(&node.name)
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// The same door as for every change with the mouse.
 /// `text` is for the user, who sees what agents do. If everything is like this already,
 /// the request has succeeded, and there is no undo step.
@@ -547,6 +569,25 @@ pub(crate) fn commit(
     text: String,
     layers: &[NodeId],
 ) -> Result<(), String> {
+    let unlocked: Vec<_> = ops
+        .iter()
+        .filter_map(|op| match op {
+            Op::Set {
+                node,
+                prop: Prop::Locked(false),
+            } => Some(*node),
+            _ => None,
+        })
+        .collect();
+    let targets = ops.iter().flat_map(|op| match op {
+        Op::Set { node, .. } | Op::Remove { node } => [Some(*node), None],
+        Op::Move { node, parent, .. } => [Some(*node), parent.node()],
+        Op::Insert { parent, .. } => [parent.node(), None],
+        _ => [None, None],
+    });
+    let document = design.editor.document();
+    let targets = targets.flatten().filter(|id| !unlocked.contains(id));
+    check_locks(document, targets)?;
     // The user can have left a text without finishing it. That is a step of its own.
     design.editor.finish_typing();
     if design.editor.commit_for_agent(ops).map_err(refused)? {

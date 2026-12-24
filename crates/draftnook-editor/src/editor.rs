@@ -302,6 +302,28 @@ impl Editor {
         Ok(true)
     }
 
+    /// Runs a command that exists for the user as a step of an agent. It works on `layers` as
+    /// if they were selected, and the real selection stays.
+    pub(crate) fn as_agent<T>(
+        &mut self,
+        layers: &[NodeId],
+        work: impl FnOnce(&mut Self) -> T,
+    ) -> T {
+        self.finish_typing();
+        let selection = std::mem::replace(&mut self.selection, layers.to_vec());
+        // The dev mode only stops the user.
+        let dev_mode = std::mem::take(&mut self.dev_mode);
+        let before = self.position();
+        let result = work(self);
+        self.dev_mode = dev_mode;
+        self.selection = selection;
+        if self.position() != before {
+            self.agent_steps.insert(self.position());
+            self.refresh();
+        }
+        result
+    }
+
     /// Takes back the last step, but only if an agent has made it. Returns false if the
     /// user has changed something since, or if there is no such step.
     pub fn undo_for_agent(&mut self) -> bool {

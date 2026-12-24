@@ -1,7 +1,7 @@
 //! What happens in a prototype when somebody clicks a layer, and where it starts.
 
 use draftnook_doc::{
-    Action, Document, Easing, Flow, Interaction, NodeId, Op, Overlay, OverlayPlace, PageId,
+    Action, Document, Easing, Flow, Interaction, Modes, NodeId, Op, Overlay, OverlayPlace, PageId,
     PageProp, Prop, Side, Transition, TransitionKind, Trigger, web_link,
 };
 use rmcp::schemars::{self, JsonSchema};
@@ -11,7 +11,7 @@ use serde_json::Value;
 use crate::ids;
 use crate::queue::Design;
 use crate::read::{find, page, start};
-use crate::system::is_name;
+use crate::system::{find_mode, is_name};
 use crate::write::{check_instance, commit};
 
 #[derive(Deserialize, JsonSchema)]
@@ -102,6 +102,20 @@ enum ActionProps {
         #[serde(default)]
         transition: TransitionProps,
     },
+    /// Only while playing. The design keeps its own value.
+    SetVariable {
+        /// The ID of the variable.
+        variable: String,
+        /// A formula with the names of variables, such as `count + 1`, `not open`, `"Paid"`
+        /// or `#FF0000`.
+        to: String,
+    },
+    /// Shows the entire page in another mode, such as Dark. Only while playing.
+    SetMode {
+        /// The name of a collection.
+        collection: String,
+        mode: String,
+    },
 }
 
 fn yes() -> bool {
@@ -182,6 +196,7 @@ enum EasingProps {
 
 /// The interactions, or else the names of what these words cannot say.
 pub(crate) fn describe(
+    document: &Document,
     interactions: &[Interaction],
 ) -> Result<Vec<InteractionProps>, Vec<&'static str>> {
     let mut missing = vec![];
@@ -199,7 +214,7 @@ pub(crate) fn describe(
         };
         let mut actions = vec![];
         for action in &interaction.actions {
-            match ActionProps::of(action) {
+            match ActionProps::of(document, action) {
                 Ok(action) => actions.push(action),
                 Err(what) if missing.contains(&what) => {}
                 Err(what) => missing.push(what),
@@ -219,9 +234,9 @@ pub(crate) fn describe(
 }
 
 impl ActionProps {
-    fn of(action: &Action) -> Result<Self, &'static str> {
-        let id =
-            |target: &Option<NodeId>| target.map(ids::layer).ok_or("an action without a target");
+    fn of(document: &Document, action: &Action) -> Result<Self, &'static str> {
+        const MISSING: &str = "an action without a target";
+        let id = |target: &Option<NodeId>| target.map(ids::layer).ok_or(MISSING);
         Ok(match action {
             Action::Navigate { target, transition } => Self::Navigate {
                 target: id(target)?,
@@ -260,8 +275,24 @@ impl ActionProps {
                 target: id(target)?,
                 transition: TransitionProps::of(transition),
             },
-            Action::SetVariable { .. } => return Err("a change of a variable"),
-            Action::SetMode { .. } => return Err("a change of the mode"),
+            Action::SetVariable { variable, to } => {
+                let variable = variable.filter(|id| document.variable(*id).is_some());
+                Self::SetVariable {
+                    variable: variable.map(ids::variable).ok_or(MISSING)?,
+                    to: document.typed_formula(to),
+                }
+            }
+            Action::SetMode { mode } => {
+                let (collection, mode) = mode.ok_or(MISSING)?;
+                let mut all = document.collections().iter();
+                let collection = all.find(|all| all.id == collection).ok_or(MISSING)?;
+                let mut modes = collection.modes.iter();
+                let mode = modes.find(|other| other.id == mode).ok_or(MISSING)?;
+                Self::SetMode {
+                    collection: collection.name.clone(),
+                    mode: mode.name.clone(),
+                }
+            }
             Action::If { .. } => return Err("a condition"),
         })
     }
@@ -330,6 +361,24 @@ impl ActionProps {
                 target: target(id)?,
                 transition: transition.read(),
             },
+            Self::SetVariable { variable, to } => {
+                let document = design.editor.document();
+                let id = ids::read_variable(variable).filter(|id| document.variable(*id).is_some());
+                let id = id.ok_or("variable: does not exist. Use list_variables.")?;
+                let to = document.stored_formula(to);
+                let result = document.new_value(id, &to, &Modes::new());
+                result.map_err(|error| format!("to: {error}"))?;
+                Action::SetVariable {
+                    variable: Some(id),
+                    to,
+                }
+            }
+            Self::SetMode { collection, mode } => {
+                let document = design.editor.document();
+                Action::SetMode {
+                    mode: Some(find_mode(document, collection, mode)?),
+                }
+            }
         })
     }
 }
@@ -400,7 +449,7 @@ pub(crate) fn set_interactions(
     let id = find(design, &new.id)?;
     let document = design.editor.document();
     let old = document.node(id).map_or(&[][..], |node| &node.interactions);
-    if let Err(missing) = describe(old)
+    if let Err(missing) = describe(document, old)
         && !new.interactions.is_empty()
     {
         return Err(format!(
