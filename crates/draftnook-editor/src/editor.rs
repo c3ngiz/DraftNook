@@ -304,6 +304,10 @@ impl Editor {
         self.source.reserve_id()
     }
 
+    pub fn reserve_page_id(&mut self) -> PageId {
+        self.source.reserve_page_id()
+    }
+
     pub fn reserve_collection_id(&mut self) -> CollectionId {
         self.source.reserve_collection_id()
     }

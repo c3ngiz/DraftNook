@@ -4,10 +4,11 @@
 //! a queue, and the app does it between two frames.
 //!
 //! `server` checks who gets in, `tools` lists what agents can call, and `queue` brings the
-//! work to the app. `read`, `write`, `system` and `screenshot` do it, in the words of `props`
+//! work to the app. `read`, `write`, `system`, `pages` and `screenshot` do it, in the words of `props`
 //! and `ids`.
 
 mod ids;
+mod pages;
 mod props;
 mod queue;
 mod read;

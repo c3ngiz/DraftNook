@@ -213,7 +213,7 @@ pub(crate) fn set_variables(design: &mut Design, new: &SetVariables) -> Result<V
     Ok(changed.into())
 }
 
-fn is_name(name: &str) -> bool {
+pub(crate) fn is_name(name: &str) -> bool {
     !name.trim().is_empty() && name.len() <= 200
 }
 
