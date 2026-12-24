@@ -25,7 +25,7 @@ const COPIED_SCALE: f64 = 2.0;
 const ALL_HIDDEN: &str = "All slides are hidden.";
 
 /// Commands that make sense while something else is in the place of the canvas.
-pub(super) const WITHOUT_CANVAS: [Command; 19] = [
+pub(super) const WITHOUT_CANVAS: [Command; 20] = [
     Command::Present,
     Command::Palette,
     Command::Variables,
@@ -40,6 +40,7 @@ pub(super) const WITHOUT_CANVAS: [Command; 19] = [
     Command::ShowLibrary,
     Command::NewWindow,
     Command::Settings,
+    Command::ToggleTheme,
     Command::Shortcuts,
     Command::Save,
     Command::SaveAs,
@@ -136,6 +137,12 @@ impl EditorApp {
             Command::Palette => self.show_palette = true,
             Command::ToggleInterface => self.hides_interface = !self.hides_interface,
             Command::Shortcuts => self.shortcuts_dialog = Some(ShortcutsDialog::default()),
+            Command::ToggleTheme => {
+                self.settings.theme = self.settings.theme.other();
+                self.save_settings();
+                // The colors change before the next frame, see `logic`.
+                ctx.request_repaint();
+            }
             Command::Settings => self.settings_dialog = Some(SettingsDialog::new(&self.settings)),
             Command::PickColor => draftnook_ui::eyedropper::start(ctx),
             Command::Copy | Command::Cut => {

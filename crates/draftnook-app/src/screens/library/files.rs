@@ -132,6 +132,10 @@ impl LibraryScreen {
                 {
                     action = Some(Action::Ask(Request::Settings));
                 }
+                let (icon, name) = crate::menus::theme_button(theme);
+                if icon_button(ui, theme, icon, name, None, false).clicked() {
+                    action = Some(Action::Ask(Request::ToggleTheme));
+                }
                 let name = "Read the folders again";
                 if icon_button(ui, theme, Icon::RefreshCw, name, Some("F5"), false).clicked() {
                     self.refresh();
