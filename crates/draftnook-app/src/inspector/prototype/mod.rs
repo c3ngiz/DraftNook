@@ -168,11 +168,9 @@ fn interactions(ui: &mut Ui, theme: &Theme, editor: &Editor, layers: &Layers) ->
             transition: Transition::default(),
         }],
     };
-    let is_same = shown.is_some();
     Some(change_lists(
         layers,
         result,
-        is_same,
         |node| &node.interactions,
         new,
         Prop::Interactions,
@@ -204,7 +202,7 @@ fn scrolling(ui: &mut Ui, theme: &Theme, editor: &Editor, layers: &Layers) -> Op
         }
     });
     let prop = prop?;
-    Some(Edit::finished(layers.change(|_| vec![prop.clone()])))
+    Some(layers.set(prop))
 }
 
 /// A dropdown for the variants of an enum. Choosing the current one again keeps its values.
@@ -242,11 +240,7 @@ fn trigger(ui: &mut Ui, theme: &Theme, trigger: &mut Trigger) {
 }
 
 fn delay(ui: &mut Ui, theme: &Theme, layers: &Layers, index: usize) -> Option<Edit> {
-    let number = Number {
-        label: "Delay",
-        range: 0.0..=60_000.0,
-        unit: "ms",
-    };
+    let number = Number::new("Delay", 0.0..=60_000.0, "ms");
     number.show(
         ui,
         theme,

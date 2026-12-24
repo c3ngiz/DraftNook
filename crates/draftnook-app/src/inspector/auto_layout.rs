@@ -13,7 +13,7 @@ use draftnook_ui::{
 use eframe::egui::{self, Id, Layout, Ui};
 
 use super::variables::bindable;
-use super::{Number, named_row};
+use super::{Number, named_row, optional_number};
 
 const COLUMNS: &str = "Columns";
 const ALIGNS: [Align; 3] = [Align::Start, Align::Center, Align::End];
@@ -274,11 +274,7 @@ fn number(
     get: impl Fn(&AutoLayout) -> f64,
     set: impl Fn(&mut AutoLayout, f64),
 ) -> Option<Edit> {
-    let number = Number {
-        label,
-        range: 0.0..=MAX_LENGTH,
-        unit: "",
-    };
+    let number = Number::new(label, 0.0..=MAX_LENGTH, "");
     let get = |node: &Node| node.layout.as_ref().map_or(0.0, &get);
     number.show(ui, theme, layers, get, |node, value| {
         changed(node, |layout| set(layout, value))
@@ -307,9 +303,7 @@ pub fn absolute(ui: &mut Ui, theme: &Theme, editor: &Editor, layers: &Layers) ->
     let mut absolute = layers.common(|node| node.absolute);
     let changed = checkbox(ui, theme, "Ignore auto layout", &mut absolute);
     let absolute = absolute.filter(|_| changed)?;
-    Some(Edit::finished(
-        layers.change(|_| vec![Prop::Absolute(absolute)]),
-    ))
+    Some(layers.set(Prop::Absolute(absolute)))
 }
 
 /// The cells of layers in a grid.
@@ -338,11 +332,7 @@ pub fn cells(ui: &mut Ui, theme: &Theme, editor: &Editor, layers: &Layers) -> Op
     }
     // People count from 1.
     let field = |ui: &mut Ui, label, part: fn(&mut GridPlacement) -> &mut u16, first: u16| {
-        let number = Number {
-            label,
-            range: 1.0..=MAX_TRACKS as f64,
-            unit: "",
-        };
+        let number = Number::new(label, 1.0..=MAX_TRACKS as f64, "");
         let get = |node: &Node| {
             node.grid
                 .map_or(1.0, |mut place| f64::from(*part(&mut place) + first))
@@ -411,26 +401,6 @@ fn can_have_limits(node: &Node, axis: usize) -> bool {
         Sizing::Hug => node.auto_layout().is_some(),
         Sizing::Fill => true,
     }
-}
-
-/// A length, or nothing if the field is empty. `shown` is `None` for different values.
-pub fn optional_number(
-    ui: &mut Ui,
-    theme: &Theme,
-    name: &str,
-    shown: Option<Option<f64>>,
-) -> Option<Option<f64>> {
-    let mut text = match shown {
-        Some(number) => number.map_or(String::new(), |number| number.to_string()),
-        None => "Mixed".to_owned(),
-    };
-    if text_field(ui, theme, name, &mut text, None) != FieldResult::Committed {
-        return None;
-    }
-    let number = text.trim().replace(',', ".").parse().ok();
-    let number = number.filter(|number| (0.0..=MAX_LENGTH).contains(number));
-    // What is no number is forgotten, and the field shows the old one again.
-    (number.is_some() || text.trim().is_empty()).then_some(number)
 }
 
 fn limits(

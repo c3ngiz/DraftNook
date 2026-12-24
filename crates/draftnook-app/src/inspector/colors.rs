@@ -102,7 +102,9 @@ pub(super) fn color_or_variable(
     }
     // The table of variables hides the canvas.
     let button = look.edited.is_none().then_some(button);
-    let edit = color_choice(ui, theme, button, rgba(old), look.colors)?;
+    let used = look.editor.document().colors(look.editor.page());
+    let used: Vec<_> = used.into_iter().map(rgba).collect();
+    let edit = color_choice(ui, theme, button, rgba(old), &used)?;
     Some((Color::new(edit.color), edit.done))
 }
 

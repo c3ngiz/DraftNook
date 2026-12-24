@@ -18,17 +18,9 @@ const SIZE: RangeInclusive<f64> = 0.01..=MAX_LENGTH;
 
 /// The position counts from the top left corner of the parent.
 pub fn show(ui: &mut Ui, theme: &Theme, editor: &Editor, layers: &Layers) -> Option<Edit> {
-    let angle = Number {
-        label: "Angle",
-        // Several turns are fine, and mean the rest of them.
-        range: -3600.0..=3600.0,
-        unit: "°",
-    };
-    let length = |label, range| Number {
-        label,
-        range,
-        unit: "",
-    };
+    // Several turns are fine, and mean the rest of them.
+    let angle = Number::new("Angle", -3600.0..=3600.0, "°");
+    let length = |label, range| Number::new(label, range, "");
     let anywhere = -MAX_LENGTH..=MAX_LENGTH;
     let (_, edit) = section(ui, theme, "Position", None, |ui| {
         // Places inside of an instance come from its component. Sizes can be different,

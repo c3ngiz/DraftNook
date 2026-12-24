@@ -11,7 +11,6 @@ use draftnook_editor::{Edit, Editor, Layers, NEW_FILL, NEW_STROKE, StopPlace};
 use draftnook_ui::tokens::{height, space};
 use draftnook_ui::{
     ColorStop, Icon, Rgba, Theme, dropdown, gradient_bar, icon_button, number_field, paint_button,
-    section,
 };
 use eframe::egui::{self, Align, Id, Layout, Ui, vec2};
 
@@ -23,8 +22,6 @@ use crate::inspector::list::{change_lists, list};
 pub struct Look<'a> {
     pub theme: &'a Theme,
     pub editor: &'a Editor,
-    /// The colors to choose from.
-    pub colors: &'a [Rgba],
     /// The stop of a gradient that was chosen in this frame.
     pub stop: Option<StopPlace>,
     /// The first layer before the current drag. Numbers are dragged by a distance from
@@ -53,8 +50,7 @@ pub fn fills(ui: &mut Ui, look: &mut Look, layers: &Layers) -> Option<Edit> {
     look.saved = layers.first_saved().cloned();
     let kind = StyleKind::Fills;
     if styles::common(layers, kind).is_some() {
-        let show = |ui: &mut Ui| styles::current(ui, look, layers, kind);
-        return section(ui, theme, "Fill", None, show).1.flatten();
+        return styles::styled_section(ui, look, layers, kind, "Fill");
     }
     // The button in the title and the rows both need it.
     let look = RefCell::new(look);
@@ -83,11 +79,9 @@ pub fn fills(ui: &mut Ui, look: &mut Look, layers: &Layers) -> Option<Edit> {
         return chosen;
     };
     let new = Fill::solid(NEW_FILL);
-    let is_same = shown.is_some();
     Some(change_lists(
         layers,
         result,
-        is_same,
         |node| &node.fills,
         new,
         Prop::Fills,
@@ -126,11 +120,9 @@ pub fn strokes(ui: &mut Ui, look: &mut Look, layers: &Layers) -> Option<Edit> {
     let Some(result) = result else {
         return settings;
     };
-    let is_same = shown.is_some();
     Some(change_lists(
         layers,
         result,
-        is_same,
         |node| &node.strokes,
         NEW_STROKE,
         Prop::Strokes,

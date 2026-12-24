@@ -28,15 +28,18 @@ mod variants;
 
 use std::ops::RangeInclusive;
 
-use draftnook_doc::{Color, DocumentKind, Node, NodeKind, Prop, StyleKind};
+use draftnook_doc::{Color, DocumentKind, MAX_LENGTH, Node, NodeKind, Prop, StyleKind};
 use draftnook_editor::{Command, Edit, Editor, Ink, Layers, Stamp, StopPlace, Tool};
 use draftnook_ui::tokens::{height, space};
-use draftnook_ui::{Icon, Theme, fonts, number_field, pair, right_end, section, segmented_control};
+use draftnook_ui::{
+    FieldResult, Icon, Theme, fonts, number_field, pair, right_end, section, segmented_control,
+    text_field,
+};
 use eframe::egui::{Align, Label, Layout, RichText, ScrollArea, Ui, vec2};
 use picker::Picker;
 
 use crate::exporter::File;
-use crate::menus::command_button;
+use crate::menus::command_buttons;
 use crate::panels::layers;
 use crate::previews::Previews;
 
@@ -65,12 +68,9 @@ pub fn show(ui: &mut Ui, theme: &Theme, editor: &Editor, previews: &mut Previews
             ..Requests::default()
         };
     }
-    let colors = editor.document().colors(editor.page());
-    let colors: Vec<_> = colors.into_iter().map(colors::rgba).collect();
     let mut look = paints::Look {
         theme,
         editor,
-        colors: &colors,
         stop: None,
         saved: None,
         request: None,
@@ -298,13 +298,7 @@ fn header(
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             right_end(ui, |ui| {
                 ui.spacing_mut().item_spacing.x = space::XS;
-                for (command, icon) in buttons {
-                    let is_enabled = editor.is_enabled(command);
-                    let button = |ui: &mut Ui| command_button(ui, theme, command, icon);
-                    if ui.add_enabled_ui(is_enabled, button).inner {
-                        clicked = Some(command);
-                    }
-                }
+                clicked = command_buttons(ui, theme, editor, &buttons);
             });
             ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                 let name = RichText::new(name).font(fonts::semibold(fonts::size::TITLE));
@@ -328,16 +322,39 @@ fn align(ui: &mut Ui, theme: &Theme, editor: &Editor) -> Option<Command> {
     if !editor.is_enabled(Command::AlignLeft) {
         return None;
     }
-    let mut clicked = None;
-    ui.horizontal(|ui| {
+    let row = ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = space::XS;
-        for (command, icon) in buttons {
-            if command_button(ui, theme, command, icon) {
-                clicked = Some(command);
-            }
-        }
+        command_buttons(ui, theme, editor, &buttons)
     });
-    clicked
+    row.inner
+}
+
+const fn degrees(label: &str) -> Number<'_> {
+    Number::new(label, -360.0..=360.0, "°")
+}
+
+const fn percent(label: &str) -> Number<'_> {
+    Number::new(label, 0.0..=100.0, "%")
+}
+
+/// A length, or nothing if the field is empty. `shown` is `None` for different values.
+fn optional_number(
+    ui: &mut Ui,
+    theme: &Theme,
+    name: &str,
+    shown: Option<Option<f64>>,
+) -> Option<Option<f64>> {
+    let mut text = match shown {
+        Some(number) => number.map_or(String::new(), |number| number.to_string()),
+        None => "Mixed".to_owned(),
+    };
+    if text_field(ui, theme, name, &mut text, None) != FieldResult::Committed {
+        return None;
+    }
+    let number = text.trim().replace(',', ".").parse().ok();
+    let number = number.filter(|number| (0.0..=MAX_LENGTH).contains(number));
+    // What is no number is forgotten, and the field shows the old one again.
+    (number.is_some() || text.trim().is_empty()).then_some(number)
 }
 
 /// A number that belongs to one property of the layers.
@@ -347,7 +364,11 @@ struct Number<'a> {
     unit: &'a str,
 }
 
-impl Number<'_> {
+impl<'a> Number<'a> {
+    const fn new(label: &'a str, range: RangeInclusive<f64>, unit: &'a str) -> Self {
+        Self { label, range, unit }
+    }
+
     /// `with` returns the properties that give a layer the new value.
     fn show(
         &self,

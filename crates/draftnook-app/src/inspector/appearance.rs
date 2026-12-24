@@ -8,8 +8,8 @@ use draftnook_ui::{
 };
 use eframe::egui::{Id, Ui};
 
-use super::Number;
 use super::variables::{bindable, modes, only_variable};
+use super::{Number, degrees, percent};
 
 pub fn show(ui: &mut Ui, theme: &Theme, layers: &Layers) -> Option<Edit> {
     let (_, edit) = section(ui, theme, "Appearance", None, |ui| {
@@ -96,7 +96,7 @@ fn blend(ui: &mut Ui, theme: &Theme, layers: &Layers) -> Option<Edit> {
     let mut blend = layers.common(|node| node.blend);
     let changed = dropdown(ui, theme, "Blend mode", &mut blend, &options);
     let blend = blend?;
-    changed.then(|| Edit::finished(layers.change(|_| vec![Prop::Blend(blend)])))
+    changed.then(|| layers.set(Prop::Blend(blend)))
 }
 
 /// Only for layers that are masks already. A command turns them into one.
@@ -112,7 +112,7 @@ fn mask(ui: &mut Ui, theme: &Theme, layers: &Layers) -> Option<Edit> {
     let mut mask = layers.common(|node| node.mask);
     let changed = segmented_control(ui, theme, &mut mask, &options);
     let mask = mask?;
-    changed.then(|| Edit::finished(layers.change(|_| vec![Prop::Mask(mask)])))
+    changed.then(|| layers.set(Prop::Mask(mask)))
 }
 
 /// Only for frames.
@@ -122,25 +122,7 @@ fn mode(ui: &mut Ui, theme: &Theme, layers: &Layers) -> Option<Edit> {
     }
     let current = |id| layers.common(|node| node.modes.get(&id).copied());
     let (collection, mode) = modes(ui, theme, layers.editor(), current)?;
-    Some(Edit::finished(
-        layers.change(|_| vec![Prop::Mode(collection, mode)]),
-    ))
-}
-
-pub const fn degrees(label: &str) -> Number<'_> {
-    Number {
-        label,
-        range: -360.0..=360.0,
-        unit: "°",
-    }
-}
-
-pub const fn percent(label: &str) -> Number<'_> {
-    Number {
-        label,
-        range: 0.0..=100.0,
-        unit: "%",
-    }
+    Some(layers.set(Prop::Mode(collection, mode)))
 }
 
 /// One number for all corners, and a button to show them separately.
@@ -181,11 +163,7 @@ fn corner_smoothing(ui: &mut Ui, theme: &Theme, layers: &Layers) -> Option<Edit>
 
 fn four_radii(ui: &mut Ui, theme: &Theme, layers: &Layers) -> Option<Edit> {
     let field = |ui: &mut Ui, index: usize, label| {
-        let number = Number {
-            label,
-            range: 0.0..=MAX_LENGTH,
-            unit: "",
-        };
+        let number = Number::new(label, 0.0..=MAX_LENGTH, "");
         let get = |node: &Node| node.corner_radii[index];
         let field = |ui: &mut Ui| {
             number.show(ui, theme, layers, get, |node, radius| {
@@ -213,7 +191,7 @@ fn clip(ui: &mut Ui, theme: &Theme, layers: &Layers) -> Option<Edit> {
     let mut clip = layers.common(|node| node.kind == NodeKind::Frame { clip: true });
     let changed = checkbox(ui, theme, "Clip content", &mut clip);
     let kind = NodeKind::Frame { clip: clip? };
-    changed.then(|| Edit::finished(layers.change(|_| vec![Prop::Kind(kind.clone())])))
+    changed.then(|| layers.set(Prop::Kind(kind)))
 }
 
 /// A setting that only some kinds of layers have.
@@ -225,11 +203,7 @@ struct Setting {
 
 const SETTINGS: [Setting; 5] = [
     Setting {
-        number: Number {
-            label: "Points",
-            range: 3.0..=60.0,
-            unit: "",
-        },
+        number: Number::new("Points", 3.0..=60.0, ""),
         get: |kind| match kind {
             NodeKind::Polygon { points } | NodeKind::Star { points, .. } => {
                 Some(f64::from(*points))

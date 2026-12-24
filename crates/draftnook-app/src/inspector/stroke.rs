@@ -89,11 +89,7 @@ impl Target<'_> {
         get: impl Fn(&Stroke) -> f64,
         set: impl Fn(&mut Stroke, f64),
     ) -> Option<Edit> {
-        let number = Number {
-            label,
-            range: 0.0..=MAX_LENGTH,
-            unit: "",
-        };
+        let number = Number::new(label, 0.0..=MAX_LENGTH, "");
         let get = |node: &Node| node.strokes.get(self.index).map_or(0.0, &get);
         number.show(ui, theme, self.layers, get, |node, value| {
             self.change(node, |stroke| set(stroke, value))

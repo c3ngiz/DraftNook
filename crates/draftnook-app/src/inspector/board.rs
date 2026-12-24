@@ -14,7 +14,7 @@ use super::paints::{self, Look};
 use super::{Requests, align, export, header, typography};
 use crate::canvas::board::{STAMPS, stamp};
 use crate::inspector::colors;
-use crate::menus::command_button;
+use crate::menus::command_buttons;
 use crate::panels::layers;
 
 pub fn show(ui: &mut Ui, theme: &Theme, look: &mut Look) -> Requests {
@@ -90,9 +90,7 @@ fn colors(ui: &mut Ui, theme: &Theme, layers: &Layers) -> Option<Edit> {
         let colors: Vec<_> = colors.into_iter().chain([white]).collect();
         let chosen = color_swatches(ui, theme, &colors, common.flatten().map(colors::rgba))?;
         let fills = vec![Fill::solid(Color::new(chosen))];
-        Some(Edit::finished(
-            layers.change(|_| vec![Prop::Fills(fills.clone())]),
-        ))
+        Some(layers.set(Prop::Fills(fills)))
     })
     .1
 }
@@ -203,15 +201,8 @@ fn table(ui: &mut Ui, theme: &Theme, editor: &Editor, node: &Node) -> Option<Com
                 (Command::RemoveColumn, Icon::Trash),
             ],
         ] {
-            ui.horizontal(|ui| {
-                for (command, icon) in row {
-                    ui.add_enabled_ui(editor.is_enabled(command), |ui| {
-                        if command_button(ui, theme, command, icon) {
-                            chosen = Some(command);
-                        }
-                    });
-                }
-            });
+            let clicked = ui.horizontal(|ui| command_buttons(ui, theme, editor, &row));
+            chosen = chosen.or(clicked.inner);
         }
         chosen
     })

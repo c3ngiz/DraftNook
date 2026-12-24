@@ -7,9 +7,8 @@ use draftnook_doc::{
 use draftnook_editor::{Deletion, Edit, Editor, group_of};
 use draftnook_ui::tokens::{height, space};
 use draftnook_ui::{
-    ButtonKind, ChipKind, FieldResult, Icon, MenuItem, Rgba, Theme, button, checkbox, chip,
-    field_button, fonts, icon, icon_button, menu_button, number_field, search_field, tabs,
-    text_field,
+    ButtonKind, ChipKind, FieldResult, Icon, MenuItem, Theme, button, checkbox, chip, field_button,
+    fonts, icon, icon_button, menu_button, number_field, search_field, tabs, text_field,
 };
 use eframe::egui::{Align, Layout, RichText, ScrollArea, Ui, vec2};
 
@@ -146,10 +145,6 @@ impl VariablesScreen {
             };
             ui.weak(text);
         }
-        let colors: Vec<Rgba> = {
-            let colors = editor.document().colors(editor.page());
-            colors.into_iter().map(colors::rgba).collect()
-        };
         let mut edit = None;
         let mut renamed = None;
         let mut grips = vec![];
@@ -167,7 +162,6 @@ impl VariablesScreen {
             let look = Look {
                 theme,
                 editor,
-                colors: &colors,
                 stop: None,
                 saved: None,
                 request: None,

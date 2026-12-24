@@ -32,20 +32,28 @@ pub fn open_button(ui: &mut Ui, look: &mut Look, layers: &Layers, kind: StyleKin
     popup(look, layers, kind, &button)
 }
 
-/// The name of the style that all layers use. Returns `None` if there is none.
-pub fn current(
+/// A section for layers that all use the same style.
+pub fn styled_section(
     ui: &mut Ui,
     look: &mut Look,
     layers: &Layers,
     kind: StyleKind,
-) -> Option<Option<Edit>> {
+    title: &str,
+) -> Option<Edit> {
+    let theme = look.theme;
+    let show = |ui: &mut Ui| current(ui, look, layers, kind);
+    section(ui, theme, title, None, show).1
+}
+
+/// The name of the style that all layers use.
+pub fn current(ui: &mut Ui, look: &mut Look, layers: &Layers, kind: StyleKind) -> Option<Edit> {
     let id = common(layers, kind)?;
     let style = look.editor.document().style(id)?;
     let chip = chip(ui, look.theme, "", &style.name, ChipKind::Style);
     if chip.removed {
-        return Some(Some(use_style(look.editor, kind, None)));
+        return Some(use_style(look.editor, kind, None));
     }
-    Some(popup(look, layers, kind, &chip.response))
+    popup(look, layers, kind, &chip.response)
 }
 
 pub fn common(layers: &Layers, kind: StyleKind) -> Option<StyleId> {
