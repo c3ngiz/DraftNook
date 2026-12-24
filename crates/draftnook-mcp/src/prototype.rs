@@ -8,11 +8,11 @@ use rmcp::schemars::{self, JsonSchema};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::commit::{check_instance, check_name, commit};
 use crate::ids;
 use crate::queue::Design;
 use crate::read::{find, page, start};
-use crate::system::{check_name, find_mode};
-use crate::write::{check_instance, commit};
+use crate::variables::find_mode;
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]

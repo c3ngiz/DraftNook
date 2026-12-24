@@ -1,26 +1,27 @@
-//! Changes of the design. Each request is one undo step, or nothing at all.
+//! Changes of layers. Each request is one undo step, or nothing at all.
 
 use std::collections::BTreeMap;
-use std::iter;
 
 use draftnook_doc::kurbo::{Point, Rect, Vec2};
 use draftnook_doc::{
-    Color, Constraint, Document, DocumentKind, LineEnd, Node, NodeId, NodeKind, Op, OpError,
-    Parent, Prop, Subtree, TextContent,
+    Color, Constraint, Document, LineEnd, Node, NodeId, NodeKind, Op, OpError, Parent, Subtree,
+    TextContent,
 };
 use draftnook_editor::{NEW_FILL, SECTION_FILL, name_of_text};
 use rmcp::schemars::{self, JsonSchema};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
+use crate::commit::{
+    STRUCTURE, can_hold, check_count, check_has_pages, check_instance, check_once, commit,
+    find_holder, index_in, layers_text, refused,
+};
 use crate::ids;
 use crate::instances::{self, Filling, NewValue};
 use crate::props::{LayoutMode, Props, SizeMode, keep_angle, short_schema};
 use crate::queue::Design;
-use crate::read::{self, find, find_page, find_parent, outcome, start};
+use crate::read::{self, find, find_page, outcome, start};
 
-/// More in one request would block the app for a noticeable time.
-const MAX_LAYERS: usize = 1000;
 const DEFAULT_SIZE: f64 = 100.0;
 const TEXT_COLOR: Color = Color::hex(0x1F1D1A);
 
@@ -170,16 +171,6 @@ fn settle_sizes(design: &Design, ops: &mut [Op]) -> Result<(), String> {
 
 fn count(layers: &[NewLayer]) -> usize {
     layers.iter().map(|layer| 1 + count(&layer.children)).sum()
-}
-
-pub(crate) fn check_count(count: usize) -> Result<(), String> {
-    match count {
-        0 => Err("The list of layers is empty.".to_owned()),
-        1..=MAX_LAYERS => Ok(()),
-        _ => Err(format!(
-            "{count} layers are too many. The limit is {MAX_LAYERS}."
-        )),
-    }
 }
 
 /// Adds the layer and its children to `nodes`. An error comes with the name of the layer.
@@ -383,18 +374,6 @@ fn update_ops(
     Ok((id, ops))
 }
 
-/// Properties such as `x` and `y` are stored together. So a second update, which starts from
-/// the same document, would take back a part of the first one.
-pub(crate) fn check_once(id: NodeId, name: &str, earlier: &[NodeId]) -> Result<(), String> {
-    match earlier.contains(&id) {
-        true => Err(format!(
-            "Layer {} is listed twice. Put all its properties into one update.",
-            start(name)
-        )),
-        false => Ok(()),
-    }
-}
-
 /// What gives a layer these properties.
 pub(crate) fn prop_ops(design: &Design, id: NodeId, props: &Props) -> Result<Vec<Op>, String> {
     let document = design.editor.document();
@@ -518,14 +497,6 @@ fn copied_inside(document: &Document, from: Parent, copy: Parent) -> Value {
     Value::Object(ids)
 }
 
-/// The slides of a deck are frames on its only page.
-pub(crate) fn check_has_pages(design: &Design) -> Result<(), String> {
-    match design.editor.document().kind() {
-        DocumentKind::Deck => Err("A deck has only one page. Its slides are frames.".to_owned()),
-        DocumentKind::Design | DocumentKind::Board => Ok(()),
-    }
-}
-
 pub(crate) fn delete(design: &mut Design, ids: &[String]) -> Result<Value, String> {
     let layers = find_all(design, ids)?;
     let document = design.editor.document();
@@ -544,31 +515,6 @@ pub(crate) fn delete(design: &mut Design, ids: &[String]) -> Result<Value, Strin
     Ok(outcome(design, &layers, 0))
 }
 
-/// An instance would silently drop what its component decides about.
-pub(crate) fn check_instance(
-    design: &Design,
-    id: NodeId,
-    field: &str,
-    prop: &Prop,
-) -> Result<(), String> {
-    let document = design.editor.document();
-    let is_same = |node: &Node| node.with(prop.clone()) == *node;
-    if document.node(id).is_none_or(is_same) {
-        return Ok(());
-    }
-    match design.editor.decided_by(id, prop) {
-        None => Ok(()),
-        Some(component) => Err(format!(
-            "{field}: comes from the component \"{}\" ({}). Change it there.",
-            start(document.component_name(component).unwrap_or_default()),
-            ids::layer(component)
-        )),
-    }
-}
-
-const STRUCTURE: &str = "Nothing was changed. The structure of an instance comes from its \
-    component. Change the component, or hide the layer with visible: false.";
-
 /// Each layer once, in the order of the request.
 fn find_all(design: &Design, ids: &[String]) -> Result<Vec<NodeId>, String> {
     check_count(ids.len())?;
@@ -582,95 +528,6 @@ fn find_all(design: &Design, ids: &[String]) -> Result<Vec<NodeId>, String> {
     Ok(layers)
 }
 
-fn can_hold(node: &Node) -> bool {
-    node.is_frame() || node.kind.is_group() || node.kind == NodeKind::Section
-}
-
-/// A page or a layer that can get new children.
-pub(crate) fn find_holder(design: &Design, id: Option<&str>) -> Result<Parent, String> {
-    let parent = find_parent(design, id)?;
-    let document = design.editor.document();
-    if let Parent::Node(id) = parent {
-        if document.origin(id).is_some() {
-            return Err(STRUCTURE.to_owned());
-        }
-        if !document.node(id).is_some_and(can_hold) {
-            return Err("parent: only frames, groups and sections can hold layers".to_owned());
-        }
-    }
-    Ok(parent)
-}
-
-pub(crate) fn index_in(
-    design: &Design,
-    parent: Parent,
-    index: Option<usize>,
-) -> Result<usize, String> {
-    let children = design.editor.document().children(parent);
-    let count = children.unwrap_or_default().len();
-    match index {
-        Some(index) if index > count => Err(format!("index: the parent only has {count} children")),
-        index => Ok(index.unwrap_or(count)),
-    }
-}
-
-/// A lock is how the user says that something is finished.
-pub(crate) fn check_locks(
-    document: &Document,
-    layers: impl IntoIterator<Item = NodeId>,
-) -> Result<(), String> {
-    let around = |id: &NodeId| document.node(*id)?.parent.node();
-    for id in layers {
-        let locked = iter::successors(Some(id), around)
-            .find_map(|id| Some((id, document.node(id).filter(|node| node.locked)?)));
-        if let Some((id, node)) = locked {
-            return Err(format!(
-                "Nothing was changed. Layer {} \"{}\" is locked. If the user wants this change, \
-                 unlock it with locked: false.",
-                ids::layer(id),
-                start(&node.name)
-            ));
-        }
-    }
-    Ok(())
-}
-
-/// The same door as for every change with the mouse.
-/// `text` is for the user, who sees what agents do. If everything is like this already,
-/// the request has succeeded, and there is no undo step.
-pub(crate) fn commit(
-    design: &mut Design,
-    ops: Vec<Op>,
-    text: String,
-    layers: &[NodeId],
-) -> Result<(), String> {
-    let unlocked: Vec<_> = ops
-        .iter()
-        .filter_map(|op| match op {
-            Op::Set {
-                node,
-                prop: Prop::Locked(false),
-            } => Some(*node),
-            _ => None,
-        })
-        .collect();
-    let targets = ops.iter().flat_map(|op| match op {
-        Op::Set { node, .. } | Op::Remove { node } => [Some(*node), None],
-        Op::Move { node, parent, .. } => [Some(*node), parent.node()],
-        Op::Insert { parent, .. } => [parent.node(), None],
-        _ => [None, None],
-    });
-    let document = design.editor.document();
-    let targets = targets.flatten().filter(|id| !unlocked.contains(id));
-    check_locks(document, targets)?;
-    // The user can have left a text without finishing it. That is a step of its own.
-    design.editor.finish_typing();
-    if design.editor.commit_for_agent(ops).map_err(refused)? {
-        design.record(text, layers.to_vec());
-    }
-    Ok(())
-}
-
 pub(crate) fn undo(design: &mut Design) -> Result<Value, String> {
     if !design.editor.undo_for_agent() {
         return Err("Nothing was undone. The last change is not from an agent, \
@@ -678,14 +535,4 @@ pub(crate) fn undo(design: &mut Design) -> Result<Value, String> {
             .to_owned());
     }
     Ok(json!({ "undone": true }))
-}
-
-/// "3 layers"
-pub(crate) fn layers_text(count: usize) -> String {
-    let plural = if count == 1 { "" } else { "s" };
-    format!("{count} layer{plural}")
-}
-
-pub(crate) fn refused(error: OpError) -> String {
-    format!("Nothing was changed, because {error}.")
 }

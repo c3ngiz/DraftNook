@@ -11,6 +11,9 @@ use serde_json::{Value, json};
 
 use crate::charts::{self, CreateChart};
 use crate::check::{self, CheckDesign};
+use crate::components::{
+    self, CreateComponent, CreateComponents, CreateProperties, CreateProperty, CreateVariants,
+};
 use crate::export::{self, ExportLayer};
 use crate::imports::{self, AddImage, ImportSvg};
 use crate::instances::{self, CreateInstances, NewInstance, SetVariant};
@@ -19,11 +22,8 @@ use crate::prototype::{self, SetFlow, SetInteractions};
 use crate::queue::{Design, Queue};
 use crate::search::{self, FindLayers};
 use crate::styles::{self, SetTextStyles};
-use crate::system::{
-    self, BindVariable, CreateComponent, CreateComponents, CreateProperties, CreateProperty,
-    CreateVariants, SetMode, SetVariables,
-};
 use crate::tokens::{self, DeleteTokens, RenameToken};
+use crate::variables::{self, BindVariable, SetMode, SetVariables};
 use crate::write::{self, DuplicateLayers, NewLayer, Update};
 use crate::{read, screenshot};
 
@@ -356,7 +356,7 @@ impl Tools {
         &self,
         Parameters(new): Parameters<CreateComponent>,
     ) -> CallToolResult {
-        self.answer(move |design| system::create_components(design, &[new]))
+        self.answer(move |design| components::create_components(design, &[new]))
             .await
     }
 
@@ -365,7 +365,7 @@ impl Tools {
         &self,
         Parameters(new): Parameters<CreateComponents>,
     ) -> CallToolResult {
-        self.answer(move |design| system::create_components(design, &new.components))
+        self.answer(move |design| components::create_components(design, &new.components))
             .await
     }
 
@@ -376,7 +376,7 @@ impl Tools {
         use create_component."
     )]
     async fn create_variants(&self, Parameters(new): Parameters<CreateVariants>) -> CallToolResult {
-        self.answer(move |design| system::create_variants(design, &new))
+        self.answer(move |design| components::create_variants(design, &new))
             .await
     }
 
@@ -387,7 +387,7 @@ impl Tools {
     )]
     async fn create_property(&self, Parameters(new): Parameters<CreateProperty>) -> CallToolResult {
         // One property is not a list, also in the answer.
-        self.answer(move |design| Ok(system::create_properties(design, &[new])?[0].take()))
+        self.answer(move |design| Ok(components::create_properties(design, &[new])?[0].take()))
             .await
     }
 
@@ -396,7 +396,7 @@ impl Tools {
         &self,
         Parameters(new): Parameters<CreateProperties>,
     ) -> CallToolResult {
-        self.answer(move |design| system::create_properties(design, &new.properties))
+        self.answer(move |design| components::create_properties(design, &new.properties))
             .await
     }
 
@@ -433,7 +433,7 @@ impl Tools {
         A variable with a name that exists is changed. Missing collections are created."
     )]
     async fn set_variables(&self, Parameters(new): Parameters<SetVariables>) -> CallToolResult {
-        self.answer(move |design| system::set_variables(design, &new))
+        self.answer(move |design| variables::set_variables(design, &new))
             .await
     }
 
@@ -442,7 +442,7 @@ impl Tools {
         ID of the variable as fill or stroke in update_layers instead."
     )]
     async fn bind_variable(&self, Parameters(new): Parameters<BindVariable>) -> CallToolResult {
-        self.answer(move |design| system::bind_variable(design, &new))
+        self.answer(move |design| variables::bind_variable(design, &new))
             .await
     }
 
@@ -452,7 +452,7 @@ impl Tools {
         this on a copy instead of creating other variables or components."
     )]
     async fn set_mode(&self, Parameters(new): Parameters<SetMode>) -> CallToolResult {
-        self.answer(move |design| system::set_mode(design, &new))
+        self.answer(move |design| variables::set_mode(design, &new))
             .await
     }
 
