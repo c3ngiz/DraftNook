@@ -3,11 +3,13 @@
 use std::path::{Path, PathBuf};
 
 use draftnook_library::name;
-use draftnook_ui::tokens::space;
-use draftnook_ui::{Icon, Theme, TreeRow, TreeRowResponse, icon_button, search_field, tree_row};
-use eframe::egui::{Align, Layout, ScrollArea, Ui};
+use draftnook_ui::tokens::{height, space};
+use draftnook_ui::{
+    Icon, Theme, TreeRow, TreeRowResponse, fonts, icon_button, search_field, tree_row,
+};
+use eframe::egui::{Align, Layout, RichText, ScrollArea, Ui};
 
-use super::{Action, LibraryScreen, Place};
+use super::{Action, LibraryScreen, Place, Request};
 
 impl LibraryScreen {
     pub(super) fn sidebar(
@@ -44,11 +46,10 @@ impl LibraryScreen {
         if let Some(Action::Move(path, _)) = self.drop_target(ui, theme, area, Path::new("")) {
             action = Some(Action::Discard(path));
         }
-        ui.add_space(space::S);
-        ui.separator();
-        ui.add_space(space::XS);
+        ui.add_space(space::L);
         ui.horizontal(|ui| {
-            ui.weak("Projects");
+            ui.add_space(space::S);
+            ui.label(RichText::new("Projects").font(fonts::semibold(fonts::size::BODY)));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if icon_button(ui, theme, Icon::Plus, "Add project", None, false).clicked() {
                     action = Some(Action::NewFolder(root.to_owned()));
@@ -57,7 +58,11 @@ impl LibraryScreen {
         });
         // Folders inside of a project are shown on the right.
         let projects = folders.iter().filter(|path| path.parent() == Some(root));
-        ScrollArea::vertical().show(ui, |ui| {
+        // The two rows below stay at the bottom.
+        let bottom = space::S + 2.0 * height::CONTROL;
+        let area = ScrollArea::vertical().auto_shrink(false);
+        let area = area.max_height((ui.available_height() - bottom).max(0.0));
+        area.show(ui, |ui| {
             for path in projects {
                 let place = Place::Folder(path.clone());
                 let row = self.place_row(ui, theme, &name(path), Icon::Folder, place.clone());
@@ -73,6 +78,15 @@ impl LibraryScreen {
                 }
             }
         });
+        ui.add_space(space::S);
+        let (icon, name) = crate::menus::theme_button(theme);
+        if row(ui, theme, name, icon, false).response.clicked() {
+            action = Some(Action::Ask(Request::ToggleTheme));
+        }
+        let settings = row(ui, theme, "Settings", Icon::SlidersHorizontal, false);
+        if settings.response.on_hover_text("Ctrl+,").clicked() {
+            action = Some(Action::Ask(Request::Settings));
+        }
         action
     }
 
@@ -88,17 +102,21 @@ impl LibraryScreen {
             (Place::Folder(shown), Place::Folder(folder)) => shown.starts_with(folder),
             (shown, place) => shown == place,
         };
-        let row = TreeRow {
-            name,
-            icon,
-            icon_color: theme.text_muted,
-            depth: 0,
-            open: None,
-            selected,
-            masked: false,
-            muted: false,
-            actions: &[],
-        };
-        ui.push_id(name, |ui| tree_row(ui, theme, &row)).inner
+        row(ui, theme, name, icon, selected)
     }
+}
+
+fn row(ui: &mut Ui, theme: &Theme, name: &str, icon: Icon, selected: bool) -> TreeRowResponse {
+    let row = TreeRow {
+        name,
+        icon,
+        icon_color: theme.text_muted,
+        depth: 0,
+        open: None,
+        selected,
+        masked: false,
+        muted: false,
+        actions: &[],
+    };
+    ui.push_id(name, |ui| tree_row(ui, theme, &row)).inner
 }
