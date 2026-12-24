@@ -54,7 +54,8 @@ fn ruler(ui: &Ui, theme: &Theme, editor: &Editor, axis: usize) {
         let PageRect { x0, y0, x1, y1 } = selected;
         let (from, to) = [(x0, x1), (y0, y1)][axis];
         let selected = strip(on_screen(from), on_screen(to));
-        painter.rect_filled(selected, 0, theme.canvas_selection);
+        // The numbers must stay readable on it.
+        painter.rect_filled(selected, 0, theme.canvas_selection.gamma_multiply(0.3));
     }
     let border = [place(start, width), place(end, width)];
     painter.line_segment(border, Stroke::new(1.0, theme.border_subtle));

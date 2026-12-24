@@ -9,9 +9,14 @@ use crate::tokens::{Theme, height, radius, space};
 /// Makes egui use our fonts, colors and sizes. Call it once when the app starts.
 /// `inter` is the font file, which text layers use as well.
 pub fn apply(ctx: &egui::Context, theme: &Theme, inter: &'static [u8]) {
-    // Without this, egui follows the light or dark setting of Windows.
-    ctx.set_theme(egui::Theme::Dark);
     ctx.set_fonts(fonts::definitions(inter));
+    apply_theme(ctx, theme);
+}
+
+/// Changes to another theme. Loading the fonts again would take too long.
+pub fn apply_theme(ctx: &egui::Context, theme: &Theme) {
+    // Without this, egui follows the light or dark setting of Windows.
+    ctx.set_theme(egui::Theme::from_dark_mode(theme.is_dark));
     ctx.global_style_mut(|style| {
         style.text_styles = [
             (TextStyle::Small, fonts::regular(fonts::size::LABEL)),

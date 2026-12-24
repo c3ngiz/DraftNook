@@ -52,7 +52,7 @@ impl Previews {
             preview.texture = picture.map(load);
         }
         ui.painter()
-            .rect_filled(area, radius::CONTROL, theme.canvas_background);
+            .rect_filled(area, radius::CONTROL, theme.preview_background);
         if let Some(texture) = &preview.texture {
             ui.painter()
                 .image(texture.id(), area, WHOLE, Color32::WHITE);
