@@ -132,6 +132,7 @@ fn sizing(document: &Document, node: &Node) -> [Sizing; 2] {
         Sizing::Fixed | Sizing::Hug if axis == 1 && has_lines => Sizing::Hug,
         Sizing::Hug if node.auto_layout().is_none() => Sizing::Fixed,
         Sizing::Hug if has_fixed_track(node, axis) => Sizing::Hug,
+        Sizing::Hug if node.limits[axis].min.is_some() => Sizing::Hug,
         // With nothing but children that want to fill it, a frame would have no size.
         Sizing::Hug => {
             let mut children = arranged(document, node).peekable();
@@ -671,6 +672,9 @@ mod tests {
         set(&mut document, a, limits(None, None));
         set(&mut document, fixed, Prop::Visible(false));
         assert_eq!(widths(&document), [200.0, 28.0, 93.0, 93.0]);
+        // The smallest width is a size, too.
+        set(&mut document, row, limits(Some(250.0), None));
+        assert_eq!(widths(&document), [250.0, 28.0, 118.0, 118.0]);
     }
 
     #[test]
