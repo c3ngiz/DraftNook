@@ -12,6 +12,7 @@ use serde_json::{Value, json};
 use crate::imports::{self, AddImage, ImportSvg};
 use crate::instances::{self, CreateInstances, NewInstance, SetVariant};
 use crate::pages::{self, CreatePage, UpdatePage};
+use crate::prototype::{self, SetFlow, SetInteractions};
 use crate::queue::{Design, Queue};
 use crate::styles::{self, SetTextStyles};
 use crate::system::{self, BindVariable, CreateComponent, SetMode, SetVariables};
@@ -276,6 +277,27 @@ impl Tools {
     )]
     async fn undo(&self) -> CallToolResult {
         self.answer(write::undo).await
+    }
+
+    #[tool(
+        description = "Sets what happens in the prototype when somebody clicks a layer, or does \
+        something else with it. get_layers shows the interactions of a layer."
+    )]
+    async fn set_interactions(
+        &self,
+        Parameters(new): Parameters<SetInteractions>,
+    ) -> CallToolResult {
+        self.answer(move |design| prototype::set_interactions(design, &new))
+            .await
+    }
+
+    #[tool(
+        description = "Makes a screen a start of the prototype, with a name. list_pages shows \
+        them as `flows`."
+    )]
+    async fn set_flow(&self, Parameters(new): Parameters<SetFlow>) -> CallToolResult {
+        self.answer(move |design| prototype::set_flow(design, &new))
+            .await
     }
 
     #[tool(description = "Turns a frame into a component, so that instances can show it.")]

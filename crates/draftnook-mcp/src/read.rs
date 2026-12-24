@@ -8,6 +8,7 @@ use serde_json::{Map, Value, json};
 
 use crate::ids;
 use crate::props::{Props, extras, short};
+use crate::prototype;
 use crate::queue::Design;
 
 /// How many layers, components or variables one answer can have.
@@ -34,6 +35,12 @@ pub(crate) fn page(design: &Design, id: PageId) -> Value {
             None => background.to_string(),
         },
     });
+    if !page.flows.is_empty() {
+        let flows = page.flows.iter();
+        let flows =
+            flows.map(|flow| json!({ "name": flow.name, "screen": ids::layer(flow.start) }));
+        answer["flows"] = flows.collect();
+    }
     if !page.modes.is_empty() {
         answer["modes"] = modes(document, &page.modes);
     }
@@ -168,7 +175,15 @@ impl Reader<'_> {
         if !node.modes.is_empty() {
             answer.insert("modes".into(), modes(self.document, &node.modes));
         }
-        let extras = extras(&node);
+        let mut extras = extras(&node);
+        match prototype::describe(&node.interactions) {
+            Ok(all) if all.is_empty() => {}
+            Ok(all) => {
+                let all = serde_json::to_value(all).unwrap_or_default();
+                answer.insert("interactions".into(), all);
+            }
+            Err(missing) => extras.push(format!("interactions with {}", missing.join(", "))),
+        }
         if !extras.is_empty() {
             answer.insert("also".into(), extras.into());
         }
