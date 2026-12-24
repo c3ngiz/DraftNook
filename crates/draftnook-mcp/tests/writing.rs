@@ -830,3 +830,24 @@ fn tags_continue_in_another_row() {
         }
     });
 }
+
+#[test]
+fn a_missing_font_gets_a_warning() {
+    with_server(Editor::new(Document::new()), |client| {
+        let text = |font: &str| json!({ "kind": "text", "props": { "text": "A", "font": font } });
+        let row = json!({ "kind": "frame", "children": [text("Inter"), text("Nonsense Sans")] });
+        let made = client.call("create_layers", json!({ "layers": [row] }));
+        let made = made.unwrap()[0]["children"].clone();
+        assert!(made[0].get("warning").is_none());
+        let warning = made[1]["warning"].as_str().unwrap();
+        assert!(warning.contains("Nonsense Sans"), "{warning}");
+
+        let updates = json!([{ "id": made[0]["id"], "props": { "font": "Other" } }]);
+        let changed = client.call("update_layers", json!({ "updates": updates }));
+        assert!(changed.unwrap()[0].get("warning").is_some());
+        let styles = json!([{ "name": "Title", "font": "Other" }, { "name": "Text" }]);
+        let styles = client.call("set_text_styles", json!({ "styles": styles }));
+        let styles = styles.unwrap();
+        assert!(styles[0].get("warning").is_some() && styles[1].get("warning").is_none());
+    });
+}
