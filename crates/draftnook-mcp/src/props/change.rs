@@ -2,9 +2,9 @@
 
 use draftnook_doc::kurbo::Point;
 use draftnook_doc::{
-    Align, AutoLayout, Color, Constraint, Dashes, Direction, Document, Fill, Gap, Limits, Modes,
-    Node, NodeKind, Prop, Sizing, Stroke, StrokePosition, TextAlign, TextContent, TextSizing,
-    VariableValue,
+    Align, AutoLayout, Color, Constraint, Dashes, Direction, Document, Fill, Gap, Grid,
+    GridPlacement, Limits, Modes, Node, NodeKind, Prop, Sizing, Stroke, StrokePosition, TextAlign,
+    TextContent, TextSizing, VariableValue,
 };
 use serde_json::{Map, Value};
 
@@ -64,6 +64,7 @@ impl Props {
             .is_some_and(|value| !is_same("layout", value))
         {
             together.extend(["gap", "spread", "padding", "align_x", "align_y"]);
+            together.extend(["columns", "rows", "row_gap"]);
         }
         new.retain(|name, value| together.contains(&name.as_str()) || !is_same(name, value));
         serde_json::from_value(Value::Object(new)).unwrap_or_else(|_| self.clone())
@@ -147,6 +148,19 @@ impl Props {
         }
         if let Some(absolute) = self.absolute {
             changes.set("absolute", Prop::Absolute(absolute))?;
+        }
+        if let Some(cell) = &self.cell {
+            let place = match cell[..] {
+                [] => None,
+                [column, row, column_span, row_span] => Some(GridPlacement {
+                    column,
+                    row,
+                    column_span,
+                    row_span,
+                }),
+                _ => return Err("cell: needs four numbers or none".to_owned()),
+            };
+            changes.set("cell", Prop::Grid(place))?;
         }
         let pin = |new: Option<PinMode>, old| match new {
             None => old,
@@ -269,7 +283,14 @@ impl Props {
             Some(LayoutMode::Row) => Some(new(Direction::Row)),
             Some(LayoutMode::Column) => Some(new(Direction::Column)),
             Some(LayoutMode::Grid) if !has_grid => {
-                return Err("layout: a grid can only be created in the app".to_owned());
+                let mut layout = new(Direction::Row);
+                let gap = self.gap.unwrap_or(layout.gap.length());
+                layout.gap = Gap::Fixed(gap);
+                layout.grid = Some(Grid {
+                    row_gap: gap,
+                    ..Grid::new()
+                });
+                Some(layout)
             }
             Some(LayoutMode::Grid) | None => old.clone(),
         };
@@ -297,15 +318,37 @@ impl Props {
         {
             return Err("gap, spread, padding, align_x and align_y: need a layout".to_owned());
         }
+        self.change_grid(layout.as_mut())?;
         if layout != old {
             // An instance can only have its own distances.
             let is_arranged = old.zip(layout.as_ref());
             let field = match is_arranged {
                 Some((old, new)) if old.with_distances(new) == *new => "gap or padding",
-                _ => "layout, align_x or align_y",
+                _ => "layout, columns, rows, align_x or align_y",
             };
             changes.set(field, Prop::Layout(layout))?;
         }
+        Ok(())
+    }
+
+    fn change_grid(&self, layout: Option<&mut AutoLayout>) -> Result<(), String> {
+        let Some(grid) = layout.and_then(|layout| layout.grid.as_mut()) else {
+            let is_used = self.columns.is_some() || self.rows.is_some() || self.row_gap.is_some();
+            return match is_used {
+                true => Err("columns, rows and row_gap: need the layout \"grid\"".to_owned()),
+                false => Ok(()),
+            };
+        };
+        if self.spread == Some(true) {
+            return Err("spread: a grid has none. Use columns such as \"1fr\".".to_owned());
+        }
+        if let Some(columns) = &self.columns {
+            grid.columns = columns.read("columns")?;
+        }
+        if let Some(rows) = &self.rows {
+            grid.rows = rows.read("rows")?;
+        }
+        grid.row_gap = self.row_gap.unwrap_or(grid.row_gap);
         Ok(())
     }
 

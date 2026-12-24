@@ -2,7 +2,7 @@
 
 use draftnook_doc::{
     Align, Constraint, Direction, Fill, Gap, Node, NodeKind, Paint, Sizing, StrokePosition,
-    TextAlign, sizing_of,
+    TextAlign, Track, sizing_of,
 };
 use rmcp::schemars::{self, JsonSchema};
 use serde::{Deserialize, Serialize};
@@ -89,9 +89,23 @@ pub(crate) struct Props {
     /// Only for frames: how they arrange their children, like flexbox in CSS.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub layout: Option<LayoutMode>,
-    /// Between the children.
+    /// Between the children, or between the columns of a grid.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub gap: Option<f64>,
+    /// Only for grids, like `rows` and `row_gap`. A number for equal columns, or their
+    /// sizes: `["1fr", 200, "hug"]`. A new grid has two equal ones.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub columns: Option<Tracks>,
+    /// Like `columns`. Without it, rows are as high as their content.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rows: Option<Tracks>,
+    /// Between the rows. A new grid uses `gap` for both.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub row_gap: Option<f64>,
+    /// For layers in a grid: column and row, counted from 0, then how many columns and rows
+    /// they cover. An empty list, like none, means the next free cell.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cell: Option<Vec<u16>>,
     /// Spreads the children evenly instead of using `gap`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub spread: Option<bool>,
@@ -157,6 +171,53 @@ impl OneOrFour {
     }
 }
 
+/// The columns or rows of a grid.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(
+    untagged,
+    expecting = "expected a number of columns or rows, or a list such as [\"1fr\", 200, \"hug\"]"
+)]
+#[schemars(crate = "schemars")]
+pub(crate) enum Tracks {
+    Equal(u16),
+    Each(Vec<TrackSize>),
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(untagged)]
+#[schemars(crate = "schemars")]
+pub(crate) enum TrackSize {
+    Fixed(f64),
+    /// `1fr` is a share of the free space, and `hug` is as large as the content.
+    Word(String),
+}
+
+impl Tracks {
+    fn of(tracks: &[Track]) -> Self {
+        let size = |track: &Track| match track {
+            Track::Fixed(size) => TrackSize::Fixed(*size),
+            Track::Hug => TrackSize::Word("hug".to_owned()),
+            Track::Flexible(_) => TrackSize::Word(track.to_string()),
+        };
+        Self::Each(tracks.iter().map(size).collect())
+    }
+
+    fn read(&self, field: &str) -> Result<Vec<Track>, String> {
+        let sizes = match self {
+            Self::Equal(count) => return Ok(vec![Track::Flexible(1.0); usize::from(*count)]),
+            Self::Each(sizes) => sizes.iter(),
+        };
+        let read = sizes.map(|size| match size {
+            TrackSize::Fixed(size) => Ok(Track::Fixed(*size)),
+            TrackSize::Word(word) if word == "hug" => Ok(Track::Hug),
+            TrackSize::Word(word) => word.parse().map_err(|_| {
+                format!("{field}: every size must be a number, \"hug\", or a share like \"1fr\"")
+            }),
+        });
+        read.collect()
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 #[schemars(crate = "schemars")]
@@ -200,7 +261,7 @@ pub(crate) enum LayoutMode {
     None,
     Row,
     Column,
-    /// Can only be read.
+    /// Children go into the cells of `columns` and `rows`.
     Grid,
 }
 
@@ -262,6 +323,9 @@ impl Props {
             pin_y,
             rotation: (rotation != 0.0).then_some(rotation),
             radius: (node.corner_radii != [0.0; 4]).then_some(OneOrFour::of(node.corner_radii)),
+            cell: node
+                .grid
+                .map(|cell| vec![cell.column, cell.row, cell.column_span, cell.row_span]),
             opacity: (node.opacity < 1.0).then_some(node.opacity),
             visible: (!node.visible).then_some(false),
             locked: node.locked.then_some(true),
@@ -291,6 +355,11 @@ impl Props {
             match layout.gap {
                 Gap::Fixed(gap) => props.gap = Some(gap),
                 Gap::Auto => props.spread = Some(true),
+            }
+            if let Some(grid) = &layout.grid {
+                props.columns = Some(Tracks::of(&grid.columns));
+                props.rows = (!grid.rows.is_empty()).then(|| Tracks::of(&grid.rows));
+                props.row_gap = Some(grid.row_gap);
             }
             props.padding = (layout.padding != [0.0; 4]).then_some(layout.padding);
             let align = |align| match align {
