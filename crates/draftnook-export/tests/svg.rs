@@ -75,3 +75,16 @@ fn text_can_stay_text() {
     )
     .unwrap();
 }
+
+#[test]
+fn numbers_stay_tabular_as_text() {
+    let cases = cases();
+    let is_tabular = |name: &str| {
+        let case = cases.iter().find(|case| case.name == name).unwrap();
+        let exported = draftnook_export::svg(&case.scene(&Fonts::new()), 1.0, true).unwrap();
+        let text = String::from_utf8(exported.bytes).unwrap();
+        text.contains("style=\"font-variant-numeric: tabular-nums\"")
+    };
+    assert!(is_tabular("tabular numbers"));
+    assert!(!is_tabular("text"));
+}

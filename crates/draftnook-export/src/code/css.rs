@@ -461,6 +461,9 @@ fn text(model: &Model, element: &Element, content: &TextContent, style: &mut Sty
         let spacing = (content.letter_spacing * 100.0).round() / 10_000.0;
         style.push(("letter-spacing", format!("{spacing}em")));
     }
+    if content.tabular_numbers {
+        style.push(("font-variant-numeric", "tabular-nums".to_owned()));
+    }
     let align = match content.align {
         TextAlign::Left => None,
         TextAlign::Center => Some("center"),

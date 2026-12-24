@@ -51,7 +51,7 @@ fn class(property: &str, value: &str) -> Option<String> {
         ("-webkit-line-clamp", _) => format!("line-clamp-{value}"),
         ("position", _) | ("display", _) | ("text-transform", _) => value.to_owned(),
         ("text-decoration", "underline" | "line-through") => value.to_owned(),
-        ("font-style", _) => value.to_owned(),
+        ("font-style" | "font-variant-numeric", _) => value.to_owned(),
         ("flex", "1 1 0") => "flex-1".to_owned(),
         ("flex-shrink", _) => "shrink-0".to_owned(),
         ("flex-direction", _) => "flex-col".to_owned(),

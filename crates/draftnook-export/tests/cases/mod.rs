@@ -90,6 +90,7 @@ pub fn cases() -> Vec<Case> {
         masks(),
         blend_modes(),
         text(),
+        tabular_numbers(),
         gradients(),
         pictured_gradients(),
         images(),
@@ -251,6 +252,17 @@ fn text() -> Case {
         builder.add(node);
     }
     builder.case("text", 0)
+}
+
+/// The digits are other glyphs than usual, which the files have to use as well.
+fn tabular_numbers() -> Case {
+    let mut builder = Builder::new();
+    let mut content = TextContent::new("111.10\n888.88");
+    content.tabular_numbers = true;
+    let place = Rect::new(0.0, 0.0, 120.0, 50.0);
+    let kind = NodeKind::Text(content);
+    builder.add(Node::shape(builder.page, "Text", place, VIOLET, kind));
+    builder.case("tabular numbers", 0)
 }
 
 fn gradient(kind: GradientKind) -> Fill {

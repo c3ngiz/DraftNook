@@ -109,6 +109,9 @@ impl Writer<'_> {
         if content.italic {
             part.push("  .italic()".to_owned());
         }
+        if content.tabular_numbers {
+            part.push("  .monospacedDigit()".to_owned());
+        }
         if content.underline {
             part.push("  .underline()".to_owned());
         }
