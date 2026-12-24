@@ -46,8 +46,7 @@ struct Writer<'a> {
 
 impl Writer<'_> {
     fn element(&self, this: &Element, parent: Option<&Element>) -> Part {
-        let notes = this.all_notes().into_iter();
-        let mut part: Part = notes.map(|note| format!("// {note}")).collect();
+        let mut part = this.comments();
         part.extend(match &this.content {
             Content::Picture(index, _) => {
                 let name = self.model.pictures[*index].0.trim_end_matches(".svg");
@@ -148,8 +147,8 @@ impl Writer<'_> {
         let mut changes = vec![];
         let node = &this.node;
         let is_box = matches!(this.content, Content::Children(_));
-        if let Some(layout) = this.flow().filter(|layout| layout.padding != [0.0; 4]) {
-            let [top, right, bottom, left] = layout.padding.map(number);
+        if let Some(padding) = this.padding() {
+            let [top, right, bottom, left] = padding.map(number);
             changes.push(format!(
                 ".padding(EdgeInsets(top: {top}, leading: {left}, bottom: {bottom}, trailing: {right}))"
             ));
@@ -162,8 +161,7 @@ impl Writer<'_> {
                 let fill = self.fill(fill, node.size);
                 changes.push(format!(".background({fill}, in: {shape})"));
             }
-            let clips = matches!(node.kind, NodeKind::Frame { clip: true });
-            if clips && this.children().next().is_some() {
+            if this.clips() {
                 changes.push(format!(".clipShape({shape})"));
             }
             if let Some((stroke, color)) = this.stroke() {
@@ -300,23 +298,23 @@ impl Writer<'_> {
         let ends = native::ends(gradient, size);
         let [start, end] =
             ends.map(|end| format!("UnitPoint(x: {}, y: {})", number(end.x), number(end.y)));
-        if native::is_radial(gradient) {
-            let across = ends[1] - ends[0];
-            let radius = (across.x * size.width).hypot(across.y * size.height);
-            let radius = number(radius);
-            return format!(
-                "RadialGradient({stops}, center: {start}, startRadius: 0, endRadius: {radius})"
-            );
-        }
+        let across = ends[1] - ends[0];
+        let across = (across.x * size.width, across.y * size.height);
         match gradient.kind {
+            GradientKind::Linear => {
+                format!("LinearGradient({stops}, startPoint: {start}, endPoint: {end})")
+            }
+            // SwiftUI has no diamonds.
+            GradientKind::Radial | GradientKind::Diamond => {
+                let radius = number(across.0.hypot(across.1));
+                format!(
+                    "RadialGradient({stops}, center: {start}, startRadius: 0, endRadius: {radius})"
+                )
+            }
             GradientKind::Angular => {
-                let across = ends[1] - ends[0];
-                let angle = (across.y * size.height).atan2(across.x * size.width);
-                let angle = angle.to_degrees();
-                let angle = number(angle);
+                let angle = number(across.1.atan2(across.0).to_degrees());
                 format!("AngularGradient({stops}, center: {start}, angle: .degrees({angle}))")
             }
-            _ => format!("LinearGradient({stops}, startPoint: {start}, endPoint: {end})"),
         }
     }
 

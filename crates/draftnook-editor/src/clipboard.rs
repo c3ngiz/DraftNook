@@ -12,8 +12,8 @@ use draftnook_doc::{
 };
 use serde::{Deserialize, Serialize};
 
-use crate::arrange::in_page_order;
 use crate::gesture::new_text;
+use crate::layout::arrange::in_page_order;
 use crate::{Editor, Tool};
 
 /// Tells our own text on the clipboard apart from any other JSON.
@@ -73,7 +73,7 @@ pub(crate) struct Duplicated {
 impl Editor {
     /// The selected layers as text for the clipboard.
     pub fn copy(&mut self) -> Option<String> {
-        let nodes = in_page_order(&self.document, self.page, &self.top_selection());
+        let nodes = self.ordered_selection();
         let copied = self.document.with_all_descendants(&nodes);
         let layers: Vec<_> = nodes
             .iter()
@@ -365,7 +365,7 @@ impl Editor {
     /// Copies the selected layers right in front of themselves. Repeated, every copy has
     /// the same distance to the one before.
     pub(crate) fn duplicate(&mut self) {
-        let nodes = in_page_order(&self.document, self.page, &self.top_selection());
+        let nodes = self.ordered_selection();
         let Some(from) = self.selection_origin() else {
             return;
         };
@@ -429,9 +429,7 @@ impl Editor {
 
     /// The top left corner around the selection on the page.
     pub(crate) fn selection_origin(&self) -> Option<Point> {
-        let area = self.selection_box()?;
-        let bounds = area.transform.transform_rect_bbox(area.size.to_rect());
-        Some(bounds.origin())
+        Some(self.selection_box()?.bounds().origin())
     }
 
     pub(crate) fn select_new(&mut self, mut nodes: Vec<NodeId>) {

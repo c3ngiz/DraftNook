@@ -1,3 +1,5 @@
+//! What the inspector shows about the selected layers, and how it changes them.
+
 use std::borrow::Cow;
 
 use draftnook_doc::{
@@ -5,7 +7,7 @@ use draftnook_doc::{
 };
 
 use crate::Editor;
-use crate::group::place;
+use crate::layout::group::place;
 
 /// What a control of the inspector wants to change. Only the editor carries it out.
 #[derive(Debug, Clone, PartialEq)]
@@ -13,6 +15,12 @@ pub struct Edit {
     pub ops: Vec<Op>,
     /// False while the user still drags. Then the change is shown, but not recorded.
     pub done: bool,
+}
+
+impl Edit {
+    pub fn finished(ops: Vec<Op>) -> Self {
+        Self { ops, done: true }
+    }
 }
 
 /// The selected layers, for controls that show and change all of them at once.

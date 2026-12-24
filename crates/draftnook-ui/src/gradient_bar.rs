@@ -115,7 +115,7 @@ fn move_stop(stops: &mut Vec<ColorStop>, selected: &mut usize, offset: f32) {
 }
 
 /// The color between two stops.
-pub fn color_at(stops: &[ColorStop], offset: f32) -> Rgba {
+fn color_at(stops: &[ColorStop], offset: f32) -> Rgba {
     let next = stops.partition_point(|stop| stop.offset <= offset);
     match (next.checked_sub(1).map(|last| stops[last]), stops.get(next)) {
         (Some(last), Some(next)) => {

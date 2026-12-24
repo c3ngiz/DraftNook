@@ -7,7 +7,8 @@ use draftnook_ui::tokens::{height, space};
 use draftnook_ui::{ButtonKind, Theme, button, icon_button};
 use eframe::egui::{Align, Layout, Ui, vec2};
 
-use super::{CHANGES, KINDS, WAYS, action_rows, formula, transition_rows};
+use super::action::{action_rows, formula};
+use super::transitions::{CHANGES, KINDS, WAYS, transition_rows};
 
 /// `place` is the position of the interaction, and the one of the next action in its
 /// `all_actions`. `depth` is the number of conditions around the list.

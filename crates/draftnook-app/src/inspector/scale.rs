@@ -1,10 +1,12 @@
+//! The factor of the scale tool.
+
 use std::ops::RangeInclusive;
 
 use draftnook_doc::{BindTarget, StyleKind};
 use draftnook_editor::{Edit, Editor, Tool};
 use draftnook_ui::tokens::space;
 use draftnook_ui::{ButtonKind, Theme, button, number_field, section};
-use eframe::egui::{RichText, Ui};
+use eframe::egui::Ui;
 
 const PERCENT: RangeInclusive<f64> = 1.0..=10_000.0;
 
@@ -32,7 +34,7 @@ pub fn show(ui: &mut Ui, theme: &Theme, editor: &Editor) -> Option<Edit> {
         let unscaled = unscaled(editor);
         if !unscaled.is_empty() {
             let text = format!("Keeps its size: {}", unscaled.join(", "));
-            ui.label(RichText::new(text).color(theme.text_muted));
+            ui.weak(text);
         }
         let (factor, done) = edit?;
         let ops = match factor == 1.0 {

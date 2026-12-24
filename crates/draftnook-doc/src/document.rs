@@ -1,3 +1,5 @@
+//! The document: all pages and layers, and how to find one of them.
+
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
 use std::slice;
@@ -188,10 +190,7 @@ impl Document {
 
     /// Also for a layer that ignores it.
     pub fn layout_of_parent(&self, node: &Node) -> Option<&AutoLayout> {
-        match node.parent {
-            Parent::Node(parent) => self.node(parent)?.auto_layout(),
-            Parent::Page(_) => None,
-        }
+        self.node(node.parent.node()?)?.auto_layout()
     }
 
     /// Converts coordinates inside the parent into coordinates of the page. Unlike the

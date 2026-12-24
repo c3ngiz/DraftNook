@@ -6,7 +6,7 @@ use draftnook_scene::GridPlaces;
 
 use super::{Action, Gesture, Moving};
 use crate::Editor;
-use crate::resize::Handle;
+use crate::layout::resize::Handle;
 
 /// How far below the last row a layer has to be dragged to reach a new one.
 const NEW_ROW_DISTANCE: f64 = 12.0;
@@ -21,9 +21,7 @@ impl Editor {
     pub fn cells(&self, id: NodeId) -> Option<GridPlacement> {
         let node = self.document.node(id)?;
         self.document.layout_around(node)?.grid.as_ref()?;
-        let Parent::Node(grid) = node.parent else {
-            return None;
-        };
+        let grid = node.parent.node()?;
         let items = self.grid_places(grid)?.items;
         let item = items.into_iter().find(|(item, _)| *item == id);
         item.map(|(_, place)| place)
@@ -62,9 +60,7 @@ impl Editor {
         gesture: &Gesture,
         moving: &Moving,
     ) -> Option<(NodeId, Vec<GridPlacement>)> {
-        let Parent::Node(grid) = self.insertion(gesture, moving)?.parent else {
-            return None;
-        };
+        let grid = self.insertion(gesture, moving)?.parent.node()?;
         let places = self.grid_places(grid)?;
         let to_grid = self.document.to_page(Parent::Node(grid)).inverse();
         let cell = |screen| places.cell_at(to_grid * self.view.to_page(screen));
@@ -131,9 +127,7 @@ impl Editor {
     ) -> Option<(Option<Handle>, Vec<Op>)> {
         let node = self.document.node(id)?;
         let old = self.cells(id)?;
-        let Parent::Node(grid) = node.parent else {
-            return None;
-        };
+        let grid = node.parent.node()?;
         let is_filling = node.sizing.map(|sizing| sizing == Sizing::Fill);
         let (x, y) = (handle.x, handle.y);
         if !(is_filling[0] && x != 0 || is_filling[1] && y != 0) {
@@ -175,9 +169,7 @@ impl Editor {
         let ops = ids.into_iter().map(|id| {
             self.document.node(id)?.grid?;
             let old = self.cells(id)?;
-            let Parent::Node(grid) = self.document.node(id)?.parent else {
-                return None;
-            };
+            let grid = self.document.node(id)?.parent.node()?;
             let columns = self.document.node(grid)?.auto_layout()?.grid.as_ref()?;
             let columns = columns.columns.len();
             let step = |distance: f64| {
@@ -248,6 +240,7 @@ fn covered(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::gesture::tests::drag;
     use crate::{Command, Modifiers};
     use draftnook_doc::kurbo::Size;
     use draftnook_doc::{AutoLayout, Color, Direction, Document, Grid, Node, Track};
@@ -274,12 +267,6 @@ mod tests {
         (Editor::new(document), frame, ids)
     }
 
-    fn drag(editor: &mut Editor, from: (f64, f64), to: (f64, f64)) {
-        editor.pointer_down(from.into(), Modifiers::NONE);
-        editor.pointer_move(to.into(), Modifiers::NONE);
-        editor.pointer_up();
-    }
-
     fn cells(editor: &Editor, id: NodeId) -> (u16, u16, u16, u16) {
         let place = editor.cells(id).unwrap();
         let spans = (place.column_span, place.row_span);
@@ -290,13 +277,13 @@ mod tests {
     fn a_drag_ends_in_another_cell() {
         let (mut editor, _, [a, b, c]) = example();
         editor.selection = vec![a];
-        drag(&mut editor, (110.0, 125.0), (210.0, 175.0));
+        drag(&mut editor, (110.0, 125.0), (210.0, 175.0), Modifiers::NONE);
         assert_eq!(cells(&editor, a), (1, 1, 1, 1));
         // The others fill the free cells.
         assert_eq!(cells(&editor, b), (0, 0, 1, 1));
         assert_eq!(cells(&editor, c), (1, 0, 1, 1));
         // Below everything, there is a new row.
-        drag(&mut editor, (210.0, 175.0), (110.0, 280.0));
+        drag(&mut editor, (210.0, 175.0), (110.0, 280.0), Modifiers::NONE);
         assert_eq!(cells(&editor, a), (0, 2, 1, 1));
         for _ in 0..2 {
             editor.nudge(Vec2::new(1.0, 0.0));
@@ -315,10 +302,10 @@ mod tests {
         let ops = editor.set_sizing(0, Sizing::Fill);
         editor.commit(ops);
         // The right side is at 200, and the bottom side still changes the height.
-        drag(&mut editor, (199.0, 125.0), (280.0, 125.0));
+        drag(&mut editor, (199.0, 125.0), (280.0, 125.0), Modifiers::NONE);
         assert_eq!(cells(&editor, a), (0, 0, 2, 1));
         assert_eq!(cells(&editor, b), (0, 1, 1, 1));
-        drag(&mut editor, (200.0, 149.0), (200.0, 169.0));
+        drag(&mut editor, (200.0, 149.0), (200.0, 169.0), Modifiers::NONE);
         let node = editor.document.node(a).unwrap();
         assert_eq!(node.size, Size::new(200.0, 70.0));
         assert_eq!(node.sizing[0], Sizing::Fill);

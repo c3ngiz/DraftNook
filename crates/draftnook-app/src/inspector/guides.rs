@@ -11,7 +11,8 @@ use draftnook_ui::{dropdown, pair, section};
 use eframe::egui::{Ui, vec2};
 
 use super::auto_layout::optional_number;
-use super::paints::{Look, eye, list};
+use super::list::{change_lists, list};
+use super::paints::{Look, eye};
 use super::{Number, styles};
 
 pub fn show(ui: &mut Ui, look: &mut Look, layers: &Layers) -> Option<Edit> {
@@ -42,14 +43,18 @@ pub fn show(ui: &mut Ui, look: &mut Look, layers: &Layers) -> Option<Edit> {
     };
     let title = "Layout guide";
     let result = list(ui, theme, title, shown.as_deref(), button, entry);
-    let Some((change, done)) = result else {
+    let Some(result) = result else {
         return numbers.or(chosen);
     };
-    let ops = layers.change(|node| {
-        let old = shown.as_ref().map(|_| node.guides.clone());
-        vec![Prop::Guides(change.clone().apply(old, LayoutGuide::NEW))]
-    });
-    Some(Edit { ops, done })
+    let (is_same, new) = (shown.is_some(), LayoutGuide::NEW);
+    Some(change_lists(
+        layers,
+        result,
+        is_same,
+        |node| &node.guides,
+        new,
+        Prop::Guides,
+    ))
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -161,7 +166,7 @@ impl Guides<'_> {
                 }
             })
         });
-        Some(Edit { ops, done: true })
+        Some(Edit::finished(ops))
     }
 
     fn track(

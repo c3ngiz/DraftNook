@@ -2,17 +2,16 @@
 
 use egui::epaint::Mesh;
 use egui::{
-    Align2, Color32, Id, Key, Modifiers, Popup, PopupCloseBehavior, Rect, RectAlign, Response,
-    RichText, Role, Sense, Shape, Stroke, StrokeKind, Ui, UiBuilder, Vec2, WidgetInfo, lerp, vec2,
+    Color32, Id, Key, Modifiers, Popup, PopupCloseBehavior, Rect, RectAlign, Response, Role, Sense,
+    Shape, Stroke, StrokeKind, Ui, UiBuilder, Vec2, WidgetInfo, lerp, vec2,
 };
 
 use crate::color::{Hsb, Rgba, to_hex};
 use crate::color_fields::color_fields;
 use crate::fonts::{self, Icon};
 use crate::gradient_bar::{ColorStop, gradient};
-use crate::paint;
 use crate::tokens::{Theme, height, space};
-use crate::{ButtonKind, button, eyedropper};
+use crate::{ButtonKind, button, eyedropper, paint};
 
 pub(crate) const WIDTH: f32 = 224.0;
 const AREA_HEIGHT: f32 = 144.0;
@@ -93,7 +92,7 @@ fn used_colors(ui: &mut Ui, theme: &Theme, used: &[Rgba]) -> Option<ColorEdit> {
     if used.is_empty() {
         return None;
     }
-    ui.label(RichText::new("On this page").color(theme.text_muted));
+    ui.weak("On this page");
     ui.set_max_width(WIDTH);
     let used = used.iter().take(MAX_USED);
     let named: Vec<_> = used.map(|color| (to_hex(*color), *color)).collect();
@@ -141,15 +140,8 @@ pub fn color_swatches(
 /// Shows a color or a gradient, on a pattern that makes transparency visible.
 pub(crate) fn swatch(ui: &Ui, theme: &Theme, rect: Rect, stops: &[ColorStop]) {
     if stops.is_empty() {
-        let font = fonts::icon_font(fonts::size::BODY);
-        let icon = char::from(Icon::Minus);
-        ui.painter().text(
-            rect.center(),
-            Align2::CENTER_CENTER,
-            icon,
-            font,
-            theme.text_muted,
-        );
+        let (size, color) = (fonts::size::BODY, theme.text_muted);
+        paint::icon(ui, rect.center(), Icon::Minus, size, color);
     } else {
         checkerboard(ui, theme, rect);
         gradient(ui, rect, rect, stops);

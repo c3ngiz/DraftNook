@@ -114,8 +114,7 @@ impl Editor {
             ..Node::new(parent, name, area, NodeKind::Path(outline))
         };
         let id = self.source.reserve_id();
-        let ops = self.insert(id, node).into_iter().collect();
-        self.commit(ops);
+        self.commit(Vec::from_iter(self.insert(id, node)));
         self.selection.clear();
     }
 

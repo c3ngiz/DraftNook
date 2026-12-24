@@ -4,9 +4,7 @@
 //! they differ. A click turns mixed into on.
 
 use egui::accesskit::Toggled;
-use egui::{
-    Align2, Color32, Rect, Response, Role, Sense, Stroke, StrokeKind, Ui, WidgetInfo, vec2,
-};
+use egui::{Color32, Rect, Response, Role, Sense, Stroke, StrokeKind, Ui, WidgetInfo, vec2};
 
 use crate::fonts::{self, Icon};
 use crate::paint;
@@ -28,11 +26,11 @@ pub fn checkbox(ui: &mut Ui, theme: &Theme, label: &str, state: &mut Option<bool
         None => Some(Icon::Minus),
     };
     if let Some(icon) = icon {
-        ui.painter().text(
+        paint::icon(
+            ui,
             area.center(),
-            Align2::CENTER_CENTER,
-            char::from(icon),
-            fonts::icon_font(fonts::size::BODY),
+            icon,
+            fonts::size::BODY,
             theme.text_on_accent,
         );
     }

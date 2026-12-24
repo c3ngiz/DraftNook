@@ -8,6 +8,7 @@ use draftnook_doc::{
 use draftnook_scene::{Scene, SceneItem};
 
 use super::Sheet;
+use crate::layout::resize::turned;
 
 /// A frame on its way to a layer.
 pub(super) struct Scrolling {
@@ -188,11 +189,6 @@ impl Sheet {
             clock: 0.0,
         })
     }
-}
-
-/// `by` in the coordinates of a layer, on the page.
-fn turned(transform: Affine, by: Vec2) -> Vec2 {
-    transform * by.to_point() - transform * Point::ZERO
 }
 
 fn shift(item: &mut SceneItem, by: Vec2) {

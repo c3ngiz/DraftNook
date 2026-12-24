@@ -1,3 +1,5 @@
+//! The small picture that the library shows.
+
 use draftnook_doc::Document;
 use draftnook_doc::kurbo::Affine;
 use draftnook_render::render_page;

@@ -1,8 +1,9 @@
+//! Colors that change from place to place.
+
 use draftnook_doc::kurbo::{self, Affine, Rect, Size};
 use draftnook_doc::{Gradient, GradientKind};
 use tiny_skia::{
     GradientStop, LinearGradient, Paint, Pixmap, Point, RadialGradient, SpreadMode, SweepGradient,
-    Transform,
 };
 
 /// `to_pixels` leads from the layer to the picture.
@@ -13,13 +14,12 @@ pub fn paint(
     to_pixels: Affine,
 ) -> Option<Paint<'static>> {
     let stops = gradient.stops.iter().filter_map(|stop| {
-        let color = crate::color(stop.color, opacity)?;
+        let color = crate::paint::color(stop.color, opacity)?;
         Some(GradientStop::new(stop.offset as f32, color))
     });
     let stops = Vec::from_iter(stops);
     let transform = to_pixels * gradient.to_layer(layer);
-    let [a, b, c, d, e, f] = transform.as_coeffs().map(|value| value as f32);
-    let transform = Transform::from_row(a, b, c, d, e, f);
+    let transform = crate::path::to_transform(transform);
     let (start, spread) = (Point::zero(), SpreadMode::Pad);
     let shader = match gradient.kind {
         GradientKind::Linear => {
@@ -35,7 +35,7 @@ pub fn paint(
     };
     let Some(shader) = shader else {
         // Without a length, everything lies behind its end.
-        return crate::solid(gradient.stops.last()?.color, opacity);
+        return crate::paint::solid(gradient.stops.last()?.color, opacity);
     };
     Some(Paint {
         shader,
@@ -52,7 +52,7 @@ pub fn diamond(gradient: &Gradient, layer: Size, to_pixels: Affine, area: Rect) 
     let is_flat = !to_gradient.is_finite();
     let colors = (0..=STEPS).map(|step| {
         let color = gradient.color_at(step as f64 / STEPS as f64);
-        crate::color(color, 1.0).map(|color| color.premultiply().to_color_u8())
+        crate::paint::color(color, 1.0).map(|color| color.premultiply().to_color_u8())
     });
     let colors = Vec::from_iter(colors);
     let width = pixmap.width() as usize;

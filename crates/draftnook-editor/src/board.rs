@@ -2,10 +2,9 @@
 
 use draftnook_doc::kurbo::{Affine, Point, Rect, Size, Vec2};
 use draftnook_doc::{
-    BoardLayer, BoardShape, CodeBlock, CodeLanguage, Color, Document, DocumentKind, Node, NodeId,
-    NodeKind, Op, OpError, Parent, Prop, Stroke, StrokePosition, Subtree, Table, TableEdit,
+    BoardLayer, BoardShape, CodeBlock, CodeLanguage, Color, Document, Node, NodeId, NodeKind, Op,
+    OpError, Parent, Prop, Stroke, StrokePosition, Subtree, Table, TableEdit,
 };
-
 use draftnook_scene::SceneItem;
 
 use crate::gesture::{INK, Tool};
@@ -45,86 +44,6 @@ impl Command {
             _ => return None,
         })
     }
-
-    /// Whether it exists in this kind of document. Menus leave out all others.
-    pub fn works_on(self, kind: DocumentKind) -> bool {
-        let is_for_design = matches!(
-            self,
-            Self::Variables
-                | Self::PublishLibrary
-                | Self::Libraries
-                | Self::ExportVariables
-                | Self::ImportVariables
-                | Self::Find
-                | Self::Present
-                | Self::DevMode
-                | Self::ExportPdf
-                | Self::CopyAsCss
-                | Self::WrapInFrame
-                | Self::Union
-                | Self::Subtract
-                | Self::Intersect
-                | Self::Exclude
-                | Self::ToggleMask
-                | Self::Flatten
-                | Self::OutlineStrokes
-                | Self::ConvertText
-                | Self::JoinPoints
-                | Self::AddAutoLayout
-                | Self::RemoveAutoLayout
-                | Self::CreateComponent
-                | Self::CombineVariants
-                | Self::GoToComponent
-                | Self::ResetInstance
-                | Self::DetachInstance
-                | Self::RestoreComponent
-                | Self::FillWithPattern
-                | Self::SelectSameStyle
-                | Self::SelectSameComponent
-                | Self::ScaleTool
-                | Self::FrameTool
-                | Self::PenTool
-                | Self::PencilTool
-                | Self::BucketTool
-                | Self::LineTool
-                | Self::ArrowTool
-                | Self::StarTool
-        );
-        let is_for_board = matches!(
-            self,
-            Self::StickyTool
-                | Self::RoundedTool
-                | Self::DiamondTool
-                | Self::ConnectorTool
-                | Self::MarkerTool
-                | Self::HighlighterTool
-                | Self::EraserTool
-                | Self::StampTool
-                | Self::TableTool
-                | Self::CodeTool
-        );
-        let is_for_board = is_for_board || self.table_edit().is_some();
-        // A deck has one page, and nobody builds an app from it.
-        let is_not_for_deck = matches!(
-            self,
-            Self::AddPage
-                | Self::DuplicatePage
-                | Self::DeletePage
-                | Self::RenamePage
-                | Self::DevMode
-                | Self::CopyAsCss
-                | Self::ExportPdf
-        );
-        let is_for_deck = matches!(
-            self,
-            Self::AddSlide | Self::ExportSlides | Self::ExportSlide
-        );
-        match kind {
-            DocumentKind::Design => !is_for_board && !is_for_deck,
-            DocumentKind::Board => !is_for_design && !is_for_deck,
-            DocumentKind::Deck => !is_for_board && !is_not_for_deck,
-        }
-    }
 }
 
 /// The size of what a click with this tool creates on a board.
@@ -141,53 +60,39 @@ pub(crate) fn click_size(tool: Tool) -> Option<Size> {
 
 /// What this tool draws on a board. `None` if it is the same as in a design.
 pub(crate) fn board_layer(tool: Tool, parent: Parent, area: Rect) -> Option<Node> {
-    if tool == Tool::Code {
-        let layer = BoardLayer::Code(CodeBlock::new(CodeLanguage::JavaScript));
-        let (name, kind) = (layer.name(), NodeKind::Board(layer));
-        return Some(Node::shape(parent, name, area, CODE_FILL, kind));
-    }
-    if tool == Tool::Table {
-        let layer = BoardLayer::Table(Table::new(3, 3));
-        return Some(Node {
-            strokes: vec![Stroke {
+    let shape = |shape| {
+        let strokes = vec![Stroke::border(INK, 1.5)];
+        (BoardLayer::shape(shape), SHAPE_FILL, strokes)
+    };
+    let (layer, fill, strokes) = match tool {
+        Tool::Code => {
+            let code = CodeBlock::new(CodeLanguage::JavaScript);
+            (BoardLayer::Code(code), CODE_FILL, vec![])
+        }
+        Tool::Table => {
+            let line = Stroke {
                 // The lines between the cells have two sides.
                 position: StrokePosition::Center,
                 ..Stroke::border(INK, 1.0)
-            }],
-            ..Node::shape(
-                parent,
-                layer.name(),
-                area,
-                SHAPE_FILL,
-                NodeKind::Board(layer),
-            )
-        });
-    }
-    let shape = match tool {
+            };
+            (BoardLayer::Table(Table::new(3, 3)), SHAPE_FILL, vec![line])
+        }
         // A square, unless the area is much wider than high.
         Tool::Sticky => {
-            let layer = BoardLayer::sticky(area.width() > 1.5 * area.height());
-            let (name, color) = (layer.name(), NOTE_COLORS[0].1);
-            return Some(Node::shape(
-                parent,
-                name,
-                area,
-                color,
-                NodeKind::Board(layer),
-            ));
+            let is_wide = area.width() > 1.5 * area.height();
+            (BoardLayer::sticky(is_wide), NOTE_COLORS[0].1, vec![])
         }
-        Tool::Rectangle => BoardShape::Rectangle,
-        Tool::Rounded => BoardShape::Rounded,
-        Tool::Ellipse => BoardShape::Ellipse,
-        Tool::Diamond => BoardShape::Diamond,
-        Tool::Polygon => BoardShape::Triangle,
+        Tool::Rectangle => shape(BoardShape::Rectangle),
+        Tool::Rounded => shape(BoardShape::Rounded),
+        Tool::Ellipse => shape(BoardShape::Ellipse),
+        Tool::Diamond => shape(BoardShape::Diamond),
+        Tool::Polygon => shape(BoardShape::Triangle),
         _ => return None,
     };
-    let layer = BoardLayer::shape(shape);
     let name = layer.name();
     Some(Node {
-        strokes: vec![Stroke::border(INK, 1.5)],
-        ..Node::shape(parent, name, area, SHAPE_FILL, NodeKind::Board(layer))
+        strokes,
+        ..Node::shape(parent, name, area, fill, NodeKind::Board(layer))
     })
 }
 
@@ -365,10 +270,9 @@ impl Editor {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::Modifiers;
-    use crate::PastePlace;
     use crate::gesture::tests::drag;
-    use draftnook_doc::{Anchor, Document, Side};
+    use crate::{Modifiers, PastePlace};
+    use draftnook_doc::{Anchor, Document, DocumentKind, Side};
 
     #[test]
     fn tools_follow_from_the_kind_of_document() {
@@ -618,7 +522,7 @@ mod tests {
             for (index, line) in lines.iter().enumerate() {
                 for (end, shape) in ends(board, *line).into_iter().zip(&shapes[index..]) {
                     let item = board.scene().item(*shape).unwrap();
-                    let area = item.transform.transform_rect_bbox(item.size.to_rect());
+                    let area = item.bounds();
                     let is_outside = area.inflate(0.1, 0.1).contains(end);
                     let is_inside = area.inflate(-0.1, -0.1).contains(end);
                     assert!(is_outside && !is_inside, "{index}: {end:?} {area:?}");

@@ -1,6 +1,8 @@
-use draftnook_doc::{BooleanOperation, Node, NodeId, NodeKind, Op, Parent};
+//! All commands with their names and shortcuts, when they are possible, and what they do.
 
-use crate::arrange::Order;
+use draftnook_doc::{BooleanOperation, DocumentKind, Node, NodeId, NodeKind, Op, Parent};
+
+use crate::layout::arrange::Order;
 use crate::{Editor, Tool};
 
 /// Everything that can be started with a shortcut or from a menu.
@@ -383,6 +385,86 @@ impl Command {
         // A test makes sure that every command is in the table.
         let found = COMMANDS.iter().find(|info| info.command == self);
         found.unwrap_or(&COMMANDS[0])
+    }
+
+    /// Whether it exists in this kind of document. Menus leave out all others.
+    pub fn works_on(self, kind: DocumentKind) -> bool {
+        let is_for_design = matches!(
+            self,
+            Self::Variables
+                | Self::PublishLibrary
+                | Self::Libraries
+                | Self::ExportVariables
+                | Self::ImportVariables
+                | Self::Find
+                | Self::Present
+                | Self::DevMode
+                | Self::ExportPdf
+                | Self::CopyAsCss
+                | Self::WrapInFrame
+                | Self::Union
+                | Self::Subtract
+                | Self::Intersect
+                | Self::Exclude
+                | Self::ToggleMask
+                | Self::Flatten
+                | Self::OutlineStrokes
+                | Self::ConvertText
+                | Self::JoinPoints
+                | Self::AddAutoLayout
+                | Self::RemoveAutoLayout
+                | Self::CreateComponent
+                | Self::CombineVariants
+                | Self::GoToComponent
+                | Self::ResetInstance
+                | Self::DetachInstance
+                | Self::RestoreComponent
+                | Self::FillWithPattern
+                | Self::SelectSameStyle
+                | Self::SelectSameComponent
+                | Self::ScaleTool
+                | Self::FrameTool
+                | Self::PenTool
+                | Self::PencilTool
+                | Self::BucketTool
+                | Self::LineTool
+                | Self::ArrowTool
+                | Self::StarTool
+        );
+        let is_for_board = matches!(
+            self,
+            Self::StickyTool
+                | Self::RoundedTool
+                | Self::DiamondTool
+                | Self::ConnectorTool
+                | Self::MarkerTool
+                | Self::HighlighterTool
+                | Self::EraserTool
+                | Self::StampTool
+                | Self::TableTool
+                | Self::CodeTool
+        );
+        let is_for_board = is_for_board || self.table_edit().is_some();
+        // A deck has one page, and nobody builds an app from it.
+        let is_not_for_deck = matches!(
+            self,
+            Self::AddPage
+                | Self::DuplicatePage
+                | Self::DeletePage
+                | Self::RenamePage
+                | Self::DevMode
+                | Self::CopyAsCss
+                | Self::ExportPdf
+        );
+        let is_for_deck = matches!(
+            self,
+            Self::AddSlide | Self::ExportSlides | Self::ExportSlide
+        );
+        match kind {
+            DocumentKind::Design => !is_for_board && !is_for_deck,
+            DocumentKind::Board => !is_for_design && !is_for_deck,
+            DocumentKind::Deck => !is_for_board && !is_not_for_deck,
+        }
     }
 
     /// Whether it changes more than the look of the selected layers.

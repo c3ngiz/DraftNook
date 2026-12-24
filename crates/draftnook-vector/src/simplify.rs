@@ -1,3 +1,5 @@
+//! The same path with fewer points.
+
 use draftnook_doc::kurbo::simplify::{SimplifyOptLevel, SimplifyOptions, simplify_bezpath};
 use draftnook_doc::kurbo::{BezPath, Line, ParamCurve, ParamCurveNearest, PathEl, PathSeg, Point};
 

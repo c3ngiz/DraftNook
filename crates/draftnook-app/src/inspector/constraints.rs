@@ -68,5 +68,5 @@ pub fn show(ui: &mut Ui, theme: &Theme, editor: &Editor, layers: &Layers) -> Opt
         let constraints = [new[0].unwrap_or(x), new[1].unwrap_or(y)];
         vec![Prop::Constraints(constraints)]
     });
-    Some(Edit { ops, done: true })
+    Some(Edit::finished(ops))
 }

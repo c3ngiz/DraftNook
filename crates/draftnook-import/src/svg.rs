@@ -6,8 +6,8 @@ use std::collections::BTreeSet;
 use draftnook_doc::kurbo::{Affine, BezPath, Point, Rect, Shape, Size};
 use draftnook_doc::{
     BlendMode, Blur, Color, Dashes, Document, Effect, EffectKind, Fill, FillRule, Gradient,
-    GradientKind, GradientStop, ImageMode, LineCap, LineJoin, MaskMode, Node, NodeId, NodeKind,
-    Outline, Paint, Parent, Shadow, Stroke, StrokePosition,
+    GradientKind, GradientStop, LineCap, LineJoin, MaskMode, Node, NodeId, NodeKind, Outline,
+    Paint, Parent, Shadow, Stroke, StrokePosition,
 };
 use filtra_types::{Input, Primitive};
 use usvg::tiny_skia_path::PathSegment;
@@ -309,13 +309,7 @@ impl Converter {
         let turned = transform * Affine::scale_non_uniform(1.0 / x, 1.0 / y);
         node.transform = node.transform.with_affine(turned, size);
         node.opacity = place.opacity;
-        node.fills = vec![Fill {
-            paint: Paint::Image {
-                asset: self.document.add_asset(asset),
-                mode: ImageMode::Fill,
-            },
-            ..Fill::solid(Color::hex(0))
-        }];
+        node.fills = vec![picture::fill(self.document.add_asset(asset))];
         self.add(node);
     }
 

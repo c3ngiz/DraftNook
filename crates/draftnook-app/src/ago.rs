@@ -1,3 +1,5 @@
+//! How long ago something was, in words.
+
 use std::time::SystemTime;
 
 /// How long ago something happened, like "2 hours ago".

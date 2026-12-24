@@ -1,3 +1,5 @@
+//! Checks a document that comes from a file, before anything else relies on it.
+
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::{Document, Node, NodeId, NodeKind, OpError, PageId, Parent};
@@ -49,6 +51,33 @@ impl Document {
             false => Ok(()),
         }
     }
+}
+
+/// Whether following `next` from any ID leads back to it. Removes IDs that nothing points
+/// to, again and again. Those of a loop always point to each other, so they remain.
+pub(crate) fn has_loop<Id: Ord + Copy>(next: &BTreeMap<Id, Vec<Id>>) -> bool {
+    let mut pointed: BTreeMap<_, usize> = next.keys().map(|id| (*id, 0)).collect();
+    for id in next.values().flatten() {
+        // The target can be missing, like the component of an instance.
+        if let Some(count) = pointed.get_mut(id) {
+            *count += 1;
+        }
+    }
+    let free = pointed.iter().filter(|(_, count)| **count == 0);
+    let mut free: Vec<_> = free.map(|(id, _)| *id).collect();
+    let mut removed = 0;
+    while let Some(id) = free.pop() {
+        removed += 1;
+        for id in &next[&id] {
+            if let Some(count) = pointed.get_mut(id) {
+                *count -= 1;
+                if *count == 0 {
+                    free.push(*id);
+                }
+            }
+        }
+    }
+    removed < next.len()
 }
 
 /// Every layer must be reached exactly once from `roots`, and must name the layer above

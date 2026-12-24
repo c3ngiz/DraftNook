@@ -3,7 +3,7 @@
 
 mod common;
 
-use common::{Client, with_server};
+use common::{Client, marlow, with_server};
 use draftnook_doc::Document;
 use draftnook_editor::{Command, Editor};
 use serde_json::{Value, json};
@@ -128,9 +128,7 @@ fn layers_are_moved_and_deleted() {
 
 #[test]
 fn instances_keep_their_structure_but_change_their_look() {
-    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/marlow.dnk");
-    let editor = Editor::new(draftnook_file::open(path.as_ref()).unwrap());
-    let [before, after, undone] = undone(editor, |client| {
+    let [before, after, undone] = undone(marlow(), |client| {
         let page = client.call("get_layers", json!({ "depth": 3 })).unwrap();
         let mut waiting = vec![&page];
         let mut instance = None;

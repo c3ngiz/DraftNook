@@ -2,7 +2,7 @@
 
 use draftnook_doc::{
     Align, AutoLayout, BindTarget, Direction, Gap, Grid, GridPlacement, Limits, MAX_LENGTH,
-    MAX_TRACKS, Node, NodeKind, Op, Prop, Sizing, Track, sizing_of,
+    MAX_TRACKS, Node, Op, Prop, Sizing, Track, sizing_of,
 };
 use draftnook_editor::{Command, Edit, Editor, Layers};
 use draftnook_ui::tokens::{height, space};
@@ -14,6 +14,7 @@ use eframe::egui::{self, Id, Layout, Ui, vec2};
 
 use super::variables::bindable;
 use super::{Number, named_row};
+use crate::inspector::from_right;
 
 const COLUMNS: &str = "Columns";
 const ALIGNS: [Align; 3] = [Align::Start, Align::Center, Align::End];
@@ -22,7 +23,7 @@ const PLACES_HEIGHT: f32 = 2.0 * height::CONTROL + space::S;
 
 /// Only for frames.
 pub fn show(ui: &mut Ui, theme: &Theme, layers: &Layers) -> (Option<Edit>, Option<Command>) {
-    if !layers.all(|node| matches!(node.kind, NodeKind::Frame { .. })) {
+    if !layers.all(Node::is_frame) {
         return (None, None);
     }
     let is_on = layers.all(|node| node.layout.is_some());
@@ -75,10 +76,7 @@ fn directions(ui: &mut Ui, theme: &Theme, layers: &Layers, separate: &mut bool) 
             edit = Some(change(layers, |layout| {
                 // The arrow keys and the mouse move layers along the rows.
                 layout.direction = Direction::Row;
-                let gap = match layout.gap {
-                    Gap::Fixed(gap) => gap,
-                    Gap::Auto => 0.0,
-                };
+                let gap = layout.gap.length();
                 layout.gap = Gap::Fixed(gap);
                 layout.grid = Some(Grid {
                     row_gap: gap,
@@ -90,11 +88,7 @@ fn directions(ui: &mut Ui, theme: &Theme, layers: &Layers, separate: &mut bool) 
             let is_on = all(layers, |layout| layout.wrap.is_some());
             if icon_button(ui, theme, Icon::WrapText, "Wrap", None, is_on).clicked() {
                 edit = Some(change(layers, |layout| {
-                    let gap = match layout.gap {
-                        Gap::Fixed(gap) => gap,
-                        Gap::Auto => 0.0,
-                    };
-                    layout.wrap = (!is_on).then_some(gap);
+                    layout.wrap = (!is_on).then_some(layout.gap.length());
                 }));
             }
             let is_on = all(layers, |layout| layout.align.baseline);
@@ -157,8 +151,7 @@ fn is_row(layers: &Layers) -> bool {
 }
 
 fn main_gap(ui: &mut Ui, theme: &Theme, layers: &Layers) -> Option<Edit> {
-    let content = |ui: &mut Ui| {
-        ui.spacing_mut().item_spacing.x = space::XS;
+    from_right(ui, |ui| {
         let is_auto = all(layers, |layout| layout.gap == Gap::Auto);
         let icon = Icon::AlignHorizontalSpaceBetween;
         if icon_button(ui, theme, icon, "Spread evenly", None, is_auto).clicked() {
@@ -174,17 +167,11 @@ fn main_gap(ui: &mut Ui, theme: &Theme, layers: &Layers) -> Option<Edit> {
             fixed_gap(ui, theme, layers)
         });
         field.inner
-    };
-    let size = vec2(ui.available_width(), height::CONTROL);
-    ui.allocate_ui_with_layout(size, Layout::right_to_left(egui::Align::Min), content)
-        .inner
+    })
 }
 
 fn fixed_gap(ui: &mut Ui, theme: &Theme, layers: &Layers) -> Option<Edit> {
-    let get = |layout: &AutoLayout| match layout.gap {
-        Gap::Fixed(gap) => gap,
-        Gap::Auto => 0.0,
-    };
+    let get = |layout: &AutoLayout| layout.gap.length();
     bindable(ui, theme, layers, &[BindTarget::Gap], "Gap", |ui| {
         number(ui, theme, layers, "Gap", get, |layout, gap| {
             layout.gap = Gap::Fixed(gap);
@@ -281,10 +268,7 @@ fn all(layers: &Layers, test: impl Fn(&AutoLayout) -> bool) -> bool {
 }
 
 fn change(layers: &Layers, change: impl Fn(&mut AutoLayout)) -> Edit {
-    Edit {
-        ops: layers.change(|node| changed(node, &change)),
-        done: true,
-    }
+    Edit::finished(layers.change(|node| changed(node, &change)))
 }
 
 fn changed(node: &Node, change: impl Fn(&mut AutoLayout)) -> Vec<Prop> {
@@ -301,10 +285,9 @@ pub fn absolute(ui: &mut Ui, theme: &Theme, editor: &Editor, layers: &Layers) ->
     let mut absolute = layers.common(|node| node.absolute);
     let changed = checkbox(ui, theme, "Ignore auto layout", &mut absolute);
     let absolute = absolute.filter(|_| changed)?;
-    Some(Edit {
-        ops: layers.change(|_| vec![Prop::Absolute(absolute)]),
-        done: true,
-    })
+    Some(Edit::finished(
+        layers.change(|_| vec![Prop::Absolute(absolute)]),
+    ))
 }
 
 /// The cells of layers in a grid.
@@ -326,10 +309,7 @@ pub fn cells(ui: &mut Ui, theme: &Theme, editor: &Editor, layers: &Layers) -> Op
             let prop = Prop::Grid(place);
             Op::Set { node: *id, prop }
         });
-        return Some(Edit {
-            ops: ops.collect(),
-            done: true,
-        });
+        return Some(Edit::finished(ops.collect()));
     }
     if !layers.all(|node| node.grid.is_some()) {
         return None;
@@ -387,7 +367,7 @@ pub fn sizings(ui: &mut Ui, theme: &Theme, editor: &Editor, layers: &Layers) -> 
         let changed = dropdown(ui, theme, name, &mut value, &names);
         let value = value.filter(|_| changed)?;
         let ops = editor.set_sizing(axis, value);
-        Some(Edit { ops, done: true })
+        Some(Edit::finished(ops))
     };
     let (width, height) = pair(ui, |ui| field(ui, 0), |ui| field(ui, 1));
     let mut edit = width.or(height);
@@ -446,7 +426,7 @@ fn limits(
             *part(&mut limits[axis]) = limit;
             vec![Prop::Limits(limits)]
         });
-        Some(Edit { ops, done: true })
+        Some(Edit::finished(ops))
     };
     let (min, max) = pair(
         ui,

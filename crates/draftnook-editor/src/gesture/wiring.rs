@@ -86,7 +86,7 @@ impl Editor {
                 if ends[0] == ends[1] {
                     return vec![];
                 }
-                let index = self.document.children(parent).map_or(0, <[_]>::len);
+                let index = self.front_of(parent);
                 let layer = BoardLayer::Connector(Connector::new(ends));
                 let node = Node {
                     strokes: vec![Stroke::solid(INK, LINE_WIDTH)],
@@ -162,7 +162,7 @@ pub(crate) fn place_connector(
 ) -> Option<Prop> {
     let to_parent = node.transform.to_affine(Size::ZERO);
     let old_box = old.transform.to_affine(old.size);
-    let change = transform.to_affine(size) * crate::group::stretch(old.size, size);
+    let change = transform.to_affine(size) * crate::layout::group::stretch(old.size, size);
     let change = to_parent.inverse() * change * old_box.inverse() * to_parent;
     let mut node = node.clone();
     for end in &mut node.connector_mut()?.ends {

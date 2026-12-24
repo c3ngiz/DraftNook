@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use draftnook_doc::kurbo::{Affine, BezPath, Rect, Shape as _, Size};
 use draftnook_doc::{
-    BlendMode, Blur, Color, Effect, EffectKind, Fill, FillRule, GradientKind, GradientStop,
+    BlendMode, Blur, Color, Effect, EffectKind, Fill, FillRule, Glass, GradientKind, GradientStop,
     ImageMode, LineCap, LineJoin, MaskMode, Paint, Shadow, Stroke,
 };
 use draftnook_render::{Caster, Pixmap, render, render_drop_shadow};
@@ -258,8 +258,9 @@ impl Drawer<'_> {
         };
         let blurs = item.effects.iter().filter(|effect| changes(effect));
         let reach = blurs.filter_map(|effect| match effect.kind {
-            EffectKind::BackgroundBlur(blur) => Some(blur.reach()),
-            EffectKind::Glass(glass) => Some(glass.blur.reach()),
+            EffectKind::BackgroundBlur(blur) | EffectKind::Glass(Glass { blur, .. }) => {
+                Some(blur.reach())
+            }
             _ => None,
         });
         let reach = reach.reduce(f64::max)?;
@@ -279,13 +280,10 @@ impl Drawer<'_> {
         last.mask = None;
         last.effects.retain(changes);
         last.text = item.text.as_ref().map(|text| without_emoji(text));
-        let scene = self.with_items(items);
         let shape = item.painted().bounding_box();
         let area = item.transform.transform_rect_bbox(shape);
         // The blur also needs what is around the layer.
-        let picture = self.drawn(area.inflate(reach, reach), |view, width, height| {
-            render(&scene, view, width, height)
-        })?;
+        let picture = self.rendered(items, area.inflate(reach, reach))?;
         self.notes
             .insert("what is behind glass and background blurs is a picture");
         let path = self.to_file * item.transform * item.painted();
@@ -305,15 +303,12 @@ impl Drawer<'_> {
         first.opacity = 1.0;
         first.blend = None;
         first.mask = None;
-        let scene = self.with_items(items);
-        self.drawn(item.extent, |view, width, height| {
-            render(&scene, view, width, height)
-        })
+        self.rendered(items, item.extent)
     }
 
     fn shadows(&mut self, index: usize, item: &SceneItem) -> Vec<Part> {
         let mut parts = vec![];
-        for effect in item.effects.iter().filter(|effect| effect.visible) {
+        for effect in item.visible_effects() {
             let EffectKind::DropShadow(shadow) = &effect.kind else {
                 continue;
             };
@@ -465,7 +460,7 @@ impl Drawer<'_> {
 
     /// Inner shadows and noise.
     fn inner_effects(&mut self, item: &SceneItem, parts: &mut Vec<Part>) {
-        for effect in item.effects.iter().filter(|effect| effect.visible) {
+        for effect in item.visible_effects() {
             self.notes.insert(match effect.kind {
                 EffectKind::InnerShadow(_) => "inner shadows are pictures",
                 EffectKind::Noise(_) => "noise is a picture",
@@ -570,16 +565,14 @@ impl Drawer<'_> {
         });
         let mut only = item.clone();
         only.effects.clear();
+        let is_line = shape.line.is_some();
         only.strokes
-            .retain(|stroke| shape.line.is_some() && stroke.fill == *fill);
-        only.fills
-            .retain(|other| shape.line.is_none() && other == fill);
-        for fill in only.strokes.iter_mut().map(|stroke| &mut stroke.fill) {
+            .retain(|stroke| is_line && stroke.fill == *fill);
+        only.fills.retain(|other| !is_line && other == fill);
+        let strokes = only.strokes.iter_mut().map(|stroke| &mut stroke.fill);
+        for fill in strokes.chain(&mut only.fills) {
             fill.blend = BlendMode::Normal;
         }
-        only.fills
-            .iter_mut()
-            .for_each(|fill| fill.blend = BlendMode::Normal);
         if let Some(picture) = self.picture(only) {
             parts.push(Part::Group(Group {
                 blend,
@@ -593,7 +586,7 @@ impl Drawer<'_> {
         let reach = item.outwards() + item.texture().map_or(0.0, |texture| texture.depth);
         let painted = item.painted().bounding_box().inflate(reach, reach);
         let extent = item.transform.transform_rect_bbox(painted);
-        let scene = self.with_items(vec![SceneItem {
+        let only = SceneItem {
             opacity: 1.0,
             blend: None,
             mask: None,
@@ -602,19 +595,21 @@ impl Drawer<'_> {
             extent,
             text: item.text.as_ref().map(|text| without_emoji(text)),
             ..item
-        }]);
-        self.drawn(extent, |view, width, height| {
-            render(&scene, view, width, height)
-        })
+        };
+        self.rendered(vec![only], extent)
     }
 
-    fn with_items(&self, items: Vec<SceneItem>) -> Scene {
-        Scene {
+    /// Only these items, like on the canvas. `area` is on the page.
+    fn rendered(&self, items: Vec<SceneItem>, area: Rect) -> Option<Picture> {
+        let scene = Scene {
             background: None,
             items,
             assets: self.scene.assets.clone(),
             patterns: self.scene.patterns.clone(),
-        }
+        };
+        self.drawn(area, |view, width, height| {
+            render(&scene, view, width, height)
+        })
     }
 
     /// `area` is on the page, and so is what `draw` draws.

@@ -1,7 +1,8 @@
 //! Drawing that several widgets share.
 
-use egui::{Color32, Rect, Response, Stroke, StrokeKind, Ui};
+use egui::{Align2, Color32, Pos2, Rect, Response, Stroke, StrokeKind, Ui};
 
+use crate::fonts::{self, Icon};
 use crate::tokens::{Theme, radius, space};
 
 /// Draws the background of a control, with an outline while the pointer is over it
@@ -46,4 +47,10 @@ pub(crate) fn ring(ui: &Ui, theme: &Theme, rect: Rect, focused: bool) {
             StrokeKind::Outside,
         );
     }
+}
+
+pub(crate) fn icon(ui: &Ui, center: Pos2, icon: Icon, size: f32, color: Color32) {
+    let font = fonts::icon_font(size);
+    ui.painter()
+        .text(center, Align2::CENTER_CENTER, char::from(icon), font, color);
 }
