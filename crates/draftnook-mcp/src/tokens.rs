@@ -7,7 +7,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::ids;
-use crate::queue::{Change, Design};
+use crate::queue::Design;
 use crate::read::start;
 use crate::system::{find_collection, is_name};
 use crate::write::commit;
@@ -110,10 +110,7 @@ pub(crate) fn delete(design: &mut Design, old: &DeleteTokens) -> Result<Value, S
     });
     let answer = uses.collect();
     design.editor.delete_for_agent(&deletions);
-    design.changes.push(Change {
-        text: "Deleted variables or styles".to_owned(),
-        layers: vec![],
-    });
+    design.record("Deleted variables or styles".to_owned(), vec![]);
     Ok(answer)
 }
 

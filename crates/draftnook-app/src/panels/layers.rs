@@ -425,7 +425,7 @@ fn has_layout(document: &Document, parent: Parent) -> bool {
     }
 }
 
-fn icon_color(theme: &Theme, document: &Document, id: NodeId) -> Color32 {
+pub fn icon_color(theme: &Theme, document: &Document, id: NodeId) -> Color32 {
     let is_component = document
         .node(id)
         .is_some_and(|node| node.component_set.is_some() || node.component.is_some());

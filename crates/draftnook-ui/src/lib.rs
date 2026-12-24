@@ -14,6 +14,7 @@ mod color_fields;
 mod color_picker;
 mod dialog;
 mod dropdown;
+mod entry;
 mod expression;
 pub mod eyedropper;
 pub mod fonts;
@@ -35,7 +36,9 @@ mod text_field;
 pub mod tokens;
 mod tree;
 
-pub use button::{ButtonKind, button, icon_button, large_button, large_icon_button, tool_button};
+pub use button::{
+    ButtonKind, button, icon_button, large_button, large_icon_button, tool_button, wide_button,
+};
 pub use card::{Card, card, card_height};
 pub use check::{checkbox, toggle};
 pub use chip::{ChipKind, ChipResponse, ValueRow, chip, field_button, value_row};
@@ -46,6 +49,7 @@ pub use color_picker::{
 };
 pub use dialog::{MessageKind, MessageResult, dialog, dialog_with, message};
 pub use dropdown::dropdown;
+pub use entry::{EntryResponse, entry};
 pub use expression::{ExpressionError, evaluate};
 pub use fonts::{Icon, icon};
 pub use gradient_bar::{ColorStop, gradient_bar};
