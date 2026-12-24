@@ -12,7 +12,9 @@ use draftnook_ui::{
 };
 use eframe::egui::{Align, Layout, RichText, ScrollArea, Ui, vec2};
 
-use crate::inspector::paints::{self, Change, Look};
+use crate::inspector::colors;
+use crate::inspector::list::{Change, grip, reorder};
+use crate::inspector::paints::Look;
 use crate::inspector::variables::popup;
 
 const NAME_WIDTH: f32 = 260.0;
@@ -145,7 +147,7 @@ impl VariablesScreen {
         }
         let colors: Vec<Rgba> = {
             let colors = editor.document().colors(editor.page());
-            colors.into_iter().map(paints::rgba).collect()
+            colors.into_iter().map(colors::rgba).collect()
         };
         let mut edit = None;
         let mut renamed = None;
@@ -180,7 +182,7 @@ impl VariablesScreen {
                             // `reorder` counts from the bottom, like a list of fills.
                             // With a filter, nobody could see where a row goes.
                             if query.is_empty() {
-                                let grip = paints::grip(ui, theme);
+                                let grip = grip(ui, theme);
                                 grips.push((found.len() - 1 - index, grip, top));
                             }
                             let new = self.name(ui, theme, variable);
@@ -203,7 +205,7 @@ impl VariablesScreen {
             });
         }
         let bottom = ui.min_rect().bottom();
-        let moved = paints::reorder::<()>(ui, theme, &grips, bottom);
+        let moved = reorder::<()>(ui, theme, &grips, bottom);
         if let Some(Change::Move { from, to }) = moved {
             let last = found.len() - 1;
             editor.move_variable(found[last - from].id, last - to);
@@ -298,7 +300,7 @@ fn cell(ui: &mut Ui, look: &Look, variable: &Variable, mode: ModeId) -> Option<E
             variable: alias,
             ..*color
         };
-        let (color, done) = paints::color(ui, look, color, ui.available_width())?;
+        let (color, done) = colors::color(ui, look, color, ui.available_width())?;
         let value = match color.variable {
             Some(target) => VariableValue::Alias(target),
             None => VariableValue::Color(color),

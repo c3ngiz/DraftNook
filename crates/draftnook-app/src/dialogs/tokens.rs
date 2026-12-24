@@ -9,7 +9,7 @@ use draftnook_ui::tokens::space;
 use draftnook_ui::{ButtonKind, Theme, dialog, dialog_with};
 use eframe::egui::{Context, RichText, ScrollArea};
 
-use crate::updates_dialog::{Row, changed_values, show_rows};
+use crate::dialogs::updates::{Row, changed_values, show_rows};
 
 const LIST_HEIGHT: f32 = 380.0;
 /// Tokens are far below this. It stops somebody who chose the wrong file.

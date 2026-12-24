@@ -1,3 +1,5 @@
+//! Place, size, angle and flipping.
+
 use std::ops::RangeInclusive;
 
 use draftnook_doc::kurbo::{Point, Size};

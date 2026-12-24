@@ -1,7 +1,6 @@
 //! The slides of a deck, as small pictures (DCK-1).
 
-use draftnook_doc::NodeId;
-use draftnook_doc::SLIDE_SIZE;
+use draftnook_doc::{NodeId, SLIDE_SIZE};
 use draftnook_editor::{Command, Editor};
 use draftnook_ui::tokens::{radius, space};
 use draftnook_ui::{Icon, Theme, context_menu, fonts, icon_button, text_area};

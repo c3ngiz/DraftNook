@@ -1,3 +1,5 @@
+//! Font, size, spacing and alignment of texts.
+
 use std::cell::RefCell;
 
 use draftnook_doc::{

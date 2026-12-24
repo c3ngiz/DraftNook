@@ -12,7 +12,7 @@ use draftnook_ui::{
 use eframe::egui::{Align2, OpenUrl, Rect, Sense, Ui, vec2};
 
 use crate::ago::ago;
-use crate::overlay::position;
+use crate::canvas::overlay::position;
 
 /// Whether a frame is ready, and buttons to change that.
 pub fn status(ui: &mut Ui, theme: &Theme, editor: &mut Editor, frame: NodeId) {

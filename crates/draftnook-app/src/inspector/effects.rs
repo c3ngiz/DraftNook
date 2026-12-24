@@ -13,7 +13,9 @@ use draftnook_ui::{Theme, checkbox, dropdown, pair, section};
 use eframe::egui::{Ui, vec2};
 
 use super::appearance::{degrees, percent};
-use super::paints::{Look, change_lists, color, eye, list};
+use super::colors::color;
+use super::list::{change_lists, list};
+use super::paints::{Look, eye};
 use super::{Number, styles};
 
 /// Soft and close, like a card that lies on the page.

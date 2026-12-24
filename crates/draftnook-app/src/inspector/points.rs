@@ -1,3 +1,5 @@
+//! The selected points of a path.
+
 use draftnook_doc::MAX_LENGTH;
 use draftnook_editor::{Edit, Editor};
 use draftnook_ui::{Theme, number_field, section, segmented_control};

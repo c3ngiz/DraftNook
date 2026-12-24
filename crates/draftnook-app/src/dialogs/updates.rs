@@ -9,9 +9,9 @@ use draftnook_ui::tokens::{height, radius, space};
 use draftnook_ui::{ButtonKind, Theme, checkbox, dialog, dialog_with};
 use eframe::egui::{Context, Rect, ScrollArea, Sense, TextureHandle, Ui, vec2};
 
-use crate::inspector::rgba;
+use crate::dialogs::publish::kind_name;
+use crate::inspector::colors::rgba;
 use crate::previews::{self, WHOLE};
-use crate::publish_dialog::kind_name;
 
 const LIST_HEIGHT: f32 = 380.0;
 /// The side of a picture, in points.
@@ -184,8 +184,11 @@ impl Shown {
             if let Some(color) = self.color {
                 let side = height::CONTROL / 2.0;
                 let (rect, _): (Rect, _) = ui.allocate_exact_size(vec2(side, side), Sense::hover());
-                ui.painter()
-                    .rect_filled(rect, radius::CONTROL, crate::overlay::color32(color));
+                ui.painter().rect_filled(
+                    rect,
+                    radius::CONTROL,
+                    crate::canvas::overlay::color32(color),
+                );
             }
             ui.label(&self.text);
         });

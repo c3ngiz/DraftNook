@@ -10,7 +10,7 @@ use draftnook_ui::tokens::{Theme, space};
 use eframe::egui::text::{LayoutJob, TextFormat};
 use eframe::egui::{Color32, Galley, Pos2, Rect, Ui, vec2};
 
-use crate::overlay::position;
+use crate::canvas::overlay::position;
 
 pub struct FrameName {
     pub node: NodeId,

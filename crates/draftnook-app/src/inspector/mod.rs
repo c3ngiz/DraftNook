@@ -6,11 +6,13 @@
 mod appearance;
 mod auto_layout;
 mod board;
+pub mod colors;
 mod constraints;
 mod effects;
 mod export;
 mod guides;
 pub mod instance;
+pub mod list;
 pub mod paints;
 mod picker;
 mod points;
@@ -24,8 +26,6 @@ mod typography;
 pub mod variables;
 mod variants;
 
-use crate::menus::command_button;
-pub use paints::rgba;
 use std::ops::RangeInclusive;
 
 use draftnook_doc::{Color, DocumentKind, Node, NodeKind, Prop};
@@ -33,11 +33,12 @@ use draftnook_editor::{Command, Edit, Editor, Ink, Layers, Stamp, StopPlace, Too
 use draftnook_ui::tokens::{height, space};
 use draftnook_ui::{Icon, Theme, fonts, number_field, pair, section, segmented_control};
 use eframe::egui::{Align, Label, Layout, RichText, ScrollArea, Ui, vec2};
+use picker::Picker;
 
 use crate::exporter::File;
-use crate::layer_tree;
+use crate::menus::command_button;
+use crate::panels::layers;
 use crate::previews::Previews;
-use picker::Picker;
 
 /// What the inspector asks for in one frame.
 #[derive(Default)]
@@ -65,7 +66,7 @@ pub fn show(ui: &mut Ui, theme: &Theme, editor: &Editor, previews: &mut Previews
         };
     }
     let colors = editor.document().colors(editor.page());
-    let colors: Vec<_> = colors.into_iter().map(paints::rgba).collect();
+    let colors: Vec<_> = colors.into_iter().map(colors::rgba).collect();
     let mut look = paints::Look {
         theme,
         editor,
@@ -84,7 +85,7 @@ pub fn show(ui: &mut Ui, theme: &Theme, editor: &Editor, previews: &mut Previews
         let page = editor.shown().page(editor.page());
         let area = ScrollArea::vertical().id_salt("page");
         let edit = area.show(ui, |ui| {
-            let background = page.and_then(|page| paints::background(ui, &look, page));
+            let background = page.and_then(|page| colors::background(ui, &look, page));
             background.or(styles::all(ui, &mut look))
         });
         return Requests {
@@ -94,7 +95,7 @@ pub fn show(ui: &mut Ui, theme: &Theme, editor: &Editor, previews: &mut Previews
             ..Requests::default()
         };
     };
-    let icon = layer_tree::icon(editor.document(), editor.selection()[0]);
+    let icon = layers::icon(editor.document(), editor.selection()[0]);
     let mut command = header(ui, theme, editor, &layers, first, icon).or(align(ui, theme, editor));
     if not_combined(editor) {
         let text = "These shapes could not be combined. The parts are shown instead.";
@@ -145,7 +146,7 @@ pub fn show(ui: &mut Ui, theme: &Theme, editor: &Editor, previews: &mut Previews
             edit = edit.or(effects).or(guides);
             // For a single layer, the lists above already show all of them.
             if layers.count() > 1 || !layers.all(|node| node.children.is_empty()) {
-                let (colors, chosen) = paints::selection_colors(ui, &look);
+                let (colors, chosen) = colors::selection_colors(ui, &look);
                 color = chosen;
                 edit = edit.or(colors);
             }

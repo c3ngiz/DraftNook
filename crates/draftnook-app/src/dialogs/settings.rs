@@ -8,7 +8,7 @@ use draftnook_ui::{
 use eframe::egui::{Context, Ui};
 
 use crate::agents::Agents;
-use crate::inspector::paints::rgba;
+use crate::inspector::colors::rgba;
 use crate::settings::{SCALES, STEPS, Settings};
 
 #[derive(Debug, Clone, Copy, PartialEq)]

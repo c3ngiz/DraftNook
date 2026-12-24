@@ -9,7 +9,7 @@ use draftnook_ui::tokens::{Theme, space};
 use eframe::egui::epaint::TextShape;
 use eframe::egui::{Pos2, Rect, Stroke, Ui, Vec2, pos2, vec2};
 
-use crate::overlay::{canvas_point, position};
+use crate::canvas::overlay::{canvas_point, position};
 
 /// Closer numbers would touch each other, in screen pixels.
 const MIN_DISTANCE: f64 = 50.0;

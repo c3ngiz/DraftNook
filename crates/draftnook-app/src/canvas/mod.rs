@@ -1,4 +1,13 @@
-//! Shows a scene in the window.
+//! Shows a scene in the window. The other files here draw and handle what is on top of it.
+
+pub mod board;
+pub mod eyedropper;
+pub mod frame_names;
+pub mod grid_handles;
+pub mod overlay;
+pub mod renderer;
+pub mod rulers;
+pub mod typing;
 
 use std::sync::Arc;
 
@@ -7,8 +16,8 @@ use draftnook_scene::Scene;
 use eframe::egui::emath::GuiRounding;
 use eframe::egui::{Color32, Context, Rect, TextureHandle, TextureOptions, Ui, Vec2, pos2};
 
+use crate::canvas::renderer::{Renderer, Request, Target};
 use crate::previews::WHOLE;
-use crate::renderer::{Renderer, Request, Target};
 
 /// Pictures are this much larger on each side than the canvas, in pixels. Panning then
 /// shows no empty edge while the next picture is being drawn.

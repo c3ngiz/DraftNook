@@ -10,7 +10,7 @@ use eframe::egui::{
     Vec2,
 };
 
-use crate::overlay;
+use crate::canvas::overlay;
 
 /// How long the caret is visible, and then hidden, in seconds.
 const BLINK: f64 = 0.5;
