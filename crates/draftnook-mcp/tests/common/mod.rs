@@ -102,7 +102,11 @@ impl Client {
         let result = &answer["result"];
         let content = &result["content"][0];
         let Some(text) = content["text"].as_str() else {
-            return Ok(content.clone());
+            // A picture comes with a text about it.
+            let mut content = content.clone();
+            let about = result["content"][1]["text"].as_str().unwrap();
+            content["about"] = serde_json::from_str(about).unwrap();
+            return Ok(content);
         };
         if result["isError"] == true {
             return Err(text.to_owned());

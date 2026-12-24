@@ -54,7 +54,10 @@ struct List {
 struct GetScreenshot {
     /// A layer or a page. Without it, this is the page that is shown.
     id: Option<String>,
-    /// Pixels for each unit of the design. The default is 1. Large layers get fewer.
+    /// Only this part: x, y, width and height, in the same coordinates as the layers inside.
+    area: Option<[f64; 4]>,
+    /// Pixels for each unit of the design. The default is 1. No side gets more than 2000
+    /// pixels, so large layers get a smaller scale.
     scale: Option<f64>,
 }
 
@@ -147,7 +150,11 @@ impl Tools {
             .await
     }
 
-    #[tool(description = "Draws a layer or a page as a picture. Check your changes with it.")]
+    #[tool(
+        description = "Draws a layer or a page as a picture. Check your changes with it. \
+        Also answers with the scale, the area of the picture and that of the whole. If the \
+        scale is too small to read something, ask for one area after the other."
+    )]
     async fn get_screenshot(
         &self,
         Parameters(wanted): Parameters<GetScreenshot>,
@@ -155,11 +162,14 @@ impl Tools {
         let scale = wanted.scale.unwrap_or(1.0);
         let answer = self
             .queue
-            .ask(move |design| screenshot::png(design, wanted.id.as_deref(), scale));
+            .ask(move |design| screenshot::png(design, wanted.id.as_deref(), wanted.area, scale));
         match answer.await {
-            Ok(png) => {
+            Ok((png, about)) => {
                 let data = STANDARD.encode(png);
-                CallToolResult::success(vec![ContentBlock::image(data, "image/png")])
+                CallToolResult::success(vec![
+                    ContentBlock::image(data, "image/png"),
+                    ContentBlock::text(about.to_string()),
+                ])
             }
             Err(reason) => result(Err(reason)),
         }
