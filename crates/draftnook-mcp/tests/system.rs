@@ -475,3 +475,129 @@ fn effects_without_a_word_for_agents_are_not_lost() {
         set(blur).unwrap();
     });
 }
+
+#[test]
+fn texts_follow_their_style() {
+    with_server(Editor::new(Document::new()), |client| {
+        let styles = |styles: Value| client.call("set_text_styles", json!({ "styles": styles }));
+        let scale = styles(json!([
+            { "name": "Title", "font_size": 32, "font_weight": 700, "line_height": 40, "letter_spacing": -2 },
+            { "name": "Body" },
+        ]));
+        let scale = scale.unwrap();
+        let [title, body] = [0, 1].map(|index| scale[index]["id"].clone());
+        let texts = [&title, &title, &body].map(
+            |style| json!({ "kind": "text", "props": { "text": "Label", "text_style": style } }),
+        );
+        let made = client
+            .call("create_layers", json!({ "layers": texts }))
+            .unwrap();
+        assert_eq!(made[0]["box"][3], 40.0, "{made}");
+        let read = |index: usize| {
+            let layer = client
+                .call("get_layers", json!({ "id": made[index]["id"] }))
+                .unwrap();
+            layer["props"].clone()
+        };
+        assert_eq!(
+            [&read(0)["text_style"], &read(2)["text_style"]],
+            [&title, &body]
+        );
+        // What was read creates the same layer.
+        let copy = json!({ "kind": "text", "props": read(0) });
+        let copy = client
+            .call("create_layers", json!({ "layers": [copy] }))
+            .unwrap();
+        let copy = client
+            .call("get_layers", json!({ "id": copy[0]["id"] }))
+            .unwrap();
+        assert_eq!(copy["props"], read(0));
+
+        // Only the size changes, in all texts with this style.
+        styles(json!([{ "name": "Title", "font_size": 24, "line_height": 30 }])).unwrap();
+        for index in [0, 1] {
+            assert_eq!(
+                [&read(index)["font_size"], &read(index)["height"]],
+                [24.0, 30.0]
+            );
+            assert_eq!(read(index)["font_weight"], 700);
+        }
+        let list = client.call("list_styles", json!({})).unwrap();
+        let first = json!({
+            "id": title, "kind": "text", "name": "Title",
+            "values": {
+                "font": "Inter", "font_size": 24.0, "font_weight": 700,
+                "line_height": 30.0, "letter_spacing": -2.0,
+            },
+        });
+        assert_eq!(list["items"][0], first);
+
+        let set = |index: usize, props: Value| {
+            let updates = json!([{ "id": made[index]["id"], "props": props }]);
+            client.call("update_layers", json!({ "updates": updates }))
+        };
+        for (error, reason) in [
+            (
+                set(2, json!({ "text_style": title, "font_size": 50 })),
+                "Title",
+            ),
+            (
+                set(0, json!({ "text_style": title, "font_size": 50 })),
+                "Title",
+            ),
+            (set(0, json!({ "text_style": "s999" })), "list_styles"),
+            (styles(json!([{ "name": " " }])), "letters"),
+            (
+                styles(json!([{ "name": "New", "font_size": -1 }])),
+                "font_size",
+            ),
+        ] {
+            let error = error.unwrap_err();
+            assert!(error.contains(reason), "{reason}: {error}");
+        }
+        // Separated, both keep their look.
+        set(0, json!({ "text_style": "none" })).unwrap();
+        set(1, json!({ "font_weight": 500 })).unwrap();
+        styles(json!([{ "name": "Title", "font_size": 80 }])).unwrap();
+        for index in [0, 1] {
+            let props = read(index);
+            assert_eq!(props["font_size"], 24.0);
+            assert!(props.get("text_style").is_none(), "{props}");
+        }
+        set(1, json!({ "text_style": body })).unwrap();
+        assert_eq!(read(1)["font_size"], 16.0);
+    });
+}
+
+#[test]
+fn a_text_in_an_instance_gets_another_style() {
+    with_server(Editor::new(Document::new()), |client| {
+        let new = json!({ "styles": [{ "name": "Big", "font_size": 40 }] });
+        let big = client.call("set_text_styles", new).unwrap()[0]["id"].clone();
+        let id = frame(client, "Button");
+        client
+            .call("create_component", json!({ "id": id }))
+            .unwrap();
+        let read = |id: &Value| {
+            let all = client.call("get_layers", json!({ "id": id })).unwrap();
+            all["children"][0].clone()
+        };
+        let inside =
+            json!([{ "id": read(&id)["id"], "props": { "text_style": big, "text": "Mine" } }]);
+        let new = json!({ "component": id, "inside": inside });
+        let instance = client.call("create_instance", new).unwrap()[0]["id"].clone();
+        let props = read(&instance)["props"].clone();
+        assert_eq!(
+            [&props["text"], &props["text_style"]],
+            [&json!("Mine"), &big]
+        );
+        assert_eq!(props["font_size"], 40.0);
+        assert_eq!(read(&id)["props"]["font_size"], 16.0);
+        // The component still decides what the text says elsewhere.
+        let label = json!([{ "id": read(&id)["id"], "props": { "fill": "#FF0000" } }]);
+        client
+            .call("update_layers", json!({ "updates": label }))
+            .unwrap();
+        assert_eq!(read(&instance)["props"]["fill"], "#FF0000FF");
+    });
+}
