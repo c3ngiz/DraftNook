@@ -187,17 +187,8 @@ impl Reader<'_> {
             return answer;
         };
         answer.insert("id".into(), ids::layer(id).into());
-        // The document that is shown contains the layers of instances. So an instance looks
-        // like a frame here.
-        let instance = self.document.instance(id);
-        let kind = match instance {
-            Some(_) => "instance",
-            None if node.component_set.is_some() => "component_set",
-            None if node.component.is_some() => "component",
-            None => kind(&node.kind),
-        };
-        answer.insert("kind".into(), kind.into());
-        if let Some(instance) = instance {
+        answer.insert("kind".into(), kind_of(self.document, id).into());
+        if let Some(instance) = self.document.instance(id) {
             let component = ids::layer(instance.component);
             answer.insert("component".into(), component.into());
             let properties = self.document.properties(instance.component).iter();
@@ -269,6 +260,18 @@ impl Reader<'_> {
             answer.insert("next".into(), next.into());
         }
         answer.insert("children".into(), children.into());
+    }
+}
+
+/// The document that is shown contains the layers of instances. So an instance looks like a
+/// frame there.
+pub(crate) fn kind_of(document: &Document, id: NodeId) -> &'static str {
+    match document.node(id) {
+        _ if document.instance(id).is_some() => "instance",
+        Some(node) if node.component_set.is_some() => "component_set",
+        Some(node) if node.component.is_some() => "component",
+        Some(node) => kind(&node.kind),
+        None => "none",
     }
 }
 

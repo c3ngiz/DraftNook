@@ -840,3 +840,93 @@ fn variants_share_a_property() {
         assert_eq!(read()["children"][0]["props"]["text"], "Sound");
     });
 }
+
+#[test]
+fn variables_styles_and_pages_are_renamed_and_deleted() {
+    with_server(Editor::new(Document::new()), |client| {
+        let colors = json!({ "collection": "Colors", "variables": [
+            { "name": "card", "kind": "color", "values": { "Mode 1": "#FF0000" } },
+            { "name": "line", "kind": "color", "values": { "Mode 1": "#00FF00" } },
+        ] });
+        let colors = client.call("set_variables", colors).unwrap();
+        let card = &colors[0]["id"];
+        let styles = json!({ "styles": [{ "name": "title", "font_size": 30 }] });
+        let style = client.call("set_text_styles", styles).unwrap()[0]["id"].clone();
+        let text = json!({ "kind": "text", "props": { "fill": card, "text_style": style } });
+        let text = client.call("create_layers", json!({ "layers": [text] }));
+        let text = text.unwrap()[0]["id"].clone();
+        let props = || client.call("get_layers", json!({ "id": text })).unwrap()["props"].clone();
+
+        let rename =
+            |id: &Value, name: &str| client.call("rename_token", json!({ "id": id, "name": name }));
+        rename(card, "surface/card").unwrap();
+        rename(&style, "headline").unwrap();
+        assert!(rename(card, "line").unwrap_err().contains("already exists"));
+        assert!(
+            rename(&json!("v99"), "a")
+                .unwrap_err()
+                .contains("no variable")
+        );
+        let names = client.call("list_variables", json!({})).unwrap();
+        assert!(names.to_string().contains("surface/card"));
+        assert_eq!(props()["fill"], *card);
+
+        let gone = client.call("delete_tokens", json!({ "ids": [card, style] }));
+        assert_eq!(gone.unwrap()[0]["layers_that_used_it"], 1);
+        assert_eq!(props()["fill"], "#FF0000FF");
+        assert_eq!(props()["font_size"], 30.0);
+        assert!(props().get("text_style").is_none());
+        client.call("undo", json!({})).unwrap();
+        assert_eq!(props()["fill"], *card);
+        assert_eq!(props()["text_style"], style);
+        client
+            .call("delete_tokens", json!({ "collections": ["Colors"] }))
+            .unwrap();
+        let rest = client.call("list_variables", json!({})).unwrap();
+        assert_eq!(rest["items"], json!([]));
+        assert!(client.call("delete_tokens", json!({})).is_err());
+
+        let last = client.call("delete_page", json!({ "id": "p0" }));
+        assert!(last.unwrap_err().contains("last page"));
+        let page = client
+            .call("create_page", json!({ "name": "Trial" }))
+            .unwrap();
+        let first = client.call("list_pages", json!({})).unwrap()[0]["id"].clone();
+        // The user sees the first one.
+        let rest = client.call("delete_page", json!({ "id": first })).unwrap();
+        assert_eq!(rest[0]["id"], page["id"]);
+        assert_eq!(rest[0]["is_shown"], true);
+        client.call("undo", json!({})).unwrap();
+        assert_eq!(props()["font_size"], 30.0);
+    });
+}
+
+#[test]
+fn layers_are_found_by_what_they_are() {
+    with_server(Editor::new(Document::new()), |client| {
+        let [button, label, _, star, _] = button(client);
+        let made = json!({ "component": button, "inside": [{ "id": label, "props": { "text": "Pay now" } }] });
+        let made = client.call("create_instance", made).unwrap()[0]["id"].clone();
+        let find = |wanted: Value| {
+            let found = client.call("find_layers", wanted).unwrap();
+            found["items"].as_array().unwrap().clone()
+        };
+        let by_name = find(json!({ "name": "butt" }));
+        assert_eq!(by_name.len(), 2);
+        assert_eq!(by_name[1]["kind"], "instance");
+        let by_text = find(json!({ "text": "pay" }));
+        assert_eq!(by_text.len(), 1);
+        assert_eq!(by_text[0]["parent"], made);
+        assert_eq!(find(json!({ "component": button }))[0]["id"], made);
+        assert_eq!(find(json!({ "component": star })).len(), 1);
+
+        let space = json!({ "collection": "Sizes", "variables": [
+            { "name": "gap", "kind": "number", "values": { "Mode 1": 12 } } ] });
+        let space = client.call("set_variables", space).unwrap()[0]["id"].clone();
+        assert!(find(json!({ "variable": space })).is_empty());
+        let bind = json!({ "id": button, "property": "gap", "variable": space });
+        client.call("bind_variable", bind).unwrap();
+        assert_eq!(find(json!({ "variable": space }))[0]["id"], button);
+        assert!(client.call("find_layers", json!({})).is_err());
+    });
+}

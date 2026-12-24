@@ -574,7 +574,10 @@ pub(crate) struct SetMode {
     mode: Option<String>,
 }
 
-fn find_collection<'a>(document: &'a Document, name: &str) -> Result<&'a Collection, String> {
+pub(crate) fn find_collection<'a>(
+    document: &'a Document,
+    name: &str,
+) -> Result<&'a Collection, String> {
     let collections = document.collections();
     let found = collections.iter().find(|all| all.name == name);
     found.ok_or_else(|| {
