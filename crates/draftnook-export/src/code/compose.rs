@@ -162,6 +162,9 @@ impl Writer<'_> {
             let spacing = (content.letter_spacing * 100.0).round() / 10_000.0;
             style.push(format!("letterSpacing = ({spacing}).em"));
         }
+        if content.tabular_numbers {
+            style.push("fontFeatureSettings = \"tnum\"".to_owned());
+        }
         let decoration = match (content.underline, content.strikethrough) {
             (false, false) => None,
             (true, false) => Some("Underline"),

@@ -271,6 +271,10 @@ impl Writer {
             if run.letter_spacing != 0.0 {
                 style += &format!(" letter-spacing=\"{}\"", Number(run.letter_spacing));
             }
+            if run.tabular_numbers {
+                // Only works as a style, and not as an attribute of its own.
+                style += " style=\"font-variant-numeric: tabular-nums\"";
+            }
             lines += &format!(
                 "<tspan x=\"{x}\" y=\"{y}\" font-family=\"'{family}', sans-serif\" font-size=\"{size}\" \
                  font-weight=\"{}\"{style}>{}</tspan>",
