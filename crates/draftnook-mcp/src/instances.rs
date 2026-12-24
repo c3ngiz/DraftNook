@@ -8,7 +8,7 @@ use rmcp::schemars::{self, JsonSchema};
 use serde::Deserialize;
 use serde_json::Value;
 
-use crate::props::Props;
+use crate::props::{Props, short_schema};
 use crate::queue::Design;
 use crate::read::{find, outcome, start};
 use crate::write::{
@@ -34,6 +34,7 @@ pub(crate) struct NewInstance {
     y: f64,
     /// Changes of the instance itself, such as its name or width.
     #[serde(default)]
+    #[schemars(schema_with = "short_schema")]
     props: Props,
     /// Another variant than `component`, such as `{"State": "Hover"}`.
     #[serde(default)]
