@@ -29,16 +29,50 @@ pub(crate) struct CreateComponent {
     description: String,
 }
 
-pub(crate) fn create_component(
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(crate = "schemars")]
+pub(crate) struct CreateComponents {
+    pub components: Vec<CreateComponent>,
+}
+
+pub(crate) fn create_components(
     design: &mut Design,
-    new: &CreateComponent,
+    new: &[CreateComponent],
 ) -> Result<Value, String> {
+    check_count(new.len())?;
+    let mut layers = vec![];
+    let mut ops = vec![];
+    for (number, new) in new.iter().enumerate() {
+        let op = component_op(design, new, &layers);
+        let (id, op) = op.map_err(|error| numbered("Component", number, &error))?;
+        layers.push(id);
+        ops.push(op);
+    }
+    let text = match layers.len() {
+        1 => "Created a component".to_owned(),
+        count => format!("Created {count} components"),
+    };
+    commit(design, ops, text, &layers)?;
+    Ok(outcome(design, &layers, 0))
+}
+
+fn numbered(what: &str, number: usize, error: &str) -> String {
+    format!("Nothing was created. {what} {}: {error}", number + 1)
+}
+
+/// `earlier` are the ones before it in the same request.
+fn component_op(
+    design: &Design,
+    new: &CreateComponent,
+    earlier: &[NodeId],
+) -> Result<(NodeId, Op), String> {
     let id = find(design, &new.id)?;
     let document = design.editor.document();
     let is_plain = document.node(id).is_some_and(|node| {
         node.is_frame() && node.component.is_none() && node.component_set.is_none()
     });
-    if !is_plain || document.origin(id).is_some() {
+    if !is_plain || document.origin(id).is_some() || earlier.contains(&id) {
         return Err("id: only a frame can become a component, and only once".to_owned());
     }
     let component = Component {
@@ -46,9 +80,7 @@ pub(crate) fn create_component(
         ..Component::default()
     };
     let prop = Prop::Component(Some(component));
-    let ops = vec![Op::Set { node: id, prop }];
-    commit(design, ops, "Created a component".to_owned(), &[id])?;
-    Ok(outcome(design, &[id], 0))
+    Ok((id, Op::Set { node: id, prop }))
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -147,6 +179,13 @@ pub(crate) struct CreateProperty {
     name: String,
 }
 
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(crate = "schemars")]
+pub(crate) struct CreateProperties {
+    pub properties: Vec<CreateProperty>,
+}
+
 #[derive(Clone, Copy, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 #[schemars(crate = "schemars")]
@@ -159,7 +198,53 @@ enum NewPropertyKind {
     Component,
 }
 
-pub(crate) fn create_property(design: &mut Design, new: &CreateProperty) -> Result<Value, String> {
+/// All of them, or none, as one undo step.
+pub(crate) fn create_properties(
+    design: &mut Design,
+    new: &[CreateProperty],
+) -> Result<Value, String> {
+    check_count(new.len())?;
+    let mut links: Vec<Link> = vec![];
+    for (number, new) in new.iter().enumerate() {
+        let link = property_link(design, new, &links);
+        links.push(link.map_err(|error| numbered("Property", number, &error))?);
+    }
+    check_locks(
+        design.editor.document(),
+        links.iter().map(|link| link.layer),
+    )?;
+    let wanted: Vec<_> = links
+        .iter()
+        .map(|link| (link.layer, link.kind, link.name))
+        .collect();
+    if !design.editor.link_for_agent(&wanted) {
+        return Err("Nothing was changed. These layers cannot use a property.".to_owned());
+    }
+    let text = match &links[..] {
+        [link] => format!("Created the property {}", start(link.name)),
+        links => format!("Created {} properties", links.len()),
+    };
+    let layers = links.iter().map(|link| link.layer).collect();
+    design.changes.push(Change { text, layers });
+    let made = links
+        .iter()
+        .map(|link| json!({ "name": link.name, "component": ids::layer(link.component) }));
+    Ok(made.collect())
+}
+
+struct Link<'a> {
+    layer: NodeId,
+    kind: PropertyKind,
+    name: &'a str,
+    component: NodeId,
+}
+
+/// `earlier` are the ones before it in the same request.
+fn property_link<'a>(
+    design: &Design,
+    new: &'a CreateProperty,
+    earlier: &[Link],
+) -> Result<Link<'a>, String> {
     let name = new.name.trim();
     if !is_name(name) {
         return Err("name: needs 1 to 200 letters".to_owned());
@@ -196,17 +281,24 @@ pub(crate) fn create_property(design: &mut Design, new: &CreateProperty) -> Resu
     let is_taken = |property: &draftnook_doc::Property| {
         property.name == name && property.default.kind() != kind
     };
-    if document.properties(component).iter().any(is_taken) {
+    // Variants share their properties.
+    let owner = |component| document.set_of(component).unwrap_or(component);
+    let is_taken_earlier = |link: &Link| {
+        link.name == name && link.kind != kind && owner(link.component) == owner(component)
+    };
+    if document.properties(component).iter().any(is_taken) || earlier.iter().any(is_taken_earlier) {
         return Err("name: a property of another kind has it".to_owned());
     }
-    check_locks(document, [id])?;
-    if !design.editor.link_for_agent(id, kind, name) {
-        return Err("Nothing was changed. This layer cannot use a property.".to_owned());
+    let is_same = |link: &Link| link.layer == id && link.kind == kind;
+    if earlier.iter().any(is_same) {
+        return Err("layer: is listed twice with this kind".to_owned());
     }
-    let text = format!("Created the property {}", start(name));
-    let layers = vec![id];
-    design.changes.push(Change { text, layers });
-    Ok(json!({ "name": name, "component": ids::layer(component) }))
+    Ok(Link {
+        layer: id,
+        kind,
+        name,
+        component,
+    })
 }
 
 #[derive(Deserialize, JsonSchema)]

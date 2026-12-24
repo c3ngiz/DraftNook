@@ -11,7 +11,7 @@ use crate::props::{Props, extras, style_kind};
 use crate::queue::Design;
 use crate::read::{font_warning, paged, start};
 use crate::system::is_name;
-use crate::write::{NewKind, commit, plain};
+use crate::write::{commit, plain_text};
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -70,7 +70,7 @@ fn set_one(
         style.name == new.name && style.value.kind() == StyleKind::Text && !style.id.is_shared()
     };
     let old = all.iter().position(is_wanted);
-    let mut sample = plain(NewKind::Text, Parent::Page(design.editor.page()));
+    let mut sample = plain_text(Parent::Page(design.editor.page()));
     if let Some(old) = old
         && let Some(prop) = all[old].value.prop(&sample)
     {

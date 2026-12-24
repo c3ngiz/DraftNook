@@ -9,6 +9,7 @@ use rmcp::schemars::{self, JsonSchema};
 use serde::Deserialize;
 use serde_json::Value;
 
+use crate::ids;
 use crate::props::{Props, short_schema};
 use crate::queue::Design;
 use crate::read::{find, outcome, start};
@@ -42,7 +43,8 @@ pub(crate) struct NewInstance {
     #[serde(default)]
     values: BTreeMap<String, NewValue>,
     /// Changes of layers inside, such as the text of a label. The IDs are those of the
-    /// layers in the component.
+    /// layers in the component, or in an instance that it contains, such as an icon. If there
+    /// are several of these, name the instance as well: `12/34`.
     #[serde(default)]
     inside: Vec<Update>,
     /// How many levels of layers inside are in the answer. The default is 1.
@@ -53,7 +55,7 @@ pub(crate) struct NewInstance {
 #[derive(Deserialize, JsonSchema)]
 #[serde(untagged, expecting = "expected a text, true or false")]
 #[schemars(crate = "schemars")]
-enum NewValue {
+pub(crate) enum NewValue {
     Visible(bool),
     Text(String),
 }
@@ -68,38 +70,23 @@ pub(crate) struct CreateInstances {
 pub(crate) fn create(design: &mut Design, instances: &[NewInstance]) -> Result<Value, String> {
     check_count(instances.len())?;
     let mut inserts = vec![];
-    let mut created = vec![];
+    let mut fillings = vec![];
     for (number, new) in instances.iter().enumerate() {
-        let (component, op) =
-            insert(design, new, &inserts).map_err(|error| named(number, error))?;
-        if let Op::Insert { subtree, .. } = &op {
-            created.push((subtree.root, component));
-        }
+        let name = format!("Instance {}", number + 1);
+        let (component, root, op) =
+            insert(design, new, &inserts).map_err(|error| not_created(&name, &error))?;
+        fillings.push(Filling {
+            name,
+            root,
+            component,
+            props: &new.props,
+            values: &new.values,
+            inside: &new.inside,
+        });
         inserts.push(op);
     }
-    // The layers inside only exist in a document that contains the instance. So the changes
-    // happen in a draft, and the finished instances are one undo step.
-    let mut draft = design.editor.draft();
-    draft.try_commit(inserts.clone()).map_err(refused)?;
-    for (number, (new, (root, component))) in instances.iter().zip(&created).enumerate() {
-        let filled = fill_in(design, &mut draft, *root, *component, &new.values);
-        filled.map_err(|error| named(number, error))?;
-    }
-    let trial = Design::new(&mut draft, design.name);
-    let mut changes = vec![];
-    for (number, (new, (root, component))) in instances.iter().zip(&created).enumerate() {
-        let ops = change_ops(&trial, new, *root, *component);
-        changes.extend(ops.map_err(|error| named(number, error))?);
-    }
-    draft.try_commit(changes).map_err(refused)?;
-    for op in &mut inserts {
-        if let Op::Insert { subtree, .. } = op
-            && let Some(node) = draft.source().node(subtree.root)
-        {
-            *subtree = Subtree::single(subtree.root, node.clone());
-        }
-    }
-    let layers: Vec<_> = created.iter().map(|(root, _)| *root).collect();
+    fill(design, &mut inserts, &fillings)?;
+    let layers: Vec<_> = fillings.iter().map(|new| new.root).collect();
     let text = match layers.len() {
         1 => "Added an instance".to_owned(),
         count => format!("Added {} from components", layers_text(count)),
@@ -113,20 +100,78 @@ pub(crate) fn create(design: &mut Design, instances: &[NewInstance]) -> Result<V
     Ok(answers.collect())
 }
 
-fn named(number: usize, error: String) -> String {
-    format!("Nothing was created. Instance {}: {error}", number + 1)
+/// What makes a new instance different from its component.
+pub(crate) struct Filling<'a> {
+    /// For errors.
+    pub name: String,
+    pub root: NodeId,
+    pub component: NodeId,
+    pub props: &'a Props,
+    pub values: &'a BTreeMap<String, NewValue>,
+    pub inside: &'a [Update],
 }
 
-/// The component, and the operation that adds an instance without changes. `earlier` are
-/// the ones before it in the same request.
-fn insert(design: &mut Design, new: &NewInstance, earlier: &[Op]) -> Result<(NodeId, Op), String> {
-    let component = find(design, &new.component)?;
+/// Changes the instances in `inserts`, which are still like their components.
+pub(crate) fn fill(design: &Design, inserts: &mut [Op], new: &[Filling]) -> Result<(), String> {
+    // The layers inside only exist in a document that contains the instance. So the changes
+    // happen in a draft, and the finished instances are one undo step.
+    let mut draft = design.editor.draft();
+    draft.try_commit(inserts.to_vec()).map_err(refused)?;
+    for new in new {
+        let filled = fill_in(design, &mut draft, new.root, new.component, new.values);
+        filled.map_err(|error| not_created(&new.name, &error))?;
+    }
+    let trial = Design::new(&mut draft, design.name);
+    let mut changes = vec![];
+    for new in new {
+        let ops = change_ops(&trial, new);
+        changes.extend(ops.map_err(|error| not_created(&new.name, &error))?);
+    }
+    draft.try_commit(changes).map_err(refused)?;
+    for op in inserts {
+        let Op::Insert { subtree, .. } = op else {
+            continue;
+        };
+        for new in new {
+            if let Some(node) = subtree.nodes.get_mut(&new.root)
+                && let Some(filled) = draft.source().node(new.root)
+            {
+                *node = filled.clone();
+            }
+        }
+    }
+    Ok(())
+}
+
+fn not_created(name: &str, error: &str) -> String {
+    format!("Nothing was created. {name}: {error}")
+}
+
+/// The component or its variant with these values, and an instance of it without changes.
+pub(crate) fn copy(
+    design: &mut Design,
+    component: &str,
+    values: &BTreeMap<String, NewValue>,
+) -> Result<(NodeId, Subtree), String> {
+    let component = find(design, component)?;
     let document = design.editor.document();
     let node = document.node(component);
     if node.is_none_or(|node| node.component.is_none()) {
         return Err("component: this layer is none. Use list_components.".to_owned());
     }
-    let component = variant(document, component, &new.values)?;
+    let component = variant(document, component, values)?;
+    let copy = design.editor.copy_of(component);
+    Ok((component, copy.ok_or("component: it cannot be shown")?))
+}
+
+/// The component, the new instance, and the operation that adds it without changes.
+/// `earlier` are the ones before it in the same request.
+fn insert(
+    design: &mut Design,
+    new: &NewInstance,
+    earlier: &[Op],
+) -> Result<(NodeId, NodeId, Op), String> {
+    let (component, mut subtree) = copy(design, &new.component, &new.values)?;
     let holder = find_holder(design, new.parent.as_deref())?;
     let earlier = earlier
         .iter()
@@ -135,52 +180,75 @@ fn insert(design: &mut Design, new: &NewInstance, earlier: &[Op]) -> Result<(Nod
         None => index_in(design, holder, None)? + earlier.count(),
         index => index_in(design, holder, index)?,
     };
-    let copy = design.editor.copy_of(component);
-    let mut subtree = copy.ok_or("component: it cannot be shown")?;
     if let Some(node) = subtree.nodes.get_mut(&subtree.root) {
         node.transform.position = Point::new(new.x, new.y);
     }
     design.editor.keep_shown_size(&mut subtree, holder);
+    let root = subtree.root;
     let op = Op::Insert {
         subtree,
         parent: holder,
         index,
     };
-    Ok((component, op))
+    Ok((component, root, op))
 }
 
-fn change_ops(
-    design: &Design,
-    new: &NewInstance,
-    root: NodeId,
-    component: NodeId,
-) -> Result<Vec<Op>, String> {
-    let mut ops = prop_ops(design, root, &new.props)?;
-    let document = design.editor.document();
+fn change_ops(design: &Design, new: &Filling) -> Result<Vec<Op>, String> {
+    let mut ops = prop_ops(design, new.root, new.props)?;
     let mut changed = vec![];
-    for Update { id, props } in &new.inside {
-        let layer = find(design, id)?;
-        let is_inside = layer != component && document.with_descendants(component).contains(&layer);
-        if !is_inside {
-            let name = document.component_name(component).unwrap_or_default();
-            return Err(format!(
-                "inside: layer {} is not in the component \"{}\"",
-                start(id),
-                start(name)
-            ));
-        }
-        // The component can contain an instance, and the layer can be a part of that.
-        let path = match document.origin(layer) {
-            Some(origin) => [&[origin.instance], &origin.path[..]].concat(),
-            None => vec![layer],
-        };
-        let shown = document.id_inside(root, &path);
+    for Update { id, props } in new.inside {
+        let shown = layer_inside(design, new, id)?;
         check_once(shown, id, &changed).map_err(|error| format!("inside: {error}"))?;
         changed.push(shown);
         let new = prop_ops(design, shown, props);
         ops.extend(new.map_err(|error| format!("inside: layer {}: {error}", start(id)))?);
     }
     Ok(ops)
+}
+
+/// The layer of an instance that shows a layer of its component. This one can also be in an
+/// instance inside of the component. `id` can name the instances around it: `12/34`.
+fn layer_inside(design: &Design, new: &Filling, id: &str) -> Result<NodeId, String> {
+    let document = design.editor.document();
+    let mut wanted = vec![];
+    for part in id.split('/') {
+        let layer = find(design, part).map_err(|error| format!("inside: {error}"))?;
+        // It can be named by the ID that it has inside of the component.
+        match document.origin(layer) {
+            Some(origin) => {
+                wanted.push(origin.instance);
+                wanted.extend(&origin.path);
+            }
+            None => wanted.push(layer),
+        }
+    }
+    let layers = document.with_descendants(new.root);
+    let found: Vec<_> = layers
+        .into_iter()
+        .filter_map(|layer| Some((layer, &document.origin(layer)?.path)))
+        .filter(|(_, path)| path.ends_with(&wanted))
+        .collect();
+    match &found[..] {
+        [(layer, _)] => Ok(*layer),
+        [] => {
+            let name = document.component_name(new.component).unwrap_or_default();
+            Err(format!(
+                "inside: layer {} is not in the component \"{}\"",
+                start(id),
+                start(name)
+            ))
+        }
+        [(_, first), ..] => {
+            let path: Vec<_> = first.iter().map(|id| ids::layer(*id)).collect();
+            Err(format!(
+                "inside: layer {} is there {} times. Name the instance around it as well, \
+                 such as {}.",
+                start(id),
+                found.len(),
+                path.join("/")
+            ))
+        }
+    }
 }
 
 #[derive(Deserialize, JsonSchema)]

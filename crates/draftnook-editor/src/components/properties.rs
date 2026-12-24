@@ -178,37 +178,77 @@ impl Editor {
         self.commit(op.into_iter().collect());
     }
 
-    /// Lets a property of the component around the layer decide about it, for an agent.
-    /// Creates the property, if there is none with this name and kind. Returns false if it
-    /// was not possible.
-    pub fn link_for_agent(&mut self, layer: NodeId, kind: PropertyKind, name: &str) -> bool {
-        self.as_agent(&[layer], |editor| {
-            let owner = editor.owner_around();
-            let mut properties = owner
-                .map_or(&[][..], |id| editor.source.properties(id))
-                .iter();
-            let old = properties
-                .find(|property| property.name == name && property.default.kind() == kind)
-                .map(|property| property.id);
-            match old {
-                Some(_) => editor.edit_properties(PropertyEdit::Link(kind, old)),
-                None => editor.create_property(kind, Some(name)),
+    /// Lets a property of the component around each layer decide about it, for an agent.
+    /// Creates the properties that do not exist with this name and kind. If one of them is
+    /// not possible, this returns false and changes nothing.
+    pub fn link_for_agent(&mut self, links: &[(NodeId, PropertyKind, &str)]) -> bool {
+        self.as_agent(&[], |editor| {
+            // Each link can need the property of an earlier one. Trying them out without a
+            // layout is fast, and so all of them are one change.
+            let before = editor.source.clone();
+            let mut all = vec![];
+            let mut is_possible = true;
+            for (layer, kind, name) in links {
+                editor.selection = vec![*layer];
+                let ops = editor.link_ops(*kind, name);
+                let mut applied = ops.iter().map(|op| editor.source.apply(op.clone()));
+                is_possible &= applied.all(|result| result.is_ok());
+                all.extend(ops);
             }
-            let node = editor.source.node(layer);
-            node.is_some_and(|node| node.links.contains_key(&kind))
+            let tried = std::mem::replace(&mut editor.source, before);
+            let is_linked = |document: &Document| {
+                links.iter().all(|(layer, kind, _)| {
+                    let node = document.node(*layer);
+                    node.is_some_and(|node| node.links.contains_key(kind))
+                })
+            };
+            if !is_possible || !is_linked(&tried) {
+                return false;
+            }
+            editor.source.reserve_ids_of(&tried);
+            editor.commit_links(all);
+            is_linked(&editor.source)
         })
     }
 
-    /// Without a name, it is called like the layer.
+    /// Uses the property with this name, or creates it.
+    fn link_ops(&mut self, kind: PropertyKind, name: &str) -> Vec<Op> {
+        let owner = self.owner_around();
+        let properties = owner.map_or(&[][..], |id| self.source.properties(id));
+        let old = properties
+            .iter()
+            .find(|property| property.name == name && property.default.kind() == kind);
+        match old {
+            Some(old) => self.link(kind, Some(old.id), Some(&old.default)),
+            None => self.new_property_ops(kind, Some(name)),
+        }
+    }
+
+    fn commit_links(&mut self, ops: Vec<Op>) {
+        let before = self.position();
+        self.commit(ops);
+        if self.position() != before {
+            // Only now it is known what the changes of instances mean.
+            let ops = self.changes_as_values();
+            self.change(ops, true);
+        }
+    }
+
     fn create_property(&mut self, kind: PropertyKind, name: Option<&str>) {
+        let ops = self.new_property_ops(kind, name);
+        self.commit_links(ops);
+    }
+
+    /// Without a name, it is called like the layer.
+    fn new_property_ops(&mut self, kind: PropertyKind, name: Option<&str>) -> Vec<Op> {
         let Some((layer, owner)) = self.selection.first().copied().zip(self.owner_around()) else {
-            return;
+            return vec![];
         };
         let Some(default) = self.document.shown_value(layer, kind) else {
-            return;
+            return vec![];
         };
         let Some(layer) = self.document.node(layer) else {
-            return;
+            return vec![];
         };
         let name = match (name, kind) {
             (Some(name), _) => name.to_owned(),
@@ -217,7 +257,7 @@ impl Editor {
         };
         let id = self.source.reserve_property_id();
         let Some(node) = self.source.node(owner) else {
-            return;
+            return vec![];
         };
         let new = change_properties(node, owner, |properties| {
             let is_free = |name: &str| properties.iter().all(|property| property.name != name);
@@ -231,10 +271,7 @@ impl Editor {
         });
         let mut ops: Vec<_> = new.into_iter().collect();
         ops.extend(self.link(kind, Some(id), Some(&default)));
-        self.commit(ops);
-        // Only now it is known what the changes of instances mean.
-        let ops = self.changes_as_values();
-        self.change(ops, true);
+        ops
     }
 
     /// With `value`, the layers show that from now on.

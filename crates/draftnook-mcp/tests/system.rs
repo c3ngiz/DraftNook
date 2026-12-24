@@ -965,3 +965,223 @@ fn layers_are_found_by_what_they_are() {
         assert!(client.call("find_layers", json!({})).is_err());
     });
 }
+
+/// A row with a star and a heart that have the same drawing inside. Answers with the IDs of
+/// the row, the two instances in it, the drawing, and another icon with its drawing.
+fn row_with_icons(client: &Client) -> [Value; 6] {
+    let icon = |name: &str| {
+        let line = json!({ "kind": "rectangle", "props": { "name": "Line" } });
+        json!({ "kind": "frame", "props": { "name": name }, "children": [line] })
+    };
+    let layers = json!([icon("Star"), icon("Moon")]);
+    let icons = client.call("create_layers", json!({ "layers": layers }));
+    let icons = icons.unwrap();
+    let ids = json!([{ "id": icons[0]["id"] }, { "id": icons[1]["id"] }]);
+    client
+        .call("create_components", json!({ "components": ids }))
+        .unwrap();
+    let star = |name: &str| json!({ "kind": "instance", "component": icons[0]["id"], "props": { "name": name } });
+    let row = json!({
+        "kind": "frame", "props": { "name": "Row", "layout": "row" },
+        "children": [star("First"), star("Second")],
+    });
+    let row = client.call("create_layers", json!({ "layers": [row] }));
+    let row = row.unwrap()[0].clone();
+    let component = json!({ "id": row["id"] });
+    client.call("create_component", component).unwrap();
+    let line = |icon: usize| icons[icon]["children"][0]["id"].clone();
+    let [first, second] = [0, 1].map(|index| row["children"][index]["id"].clone());
+    [
+        row["id"].clone(),
+        first,
+        second,
+        line(0),
+        icons[1]["id"].clone(),
+        line(1),
+    ]
+}
+
+#[test]
+fn instances_are_a_part_of_new_layers() {
+    let mut before = 0;
+    let mut editor = with_server(Editor::new(Document::new()), |client| {
+        let [button, label, icon, _, heart] = button(client);
+        for (layer, kind, name) in [(&label, "text", "Label"), (&icon, "component", "Icon")] {
+            let new = json!({ "layer": layer, "kind": kind, "name": name });
+            client.call("create_property", new).unwrap();
+        }
+        let page = || client.call("get_layers", json!({ "depth": 9 })).unwrap();
+        let old = page();
+        before = old["children"].as_array().unwrap().len();
+        let create = |layer: Value| client.call("create_layers", json!({ "layers": [layer] }));
+        let instance = json!({
+            "kind": "instance", "component": button,
+            "props": { "name": "Send", "width_mode": "fill" },
+            "values": { "Label": "Send", "Icon": heart },
+            "inside": [{ "id": label, "props": { "font_size": 20 } }],
+        });
+        for (layer, reason) in [
+            (json!({ "kind": "instance" }), "needs the ID"),
+            (
+                json!({ "kind": "instance", "component": label }),
+                "list_components",
+            ),
+            (json!({ "kind": "frame", "component": button }), "only for"),
+            (
+                json!({ "kind": "frame", "values": { "Label": "A" } }),
+                "only for",
+            ),
+            (
+                json!({ "kind": "instance", "component": button, "children": [{ "kind": "text" }] }),
+                "children",
+            ),
+            (
+                json!({ "kind": "instance", "component": button, "values": { "Size": "L" } }),
+                "no variant",
+            ),
+            (
+                json!({ "kind": "instance", "component": button, "props": { "font_size": 9 } }),
+                "only for texts",
+            ),
+        ] {
+            let error = create(json!({ "kind": "frame", "children": [layer] })).unwrap_err();
+            assert!(error.contains(reason), "{error}");
+            assert!(error.contains("Nothing was created"), "{error}");
+        }
+        // A component must not show itself.
+        let inside =
+            json!({ "parent": button, "layers": [{ "kind": "instance", "component": button }] });
+        client.call("create_layers", inside).unwrap_err();
+        assert_eq!(page(), old);
+
+        let text = json!({ "kind": "text", "props": { "text": "Title" } });
+        let card = json!({
+            "kind": "frame", "children": [text, instance],
+            "props": { "layout": "column", "width": 300, "padding": [10, 10, 10, 10] },
+        });
+        let made = create(card).unwrap();
+        let inner = &made[0]["children"][1];
+        assert_eq!(inner["box"][2], 280.0);
+        let read = client.call("get_layers", json!({ "id": inner["id"] }));
+        let read = read.unwrap();
+        assert_eq!(read["component"], button);
+        assert_eq!(read["values"], json!({ "Label": "Send", "Icon": heart }));
+        assert_eq!(read["children"][0]["props"]["font_size"], 20.0);
+
+        // Directly on the page, with a place.
+        let instance =
+            json!({ "kind": "instance", "component": button, "props": { "x": 40, "y": 60 } });
+        let made = create(instance).unwrap();
+        assert_eq!(made[0]["box"][0], 40.0);
+        assert_eq!(made[0]["box"][1], 60.0);
+    });
+    // Each request is one step.
+    assert!(editor.undo_for_agent() && editor.undo_for_agent());
+    assert_eq!(
+        editor.document().pages()[0].children.len(),
+        before,
+        "the card and the button are gone"
+    );
+}
+
+#[test]
+fn layers_of_an_icon_in_an_instance_can_be_changed() {
+    with_server(Editor::new(Document::new()), |client| {
+        let [row, first, second, line, moon, moon_line] = row_with_icons(client);
+        let create = |id: &str| {
+            let inside = json!([{ "id": id, "props": { "fill": "#FF0000" } }]);
+            let new = json!({ "component": row, "inside": inside, "depth": 3 });
+            client.call("create_instance", new)
+        };
+        let fills = |made: &Value| {
+            let read = json!({ "id": made[0]["id"], "depth": 3 });
+            let read = client.call("get_layers", read).unwrap();
+            [0, 1].map(|icon| {
+                read["children"][icon]["children"][0]["props"]["fill"].clone() == "#FF0000FF"
+            })
+        };
+        let [first, second, line] = [&first, &second, &line].map(|id| id.as_str().unwrap());
+        // Both icons have this layer.
+        let error = create(line).unwrap_err();
+        assert!(error.contains("2 times"), "{error}");
+        assert!(error.contains(&format!("{first}/{line}")), "{error}");
+        let made = create(&format!("{first}/{line}")).unwrap();
+        assert_eq!(fills(&made), [true, false]);
+        let made = create(&format!("{second}/{line}")).unwrap();
+        assert_eq!(fills(&made), [false, true]);
+        for wrong in ["", "/", "x/1", &format!("{line}/{first}")] {
+            create(wrong).unwrap_err();
+        }
+
+        // With only one of them, its ID is enough. An exchanged icon has its own layers.
+        let icon = json!({ "layer": second, "kind": "component", "name": "Icon" });
+        client.call("create_property", icon).unwrap();
+        for id in [line, moon_line.as_str().unwrap()] {
+            let instance = json!({
+                "kind": "instance", "component": row, "values": { "Icon": moon },
+                "inside": [{ "id": id, "props": { "fill": "#FF0000" } }],
+            });
+            let made = client.call("create_layers", json!({ "layers": [instance] }));
+            assert_eq!(fills(&made.unwrap()), [id == line, id != line]);
+        }
+    });
+}
+
+#[test]
+fn components_and_properties_are_made_as_lists() {
+    with_server(Editor::new(Document::new()), |client| {
+        let page = || client.call("get_layers", json!({ "depth": 9 })).unwrap();
+        let ids = ["A", "B"].map(|name| frame(client, name));
+        let old = page();
+        let create = |ids: &[&Value]| {
+            let all: Vec<_> = ids.iter().map(|id| json!({ "id": id })).collect();
+            client.call("create_components", json!({ "components": all }))
+        };
+        let [a, b] = &ids;
+        for wrong in [&[a, a][..], &[a, &json!("999")], &[]] {
+            create(wrong).unwrap_err();
+        }
+        assert_eq!(page(), old);
+        assert_eq!(create(&[a, b]).unwrap().as_array().unwrap().len(), 2);
+        client.call("undo", json!({})).unwrap();
+        assert_eq!(page(), old);
+
+        let [button, label, icon, _, _] = button(client);
+        let old = page();
+        let property = |layer: &Value, kind: &str, name: &str| json!({ "layer": layer, "kind": kind, "name": name });
+        let create = |all: Value| client.call("create_properties", json!({ "properties": all }));
+        // The last one is wrong, so none is made. It depends on the first one.
+        let wrong = json!([
+            property(&label, "text", "Label"),
+            property(&icon, "visible", "Label")
+        ]);
+        let error = create(wrong).unwrap_err();
+        assert!(error.contains("Property 2"), "{error}");
+        create(json!([])).unwrap_err();
+        let twice = json!([property(&label, "text", "A"), property(&label, "text", "B")]);
+        create(twice).unwrap_err();
+        assert_eq!(page(), old);
+
+        // Two of them belong to the same layer.
+        let all = json!([
+            property(&label, "text", "Label"),
+            property(&icon, "component", "Icon"),
+            property(&icon, "visible", "Show icon"),
+        ]);
+        let made = create(all).unwrap();
+        assert_eq!(made[2]["name"], "Show icon");
+        let list = || {
+            client
+                .call("list_components", json!({}))
+                .unwrap()
+                .to_string()
+        };
+        assert!(list().contains("Show icon"));
+        // One step takes back all of them, and nothing else.
+        client.call("undo", json!({})).unwrap();
+        assert_eq!(page(), old);
+        assert!(!list().contains("Show icon") && !list().contains("Label\""));
+        let read = client.call("get_layers", json!({ "id": button }));
+        assert_eq!(read.unwrap()["kind"], "component");
+    });
+}

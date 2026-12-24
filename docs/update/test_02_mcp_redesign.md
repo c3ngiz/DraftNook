@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-24
 **Tested:** DraftNook 0.1.0, on the open design "DraftNook redesign"
-**Status:** the bug (B1) is fixed, with a test. The five gaps and four small points are open
+**Status:** the bug (B1) is fixed, with a test. Four of the five gaps are closed (G1 to G4), and the four small points are open
 **Builds on:** [test 1](test_01_mcp_dashboard.md)
 
 ## Summary
@@ -45,14 +45,14 @@ One collection of variables, Theme (Dark, Light), and six text styles.
 
 ## Gaps
 
-Tried again after the fix of B1: all five are still open.
+G1 to G4 are closed by now, each with a test. G5 stays, because it keeps the window from stopping. The descriptions show how it was during the test.
 
 | # | Point | Proposal |
 | --- | --- | --- |
-| G1 | `create_layers` cannot create a star (`unknown variant star`), but the description of `points` says "Only for polygons and stars" | Add the kind |
-| G2 | `create_layers` cannot contain instances. Every screen needs a second pass with the IDs of the new frames | A kind `instance` with `component` and `values` |
-| G3 | `inside` of `create_instance` and `create_instances` only reaches layers of the component itself, not those of an instance in it, such as the icon in a layer row. Changing its color takes another call with the long ID | Accept a path of IDs |
-| G4 | `create_component` and `create_property` take one layer for each call. The design took more than 70 such calls | Accept lists |
+| G1 | `create_layers` cannot create a star (`unknown variant star`), but the description of `points` says "Only for polygons and stars" | **Done:** the kind `star`, with 5 points like in the app |
+| G2 | `create_layers` cannot contain instances. Every screen needs a second pass with the IDs of the new frames | **Done:** the kind `instance` with `component`, `values` and `inside`, at any depth |
+| G3 | `inside` of `create_instance` and `create_instances` only reaches layers of the component itself, not those of an instance in it, such as the icon in a layer row. Changing its color takes another call with the long ID | **Done:** the ID of the inner layer is enough, also for an icon that was exchanged. If there are several, the error names a path such as `12/34` |
+| G4 | `create_component` and `create_property` take one layer for each call. The design took more than 70 such calls | **Done:** `create_components` and `create_properties`. Each call is one undo step, and makes all of them or none |
 | G5 | `check_design` refuses a page with more than 2000 layers. The six screens have 2162, so each needs its own call. The error says so, and the limit is on purpose (see test 1) | Check the screens of a page one after the other |
 
 ## Small points
