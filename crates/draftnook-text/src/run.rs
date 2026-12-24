@@ -31,6 +31,7 @@ pub struct TextRun {
     pub size: f64,
     /// Added after every letter.
     pub letter_spacing: f64,
+    pub tabular_numbers: bool,
     /// From left to right, also for text that is read in the other direction.
     pub glyphs: Vec<RunGlyph>,
 }
@@ -87,6 +88,7 @@ pub(crate) fn runs(
             leans: first.cache_key_flags.contains(CacheKeyFlags::FAKE_ITALIC),
             size: first.font_size.into(),
             letter_spacing: content.letter_spacing / 100.0 * content.size,
+            tabular_numbers: content.tabular_numbers,
             glyphs: glyphs.iter().map(glyph).collect(),
         });
     }

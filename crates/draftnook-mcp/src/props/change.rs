@@ -407,6 +407,7 @@ impl Props {
                 || self.text_align.is_some()
                 || self.italic.is_some()
                 || self.letter_spacing.is_some()
+                || self.tabular_numbers.is_some()
                 || self.max_lines.is_some()
                 || style.is_some();
             return match is_used {
@@ -451,6 +452,7 @@ impl Props {
         };
         content.italic = self.italic.unwrap_or(content.italic);
         content.letter_spacing = self.letter_spacing.unwrap_or(content.letter_spacing);
+        content.tabular_numbers = self.tabular_numbers.unwrap_or(content.tabular_numbers);
         content.max_lines = match self.max_lines {
             None => content.max_lines,
             Some(0) => None,

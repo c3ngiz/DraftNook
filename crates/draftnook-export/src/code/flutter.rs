@@ -306,6 +306,9 @@ impl Writer<'_> {
             let spacing = number(content.letter_spacing * content.size / 100.0);
             style.push(line(format!("letterSpacing: {spacing}")));
         }
+        if content.tabular_numbers {
+            style.push(line("fontFeatures: [FontFeature.tabularFigures()]"));
+        }
         let decoration = match (content.underline, content.strikethrough) {
             (false, false) => None,
             (true, false) => Some("underline"),

@@ -395,6 +395,28 @@ fn code_stays_the_same() {
 }
 
 #[test]
+fn every_language_knows_tabular_numbers() {
+    let mut builder = Builder::new();
+    let layout = padded(Direction::Column, 0.0, [0.0; 4]);
+    let root = builder.frame(builder.page, "Total", (200.0, 300.0), layout);
+    let root = builder.add(root);
+    builder.add(builder.text(root, "19.99", |content| content.tabular_numbers = true));
+    let fonts = Fonts::new();
+    let document = draftnook_scene::laid_out(&builder.document, &fonts);
+    for (language, title) in Language::ALL {
+        let words = match language {
+            Language::SwiftUi => ".monospacedDigit()",
+            Language::Compose => "fontFeatureSettings = \"tnum\"",
+            Language::Flutter => "fontFeatures: [FontFeature.tabularFigures()]",
+            _ => "tabular-nums",
+        };
+        let code = code(&document, root, &fonts, language).unwrap();
+        assert!(code.text.contains(words), "{title}: {}", code.text);
+        assert!(!code.text.contains("[tabular"), "{title}: {}", code.text);
+    }
+}
+
+#[test]
 fn equal_pictures_share_a_file() {
     let (_, document, root) = free();
     let code = code(&document, root, &Fonts::new(), Language::Html).unwrap();
