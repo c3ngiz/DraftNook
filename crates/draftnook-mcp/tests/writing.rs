@@ -927,3 +927,33 @@ fn the_long_list_of_properties_is_sent_once() {
         println!("{} KB of descriptions", answer.len() / 1000);
     });
 }
+
+#[test]
+fn locked_layers_are_protected() {
+    with_server(Editor::new(Document::new()), |client| {
+        let made = client.call("create_layers", json!({ "layers": [row()] }));
+        let made = made.unwrap()[0].clone();
+        let (id, inside) = (&made["id"], &made["children"][1]["id"]);
+        set(client, id, json!({ "locked": true })).unwrap();
+        let shape = json!([{ "kind": "ellipse" }]);
+        for (tool, arguments) in [
+            (
+                "update_layers",
+                json!({ "updates": [{ "id": inside, "props": { "text": "A" } }] }),
+            ),
+            ("delete_layers", json!({ "ids": [id] })),
+            ("move_layers", json!({ "ids": [inside], "parent": "p0" })),
+            ("create_layers", json!({ "parent": id, "layers": shape })),
+            ("create_component", json!({ "id": id })),
+        ] {
+            let error = client.call(tool, arguments).unwrap_err();
+            assert!(error.contains("\"Row\" is locked"), "{tool}: {error}");
+        }
+        // A copy is no change of the original.
+        client
+            .call("duplicate_layers", json!({ "ids": [id] }))
+            .unwrap();
+        set(client, id, json!({ "locked": false, "gap": 20 })).unwrap();
+        set(client, inside, json!({ "text": "A" })).unwrap();
+    });
+}

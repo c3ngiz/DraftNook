@@ -16,7 +16,9 @@ use crate::pages::{self, CreatePage, UpdatePage};
 use crate::prototype::{self, SetFlow, SetInteractions};
 use crate::queue::{Design, Queue};
 use crate::styles::{self, SetTextStyles};
-use crate::system::{self, BindVariable, CreateComponent, CreateVariants, SetMode, SetVariables};
+use crate::system::{
+    self, BindVariable, CreateComponent, CreateProperty, CreateVariants, SetMode, SetVariables,
+};
 use crate::write::{self, DuplicateLayers, NewLayer, Update};
 use crate::{read, screenshot};
 
@@ -332,6 +334,16 @@ impl Tools {
     }
 
     #[tool(
+        description = "Lets every instance of a component have its own text, icon or hidden \
+        layer, under a name. Then `values` of create_instance and set_variant fill it in, \
+        without IDs of layers inside."
+    )]
+    async fn create_property(&self, Parameters(new): Parameters<CreateProperty>) -> CallToolResult {
+        self.answer(move |design| system::create_property(design, &new))
+            .await
+    }
+
+    #[tool(
         description = "Adds an instance, which follows its component. `props` and `inside` \
         make it different right away, for example with a width and another label. Later, \
         update_layers does the same."
@@ -350,7 +362,10 @@ impl Tools {
             .await
     }
 
-    #[tool(description = "Lets an instance show another variant of its component.")]
+    #[tool(
+        description = "Lets an instance show another variant of its component, or other values \
+        of its properties, such as another label or icon."
+    )]
     async fn set_variant(&self, Parameters(new): Parameters<SetVariant>) -> CallToolResult {
         self.answer(move |design| instances::set_variant(design, &new))
             .await

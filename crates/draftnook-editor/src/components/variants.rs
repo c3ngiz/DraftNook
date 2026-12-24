@@ -71,18 +71,11 @@ impl Editor {
         name: &str,
         variants: &[(NodeId, Variant)],
     ) -> Option<NodeId> {
-        self.finish_typing();
         let variants = variants
             .iter()
             .map(|(id, values)| (*id, variant_name(values)));
-        // The dev mode only stops the user.
-        let dev_mode = std::mem::take(&mut self.dev_mode);
-        let set = self.combine_as(name.to_owned(), variants.collect());
-        self.dev_mode = dev_mode;
-        if set.is_some() {
-            self.agent_steps.insert(self.position());
-        }
-        set
+        let variants = variants.collect();
+        self.as_agent(&[], |editor| editor.combine_as(name.to_owned(), variants))
     }
 
     /// Puts components with their new names into a new set.

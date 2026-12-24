@@ -140,7 +140,7 @@ impl Editor {
                 let ops = self.link(kind, id, default.as_ref());
                 self.commit(ops);
             }
-            PropertyEdit::Create(kind) => self.create_property(kind),
+            PropertyEdit::Create(kind) => self.create_property(kind, None),
         }
     }
 
@@ -178,7 +178,29 @@ impl Editor {
         self.commit(op.into_iter().collect());
     }
 
-    fn create_property(&mut self, kind: PropertyKind) {
+    /// Lets a property of the component around the layer decide about it, for an agent.
+    /// Creates the property, if there is none with this name and kind. Returns false if it
+    /// was not possible.
+    pub fn link_for_agent(&mut self, layer: NodeId, kind: PropertyKind, name: &str) -> bool {
+        self.as_agent(&[layer], |editor| {
+            let owner = editor.owner_around();
+            let mut properties = owner
+                .map_or(&[][..], |id| editor.source.properties(id))
+                .iter();
+            let old = properties
+                .find(|property| property.name == name && property.default.kind() == kind)
+                .map(|property| property.id);
+            match old {
+                Some(_) => editor.edit_properties(PropertyEdit::Link(kind, old)),
+                None => editor.create_property(kind, Some(name)),
+            }
+            let node = editor.source.node(layer);
+            node.is_some_and(|node| node.links.contains_key(&kind))
+        })
+    }
+
+    /// Without a name, it is called like the layer.
+    fn create_property(&mut self, kind: PropertyKind, name: Option<&str>) {
         let Some((layer, owner)) = self.selection.first().copied().zip(self.owner_around()) else {
             return;
         };
@@ -188,9 +210,10 @@ impl Editor {
         let Some(layer) = self.document.node(layer) else {
             return;
         };
-        let name = match kind {
-            PropertyKind::Visible => format!("Show {}", layer.name),
-            PropertyKind::Text | PropertyKind::Component => layer.name.clone(),
+        let name = match (name, kind) {
+            (Some(name), _) => name.to_owned(),
+            (None, PropertyKind::Visible) => format!("Show {}", layer.name),
+            (None, PropertyKind::Text | PropertyKind::Component) => layer.name.clone(),
         };
         let id = self.source.reserve_property_id();
         let Some(node) = self.source.node(owner) else {

@@ -141,10 +141,7 @@ fn mistakes_have_a_reason() {
                 json!([{ "trigger": "click", "actions": [] }]),
                 "at least one",
             ),
-            (
-                one("click", json!({ "action": "set_variable" })),
-                "set_variable",
-            ),
+            (one("click", json!({ "action": "explode" })), "explode"),
         ] {
             let error = set(client, &first[1], interactions).unwrap_err();
             assert!(error.contains(reason), "{reason}: {error}");
@@ -206,4 +203,77 @@ fn a_condition_is_not_overwritten() {
         set(client, &screen["id"], json!([])).unwrap();
         set(client, &screen["id"], back).unwrap();
     });
+}
+
+#[test]
+fn a_button_switches_to_dark_and_counts() {
+    let editor = with_server(Editor::new(Document::new()), |client| {
+        let [first, ..] = screens(client);
+        let colors = json!({ "collection": "Colors", "modes": ["Light", "Dark"], "variables": [
+            { "name": "page", "kind": "color", "values": { "Light": "#FFFFFF", "Dark": "#000000" } },
+        ] });
+        let color = client.call("set_variables", colors).unwrap()[0]["id"].clone();
+        let numbers = json!({ "collection": "Numbers", "variables": [
+            { "name": "width", "kind": "number", "values": { "Mode 1": 30 } },
+        ] });
+        let width = client.call("set_variables", numbers).unwrap()[0]["id"].clone();
+        let updates = json!([{ "id": first[0], "props": { "fill": color } }]);
+        client
+            .call("update_layers", json!({ "updates": updates }))
+            .unwrap();
+        let bind = json!({ "id": first[1], "property": "width", "variable": width });
+        client.call("bind_variable", bind).unwrap();
+
+        let act = |action: Value| json!([{ "trigger": "click", "actions": [action] }]);
+        let both = json!([{ "trigger": "click", "actions": [
+            { "action": "set_mode", "collection": "Colors", "mode": "Dark" },
+            { "action": "set_variable", "variable": width, "to": "width + 5" },
+        ] }]);
+        let shown = set(client, &first[1], both.clone()).unwrap();
+        assert_eq!(shown["interactions"], both);
+        for (wrong, reason) in [
+            (
+                json!({ "action": "set_mode", "collection": "Colors", "mode": "Blue" }),
+                "Light",
+            ),
+            (
+                json!({ "action": "set_mode", "collection": "Sizes", "mode": "Dark" }),
+                "Colors",
+            ),
+            (
+                json!({ "action": "set_variable", "variable": "v999", "to": "1" }),
+                "not exist",
+            ),
+            (
+                json!({ "action": "set_variable", "variable": width, "to": "1 +" }),
+                "to: ",
+            ),
+            (
+                json!({ "action": "set_variable", "variable": width, "to": "true" }),
+                "a number",
+            ),
+        ] {
+            let error = set(client, &first[1], act(wrong)).unwrap_err();
+            assert!(error.contains(reason), "{error}");
+        }
+    });
+    let document = editor.source().clone();
+    let page = &document.pages()[0];
+    let screen = page.children[0];
+    let button = document.node(screen).unwrap().children[0];
+    let mut player = Player::new(document.clone(), page.id, screen, Arc::default()).unwrap();
+    // The colors and widths that somebody sees.
+    let looks = |player: &Player| {
+        let scene = player.view().remove(0).scene;
+        let item = |id| scene.items.iter().find(|item| item.node == id).unwrap();
+        let color = item(screen).fills[0].color().unwrap().to_string();
+        (color, item(button).extent.width())
+    };
+    let before = looks(&player);
+    player.handle(PlayerEvent::Press(Point::new(10.0, 10.0)));
+    player.handle(PlayerEvent::Release(Point::new(10.0, 10.0)));
+    let after = looks(&player);
+    assert_ne!(before.0, after.0);
+    assert!(after.0.starts_with("#000000"), "{after:?}");
+    assert_eq!(after.1, before.1 + 5.0);
 }
