@@ -337,6 +337,7 @@ impl eframe::App for EditorApp {
     // canvas gets the rest.
     fn ui(&mut self, ui: &mut Ui, frame: &mut eframe::Frame) {
         leave_text_field(ui);
+        self.close_with_same_key(ui);
         if self.in_library {
             self.library(ui);
             self.handle_files(ui.ctx(), frame);
