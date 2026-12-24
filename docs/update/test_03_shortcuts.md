@@ -156,4 +156,11 @@ Two older problems were found then and are fixed as well:
 - Alt + drag of thousands of layers was slow, because for each copy all copies before it were counted again. With 2,000 layers, a movement takes 34 ms instead of 342 ms, and with 10,000 layers 0.46 s instead of 33 s.
 - A deleted component that instances still use stayed selected, although nobody can see it. Undo selects it again.
 
-After the last changes, 698 tests pass, and 1,000 more random runs with 40,000 actions found nothing.
+A second review found four mistakes in these last changes, which are fixed too:
+
+- Connectors, tables and code blocks could snap to crooked places, because the texts inside them counted as layers of their own.
+- `N` could select a layer or a slide that was not on the screen. Now the canvas moves there.
+- A number that was still being typed in the settings was lost when their key closed them.
+- `Ctrl+Shift+=`, which is `Ctrl++` on some keyboards, did not zoom.
+
+After that, 700 tests pass, and 1,102 more random runs with 44,080 actions found nothing.
