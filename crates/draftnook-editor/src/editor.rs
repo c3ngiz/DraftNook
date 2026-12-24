@@ -6,7 +6,7 @@ use std::sync::Arc;
 use draftnook_doc::kurbo::{Point, Rect, Size};
 use draftnook_doc::{
     CollectionId, Color, Document, FileId, History, ModeId, Node, NodeId, Op, OpError, PageId,
-    Parent, Prop, Stroke, VariableId,
+    Parent, Prop, Stroke, StyleId, VariableId,
 };
 use draftnook_scene::{Scene, SceneItem};
 use draftnook_text::Fonts;
@@ -337,6 +337,10 @@ impl Editor {
 
     pub fn reserve_mode_id(&mut self) -> ModeId {
         self.source.reserve_mode_id()
+    }
+
+    pub fn reserve_style_id(&mut self) -> StyleId {
+        self.source.reserve_style_id()
     }
 
     pub fn reserve_variable_id(&mut self) -> VariableId {
