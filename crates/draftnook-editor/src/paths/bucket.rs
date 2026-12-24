@@ -7,8 +7,8 @@ use draftnook_doc::{
 use draftnook_scene::SceneItem;
 use draftnook_vector::{areas, combine};
 
-use crate::flatten::plain;
 use crate::gesture::{NEW_FILL, fitted, placed};
+use crate::paths::flatten::plain;
 use crate::{Editor, Tool};
 
 impl Editor {

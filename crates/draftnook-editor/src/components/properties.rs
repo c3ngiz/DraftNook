@@ -8,8 +8,8 @@ use draftnook_doc::{
 };
 
 use crate::Editor;
+use crate::components::instances::forget_same;
 use crate::editor::{common, free_name};
-use crate::instances::forget_same;
 
 /// A property of the component that the selected instances show.
 #[derive(Debug, PartialEq)]

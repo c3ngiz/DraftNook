@@ -5,8 +5,8 @@ use draftnook_doc::{NodeId, Parent};
 use draftnook_scene::SceneItem;
 
 use super::{Action, Gesture, Moving};
-use crate::resize::{Handle, is_turned, turned};
-use crate::snap::{self, Snap, snap};
+use crate::canvas::snap::{self, Snap, snap};
+use crate::layout::resize::{Handle, is_turned, turned};
 use crate::{Editor, Tool};
 
 /// How close an edge must be to snap to another one, in screen pixels.

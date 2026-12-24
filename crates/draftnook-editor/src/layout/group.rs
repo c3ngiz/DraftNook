@@ -10,7 +10,7 @@ use draftnook_doc::{
 
 use crate::Editor;
 use crate::gesture::{NEW_FILL, place_connector};
-use crate::resize::scaled;
+use crate::layout::resize::scaled;
 
 impl Editor {
     /// Puts the selection into a new group or frame, which takes the place of the

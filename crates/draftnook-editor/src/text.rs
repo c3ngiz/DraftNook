@@ -1,5 +1,8 @@
 //! Keeps the size of text layers in step with their text.
 
+pub mod replace;
+pub mod typing;
+
 use std::collections::{BTreeMap, BTreeSet};
 
 use draftnook_doc::{
@@ -9,9 +12,9 @@ use draftnook_scene::{board_size, fitted};
 use draftnook_text::Fonts;
 
 use crate::Editor;
-use crate::auto_layout::keep_places;
-use crate::group::remove_empty;
-use crate::libraries::with_shared;
+use crate::components::libraries::with_shared;
+use crate::layout::auto_layout::keep_places;
+use crate::layout::group::remove_empty;
 
 impl Editor {
     pub fn fonts(&self) -> &Fonts {

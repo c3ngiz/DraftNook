@@ -4,7 +4,7 @@ use draftnook_doc::kurbo::Affine;
 use draftnook_doc::{Op, Transform};
 
 use crate::Editor;
-use crate::group::place;
+use crate::layout::group::place;
 
 impl Editor {
     /// The operations that mirror the selection at the middle of the box around it.

@@ -9,8 +9,8 @@ use draftnook_vector::{Anchor, Contour, contours, path, smooth};
 
 use super::snapping::SNAP_REACH;
 use super::{Action, HANDLE_REACH, INK};
-use crate::resize::turned;
-use crate::snap::{self, Snap};
+use crate::canvas::snap::{self, Snap};
+use crate::layout::resize::turned;
 use crate::{Editor, Modifiers, Tool};
 
 /// Sizes below this could not be saved. They only come from rounding errors.

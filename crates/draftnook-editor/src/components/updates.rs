@@ -95,7 +95,7 @@ impl Editor {
 mod tests {
     use super::*;
     use crate::Command;
-    use crate::libraries::tests::example;
+    use crate::components::libraries::tests::example;
     use draftnook_doc::{Document, NodeId, NodeKind, Prop};
 
     /// The next version of the library. Items that are not in the list have changed.

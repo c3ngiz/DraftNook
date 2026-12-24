@@ -7,9 +7,9 @@ use draftnook_doc::{
 };
 
 use crate::Editor;
+use crate::components::instances::show;
+use crate::components::properties::set_default;
 use crate::editor::{common, free_name};
-use crate::instances::show;
-use crate::properties::set_default;
 
 /// The free space around the variants of a set.
 const MARGIN: f64 = 20.0;

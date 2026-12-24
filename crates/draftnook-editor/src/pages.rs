@@ -1,3 +1,5 @@
+//! Adding, copying, deleting and changing pages.
+
 use std::collections::BTreeMap;
 
 use draftnook_doc::{Flow, NodeId, Op, Page, PageId, PageProp, Parent};

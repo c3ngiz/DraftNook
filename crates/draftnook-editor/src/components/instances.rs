@@ -8,9 +8,9 @@ use draftnook_doc::{
 };
 
 use crate::Editor;
-use crate::deletion::hide_linked_colors;
+use crate::components::properties::set_default;
+use crate::design_system::deletion::hide_linked_colors;
 use crate::editor::common;
-use crate::properties::set_default;
 
 impl Editor {
     /// Frames become components. Everything else gets a frame first.

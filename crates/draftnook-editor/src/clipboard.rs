@@ -12,8 +12,8 @@ use draftnook_doc::{
 };
 use serde::{Deserialize, Serialize};
 
-use crate::arrange::in_page_order;
 use crate::gesture::new_text;
+use crate::layout::arrange::in_page_order;
 use crate::{Editor, Tool};
 
 /// Tells our own text on the clipboard apart from any other JSON.
