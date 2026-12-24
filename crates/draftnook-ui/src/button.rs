@@ -36,6 +36,30 @@ pub fn large_button(
     text_button(ui, theme, Some(icon), label, kind, height::LARGE_BUTTON)
 }
 
+/// A button over the whole width, for a card. `fill` has to stand out from that card.
+pub fn wide_button(ui: &mut Ui, theme: &Theme, icon: Icon, label: &str, fill: Color32) -> Response {
+    let size = vec2(ui.available_width(), height::LARGE_BUTTON);
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+    let enabled = ui.is_enabled();
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, label));
+    let fill = match response.is_pointer_button_down_on() {
+        true => theme.border_subtle,
+        false => fill,
+    };
+    paint::control(ui, theme, &response, fill);
+    let font = fonts::medium(fonts::size::BODY);
+    let text = ui
+        .painter()
+        .layout_no_wrap(label.to_owned(), font, theme.text_primary);
+    let size = vec2(fonts::size::ICON + ICON_GAP + text.size().x, text.size().y);
+    let content = Align2::CENTER_CENTER.align_size_within_rect(size, rect);
+    let center = content.left_center() + vec2(fonts::size::ICON / 2.0, 0.0);
+    paint::icon(ui, center, icon, fonts::size::ICON, theme.text_primary);
+    let place = content.min + vec2(fonts::size::ICON + ICON_GAP, 0.0);
+    ui.painter().galley(place, text, theme.text_primary);
+    response
+}
+
 fn text_button(
     ui: &mut Ui,
     theme: &Theme,

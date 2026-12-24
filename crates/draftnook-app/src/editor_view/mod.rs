@@ -44,6 +44,7 @@ use crate::dialogs::tokens::TokensDialog;
 use crate::dialogs::updates::UpdatesDialog;
 use crate::exporter::Exporter;
 use crate::importer::Importer;
+use crate::panels::agents::AgentsPanel;
 use crate::panels::assets;
 use crate::panels::dev_mode::DevPanel;
 use crate::panels::layers::LayerTree;
@@ -126,6 +127,7 @@ pub struct EditorApp {
     variables: Option<VariablesScreen>,
     /// A component that was dropped, and where.
     dropped: Option<(NodeId, Pos2)>,
+    agents_panel: AgentsPanel,
     page_list: PageList,
     slide_list: SlideList,
     /// Whether a deck shows its layers in the place of its slides.
@@ -194,6 +196,7 @@ impl EditorApp {
             previews: Previews::default(),
             variables: None,
             dropped: None,
+            agents_panel: AgentsPanel::default(),
             page_list: PageList::default(),
             slide_list: SlideList::default(),
             shows_layers: false,
@@ -379,13 +382,16 @@ impl eframe::App for EditorApp {
                 .size_range(PANEL_WIDTHS)
                 .frame(panel)
                 .show(ui, |ui| {
+                    if open == LeftPanel::Agents {
+                        return self.agents_panel(ui);
+                    }
                     self.file_menu(ui);
                     match open {
                         LeftPanel::Assets => return self.assets(ui),
                         LeftPanel::Tools => {
                             return self.tools.show(ui, &self.theme, &mut self.editor);
                         }
-                        LeftPanel::File => {}
+                        LeftPanel::File | LeftPanel::Agents => {}
                     }
                     if let Some(command) = self.file_panel(ui) {
                         self.run(ui.ctx(), command);

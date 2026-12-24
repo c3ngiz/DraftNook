@@ -1,5 +1,6 @@
 //! What the side panels show, except for the inspector.
 
+pub mod agents;
 pub mod assets;
 pub mod dev_mode;
 pub mod handoff;

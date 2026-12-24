@@ -8,9 +8,10 @@ use draftnook_ui::{
     ButtonKind, Icon, button, large_icon_button, main_menu, menu_button, segmented_control,
     title_menu,
 };
-use eframe::egui::{Align, Layout, Ui};
+use eframe::egui::{Align, Layout, Ui, vec2};
 
 use super::EditorApp;
+use crate::agents::State;
 use crate::dialogs::deleting::Deleting;
 use crate::inspector::{instance, styles};
 use crate::panels::assets;
@@ -34,6 +35,7 @@ pub(super) enum LeftPanel {
     File,
     Assets,
     Tools,
+    Agents,
 }
 
 impl EditorApp {
@@ -80,9 +82,7 @@ impl EditorApp {
             let group =
                 BOTTOM_BUTTONS * height::TOOLBAR_CONTROL + (BOTTOM_BUTTONS - 1.0) * space::S;
             ui.add_space((ui.available_height() - group).max(0.0));
-            if self.agents.sign(ui, &self.theme) {
-                self.run(ui.ctx(), Command::Settings);
-            }
+            self.agents_button(ui);
             let (icon, name) = menus::theme_button(&self.theme);
             if large_icon_button(ui, &self.theme, icon, name, None, false).clicked() {
                 self.run(ui.ctx(), Command::ToggleTheme);
@@ -93,6 +93,34 @@ impl EditorApp {
                 self.run(ui.ctx(), Command::Shortcuts);
             }
         });
+    }
+
+    /// A point says that an agent is here, also while the panel is closed.
+    fn agents_button(&mut self, ui: &mut Ui) {
+        self.agents.watch(ui.ctx());
+        let is_connected = self.agents.state() == State::Connected;
+        let name = match is_connected {
+            true => "Agents: one is connected",
+            false => "Agents",
+        };
+        let is_open = self.left_panel == Some(LeftPanel::Agents) && self.variables.is_none();
+        let button = large_icon_button(ui, &self.theme, Icon::Bot, name, None, is_open);
+        if is_connected {
+            let place = button.rect.right_top() + vec2(-space::S, space::S);
+            ui.painter()
+                .circle_filled(place, space::XS, self.theme.status_success);
+        }
+        if button.clicked() {
+            self.left_panel = (!is_open).then_some(LeftPanel::Agents);
+            self.variables = None;
+        }
+    }
+
+    pub(super) fn agents_panel(&mut self, ui: &mut Ui) {
+        let panel = &mut self.agents_panel;
+        if panel.show(ui, &self.theme, &self.agents, &mut self.editor) {
+            self.run(ui.ctx(), Command::Settings);
+        }
     }
 
     pub(super) fn assets(&mut self, ui: &mut Ui) {
