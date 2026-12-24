@@ -4,7 +4,10 @@
 mod common;
 
 use common::{Client, marlow, with_server};
-use draftnook_doc::{Document, DocumentKind};
+use draftnook_doc::kurbo::Rect;
+use draftnook_doc::{
+    Blur, Color, Document, DocumentKind, Effect, EffectKind, Node, Parent, Texture,
+};
 use draftnook_editor::{Command, Editor};
 use serde_json::{Value, json};
 
@@ -388,5 +391,87 @@ fn an_instance_starts_as_the_wanted_variant() {
         let wrong = json!({ "component": first["id"], "values": { &name: "Nonsense" } });
         let error = client.call("create_instance", wrong).unwrap_err();
         assert!(error.contains(&old), "{error}");
+    });
+}
+
+#[test]
+fn a_shadow_changes_its_color_with_the_mode() {
+    let editor = with_server(Editor::new(Document::new()), |client| {
+        let theme = json!({ "collection": "Theme", "modes": ["Light", "Dark"], "variables": [
+            { "name": "shadow", "kind": "color", "values": { "Light": "#0000001F", "Dark": "#FF0000FF" } },
+        ] });
+        let color = client.call("set_variables", theme).unwrap()[0]["id"].clone();
+        let effects = json!([
+            { "kind": "drop_shadow", "x": 0.0, "y": 8.0, "blur": 24.0, "spread": -2.0, "color": color },
+            { "kind": "background_blur", "blur": 20.0 },
+        ]);
+        let card = json!({ "kind": "frame", "props": { "effects": effects } });
+        let made = client
+            .call("create_layers", json!({ "layers": [card] }))
+            .unwrap();
+        let id = &made[0]["id"];
+        let read = || client.call("get_layers", json!({ "id": id })).unwrap();
+        assert_eq!(read()["props"]["effects"], effects);
+
+        let set = |effects: Value| {
+            let updates = json!([{ "id": id, "props": { "effects": effects } }]);
+            client.call("update_layers", json!({ "updates": updates }))
+        };
+        for (effects, reason) in [
+            (json!([{ "kind": "glow" }]), "drop_shadow"),
+            (json!([{ "kind": "drop_shadow", "blur": 4 }]), "color"),
+            (
+                json!([{ "kind": "drop_shadow", "color": "none" }]),
+                "needs a color",
+            ),
+            (json!([{ "kind": "layer_blur", "blur": -1 }]), "effects"),
+            (
+                json!([{ "kind": "layer_blur", "blur": 1, "color": "#000000" }]),
+                "color",
+            ),
+        ] {
+            let error = set(effects).unwrap_err();
+            assert!(error.contains(reason), "{reason}: {error}");
+        }
+        set(json!([])).unwrap();
+        assert!(read()["props"].get("effects").is_none());
+        set(effects).unwrap();
+        let mode = json!({ "id": id, "collection": "Theme", "mode": "Dark" });
+        client.call("set_mode", mode).unwrap();
+    });
+    let (_, node) = editor.document().nodes().next().unwrap();
+    let EffectKind::DropShadow(shadow) = node.effects[0].kind else {
+        panic!("{:?}", node.effects);
+    };
+    assert_eq!(shadow.color.plain(), Color::hex(0xFF0000));
+}
+
+#[test]
+fn effects_without_a_word_for_agents_are_not_lost() {
+    let mut document = Document::new();
+    let page = Parent::Page(document.add_page("Page 1"));
+    let rect = Rect::new(0.0, 0.0, 50.0, 50.0);
+    let mut node = Node::rectangle(page, "Paper", rect, Color::hex(0));
+    let texture = Texture {
+        size: 4.0,
+        depth: 2.0,
+    };
+    node.effects = vec![
+        Effect::new(EffectKind::LayerBlur(Blur::new(2.0))),
+        Effect::new(EffectKind::Texture(texture)),
+    ];
+    let id = document.add_node(node).unwrap();
+    with_server(Editor::new(document), |client| {
+        let id = serde_json::to_string(&id).unwrap();
+        let read = client.call("get_layers", json!({ "id": id })).unwrap();
+        assert_eq!(read["also"], json!(["effects: a layer blur, texture"]));
+        let set = |effects: Value| {
+            let updates = json!([{ "id": id, "props": { "effects": effects } }]);
+            client.call("update_layers", json!({ "updates": updates }))
+        };
+        let blur = json!([{ "kind": "layer_blur", "blur": 1 }]);
+        assert!(set(blur.clone()).unwrap_err().contains("texture"));
+        set(json!([])).unwrap();
+        set(blur).unwrap();
     });
 }
