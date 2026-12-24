@@ -78,7 +78,11 @@ fn command(event: &Event) -> Option<Command> {
             })
         })
     })?;
-    (!repeat || repeats(info.command)).then_some(info.command)
+    // egui finds repeats by what a key types. After Shift+1 it still waits for the end of "!"
+    // if Shift was released first, so every later press would look like a repeat.
+    let is_other_sign =
+        physical_key.is_some_and(|place| Key::Num0 <= place && place <= Key::Num9 && place != *key);
+    (!repeat || is_other_sign || repeats(info.command)).then_some(info.command)
 }
 
 /// Copying, cutting and pasting of layers. The system reports these as events of their own.
@@ -203,6 +207,33 @@ mod tests {
         };
         assert_eq!(hold(Key::G), None);
         assert_eq!(hold(Key::Z), Some(Command::Undo));
+    }
+
+    #[test]
+    fn a_digit_works_again_after_shift_was_released_first() {
+        let ctx = eframe::egui::Context::default();
+        let key = |key, pressed, modifiers| Event::Key {
+            key,
+            physical_key: Some(Key::Num1),
+            pressed,
+            repeat: false,
+            modifiers,
+        };
+        for _ in 0..2 {
+            let mut found = vec![];
+            for event in [
+                key(Key::Exclamationmark, true, Modifiers::SHIFT),
+                key(Key::Num1, false, Modifiers::NONE),
+            ] {
+                let input = eframe::egui::RawInput {
+                    events: vec![event],
+                    ..Default::default()
+                };
+                let output = ctx.run_ui(input, |ui| found.extend(pressed(ui)));
+                output.drop_without_applying_deltas();
+            }
+            assert_eq!(found, [Command::ZoomFit]);
+        }
     }
 
     #[test]
