@@ -405,7 +405,9 @@ fn give_value(document: &Document, layer: NodeId, value: &PropertyValue) -> Opti
     let prop = match value {
         _ if new == *old => return None,
         PropertyValue::Visible(visible) => Prop::Visible(*visible),
-        PropertyValue::Text(_) | PropertyValue::Component(_) => Prop::Kind(new.kind),
+        // Only the words: all of the content would end the connection to a text style.
+        PropertyValue::Text(text) => Prop::Text(text.clone()),
+        PropertyValue::Component(_) => Prop::Kind(new.kind),
     };
     Some(Op::Set { node: layer, prop })
 }
