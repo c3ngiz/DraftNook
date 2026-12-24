@@ -42,7 +42,7 @@ pub fn dropdown<T: PartialEq + Copy>(
             let label = options[index].1;
             let (area, response) = list::row(ui, theme, Role::ListBoxOption, label, is_selected);
             if is_selected {
-                list::draw_icon(ui, area, Icon::Check, theme.accent);
+                list::draw_icon(ui, area, Icon::Check, theme.accent_line);
             }
             response
         },

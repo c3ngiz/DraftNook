@@ -103,8 +103,8 @@ fn colors(theme: &Theme, state: Option<bool>, response: &Response) -> (Color32, 
     match (state, response.hovered()) {
         (Some(false), false) => (theme.surface_field, theme.border_strong),
         (Some(false), true) => (theme.surface_field, theme.text_primary),
-        (_, false) => (theme.accent, theme.accent),
-        (_, true) => (theme.accent_hover, theme.accent_hover),
+        (_, false) => (theme.accent, theme.accent_line),
+        (_, true) => (theme.accent_hover, theme.accent_line),
     }
 }
 

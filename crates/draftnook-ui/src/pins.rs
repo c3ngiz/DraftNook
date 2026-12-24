@@ -33,7 +33,7 @@ pub fn pins(ui: &mut Ui, theme: &Theme, height: f32, sides: &mut [bool; 4]) -> b
         let (enabled, selected) = (ui.is_enabled(), *side);
         response.widget_info(|| WidgetInfo::selected(Role::CheckBox, enabled, selected, name));
         let color = match (selected, response.hovered()) {
-            (true, _) => theme.accent,
+            (true, _) => theme.accent_line,
             (false, true) => theme.text_primary,
             (false, false) => theme.border_strong,
         };

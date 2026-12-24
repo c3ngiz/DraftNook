@@ -91,7 +91,7 @@ pub fn gradient_bar(
         ui.painter()
             .rect_filled(handle, 0.0, color32([red, green, blue, 1.0]));
         let ring = match index == *selected {
-            true => Stroke::new(2.0, theme.accent),
+            true => Stroke::new(2.0, theme.accent_line),
             false => Stroke::new(1.0, theme.text_primary),
         };
         let painter = ui.painter();

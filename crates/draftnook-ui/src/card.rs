@@ -64,7 +64,7 @@ pub fn card(ui: &mut Ui, theme: &Theme, width: f32, card: &Card) -> (Response, R
         }
     }
     let (thickness, color) = match (card.selected, response.hovered()) {
-        (true, _) => (2.0, theme.accent),
+        (true, _) => (2.0, theme.accent_line),
         (false, true) => (1.0, theme.border_strong),
         (false, false) => (1.0, Color32::TRANSPARENT),
     };
@@ -74,7 +74,7 @@ pub fn card(ui: &mut Ui, theme: &Theme, width: f32, card: &Card) -> (Response, R
     paint::focus_ring(ui, theme, area, &response);
     let mut text = name;
     if card.is_starred {
-        draw_icon(ui, name, Icon::Star, theme.accent);
+        draw_icon(ui, name, Icon::Star, theme.accent_line);
         text.max.x -= fonts::size::ICON + space::XS;
     }
     draw_text_in(ui, text, card.name, theme.text_primary);

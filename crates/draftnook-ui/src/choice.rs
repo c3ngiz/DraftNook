@@ -60,7 +60,7 @@ fn tab(ui: &mut Ui, theme: &Theme, label: &str, selected: bool) -> Response {
     ui.painter()
         .galley_with_override_text_color(position, text, color);
     if selected {
-        let line = Stroke::new(2.0, theme.accent);
+        let line = Stroke::new(2.0, theme.accent_line);
         ui.painter()
             .hline(rect.x_range().shrink(space::S), rect.bottom() - 1.0, line);
     }
