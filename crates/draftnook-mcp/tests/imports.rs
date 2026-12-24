@@ -159,6 +159,7 @@ fn a_picture_keeps_its_proportions() {
             (json!({ "data": "https://example.com/a.png" }), "no Base64"),
             (json!({ "data": "" }), "data"),
             (json!({ "data": half }), "damaged"),
+            (json!({ "data": STANDARD.encode("text") }), "JPG or WebP"),
             (json!({ "data": STANDARD.encode(CHART) }), "import_svg"),
             (json!({ "width": 0 }), "larger than 0"),
             (json!({ "width": -5, "height": 5 }), "larger than 0"),
