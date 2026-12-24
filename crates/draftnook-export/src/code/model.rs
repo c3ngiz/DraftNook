@@ -4,8 +4,8 @@ use std::collections::BTreeMap;
 
 use draftnook_doc::kurbo::Rect;
 use draftnook_doc::{
-    BindTarget, Color, Document, Effect, EffectKind, Fill, Node, NodeId, NodeKind, Paint, Parent,
-    Sizing, Stroke, TextContent, Transform, VariableId, VariableValue, sizing_of,
+    BindTarget, Color, Document, Effect, EffectKind, Fill, Node, NodeId, NodeKind, Paint, Sizing,
+    Stroke, TextContent, Transform, VariableId, VariableValue, sizing_of,
 };
 use draftnook_text::Fonts;
 
@@ -142,9 +142,7 @@ impl Builder<'_> {
             });
         if let Some(parent) = parent.filter(|parent| parent.kind.is_group()) {
             // The box of a group starts somewhere else than its coordinates.
-            let Parent::Node(group) = own.parent else {
-                return None;
-            };
+            let group = own.parent.node()?;
             let place = self
                 .document
                 .node(group)?
@@ -174,10 +172,8 @@ impl Builder<'_> {
                 match &node.kind {
                     NodeKind::Text(content) => Content::Text(content.clone()),
                     _ => {
-                        let ids = node.children.clone();
-                        let children = ids
-                            .into_iter()
-                            .filter_map(|id| self.element(id, Some(&node)));
+                        let children = node.children.iter();
+                        let children = children.filter_map(|id| self.element(*id, Some(&node)));
                         Content::Children(children.collect())
                     }
                 }
@@ -267,20 +263,11 @@ fn missing(node: &Node) -> Vec<&'static str> {
             EffectKind::DropShadow(_) | EffectKind::InnerShadow(_) => {}
         }
     }
-    if node
-        .strokes
-        .iter()
-        .filter(|stroke| stroke.fill.visible)
-        .count()
-        > 1
-    {
+    let mut strokes = node.strokes.iter().filter(|stroke| stroke.fill.visible);
+    if strokes.clone().count() > 1 {
         notes.push("there is only one of the strokes");
     }
-    if node
-        .strokes
-        .iter()
-        .any(|stroke| stroke.fill.visible && stroke.fill.color().is_none())
-    {
+    if strokes.any(|stroke| stroke.fill.color().is_none()) {
         notes.push("the stroke is missing, because it has no single color");
     }
     notes
@@ -303,6 +290,11 @@ impl Element {
             Content::Children(children) => children,
             Content::Text(_) | Content::Picture(..) => &[],
         }
+    }
+
+    /// Whether it hides what sticks out of it.
+    pub fn clips(&self) -> bool {
+        self.node.kind == NodeKind::Frame { clip: true } && self.children().next().is_some()
     }
 
     pub fn fills(&self) -> impl DoubleEndedIterator<Item = &Fill> {
@@ -332,13 +324,9 @@ fn components_in(element: &Element) -> Vec<NodeId> {
 }
 
 fn own_variables(node: &Node) -> impl Iterator<Item = VariableId> {
-    // The clone gives access to all colors in one place.
-    let colors: Vec<_> = node
-        .clone()
-        .colors_mut()
-        .filter_map(|color| color.variable)
-        .collect();
-    colors.into_iter().chain(node.bindings.values().copied())
+    let colors = node.colors().into_iter();
+    let colors = colors.filter_map(|color| color.variable);
+    colors.chain(node.bindings.values().copied())
 }
 
 fn collect_variables(element: &Element, used: &mut Vec<VariableId>) {

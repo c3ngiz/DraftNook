@@ -1,3 +1,5 @@
+//! Text layers that get their size from their text.
+
 use draftnook_doc::kurbo::{Affine, Size};
 use draftnook_doc::{Node, NodeKind, TextAlign, TextContent, TextSizing, Transform};
 use draftnook_text::Fonts;

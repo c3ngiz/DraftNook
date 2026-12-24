@@ -110,15 +110,9 @@ impl<'a> Finder<'a, '_> {
             return;
         }
         let links = &element.node.links;
-        let values = [
-            (PropertyKind::Visible, Some(Value::Hidden(false))),
-            (PropertyKind::Text, element.value()),
-            (PropertyKind::Component, element.value()),
-        ];
-        for (kind, value) in values {
-            if let Some(value) = value.filter(|value| value.kind() == kind)
-                && links.contains_key(&kind)
-            {
+        let values = [Some(Value::Hidden(false)), element.value()];
+        for value in values.into_iter().flatten() {
+            if links.contains_key(&value.kind()) {
                 self.add_param(index, path.clone(), &value);
             }
         }
@@ -199,7 +193,7 @@ impl Value {
 
 impl Element {
     /// `None` for a box, which a component can only show or hide.
-    fn value(&self) -> Option<Value> {
+    pub fn value(&self) -> Option<Value> {
         match &self.content {
             Content::Text(content) => Some(Value::Text(content.text.clone())),
             Content::Picture(index, _) => Some(Value::Picture(*index)),

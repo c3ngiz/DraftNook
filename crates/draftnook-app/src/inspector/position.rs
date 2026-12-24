@@ -1,14 +1,17 @@
+//! Place, size, angle and flipping.
+
 use std::ops::RangeInclusive;
 
 use draftnook_doc::kurbo::{Point, Size};
 use draftnook_doc::{BindTarget, MAX_LENGTH, Node, NodeKind, Prop};
 use draftnook_editor::{Command, Edit, Editor, Layers};
 use draftnook_ui::tokens::space;
-use draftnook_ui::{Icon, Theme, icon_button, pair, section};
+use draftnook_ui::{Icon, Theme, pair, section};
 use eframe::egui::Ui;
 
 use super::variables::bindable;
 use super::{Number, auto_layout, constraints};
+use crate::menus::command_button;
 
 /// A layer without any size could not be seen or clicked.
 const SIZE: RangeInclusive<f64> = 0.01..=MAX_LENGTH;
@@ -98,15 +101,13 @@ pub fn show(ui: &mut Ui, theme: &Theme, editor: &Editor, layers: &Layers) -> Opt
                 ui.spacing_mut().item_spacing.x = space::XS;
                 ui.horizontal(|ui| {
                     for (command, icon) in buttons {
-                        let info = command.info();
-                        let shortcut = Some(info.shortcut());
-                        if icon_button(ui, theme, icon, info.name, shortcut, false).clicked() {
+                        if command_button(ui, theme, command, icon) {
                             clicked = Some(command == Command::FlipHorizontal);
                         }
                     }
                 });
                 let ops = editor.flip(clicked?);
-                Some(Edit { ops, done: true })
+                Some(Edit::finished(ops))
             },
         );
         let sizing = auto_layout::sizings(ui, theme, editor, layers);

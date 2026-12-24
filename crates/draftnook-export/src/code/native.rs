@@ -6,9 +6,7 @@ use std::collections::BTreeSet;
 use super::model::{Content, Element, Model};
 use super::{camel, unique};
 use draftnook_doc::kurbo::{Point, Size};
-use draftnook_doc::{
-    AutoLayout, Color, Fill, Gradient, GradientKind, Sizing, VariableId, VariableValue,
-};
+use draftnook_doc::{AutoLayout, Color, Fill, Gradient, Sizing, VariableId, VariableValue};
 
 /// We do not run these languages, so nobody has seen the result yet.
 pub(crate) const NOTICE: [&str; 2] = [
@@ -57,7 +55,14 @@ impl Element {
         (is_simple && self.children().all(|child| child.in_flow)).then_some(layout)
     }
 
-    pub fn all_notes(&self) -> Vec<&'static str> {
+    /// `None` without any, and where the children have fixed places.
+    pub fn padding(&self) -> Option<[f64; 4]> {
+        let padding = self.flow()?.padding;
+        (padding != [0.0; 4]).then_some(padding)
+    }
+
+    /// What gets lost here, as comments.
+    pub fn comments(&self) -> Part {
         let mut notes = self.notes.clone();
         if self.node.auto_layout().is_some() && self.flow().is_none() {
             notes.push(FIXED);
@@ -71,7 +76,8 @@ impl Element {
         if self.node.blend.is_some() {
             notes.push("the blend mode is missing");
         }
-        notes
+        let notes = notes.into_iter();
+        notes.map(|note| format!("// {note}")).collect()
     }
 
     /// The size in the code, with `Fill` only where the parent can do that.
@@ -161,9 +167,10 @@ pub(crate) fn stops(gradient: &Gradient, fill: &Fill) -> Vec<(f64, Color)> {
     stops.collect()
 }
 
-/// No language has diamonds.
-pub(crate) fn is_radial(gradient: &Gradient) -> bool {
-    matches!(gradient.kind, GradientKind::Radial | GradientKind::Diamond)
+/// Compose and Flutter write a color without a name in the same way.
+pub(crate) fn hex_color(color: Color) -> String {
+    let [red, green, blue, alpha] = color.to_bytes();
+    format!("Color(0x{alpha:02X}{red:02X}{green:02X}{blue:02X})")
 }
 
 pub(crate) fn line(text: impl Into<String>) -> Part {

@@ -188,8 +188,7 @@ impl Editor {
     }
 
     fn page_rect(&self, layer: NodeId) -> Option<Rect> {
-        let item = self.scene().item(layer)?;
-        Some(item.transform.transform_rect_bbox(item.size.to_rect()))
+        Some(self.scene().item(layer)?.bounds())
     }
 }
 

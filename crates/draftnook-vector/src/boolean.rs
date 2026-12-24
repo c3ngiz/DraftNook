@@ -1,3 +1,5 @@
+//! Combines shapes: union, subtract, intersect and exclude.
+
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};

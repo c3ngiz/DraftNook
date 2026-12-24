@@ -1,3 +1,5 @@
+//! Finds the designs in the library folder.
+
 use std::fs::{self, DirEntry, Metadata};
 use std::io;
 use std::os::windows::fs::MetadataExt;
@@ -31,11 +33,16 @@ impl Entry {
 
 /// The name of a file or folder without its ending.
 pub fn name(path: &Path) -> String {
-    let name = match path.extension() {
-        Some(ending) if ending.eq_ignore_ascii_case("dnk") => path.file_stem(),
-        _ => path.file_name(),
+    let name = match is_design(path) {
+        true => path.file_stem(),
+        false => path.file_name(),
     };
     name.unwrap_or_default().to_string_lossy().into_owned()
+}
+
+fn is_design(path: &Path) -> bool {
+    let ending = path.extension();
+    ending.is_some_and(|ending| ending.eq_ignore_ascii_case("dnk"))
 }
 
 /// Reads names and dates only. With OneDrive, opening a file could start a download.
@@ -85,8 +92,7 @@ impl Listing {
             self.folders.push(path.clone());
             return Ok(Some(path));
         }
-        let ending = path.extension();
-        if kind.is_file() && ending.is_some_and(|ending| ending.eq_ignore_ascii_case("dnk")) {
+        if kind.is_file() && is_design(&path) {
             let metadata = entry.metadata()?;
             self.files.push(Entry {
                 path,

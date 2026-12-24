@@ -1,6 +1,8 @@
+//! A card with a picture and a name, for files and components.
+
 use egui::{
-    Align2, Color32, Rect, Response, Role, Sense, Stroke, StrokeKind, TextureHandle, Ui,
-    WidgetInfo, pos2, vec2,
+    Color32, Rect, Response, Role, Sense, Stroke, StrokeKind, TextureHandle, Ui, WidgetInfo, pos2,
+    vec2,
 };
 
 use crate::fonts::{self, Icon};
@@ -52,11 +54,11 @@ pub fn card(ui: &mut Ui, theme: &Theme, width: f32, card: &Card) -> (Response, R
                 .paint_at(ui, area);
         }
         None => {
-            ui.painter().text(
+            paint::icon(
+                ui,
                 area.center(),
-                Align2::CENTER_CENTER,
-                char::from(card.icon),
-                fonts::icon_font(2.0 * fonts::size::ICON),
+                card.icon,
+                2.0 * fonts::size::ICON,
                 theme.text_muted,
             );
         }

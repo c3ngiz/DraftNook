@@ -140,13 +140,7 @@ pub fn tree_row(ui: &mut Ui, theme: &Theme, row: &TreeRow) -> TreeRowResponse {
 }
 
 fn draw_icon(ui: &Ui, rect: Rect, icon: Icon, color: Color32) {
-    ui.painter().text(
-        rect.center(),
-        Align2::CENTER_CENTER,
-        char::from(icon),
-        fonts::icon_font(fonts::size::BODY),
-        color,
-    );
+    paint::icon(ui, rect.center(), icon, fonts::size::BODY, color);
 }
 
 #[cfg(test)]

@@ -1,7 +1,8 @@
 //! Turns files of other programs into layers.
 //!
 //! The result is a small document of its own. So the rest of DraftNook knows nothing about
-//! foreign formats, and the usual checks of a document apply.
+//! foreign formats, and the usual checks of a document apply. `picture` reads PNG, JPG and
+//! WebP, and `svg` reads vectors.
 
 mod picture;
 mod svg;

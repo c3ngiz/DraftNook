@@ -1,3 +1,5 @@
+//! Finds fonts, and keeps finished layouts.
+
 use std::collections::{BTreeMap, HashMap};
 use std::ops::RangeInclusive;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};

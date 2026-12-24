@@ -94,13 +94,7 @@ fn square_button(
         (Color32::TRANSPARENT, theme.text_muted)
     };
     paint::control(ui, theme, &response, fill);
-    ui.painter().text(
-        rect.center(),
-        Align2::CENTER_CENTER,
-        char::from(icon),
-        fonts::icon_font(fonts::size::ICON),
-        icon_color,
-    );
+    paint::icon(ui, rect.center(), icon, fonts::size::ICON, icon_color);
 
     response.on_hover_ui(|ui| {
         ui.horizontal(|ui| {

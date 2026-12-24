@@ -1,3 +1,5 @@
+//! The way from the thread of the server to the app and back.
+
 use std::sync::Arc;
 use std::sync::mpsc;
 use std::time::Duration;

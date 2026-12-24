@@ -4,12 +4,13 @@
 //! undo step, and undo can take back single points before.
 
 use draftnook_doc::kurbo::{Affine, BezPath, Point, Rect, Shape, Size, Vec2};
-use draftnook_doc::{FillRule, Node, NodeKind, Op, Outline, Parent, Stroke};
+use draftnook_doc::{FillRule, Node, NodeKind, Outline, Stroke, Transform};
 use draftnook_vector::{Anchor, Contour, contours, path, smooth};
 
 use super::snapping::SNAP_REACH;
 use super::{Action, HANDLE_REACH, INK};
-use crate::snap::{self, Snap};
+use crate::canvas::snap::{self, Snap};
+use crate::layout::resize::turned;
 use crate::{Editor, Modifiers, Tool};
 
 /// Sizes below this could not be saved. They only come from rounding errors.
@@ -124,22 +125,16 @@ impl Editor {
             return Snap::default();
         }
         let area = |point: Point| Rect::from_points(point, point);
-        let moving = snap::Moving {
-            bounds: area(point),
-            x: vec![point.x],
-            y: vec![point.y],
-        };
-        let mut edges = self.ruler_edges(&[]);
-        if let Parent::Node(frame) = self.container_at(self.scene(), point, &[], false)
-            && let Some(frame) = self.scene().item(frame)
-        {
-            let guides = self.guide_edges(frame);
-            for (all, new) in edges.iter_mut().zip(guides) {
-                all.extend(new);
-            }
-        }
+        let frame = self.container_at(self.scene(), point, &[], false).node();
+        let frame = frame.and_then(|id| self.scene().item(id));
+        let edges = self.edges(frame, &[]);
         let others: Vec<_> = others.iter().copied().map(area).collect();
-        snap::snap(&moving, &others, &edges, SNAP_REACH / self.view.zoom())
+        snap::snap(
+            &snap::Moving::point(point),
+            &others,
+            &edges,
+            SNAP_REACH / self.view.zoom(),
+        )
     }
 
     /// Whether a click here closes the path.
@@ -269,8 +264,7 @@ impl Editor {
             ..Node::new(parent, "Path", area, NodeKind::Path(outline))
         };
         let id = self.source.reserve_id();
-        let ops: Vec<Op> = self.insert(id, node).into_iter().collect();
-        self.commit(ops);
+        self.commit(Vec::from_iter(self.insert(id, node)));
         self.select_new(vec![id]);
     }
 
@@ -312,11 +306,10 @@ impl Editor {
 
 /// The same line in other coordinates.
 pub(super) fn on_other(line: Contour, transform: Affine) -> Contour {
-    let linear = |handle: Vec2| (transform * handle.to_point()) - transform * Point::ZERO;
     let anchors = line.anchors.into_iter().map(|anchor| Anchor {
         point: transform * anchor.point,
-        before: linear(anchor.before),
-        after: linear(anchor.after),
+        before: turned(transform, anchor.before),
+        after: turned(transform, anchor.after),
     });
     Contour {
         anchors: anchors.collect(),
@@ -335,6 +328,12 @@ pub(crate) fn fitted(path: BezPath, fill_rule: FillRule) -> (Outline, Rect) {
         fill_rule,
     };
     (outline, Rect::from_origin_size(bounds.origin(), size))
+}
+
+/// The transform of a layer whose outline begins at `area` inside of `place`.
+pub(crate) fn placed(old: Transform, place: Affine, area: Rect) -> Transform {
+    let place = place * Affine::translate(area.origin().to_vec2());
+    old.with_affine(place, area.size())
 }
 
 /// The closest distance along one of eight directions.

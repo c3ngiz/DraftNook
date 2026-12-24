@@ -1,10 +1,10 @@
 //! A dropdown: one choice from a list that opens on demand.
 
-use egui::{Role, Sense, Ui, WidgetInfo, vec2};
+use egui::{Role, Ui};
 
 use crate::fonts::Icon;
-use crate::tokens::{Theme, height, space};
-use crate::{list, paint};
+use crate::list;
+use crate::tokens::Theme;
 
 /// Shows the chosen option and opens a list of all of them. Returns whether the value
 /// changed. `None` is shown as "Mixed". `name` is what screen readers say.
@@ -18,20 +18,13 @@ pub fn dropdown<T: PartialEq + Copy>(
     let selected = options
         .iter()
         .position(|(option, _)| Some(*option) == *value);
-    let (label, label_color) = match selected {
+    let label = match selected {
         Some(index) => (options[index].1, theme.text_primary),
         None => ("Mixed", theme.text_muted),
     };
 
-    let size = vec2(ui.available_width(), height::CONTROL);
-    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
-    let enabled = ui.is_enabled();
-    response
-        .widget_info(|| WidgetInfo::labeled(Role::ComboBox, enabled, format!("{name}: {label}")));
-    paint::control(ui, theme, &response, theme.surface_field);
-    let area = rect.shrink2(vec2(space::S, 0.0));
-    list::draw_text(ui, area, label, label_color);
-    list::draw_icon(ui, area, Icon::ChevronDown, theme.text_muted);
+    let width = ui.available_width();
+    let response = list::closed(ui, theme, Role::ComboBox, width, name, label);
 
     // The list can be wider than a narrow button.
     let widest = options.iter().map(|(_, label)| list::text_width(ui, label));
@@ -41,7 +34,7 @@ pub fn dropdown<T: PartialEq + Copy>(
     let chosen = list::popup(
         ui,
         &response,
-        rect.width().max(widest),
+        width.max(widest),
         count,
         first_focus,
         |ui, index| {

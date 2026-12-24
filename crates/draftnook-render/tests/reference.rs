@@ -213,6 +213,12 @@ fn pane(effect: EffectKind) -> Document {
     document
 }
 
+fn picture(document: &Document) -> Pixmap {
+    let page = document.pages()[0].id;
+    let scene = draftnook_scene::build(document, page, &Fonts::new());
+    render(&scene, Affine::IDENTITY, 120, 90).unwrap()
+}
+
 #[test]
 fn glass() {
     let blur = Blur::new(3.0);
@@ -225,16 +231,8 @@ fn glass() {
         })
     };
     compare("glass", &pane(glass(0.8)), Affine::IDENTITY);
-    let picture = |effect| {
-        let document = pane(effect);
-        let page = document.pages()[0].id;
-        let scene = draftnook_scene::build(&document, page, &Fonts::new());
-        render(&scene, Affine::IDENTITY, 120, 90).unwrap()
-    };
-    let (none, only_blur) = (
-        picture(glass(0.0)),
-        picture(EffectKind::BackgroundBlur(blur)),
-    );
+    let none = picture(&pane(glass(0.0)));
+    let only_blur = picture(&pane(EffectKind::BackgroundBlur(blur)));
     assert_eq!(none.data(), only_blur.data());
 }
 
@@ -242,10 +240,6 @@ fn glass() {
 fn glass_shows_what_is_behind_it_now() {
     let mut document = pane(EffectKind::BackgroundBlur(Blur::new(3.0)));
     let page = document.pages()[0].clone();
-    let picture = |document: &Document| {
-        let scene = draftnook_scene::build(document, page.id, &Fonts::new());
-        render(&scene, Affine::IDENTITY, 120, 90).unwrap()
-    };
     let before = picture(&document);
     // The second time, the blurry picture comes from the cache.
     assert_eq!(before.data(), picture(&document).data());

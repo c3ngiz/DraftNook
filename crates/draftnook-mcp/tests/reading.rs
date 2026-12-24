@@ -5,15 +5,10 @@ mod common;
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
-use common::with_server;
+use common::{marlow, with_server};
 use draftnook_doc::sample;
 use draftnook_editor::Editor;
 use serde_json::json;
-
-fn example() -> Editor {
-    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/marlow.dnk");
-    Editor::new(draftnook_file::open(path.as_ref()).unwrap())
-}
 
 #[test]
 fn a_large_page_comes_in_parts() {
@@ -35,7 +30,7 @@ fn a_large_page_comes_in_parts() {
 
 #[test]
 fn layers_components_and_variables_are_found() {
-    with_server(example(), |client| {
+    with_server(marlow(), |client| {
         let page = client.call("get_layers", json!({ "depth": 1 })).unwrap();
         let first = &page["children"][0];
         assert_eq!(first["kind"], "frame", "{first}");
@@ -64,7 +59,7 @@ fn layers_components_and_variables_are_found() {
 
 #[test]
 fn screenshots_have_a_limited_size() {
-    with_server(example(), |client| {
+    with_server(marlow(), |client| {
         let width = |arguments| {
             let picture = client.call("get_screenshot", arguments)?;
             assert_eq!(picture["mimeType"], "image/png");

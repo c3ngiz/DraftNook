@@ -1,12 +1,12 @@
 //! Which layers a gesture can snap to, and how far it gets.
 
-use draftnook_doc::kurbo::{Point, Rect, Vec2};
+use draftnook_doc::kurbo::{Point, Vec2};
 use draftnook_doc::{NodeId, Parent};
 use draftnook_scene::SceneItem;
 
 use super::{Action, Gesture, Moving};
-use crate::resize::{Handle, is_turned};
-use crate::snap::{self, Snap, snap};
+use crate::canvas::snap::{self, Snap, snap};
+use crate::layout::resize::{Handle, is_turned, turned};
 use crate::{Editor, Tool};
 
 /// How close an edge must be to snap to another one, in screen pixels.
@@ -123,14 +123,10 @@ impl Editor {
             distance = self.whole(point, distance);
         }
         let point = point + distance;
-        let mut dragged = snap::Moving {
-            bounds: Rect::from_points(point, point),
-            x: vec![point.x],
-            y: vec![point.y],
-        };
+        let mut dragged = snap::Moving::point(point);
         if !area.is_line {
-            let direction = Point::new(handle.x.into(), handle.y.into());
-            let direction = area.transform * direction - area.transform * Point::ZERO;
+            let direction = Vec2::new(handle.x.into(), handle.y.into());
+            let direction = turned(area.transform, direction);
             dragged.x.retain(|_| direction.x.abs() > 1e-6);
             dragged.y.retain(|_| direction.y.abs() > 1e-6);
         }
@@ -154,11 +150,7 @@ impl Editor {
 
     pub(super) fn snap_point(&self, gesture: &Gesture, screen: Point) -> (Point, Snap) {
         let point = self.page_point(screen);
-        let dragged = snap::Moving {
-            bounds: Rect::from_points(point, point),
-            x: vec![point.x],
-            y: vec![point.y],
-        };
+        let dragged = snap::Moving::point(point);
         let start = self.page_point(gesture.start);
         let is_section = matches!(
             gesture.action,
@@ -170,6 +162,17 @@ impl Editor {
         let parent = self.container_at(&gesture.before, start, &[], is_section);
         let snap = self.snap(gesture, &dragged, Some(parent), &[]);
         (point + snap.offset, snap)
+    }
+
+    /// The ruler lines, and the guides of this frame.
+    pub(super) fn edges(&self, frame: Option<&SceneItem>, ignored: &[NodeId]) -> [Vec<f64>; 2] {
+        let mut edges = self.ruler_edges(ignored);
+        if let Some(frame) = frame {
+            for (all, new) in edges.iter_mut().zip(self.guide_edges(frame)) {
+                all.extend(new);
+            }
+        }
+        edges
     }
 
     /// Snaps to the visible layers inside `parent` and to its own edges. Ctrl turns this
@@ -194,22 +197,13 @@ impl Editor {
             None => (None, scene.top_items()),
         };
         let items = siblings.map(|(_, item)| item).chain(frame);
-        let corner = |point| self.view.to_page(point);
-        let end = self.canvas_size().to_vec2().to_point();
-        let visible = Rect::from_points(corner(Point::ZERO), corner(end));
+        let visible = self.visible_area();
         let others = items
             .filter(|item| !ignored.contains(&item.node))
             .map(SceneItem::bounds)
             .filter(|bounds| bounds.overlaps(visible));
         let others: Vec<_> = others.collect();
-        let mut edges = self.ruler_edges(ignored);
-        if let Some(frame) = frame {
-            let guides = self.guide_edges(frame).into_iter();
-            edges
-                .iter_mut()
-                .zip(guides)
-                .for_each(|(all, new)| all.extend(new));
-        }
+        let edges = self.edges(frame, ignored);
         snap(dragged, &others, &edges, SNAP_REACH / self.view.zoom())
     }
 }

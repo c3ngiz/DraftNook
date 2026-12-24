@@ -8,10 +8,10 @@ use eframe::egui::{Context, Ui};
 use rfd::FileDialog;
 
 use super::EditorApp;
-use super::files::{CurrentFile, Message, Next};
-use crate::library_screen::{LibraryScreen, Request};
+use super::files::{CurrentFile, Next};
+use crate::dialogs::settings;
+use crate::screens::library::{LibraryScreen, Request};
 use crate::settings::Settings;
-use crate::settings_dialog;
 use crate::shortcuts;
 
 impl EditorApp {
@@ -27,7 +27,7 @@ impl EditorApp {
                 let path = settings_path.display();
                 let text =
                     format!("The default settings are used, because {path} is unreadable. {error}");
-                self.message = Some(Message::new(text));
+                self.tell(text);
             }
         }
         ctx.set_zoom_factor(self.settings.scale);
@@ -75,15 +75,15 @@ impl EditorApp {
             Some(Request::UseFolder(folder)) => self.use_library(ctx, folder),
             Some(Request::ChooseFolder) => self.choose_library(ctx, frame),
             Some(Request::Settings) => self.run(ctx, Command::Settings),
-            Some(Request::Tell(text)) => self.message = Some(Message::new(text)),
+            Some(Request::Tell(text)) => self.tell(text),
             None => {}
         }
         let Some(dialog) = &mut self.settings_dialog else {
             return;
         };
         match dialog.ask(ctx, &self.theme, &mut self.settings, &mut self.agents) {
-            Some(settings_dialog::Answer::ChooseLibrary) => self.choose_library(ctx, frame),
-            Some(settings_dialog::Answer::Close) => {
+            Some(settings::Answer::ChooseLibrary) => self.choose_library(ctx, frame),
+            Some(settings::Answer::Close) => {
                 self.settings_dialog = None;
                 self.save_settings();
             }
@@ -105,14 +105,14 @@ impl EditorApp {
             .and_then(|program| std::process::Command::new(program).args(path).spawn());
         if let Err(error) = started {
             let text = format!("The window could not be opened. {error}");
-            self.message = Some(Message::new(text));
+            self.tell(text);
         }
     }
 
     fn use_library(&mut self, ctx: &Context, folder: PathBuf) {
         if let Err(error) = std::fs::create_dir_all(&folder) {
             let text = format!("{} cannot be used. {error}", folder.display());
-            self.message = Some(Message::new(text));
+            self.tell(text);
             return;
         }
         self.library = Some(LibraryScreen::new(ctx, Some(folder.clone())));
@@ -125,7 +125,7 @@ impl EditorApp {
             && let Err(error) = self.settings.save(path)
         {
             let text = format!("The settings could not be saved. {error}");
-            self.message = Some(Message::new(text));
+            self.tell(text);
         }
     }
 
@@ -145,14 +145,14 @@ impl EditorApp {
             prop: PageProp::Background(self.settings.canvas),
         };
         if let Err(error) = document.apply(op).and_then(|_| document.tidy_slides()) {
-            self.message = Some(Message::new(error.to_string()));
+            self.tell(error.to_string());
             return;
         }
         match draftnook_file::save(&document, None, &path) {
             Ok(()) => self.open(path),
             Err(error) => {
                 let text = format!("{} could not be created. {error}", path.display());
-                self.message = Some(Message::new(text));
+                self.tell(text);
             }
         }
     }

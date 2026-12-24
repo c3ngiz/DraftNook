@@ -6,12 +6,13 @@ use std::sync::{Arc, Mutex, PoisonError};
 use draftnook_doc::kurbo::{Affine, Line, Point, Rect, Shape, Vec2};
 use draftnook_doc::{Blur, EffectKind, Glass};
 use draftnook_scene::SceneItem;
-use tiny_skia::{Mask, Path, Pixmap, PixmapPaint, Transform};
+use tiny_skia::{Path, Pixmap, PixmapPaint, Transform};
 
 use crate::blur::{Outside, blurred_part, reach};
 use crate::cache::Cache;
 use crate::merge::draw_cut;
-use crate::{fill_rule, glass, outline, visible};
+use crate::path::{fill_rule, mask_of, outline, zoom};
+use crate::{glass, visible};
 
 /// The finished pictures, by a hash of the pixels behind the layer and of the effect. So
 /// nobody has to know when something behind the layer changes.
@@ -20,7 +21,7 @@ static CACHE: Mutex<Cache<u64, Arc<Pixmap>>> = Mutex::new(Cache::new(200_000_000
 /// Has to be called before the layer itself is drawn. Changes only what is already in the
 /// picture, inside of the shape of the layer.
 pub fn draw_behind(pixmap: &mut Pixmap, item: &SceneItem, view: Affine) {
-    let effects = item.effects.iter().filter(|effect| effect.visible);
+    let effects = item.visible_effects();
     let blurs = effects.filter_map(|effect| match effect.kind {
         EffectKind::BackgroundBlur(blur) if blur.blur > 0.0 => Some((blur, None)),
         EffectKind::Glass(glass) => {
@@ -35,7 +36,7 @@ pub fn draw_behind(pixmap: &mut Pixmap, item: &SceneItem, view: Affine) {
         };
         let shape = (view * item.transform).transform_rect_bbox(item.painted().bounding_box());
         let area = shape.intersect(visible(pixmap));
-        let scale = view.determinant().abs().sqrt();
+        let scale = zoom(view);
         let reach = reach(blur.deviation() * scale);
         let around = area.inflate(reach, reach);
         let around = around.intersect(visible(pixmap)).expand();
@@ -62,9 +63,8 @@ pub fn draw_behind(pixmap: &mut Pixmap, item: &SceneItem, view: Affine) {
             };
             let picture = Pixmap::as_ref(&picture);
             layer.draw_pixmap(x, y, picture, &paint, Transform::identity(), None);
-            let mut mask = Mask::new(layer.width(), layer.height())?;
             let to_layer = Transform::from_translate(offset.x as f32, offset.y as f32);
-            mask.fill_path(&path, fill_rule(item), true, to_layer);
+            let mut mask = mask_of(layer, &path, fill_rule(item), to_layer)?;
             for value in mask.data_mut() {
                 *value = (f64::from(*value) * item.opacity).round() as u8;
             }

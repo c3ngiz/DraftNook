@@ -1,3 +1,5 @@
+//! Fills with a repeated layer.
+
 use draftnook_doc::kurbo::{Affine, Size};
 use draftnook_scene::Scene;
 use tiny_skia::Pixmap;

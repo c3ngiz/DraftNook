@@ -1,3 +1,5 @@
+//! Turns a text into lines with final positions.
+
 use std::ops::Range;
 use std::sync::Arc;
 

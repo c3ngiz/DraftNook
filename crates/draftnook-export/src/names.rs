@@ -1,3 +1,5 @@
+//! Names for exported files.
+
 use std::collections::BTreeSet;
 
 /// Longer names can be refused, because Windows limits the length of the whole path.

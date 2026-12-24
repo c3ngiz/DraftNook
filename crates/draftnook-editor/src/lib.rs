@@ -1,77 +1,57 @@
 //! Editing without a user interface: tools, selection, snapping, commands and prototype playback.
+//!
+//! `editor` has the state of an open file. `gesture` changes it with the mouse, `command` with
+//! the menus and the keyboard, and `edit` with the inspector. The other files and folders
+//! add what `Editor` can do about one topic each, and `player` runs prototypes.
 
-mod align;
-mod arrange;
-mod auto_layout;
 mod board;
-mod bucket;
+mod canvas;
 mod clipboard;
-mod collections;
-mod colors;
 mod command;
-mod constraints;
+mod components;
 mod deck;
-mod deletion;
+mod design_system;
 mod dev_mode;
 mod edit;
 mod editor;
 mod find;
-mod flatten;
-mod flip;
 mod gesture;
-mod grid;
-mod group;
-mod guides;
 mod handoff;
-mod instances;
-mod libraries;
-mod measure;
+mod layout;
 mod pages;
-mod pattern;
-mod pick;
+mod paths;
 mod placing;
 mod player;
-mod properties;
 mod prototype;
 mod renaming;
-mod replace;
-mod resize;
-mod rulers;
-mod scale;
 mod similar;
-mod snap;
-mod styles;
 mod text;
-mod typing;
-mod updates;
-mod variables;
-mod variants;
 mod view;
 
 pub use board::NOTE_COLORS;
+pub use canvas::rulers::{RULER_SIZE, RulerLine};
+pub use canvas::snap::Snap;
 pub use clipboard::PastePlace;
-pub use collections::{group_of, keep_groups_together};
-pub use colors::UsedColor;
 pub use command::{COMMANDS, Command, CommandInfo};
-pub use deletion::{Deletion, Uses};
+pub use components::libraries::LoadedLibrary;
+pub use components::properties::{PropertyChoice, PropertyEdit};
+pub use components::updates::Update;
+pub use components::variants::{VariantChoice, VariantEdit};
+pub use design_system::collections::{group_of, keep_groups_together};
+pub use design_system::colors::UsedColor;
+pub use design_system::deletion::{Deletion, Uses};
 pub use edit::{Edit, Layers};
 pub use editor::Editor;
-pub use flatten::Simplified;
 pub use gesture::{
     Connection, Crop, Dot, DraggedConnection, Drawing, GradientHandles, INK_COLORS, Ink, Modifiers,
     NEW_FILL, NEW_STROKE, PointIndex, SelectedPoints, SelectionBox, ShownPath, Stamp, StopPlace,
     Tool,
 };
-pub use grid::{Axis, SelectedGrid, TrackEdit};
 pub use handoff::ReadyFrame;
-pub use libraries::LoadedLibrary;
+pub use layout::grid::{Axis, SelectedGrid, TrackEdit};
+pub use paths::flatten::Simplified;
 pub use player::{Player, PlayerEvent, Reaction, Shown};
-pub use properties::{PropertyChoice, PropertyEdit};
 pub use renaming::Renaming;
-pub use replace::{Match, Place, Search};
-pub use rulers::{RULER_SIZE, RulerLine};
-pub use snap::Snap;
-pub use typing::{Motion, TextCursor};
-pub use updates::Update;
-pub use variants::{VariantChoice, VariantEdit};
+pub use text::replace::{Match, Place, Search};
+pub use text::typing::{Motion, TextCursor};
 pub use view::View;

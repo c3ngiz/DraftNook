@@ -9,7 +9,8 @@ use draftnook_ui::{
 };
 use eframe::egui::{Id, Popup, PopupCloseBehavior, RectAlign, Response, ScrollArea, Ui};
 
-use super::paints::{self, Look, rgba};
+use super::colors::rgba;
+use super::paints::{self, Look};
 use super::{effects, guides, typography};
 
 const LIST_HEIGHT: f32 = 280.0;
@@ -52,10 +53,7 @@ pub fn common(layers: &Layers, kind: StyleKind) -> Option<StyleId> {
 }
 
 fn use_style(editor: &Editor, kind: StyleKind, style: Option<StyleId>) -> Edit {
-    Edit {
-        ops: editor.use_style(kind, style),
-        done: true,
-    }
+    Edit::finished(editor.use_style(kind, style))
 }
 
 fn popup(look: &mut Look, layers: &Layers, kind: StyleKind, button: &Response) -> Option<Edit> {

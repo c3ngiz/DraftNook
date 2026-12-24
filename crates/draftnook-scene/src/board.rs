@@ -84,11 +84,12 @@ pub(crate) fn look(document: &Document, id: NodeId, node: &Node, fonts: &Fonts) 
             }
         }
         BoardLayer::Table(table) => {
-            let areas = table::cells(table, node.size.width, fonts).into_iter();
+            let heights = table::row_heights(table, node.size.width, fonts);
+            let areas = table::cells(table, node.size.width, &heights).into_iter();
             let cells = areas.zip(table.cells()).enumerate();
             let parts = cells.map(|(index, (area, cell))| part(index, area, cell.clone(), ink));
             Look {
-                path: table::path(table, node.size, fonts),
+                path: table::path(table, node.size, &heights),
                 parts: parts.collect(),
             }
         }
@@ -98,15 +99,14 @@ pub(crate) fn look(document: &Document, id: NodeId, node: &Node, fonts: &Fonts) 
             // One part for each color. They lie on top of each other.
             let colored = Token::ALL.map(|token| {
                 let ranges = tokens.iter().filter(|(_, other)| *other == token);
-                let ranges = ranges.map(|(range, _)| range.clone()).collect();
+                let ranges: Vec<_> = ranges.map(|(range, _)| range.clone()).collect();
                 (token.color(ink == LIGHT_INK), ranges)
             });
             let length = code.text.text.len();
+            let colored = colored.into_iter().filter(|(_, ranges)| !ranges.is_empty());
+            // The first one is needed for the caret, even if it is empty.
             let parts = [(ink, between(&tokens, length))].into_iter().chain(colored);
-            // The first one is needed for the caret.
-            let parts = parts.enumerate();
-            let parts = parts.filter(|(index, (_, ranges))| *index == 0 || !ranges.is_empty());
-            let parts = parts.map(|(_, (color, ranges))| Part {
+            let parts = parts.map(|(color, ranges)| Part {
                 only: Some(ranges),
                 ..part(0, area, code.text.clone(), color)
             });

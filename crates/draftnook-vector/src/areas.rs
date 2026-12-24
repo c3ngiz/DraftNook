@@ -1,3 +1,5 @@
+//! The areas that the lines of a path enclose, for the paint bucket.
+
 use draftnook_doc::kurbo::{BezPath, ParamCurve, Shape};
 use draftnook_doc::{BooleanOperation, FillRule};
 

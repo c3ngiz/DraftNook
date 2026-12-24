@@ -1,3 +1,5 @@
+//! Remembers results that are slow to calculate.
+
 use std::collections::BTreeMap;
 
 /// Keeps results that are slow to calculate, and forgets what was not used for the

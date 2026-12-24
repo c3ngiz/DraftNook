@@ -1,8 +1,11 @@
+//! Reads PNG, JPG and WebP.
+
 use std::io::Cursor;
 
 use draftnook_doc::kurbo::Rect;
 use draftnook_doc::{
-    Asset, Color, Document, Fill, ImageFormat, ImageMode, MAX_IMAGE_PIXELS, Node, Paint, Parent,
+    Asset, AssetId, Color, Document, Fill, ImageFormat, ImageMode, MAX_IMAGE_PIXELS, Node, Paint,
+    Parent,
 };
 use image::metadata::Orientation;
 use image::{DynamicImage, ImageDecoder, ImageError, ImageReader, RgbaImage};
@@ -64,19 +67,25 @@ pub fn pixels(
     Ok(document(name, asset))
 }
 
+/// The picture on the whole layer.
+pub fn fill(asset: AssetId) -> Fill {
+    let paint = Paint::Image {
+        asset,
+        mode: ImageMode::Fill,
+    };
+    Fill {
+        paint,
+        ..Fill::solid(Color::hex(0))
+    }
+}
+
 fn document(name: &str, asset: Asset) -> Document {
     let mut document = Document::new();
     let page = Parent::Page(document.add_page("Page 1"));
     let rect = Rect::new(0.0, 0.0, asset.width.into(), asset.height.into());
-    let paint = Paint::Image {
-        asset: document.add_asset(asset),
-        mode: ImageMode::Fill,
-    };
+    let asset = document.add_asset(asset);
     let mut node = Node::rectangle(page, name, rect, Color::hex(0));
-    node.fills = vec![Fill {
-        paint,
-        ..Fill::solid(Color::hex(0))
-    }];
+    node.fills = vec![fill(asset)];
     document.add_node(node);
     document
 }

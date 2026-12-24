@@ -40,6 +40,27 @@ pub(crate) fn popup(
     chosen
 }
 
+/// A dropdown or the button of a menu, before it opens. Screen readers say the name and
+/// the label.
+pub(crate) fn closed(
+    ui: &mut Ui,
+    theme: &Theme,
+    role: Role,
+    width: f32,
+    name: &str,
+    (label, color): (&str, Color32),
+) -> Response {
+    let size = vec2(width, height::CONTROL);
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+    let enabled = ui.is_enabled();
+    response.widget_info(|| WidgetInfo::labeled(role, enabled, format!("{name}: {label}")));
+    paint::control(ui, theme, &response, theme.surface_field);
+    let area = rect.shrink2(vec2(space::S, 0.0));
+    draw_text(ui, area, label, color);
+    draw_icon(ui, area, Icon::ChevronDown, theme.text_muted);
+    response
+}
+
 /// Draws a row with its label, and returns the area for more content.
 pub(crate) fn row(
     ui: &mut Ui,

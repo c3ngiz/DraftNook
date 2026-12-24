@@ -1,3 +1,5 @@
+//! Pixels: PNG and JPG.
+
 use draftnook_doc::kurbo::Affine;
 use draftnook_render::{Pixmap, PremultipliedColorU8, render};
 use draftnook_scene::Scene;

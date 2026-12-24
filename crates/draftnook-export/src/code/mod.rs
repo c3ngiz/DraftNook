@@ -17,6 +17,7 @@ use draftnook_doc::{Document, NodeId};
 use draftnook_text::Fonts;
 
 use components::components;
+pub(crate) use css::blend_name;
 use model::Model;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

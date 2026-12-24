@@ -7,7 +7,7 @@ use draftnook_scene::{Scene, SceneItem};
 
 use super::{Action, Gesture, HANDLE_REACH};
 use crate::Editor;
-use crate::resize::Handle;
+use crate::layout::resize::Handle;
 
 /// How visible the parts outside of the frame are.
 const HIDDEN_OPACITY: f64 = 0.35;
@@ -180,10 +180,9 @@ pub(crate) fn add_hidden_part(document: &Document, scene: &mut Scene, id: NodeId
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::gesture::tests::drag;
     use crate::{Command, Modifiers};
     use draftnook_doc::{Asset, Color, ImageFormat, Node, Parent};
-
-    const NONE: Modifiers = Modifiers::NONE;
 
     /// A picture of 200 x 100 behind a frame of 100 x 100 at (100, 100). The right and
     /// the left quarter are hidden.
@@ -208,12 +207,6 @@ mod tests {
         (editor, id)
     }
 
-    fn drag(editor: &mut Editor, start: (f64, f64), end: (f64, f64)) {
-        editor.pointer_down(start.into(), NONE);
-        editor.pointer_move(end.into(), NONE);
-        editor.pointer_up();
-    }
-
     /// The picture on the page.
     fn area(editor: &Editor) -> Rect {
         let crop = editor.crop().unwrap();
@@ -230,7 +223,7 @@ mod tests {
         let (mut editor, _) = cropping();
         assert_eq!(area(&editor), Rect::new(50.0, 100.0, 250.0, 200.0));
         assert_eq!(editor.scene().items.len(), 2, "the hidden part is visible");
-        drag(&mut editor, (150.0, 150.0), (170.0, 160.0));
+        drag(&mut editor, (150.0, 150.0), (170.0, 160.0), Modifiers::NONE);
         assert_eq!(area(&editor), Rect::new(70.0, 110.0, 270.0, 210.0));
         assert_eq!(frame(&editor), Rect::new(100.0, 100.0, 200.0, 200.0));
         editor.run(Command::Undo);
@@ -240,11 +233,11 @@ mod tests {
     #[test]
     fn frame_and_picture_change_their_size_separately() {
         let (mut editor, _) = cropping();
-        drag(&mut editor, (200.0, 150.0), (150.0, 150.0));
+        drag(&mut editor, (200.0, 150.0), (150.0, 150.0), Modifiers::NONE);
         assert_eq!(frame(&editor), Rect::new(100.0, 100.0, 150.0, 200.0));
         assert_eq!(area(&editor), Rect::new(50.0, 100.0, 250.0, 200.0));
         // Twice as large from its bottom right corner.
-        drag(&mut editor, (250.0, 200.0), (450.0, 300.0));
+        drag(&mut editor, (250.0, 200.0), (450.0, 300.0), Modifiers::NONE);
         assert_eq!(area(&editor), Rect::new(50.0, 100.0, 450.0, 300.0));
         assert_eq!(frame(&editor), Rect::new(100.0, 100.0, 150.0, 200.0));
     }
@@ -252,13 +245,13 @@ mod tests {
     #[test]
     fn a_crop_keeps_its_section_when_the_layer_grows() {
         let (mut editor, id) = cropping();
-        drag(&mut editor, (150.0, 150.0), (170.0, 150.0));
+        drag(&mut editor, (150.0, 150.0), (170.0, 150.0), Modifiers::NONE);
         editor.cancel();
         assert!(editor.crop().is_none());
         assert_eq!(editor.scene().items.len(), 1);
         let mode = |editor: &Editor| editor.document().node(id).unwrap().fills.clone();
         let before = mode(&editor);
-        drag(&mut editor, (200.0, 200.0), (400.0, 300.0));
+        drag(&mut editor, (200.0, 200.0), (400.0, 300.0), Modifiers::NONE);
         assert_eq!(frame(&editor), Rect::new(100.0, 100.0, 400.0, 300.0));
         assert_eq!(mode(&editor), before);
     }
@@ -266,7 +259,7 @@ mod tests {
     #[test]
     fn a_click_somewhere_else_ends_the_crop() {
         let (mut editor, id) = cropping();
-        drag(&mut editor, (10.0, 10.0), (10.0, 10.0));
+        drag(&mut editor, (10.0, 10.0), (10.0, 10.0), Modifiers::NONE);
         assert!(editor.crop().is_none());
         editor.start_crop(id);
         editor.selection.clear();

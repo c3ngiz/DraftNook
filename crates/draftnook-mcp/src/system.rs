@@ -118,7 +118,7 @@ pub(crate) fn set_variant(design: &mut Design, new: &SetVariant) -> Result<Value
             format!("values: there is no variant with {wanted}, but these: {options:?}")
         })?;
     }
-    let ops = design.editor.swap_ops(id, component);
+    let ops = design.editor.swap_ops(&[id], component);
     commit(design, ops, "Chose a variant".to_owned(), &[id])?;
     Ok(outcome(design, &[id], true))
 }
@@ -176,7 +176,7 @@ enum NewValue {
 pub(crate) fn set_variables(design: &mut Design, new: &SetVariables) -> Result<Value, String> {
     let mut all = design.editor.document().collections().to_vec();
     let name = new.collection.trim();
-    if name.is_empty() || name.len() > 200 {
+    if !is_name(name) {
         return Err("collection: needs 1 to 200 letters".to_owned());
     }
     let position = all.iter().position(|other| other.name == name);
@@ -213,9 +213,13 @@ pub(crate) fn set_variables(design: &mut Design, new: &SetVariables) -> Result<V
     Ok(changed.into())
 }
 
+fn is_name(name: &str) -> bool {
+    !name.trim().is_empty() && name.len() <= 200
+}
+
 /// A new mode starts with the values of the last one.
 fn add_mode(design: &mut Design, collection: &mut Collection, name: &str) -> Result<(), String> {
-    if name.trim().is_empty() || name.len() > 200 {
+    if !is_name(name) {
         return Err("modes: each name needs 1 to 200 letters".to_owned());
     }
     if collection.modes.iter().any(|mode| mode.name == name) {
@@ -238,7 +242,7 @@ fn set_variable(
     collection: &mut Collection,
     new: &NewVariable,
 ) -> Result<VariableId, String> {
-    if new.name.trim().is_empty() || new.name.len() > 200 {
+    if !is_name(&new.name) {
         return Err("name: needs 1 to 200 letters".to_owned());
     }
     let old = collection
@@ -379,13 +383,13 @@ pub(crate) fn bind_variable(design: &mut Design, new: &BindVariable) -> Result<V
         }
     };
     let node = document.node(id).ok_or("id: the layer is gone")?;
+    let [width, height] = sizing_of(node).map(|sizing| sizing != Sizing::Fixed);
     let mut ops = vec![];
     let mut current = node.clone();
     for target in new.property.targets() {
         let value = target
             .value(node)
             .ok_or("property: this layer does not have it")?;
-        let [width, height] = sizing_of(node).map(|sizing| sizing != Sizing::Fixed);
         let follows_content = match target {
             BindTarget::Width => width,
             BindTarget::Height => height,

@@ -85,6 +85,8 @@ A local, open-source interface design tool written in Rust. This file defines ev
 
 Rules: dependencies point one way, with no cycles. New feature code goes in the crate that owns the responsibility. A new crate needs a row in this table.
 
+The first lines of each `lib.rs` say where to start reading. A crate with many files has a folder for each topic, and `mod.rs` in it is the file to open first.
+
 ### 3.3 Main dependencies
 
 Versions checked on crates.io on 2026-12-22. Each is added in the first commit that uses it.

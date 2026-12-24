@@ -61,7 +61,7 @@ impl Editor {
         let mut effects = node.effects.clone();
         effects[index].kind.blur_mut()?.progress = Some(progress);
         let prop = Prop::Effects(effects);
-        Some(self.without_bindings(Op::Set { node: id, prop }))
+        Some(vec![Op::Set { node: id, prop }])
     }
 }
 

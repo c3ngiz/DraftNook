@@ -2,7 +2,8 @@
 //! command is possible all come from the command table.
 
 use draftnook_editor::{Command, Editor};
-use draftnook_ui::MenuItem;
+use draftnook_ui::{Icon, MenuItem, Theme, icon_button};
+use eframe::egui::Ui;
 
 /// Commands that belong together, and a line between them and the next ones.
 type Sections = &'static [&'static [Command]];
@@ -188,7 +189,7 @@ const STATE: &[Command] = &[
     Command::ToggleLocked,
 ];
 
-pub const TABLE: &[Command] = &[
+const TABLE: &[Command] = &[
     Command::AddRow,
     Command::MoveRowUp,
     Command::MoveRowDown,
@@ -256,6 +257,13 @@ pub fn sections(editor: &Editor, sections: Sections) -> Vec<Vec<MenuItem<'static
     sections
         .filter(|items: &Vec<_>| !items.is_empty())
         .collect()
+}
+
+/// A button for the command, with its name and shortcut. Returns whether it was clicked.
+pub fn command_button(ui: &mut Ui, theme: &Theme, command: Command, icon: Icon) -> bool {
+    let info = command.info();
+    let shortcut = Some(info.shortcut()).filter(|keys| !keys.is_empty());
+    icon_button(ui, theme, icon, info.name, shortcut, false).clicked()
 }
 
 #[cfg(test)]

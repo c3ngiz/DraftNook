@@ -1,0 +1,296 @@
+//! Turns the properties that an agent has sent into changes of a layer.
+
+use draftnook_doc::kurbo::Point;
+use draftnook_doc::{
+    Align, AutoLayout, Color, Direction, Document, Fill, Gap, Modes, Node, NodeKind, Prop, Sizing,
+    Stroke, TextAlign, TextContent, TextSizing, VariableValue,
+};
+
+use super::{AlignMode, LayoutMode, Props, SizeMode, TextAlignMode};
+use crate::ids;
+
+const MAX_NAME: usize = 500;
+const DEFAULT_STROKE_WIDTH: f64 = 1.0;
+
+impl Props {
+    /// What must change in a layer so that it has these properties. `shown` is the layer
+    /// as agents see it, with the size of its content if it is a group.
+    pub fn changes(
+        &self,
+        document: &Document,
+        node: &Node,
+        shown: &Node,
+    ) -> Result<Vec<Prop>, String> {
+        let mut changes = Changes {
+            node: node.clone(),
+            props: vec![],
+        };
+        self.change_box(&mut changes, shown)?;
+        self.change_look(&mut changes, document)?;
+        self.change_layout(&mut changes)?;
+        self.change_text(&mut changes)?;
+        Ok(changes.props)
+    }
+
+    fn change_box(&self, changes: &mut Changes, shown: &Node) -> Result<(), String> {
+        if let Some(name) = &self.name {
+            if name.trim().is_empty() || name.len() > MAX_NAME {
+                return Err(format!("name: needs 1 to {MAX_NAME} letters"));
+            }
+            changes.set("name", Prop::Name(name.clone()))?;
+        }
+        let mut transform = changes.node.transform;
+        let old = shown.transform.position;
+        // For groups, the place that agents see is not the saved one, but it moves with it.
+        let place = Point::new(self.x.unwrap_or(old.x), self.y.unwrap_or(old.y));
+        transform.position += place - old;
+        if let Some(rotation) = self.rotation {
+            transform = transform.with_rotation(rotation);
+        }
+        if transform != changes.node.transform {
+            changes.set("x, y or rotation", Prop::Transform(transform))?;
+        }
+        if self.width.is_some() || self.height.is_some() {
+            if changes.node.kind.is_group() {
+                return Err("width and height: a group is as large as its layers".to_owned());
+            }
+            let mut size = changes.node.size;
+            size.width = self.width.unwrap_or(size.width);
+            size.height = self.height.unwrap_or(size.height);
+            changes.set("width or height", Prop::Size(size))?;
+        }
+        // A size without a mode is meant to stay.
+        let mode =
+            |mode: Option<SizeMode>, size: Option<f64>| mode.or(size.map(|_| SizeMode::Fixed));
+        let modes = [
+            mode(self.width_mode, self.width),
+            mode(self.height_mode, self.height),
+        ];
+        let mut sizing = changes.node.sizing;
+        let is_text = matches!(changes.node.kind, NodeKind::Text(_));
+        for (axis, mode) in modes.into_iter().enumerate() {
+            sizing[axis] = match mode {
+                None => sizing[axis],
+                Some(SizeMode::Fill) => Sizing::Fill,
+                Some(SizeMode::Hug) if !is_text => Sizing::Hug,
+                Some(_) => Sizing::Fixed,
+            };
+        }
+        if sizing != changes.node.sizing {
+            changes.set("width_mode or height_mode", Prop::Sizing(sizing))?;
+        }
+        if let NodeKind::Text(content) = &changes.node.kind {
+            let mut content = content.clone();
+            content.sizing = text_sizing(content.sizing, modes);
+            changes.set_text(content)?;
+        }
+        Ok(())
+    }
+
+    fn change_look(&self, changes: &mut Changes, document: &Document) -> Result<(), String> {
+        if let Some(fill) = &self.fill {
+            let color = read_color(document, "fill", fill)?;
+            let fills = color.map(Fill::solid).into_iter().collect();
+            changes.set("fill", Prop::Fills(fills))?;
+        }
+        if self.stroke.is_some() || self.stroke_width.is_some() {
+            let old = changes.node.strokes.first();
+            let mut stroke = old.cloned();
+            if let Some(color) = &self.stroke {
+                stroke = read_color(document, "stroke", color)?.map(|color| {
+                    let width = old.map_or(DEFAULT_STROKE_WIDTH, |old| old.width);
+                    Stroke::border(color, width)
+                });
+            }
+            if let Some(width) = self.stroke_width {
+                let stroke = stroke.as_mut();
+                let stroke = stroke.ok_or("stroke_width: this layer has no stroke")?;
+                stroke.width = width;
+                stroke.sides = None;
+            }
+            changes.set("stroke_width", Prop::Strokes(stroke.into_iter().collect()))?;
+        }
+        if let Some(radius) = self.radius {
+            if !changes.node.has_corners() {
+                return Err("radius: only frames and rectangles have corners".to_owned());
+            }
+            changes.set("radius", Prop::CornerRadii([radius; 4]))?;
+        }
+        let set = [
+            ("opacity", self.opacity.map(Prop::Opacity)),
+            ("visible", self.visible.map(Prop::Visible)),
+            ("locked", self.locked.map(Prop::Locked)),
+        ];
+        for (field, prop) in set {
+            if let Some(prop) = prop {
+                changes.set(field, prop)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn change_layout(&self, changes: &mut Changes) -> Result<(), String> {
+        let is_frame = changes.node.is_frame();
+        if let Some(clip) = self.clip {
+            if !is_frame {
+                return Err("clip: only frames can hide what sticks out".to_owned());
+            }
+            changes.set("clip", Prop::Kind(NodeKind::Frame { clip }))?;
+        }
+        let old = changes.node.layout.clone();
+        let has_grid = old.as_ref().is_some_and(|layout| layout.grid.is_some());
+        let new = |direction| match old.clone().filter(|_| !has_grid) {
+            Some(layout) => AutoLayout {
+                direction,
+                ..layout
+            },
+            None => AutoLayout::new(direction),
+        };
+        let mut layout = match self.layout {
+            Some(_) if !is_frame => return Err("layout: only frames can have one".to_owned()),
+            Some(LayoutMode::None) => None,
+            Some(LayoutMode::Row) => Some(new(Direction::Row)),
+            Some(LayoutMode::Column) => Some(new(Direction::Column)),
+            Some(LayoutMode::Grid) if !has_grid => {
+                return Err("layout: a grid can only be created in the app".to_owned());
+            }
+            Some(LayoutMode::Grid) | None => old.clone(),
+        };
+        if let Some(layout) = &mut layout {
+            if let Some(gap) = self.gap {
+                layout.gap = Gap::Fixed(gap);
+            }
+            if self.spread == Some(true) {
+                layout.gap = Gap::Auto;
+            }
+            layout.padding = self.padding.unwrap_or(layout.padding);
+            let align = |new: Option<AlignMode>, old| match new {
+                None => old,
+                Some(AlignMode::Start) => Align::Start,
+                Some(AlignMode::Center) => Align::Center,
+                Some(AlignMode::End) => Align::End,
+            };
+            layout.align.horizontal = align(self.align_x, layout.align.horizontal);
+            layout.align.vertical = align(self.align_y, layout.align.vertical);
+        } else if self.gap.is_some()
+            || self.spread == Some(true)
+            || self.padding.is_some()
+            || self.align_x.is_some()
+            || self.align_y.is_some()
+        {
+            return Err("gap, spread, padding, align_x and align_y: need a layout".to_owned());
+        }
+        if layout != old {
+            changes.set("gap or padding", Prop::Layout(layout))?;
+        }
+        Ok(())
+    }
+
+    fn change_text(&self, changes: &mut Changes) -> Result<(), String> {
+        let NodeKind::Text(old) = &changes.node.kind else {
+            let is_used = self.text.is_some()
+                || self.font.is_some()
+                || self.font_size.is_some()
+                || self.font_weight.is_some()
+                || self.line_height.is_some()
+                || self.text_align.is_some();
+            return match is_used {
+                true => Err("text, font, line_height and text_align: only for texts".to_owned()),
+                false => Ok(()),
+            };
+        };
+        let mut content = old.clone();
+        if let Some(font) = &self.font {
+            if font.trim().is_empty() || font.len() > MAX_NAME {
+                return Err("font: this is no name of a font".to_owned());
+            }
+            content.family = font.clone();
+        }
+        content.size = self.font_size.unwrap_or(content.size);
+        content.weight = self.font_weight.unwrap_or(content.weight);
+        content.line_height = self.line_height.or(content.line_height);
+        content.align = match self.text_align {
+            None => content.align,
+            Some(TextAlignMode::Left) => TextAlign::Left,
+            Some(TextAlignMode::Center) => TextAlign::Center,
+            Some(TextAlignMode::Right) => TextAlign::Right,
+            Some(TextAlignMode::Justified) => TextAlign::Justified,
+        };
+        changes.set_text(content)?;
+        if let Some(text) = &self.text {
+            if text.len() > TextContent::MAX_BYTES {
+                return Err(format!(
+                    "text: longer than {} bytes",
+                    TextContent::MAX_BYTES
+                ));
+            }
+            changes.set("text", Prop::Text(text.clone()))?;
+        }
+        Ok(())
+    }
+}
+
+/// The properties so far, and the layer as it is after them.
+struct Changes {
+    node: Node,
+    props: Vec<Prop>,
+}
+
+impl Changes {
+    /// `field` tells the agent what to repair.
+    fn set(&mut self, field: &str, prop: Prop) -> Result<(), String> {
+        let checked = prop.check();
+        checked.map_err(|error| format!("{field}: {error}"))?;
+        self.node = self.node.with(prop.clone());
+        self.props.push(prop);
+        Ok(())
+    }
+
+    fn set_text(&mut self, content: TextContent) -> Result<(), String> {
+        let kind = NodeKind::Text(content);
+        if kind == self.node.kind {
+            return Ok(());
+        }
+        self.set("font_size, font_weight or line_height", Prop::Kind(kind))
+    }
+}
+
+/// A text has one setting for both directions.
+fn text_sizing(old: TextSizing, [width, height]: [Option<SizeMode>; 2]) -> TextSizing {
+    use SizeMode::{Fill, Fixed, Hug};
+    match (width, height) {
+        (_, Some(Fixed | Fill)) => TextSizing::Fixed,
+        (Some(Hug), _) => TextSizing::AutoWidth,
+        (Some(Fixed | Fill), Some(Hug)) => TextSizing::AutoHeight,
+        (Some(Fixed | Fill), None) if old == TextSizing::AutoWidth => TextSizing::AutoHeight,
+        (None, Some(Hug)) if old == TextSizing::Fixed => TextSizing::AutoHeight,
+        _ => old,
+    }
+}
+
+/// `None` for "none".
+pub(crate) fn read_color(
+    document: &Document,
+    field: &str,
+    text: &str,
+) -> Result<Option<Color>, String> {
+    if text == "none" {
+        return Ok(None);
+    }
+    if let Some(id) = ids::read_variable(text) {
+        let value = document.variable_value(id, &Modes::new());
+        return match value {
+            Some(VariableValue::Color(color)) => Ok(Some(Color {
+                variable: Some(id),
+                ..*color
+            })),
+            _ => Err(format!(
+                "{field}: {text} is no color variable. Use list_variables."
+            )),
+        };
+    }
+    let color = Color::from_web(text).ok_or_else(|| {
+        format!("{field}: must be #RRGGBB, #RRGGBBAA, the ID of a color variable, or none")
+    })?;
+    Ok(Some(color))
+}
