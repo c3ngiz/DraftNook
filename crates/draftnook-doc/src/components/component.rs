@@ -335,6 +335,12 @@ impl Document {
         self.reaches(outer, inner, next)
     }
 
+    /// Everything that an instance shows. Whatever is not in here, nothing needs.
+    pub fn used_components(&self) -> BTreeSet<NodeId> {
+        let instances = self.nodes.values().filter_map(Node::instance);
+        instances.flat_map(Instance::components).collect()
+    }
+
     /// The components among these layers that something else still needs. Those that lie in
     /// another one of them are left out.
     pub fn needed_components(&self, dropped: &BTreeSet<NodeId>) -> Vec<NodeId> {

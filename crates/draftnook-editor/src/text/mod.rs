@@ -103,10 +103,26 @@ impl Editor {
         let mut touched = BTreeSet::new();
         let mut resized = BTreeSet::new();
         let mut parents = BTreeSet::new();
+        // Looking for this again for each of thousands of deleted layers would take seconds.
+        let mut used = None;
         let wanted = wanted.into_iter().flat_map(|op| self.without_bindings(op));
         for op in wanted {
             let op = with_shared(&document, op);
-            let steps = self.to_source(&document, op);
+            let steps = match op {
+                Op::Remove { node } if !self.document.is_inside_instance(node) => {
+                    let used = used.get_or_insert_with(|| document.used_components());
+                    let mut dropped = document.with_descendants(node).into_iter();
+                    match dropped.any(|id| used.contains(&id)) {
+                        true => self.to_source(&document, op),
+                        false => vec![op],
+                    }
+                }
+                op => self.to_source(&document, op),
+            };
+            // A removal only takes instances away, but other steps can add some.
+            if steps.iter().any(|op| !matches!(op, Op::Remove { .. })) {
+                used = None;
+            }
             ops.extend(steps.iter().cloned());
             for op in &steps {
                 if let Op::Remove { node } | Op::Move { node, .. } = op
