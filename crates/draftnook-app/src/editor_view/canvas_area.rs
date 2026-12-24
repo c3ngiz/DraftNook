@@ -15,7 +15,7 @@ use eframe::egui::{
 use super::EditorApp;
 use super::side_panels::LeftPanel;
 use crate::canvas::frame_names::{self, FrameName};
-use crate::canvas::{board, eyedropper, grid_handles, overlay, rulers, typing};
+use crate::canvas::{agent_marks, board, eyedropper, grid_handles, overlay, rulers, typing};
 use crate::panels::handoff;
 use crate::{menus, shortcuts};
 
@@ -90,7 +90,7 @@ impl EditorApp {
         overlay::show(ui, marks, &self.editor, pointer);
         let is_open = self.left_panel == Some(LeftPanel::Agents) && !self.hides_interface;
         let changed = self.agents.changed(ui.ctx(), &self.editor, is_open);
-        overlay::highlight(ui, marks, &self.editor, changed);
+        agent_marks::show(ui, marks, &self.editor, changed);
         if self.editor.is_dev_mode()
             && let Some(layer) = handoff::signs(ui, &self.theme, &self.editor)
         {
