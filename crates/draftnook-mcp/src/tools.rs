@@ -20,7 +20,8 @@ use crate::queue::{Design, Queue};
 use crate::search::{self, FindLayers};
 use crate::styles::{self, SetTextStyles};
 use crate::system::{
-    self, BindVariable, CreateComponent, CreateProperty, CreateVariants, SetMode, SetVariables,
+    self, BindVariable, CreateComponent, CreateComponents, CreateProperties, CreateProperty,
+    CreateVariants, SetMode, SetVariables,
 };
 use crate::tokens::{self, DeleteTokens, RenameToken};
 use crate::write::{self, DuplicateLayers, NewLayer, Update};
@@ -206,7 +207,7 @@ impl Tools {
     }
 
     #[tool(
-        description = "Creates layers, also nested ones, as one undo step. Prefer frames \
+        description = "Creates layers, also nested ones and instances, as one undo step. Prefer frames \
         with a layout over fixed positions. Answers with the IDs and with the box of each \
         layer: x, y, width, height."
     )]
@@ -355,7 +356,16 @@ impl Tools {
         &self,
         Parameters(new): Parameters<CreateComponent>,
     ) -> CallToolResult {
-        self.answer(move |design| system::create_component(design, &new))
+        self.answer(move |design| system::create_components(design, &[new]))
+            .await
+    }
+
+    #[tool(description = "Does the same as create_component for several ones, as one undo step.")]
+    async fn create_components(
+        &self,
+        Parameters(new): Parameters<CreateComponents>,
+    ) -> CallToolResult {
+        self.answer(move |design| system::create_components(design, &new.components))
             .await
     }
 
@@ -376,7 +386,17 @@ impl Tools {
         without IDs of layers inside."
     )]
     async fn create_property(&self, Parameters(new): Parameters<CreateProperty>) -> CallToolResult {
-        self.answer(move |design| system::create_property(design, &new))
+        // One property is not a list, also in the answer.
+        self.answer(move |design| Ok(system::create_properties(design, &[new])?[0].take()))
+            .await
+    }
+
+    #[tool(description = "Does the same as create_property for several ones, as one undo step.")]
+    async fn create_properties(
+        &self,
+        Parameters(new): Parameters<CreateProperties>,
+    ) -> CallToolResult {
+        self.answer(move |design| system::create_properties(design, &new.properties))
             .await
     }
 

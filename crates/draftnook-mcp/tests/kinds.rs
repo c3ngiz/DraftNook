@@ -226,3 +226,19 @@ fn what_comes_from_a_library_stays_as_it_is() {
         }
     });
 }
+
+#[test]
+fn stars_have_points() {
+    with_server(Editor::new(Document::new()), |client| {
+        let layers = json!([{ "kind": "star" }, { "kind": "star", "props": { "name": "Sun", "points": 12 } }]);
+        let made = client.call("create_layers", json!({ "layers": layers }));
+        let made = made.unwrap();
+        for (star, name, points) in [(0, "Star", 5), (1, "Sun", 12)] {
+            let read = client.call("get_layers", json!({ "id": made[star]["id"] }));
+            let read = read.unwrap();
+            assert_eq!(read["kind"], "star");
+            assert_eq!(read["props"]["name"], name);
+            assert_eq!(read["props"]["points"], points);
+        }
+    });
+}

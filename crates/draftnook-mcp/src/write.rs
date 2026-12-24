@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::iter;
 
-use draftnook_doc::kurbo::{Rect, Vec2};
+use draftnook_doc::kurbo::{Point, Rect, Vec2};
 use draftnook_doc::{
     Color, Constraint, Document, DocumentKind, LineEnd, Node, NodeId, NodeKind, Op, OpError,
     Parent, Prop, Subtree, TextContent,
@@ -14,6 +14,7 @@ use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
 use crate::ids;
+use crate::instances::{self, Filling, NewValue};
 use crate::props::{LayoutMode, Props, SizeMode, keep_angle, short_schema};
 use crate::queue::{Change, Design};
 use crate::read::{self, find, find_page, find_parent, outcome, start};
@@ -35,9 +36,16 @@ pub(crate) struct NewLayer {
     /// Only for frames, groups and sections. From back to front, or in the order of the layout.
     #[serde(default)]
     children: Vec<NewLayer>,
+    /// Only for instances, like `values` and `inside`: the ID of the component. All three
+    /// work as in create_instance.
+    component: Option<String>,
+    #[serde(default)]
+    values: BTreeMap<String, NewValue>,
+    #[serde(default)]
+    inside: Vec<Update>,
 }
 
-#[derive(Clone, Copy, Deserialize, JsonSchema)]
+#[derive(Clone, Copy, PartialEq, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 #[schemars(crate = "schemars")]
 pub(crate) enum NewKind {
@@ -49,6 +57,9 @@ pub(crate) enum NewKind {
     Text,
     /// Triangles, hexagons and so on. Its first point is at the top.
     Polygon,
+    Star,
+    /// Shows a component, and has no `children`.
+    Instance,
     /// Holds its children together. It has no look and no size of its own.
     Group,
     /// A named area of the canvas for several screens. Only directly on a page or in
@@ -93,10 +104,11 @@ pub(crate) fn create(
     let parent = find_holder(design, parent)?;
     let mut ops = vec![];
     let mut created = vec![];
+    let mut fillings = vec![];
     let end = index_in(design, parent, index)?;
     for (number, layer) in layers.iter().enumerate() {
         let mut nodes = BTreeMap::new();
-        let root = build(design, layer, parent, &mut nodes)
+        let root = build(design, layer, parent, false, &mut nodes, &mut fillings)
             .map_err(|(name, error)| format!("Nothing was created. \"{name}\": {error}"))?;
         created.push(root);
         ops.push(Op::Insert {
@@ -104,6 +116,9 @@ pub(crate) fn create(
             parent,
             index: end + number,
         });
+    }
+    if !fillings.is_empty() {
+        instances::fill(design, &mut ops, &fillings)?;
     }
     settle_sizes(design, &mut ops)?;
     let text = format!("Created {}", layers_text(count(layers)));
@@ -168,19 +183,33 @@ pub(crate) fn check_count(count: usize) -> Result<(), String> {
 }
 
 /// Adds the layer and its children to `nodes`. An error comes with the name of the layer.
-fn build(
+/// `is_arranged` is whether it goes into a new layer with a layout.
+fn build<'a>(
     design: &mut Design,
-    new: &NewLayer,
+    new: &'a NewLayer,
     parent: Parent,
+    is_arranged: bool,
     nodes: &mut BTreeMap<NodeId, Node>,
+    fillings: &mut Vec<Filling<'a>>,
 ) -> Result<NodeId, (String, String)> {
-    let mut node = plain(new.kind, parent);
+    let Some(mut node) = plain(new.kind, parent) else {
+        let name = start(new.props.name.as_deref().unwrap_or("Instance"));
+        let instance = build_instance(design, new, parent, is_arranged, &name);
+        let (subtree, filling) = instance.map_err(|error| (name, error))?;
+        nodes.extend(subtree.nodes);
+        fillings.push(filling);
+        return Ok(subtree.root);
+    };
     let name = new.props.name.as_deref().unwrap_or(&node.name);
     let name = start(name);
     let props = with_defaults(new);
     let changes = props.changes(design.editor.document(), &node, &node);
     for (_, prop) in changes.map_err(|error| (name.clone(), error))? {
         node = node.with(prop);
+    }
+    if new.component.is_some() || !new.values.is_empty() || !new.inside.is_empty() {
+        let reason = "component, values and inside: only for the kind instance".to_owned();
+        return Err((name, reason));
     }
     if !new.children.is_empty() && !can_hold(&node) {
         let reason = "children: only frames, groups and sections can have some".to_owned();
@@ -191,18 +220,53 @@ fn build(
         return Err((name, "children: a group needs at least one".to_owned()));
     }
     let id = design.editor.reserve_id();
+    let (inside, has_layout) = (Parent::Node(id), node.layout.is_some());
     for child in &new.children {
-        node.children
-            .push(build(design, child, Parent::Node(id), nodes)?);
+        let child = build(design, child, inside, has_layout, nodes, fillings)?;
+        node.children.push(child);
     }
     nodes.insert(id, node);
     Ok(id)
 }
 
-pub(crate) fn plain(kind: NewKind, parent: Parent) -> Node {
+/// The instance without its changes, and what `instances::fill` needs to add them.
+fn build_instance<'a>(
+    design: &mut Design,
+    new: &'a NewLayer,
+    parent: Parent,
+    is_arranged: bool,
+    name: &str,
+) -> Result<(Subtree, Filling<'a>), String> {
+    if !new.children.is_empty() {
+        return Err("children: an instance shows those of its component. Use inside.".to_owned());
+    }
+    let component = new.component.as_deref();
+    let component = component.ok_or("component: an instance needs the ID of one")?;
+    let (component, mut subtree) = instances::copy(design, component, &new.values)?;
+    if let Some(node) = subtree.nodes.get_mut(&subtree.root) {
+        node.parent = parent;
+        node.transform.position = Point::ZERO;
+    }
+    if !is_arranged {
+        design.editor.keep_shown_size(&mut subtree, parent);
+    }
+    let filling = Filling {
+        name: format!("\"{name}\""),
+        root: subtree.root,
+        component,
+        props: &new.props,
+        values: &new.values,
+        inside: &new.inside,
+    };
+    Ok((subtree, filling))
+}
+
+/// `None` for an instance, which looks like its component.
+fn plain(kind: NewKind, parent: Parent) -> Option<Node> {
     let rect = Rect::new(0.0, 0.0, DEFAULT_SIZE, DEFAULT_SIZE);
     let line = Rect::new(0.0, 0.0, DEFAULT_SIZE, 0.0);
-    match kind {
+    let node = match kind {
+        NewKind::Instance => return None,
         NewKind::Frame => Node {
             fills: vec![],
             ..Node::frame(parent, "Frame", rect)
@@ -221,17 +285,28 @@ pub(crate) fn plain(kind: NewKind, parent: Parent) -> Node {
                 },
             )
         },
-        NewKind::Text => {
-            let kind = NodeKind::Text(TextContent::new("Text"));
-            Node::shape(parent, "Text", Rect::ZERO, TEXT_COLOR, kind)
-        }
+        NewKind::Text => plain_text(parent),
         NewKind::Polygon => {
             let kind = NodeKind::Polygon { points: 3 };
             Node::shape(parent, "Polygon", rect, NEW_FILL, kind)
         }
+        // The same star that the app draws.
+        NewKind::Star => {
+            let kind = NodeKind::Star {
+                points: 5,
+                inner_ratio: 0.4,
+            };
+            Node::shape(parent, "Star", rect, NEW_FILL, kind)
+        }
         NewKind::Group => Node::new(parent, "Group", Rect::ZERO, NodeKind::Group),
         NewKind::Section => Node::shape(parent, "Section", rect, SECTION_FILL, NodeKind::Section),
-    }
+    };
+    Some(node)
+}
+
+pub(crate) fn plain_text(parent: Parent) -> Node {
+    let kind = NodeKind::Text(TextContent::new("Text"));
+    Node::shape(parent, "Text", Rect::ZERO, TEXT_COLOR, kind)
 }
 
 /// Nobody says that a button is as large as its label, but everybody expects it.
