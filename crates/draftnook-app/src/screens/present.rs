@@ -8,7 +8,7 @@ use draftnook_doc::kurbo::{self, Affine};
 use draftnook_editor::{Editor, Player, PlayerEvent, Reaction, Shown};
 use draftnook_scene::Scene;
 use draftnook_text::Fonts;
-use draftnook_ui::tokens::{Theme, height, space};
+use draftnook_ui::tokens::{self, Theme, height, space};
 use draftnook_ui::{ButtonKind, button, dropdown, segmented_control};
 use eframe::egui::emath::GuiRounding;
 use eframe::egui::{
@@ -82,7 +82,8 @@ impl Present {
     }
 
     /// Call this in every frame of the main window. Returns false once the window is closed.
-    pub fn show(&self, ctx: &Context, editor: &Editor) -> bool {
+    pub fn show(&self, ctx: &Context, theme: &Theme, editor: &Editor) -> bool {
+        let id = ViewportId::from_hash_of("present");
         let title = {
             let mut stage = lock(&self.0);
             if stage.is_closed {
@@ -91,9 +92,12 @@ impl Present {
             if std::mem::take(&mut stage.wants_restart) {
                 stage.restart(editor);
             }
+            if stage.theme != *theme {
+                stage.theme = theme.clone();
+                ctx.request_repaint_of(id);
+            }
             stage.title.clone()
         };
-        let id = ViewportId::from_hash_of("present");
         let builder = ViewportBuilder::default()
             .with_title(title)
             .with_inner_size([560.0, 900.0])
@@ -220,7 +224,8 @@ impl Stage {
         };
         let scale = ui.pixels_per_point();
         let area = Rect::from_center_size(room.center(), size * zoom).round_to_pixels(scale);
-        let edge = Stroke::new(DEVICE_EDGE, theme.surface_field);
+        // The device and the shade below an overlay are dark in both themes.
+        let edge = Stroke::new(DEVICE_EDGE, tokens::DARK.surface_field);
         let round = CornerRadius::same(DEVICE_EDGE as u8);
         ui.painter()
             .rect_stroke(area, round, edge, StrokeKind::Outside);
@@ -247,7 +252,9 @@ impl Stage {
         let painter = ui.painter().with_clip_rect(area);
         let view = player.view();
         for shown in &view {
-            let dark = theme.surface_app.gamma_multiply(0.5 * shown.dim as f32);
+            let dark = tokens::DARK
+                .surface_app
+                .gamma_multiply(0.5 * shown.dim as f32);
             painter.rect_filled(area, 0.0, dark);
             let at = area.min + vec2(shown.at.x as f32, shown.at.y as f32) * zoom;
             let size = vec2(shown.area.width() as f32, shown.area.height() as f32) * zoom;
@@ -356,7 +363,20 @@ mod tests {
     use super::*;
     use draftnook_doc::kurbo::Rect as PageRect;
     use draftnook_doc::{Document, Flow, Node, Op, PageProp, Parent};
-    use draftnook_ui::tokens::DARK;
+    use draftnook_ui::tokens::{DARK, LIGHT};
+
+    #[test]
+    fn an_open_prototype_gets_the_new_theme() {
+        let editor = Editor::new(Document::new());
+        let present = Present::new(DARK, &editor, Arc::default(), String::new());
+        let ctx = Context::default();
+        draftnook_ui::apply(&ctx, &LIGHT, draftnook_text::INTER);
+        let output = ctx.run_ui(Default::default(), |ui| {
+            present.show(ui.ctx(), &LIGHT, &editor);
+        });
+        output.drop_without_applying_deltas();
+        assert!(!lock(&present.0).theme.is_dark);
+    }
 
     #[test]
     fn a_restart_takes_the_design_as_it_is_now() {

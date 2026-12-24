@@ -16,7 +16,7 @@ use serde_json::{Map, Value, json};
 use crate::ids;
 use crate::instances::{self, Filling, NewValue};
 use crate::props::{LayoutMode, Props, SizeMode, keep_angle, short_schema};
-use crate::queue::{Change, Design};
+use crate::queue::Design;
 use crate::read::{self, find, find_page, find_parent, outcome, start};
 
 /// More in one request would block the app for a noticeable time.
@@ -666,8 +666,7 @@ pub(crate) fn commit(
     // The user can have left a text without finishing it. That is a step of its own.
     design.editor.finish_typing();
     if design.editor.commit_for_agent(ops).map_err(refused)? {
-        let layers = layers.to_vec();
-        design.changes.push(Change { text, layers });
+        design.record(text, layers.to_vec());
     }
     Ok(())
 }
@@ -678,10 +677,6 @@ pub(crate) fn undo(design: &mut Design) -> Result<Value, String> {
                     and only the user can take back their own."
             .to_owned());
     }
-    design.changes.push(Change {
-        text: "Took back a change".to_owned(),
-        layers: vec![],
-    });
     Ok(json!({ "undone": true }))
 }
 

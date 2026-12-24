@@ -19,7 +19,7 @@ pub fn checkbox(ui: &mut Ui, theme: &Theme, label: &str, state: &mut Option<bool
     let (fill, outline) = colors(theme, *state, &response);
     let outline = Stroke::new(1.0, outline);
     ui.painter()
-        .rect(area, radius::CONTROL, fill, outline, StrokeKind::Inside);
+        .rect(area, radius::SMALL, fill, outline, StrokeKind::Inside);
     let icon = match state {
         Some(true) => Some(Icon::Check),
         Some(false) => None,
@@ -31,7 +31,7 @@ pub fn checkbox(ui: &mut Ui, theme: &Theme, label: &str, state: &mut Option<bool
             area.center(),
             icon,
             fonts::size::BODY,
-            theme.text_on_accent,
+            theme.surface_panel,
         );
     }
     response.clicked()
@@ -46,9 +46,9 @@ pub fn toggle(ui: &mut Ui, theme: &Theme, label: &str, state: &mut Option<bool>)
     ui.painter()
         .rect(area, round, fill, outline, StrokeKind::Inside);
     let (knob_x, knob_color) = match state {
-        Some(true) => (area.right() - round, theme.text_on_accent),
+        Some(true) => (area.right() - round, theme.surface_panel),
         Some(false) => (area.left() + round, theme.text_primary),
-        None => (area.center().x, theme.text_on_accent),
+        None => (area.center().x, theme.surface_panel),
     };
     let center = egui::pos2(knob_x, area.center().y);
     ui.painter()
@@ -103,8 +103,8 @@ fn colors(theme: &Theme, state: Option<bool>, response: &Response) -> (Color32, 
     match (state, response.hovered()) {
         (Some(false), false) => (theme.surface_field, theme.border_strong),
         (Some(false), true) => (theme.surface_field, theme.text_primary),
-        (_, false) => (theme.accent, theme.accent),
-        (_, true) => (theme.accent_hover, theme.accent_hover),
+        (_, false) => (theme.text_primary, theme.text_primary),
+        (_, true) => (theme.text_muted, theme.text_muted),
     }
 }
 

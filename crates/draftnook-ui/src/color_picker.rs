@@ -10,7 +10,7 @@ use crate::color::{Hsb, Rgba, to_hex};
 use crate::color_fields::color_fields;
 use crate::fonts::{self, Icon};
 use crate::gradient_bar::{ColorStop, gradient};
-use crate::tokens::{Theme, height, space};
+use crate::tokens::{self, Theme, height, space};
 use crate::{ButtonKind, button, eyedropper, paint};
 
 pub(crate) const WIDTH: f32 = 224.0;
@@ -124,7 +124,7 @@ pub fn color_swatches(
             };
             swatch(ui, theme, rect, &[stop]);
             if is_selected {
-                let line = Stroke::new(2.0, theme.accent);
+                let line = Stroke::new(2.0, theme.accent_line);
                 ui.painter()
                     .rect_stroke(rect, 0.0, line, StrokeKind::Outside);
             }
@@ -143,7 +143,7 @@ pub(crate) fn swatch(ui: &Ui, theme: &Theme, rect: Rect, stops: &[ColorStop]) {
         let (size, color) = (fonts::size::BODY, theme.text_muted);
         paint::icon(ui, rect.center(), Icon::Minus, size, color);
     } else {
-        checkerboard(ui, theme, rect);
+        checkerboard(ui, rect);
         gradient(ui, rect, rect, stops);
     }
     let outline = Stroke::new(1.0, theme.border_strong);
@@ -251,7 +251,7 @@ fn hue_slider(ui: &mut Ui, theme: &Theme, hue: &mut f32) -> Option<bool> {
 
 fn alpha_slider(ui: &mut Ui, theme: &Theme, color: Hsb, alpha: &mut f32) -> Option<bool> {
     let (rect, response) = track(ui, TRACK_HEIGHT);
-    checkerboard(ui, theme, rect);
+    checkerboard(ui, rect);
     let end = opaque(color.to_rgb());
     let mut mesh = Mesh::default();
     let clear = Color32::TRANSPARENT;
@@ -350,16 +350,17 @@ pub(crate) fn quad(mesh: &mut Mesh, rect: Rect, colors: [Color32; 4]) {
     mesh.add_triangle(first, first + 2, first + 3);
 }
 
-pub(crate) fn checkerboard(ui: &Ui, theme: &Theme, rect: Rect) {
+/// Behind a transparent color. It is light in both themes, so the color looks the same.
+pub(crate) fn checkerboard(ui: &Ui, rect: Rect) {
     let size = 5.0;
     let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
-    painter.rect_filled(rect, 0.0, theme.text_primary);
+    painter.rect_filled(rect, 0.0, tokens::DARK.text_primary);
     let (columns, rows) = ((rect.width() / size) as u32, (rect.height() / size) as u32);
     for row in 0..=rows {
         for column in (row % 2..=columns).step_by(2) {
             let corner = rect.min + size * vec2(column as f32, row as f32);
             let square = Rect::from_min_size(corner, Vec2::splat(size));
-            painter.rect_filled(square, 0.0, theme.text_muted);
+            painter.rect_filled(square, 0.0, tokens::DARK.text_muted);
         }
     }
 }

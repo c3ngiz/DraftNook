@@ -3,7 +3,7 @@
 use draftnook_doc::{Node, Prop};
 use draftnook_editor::{Edit, Layers};
 use draftnook_ui::tokens::{height, space};
-use draftnook_ui::{Icon, Theme, arrow_keys, fonts, icon_button, section_with};
+use draftnook_ui::{Icon, Theme, arrow_keys, empty_section, fonts, icon_button, section_with};
 use eframe::egui::{self, Align, CursorIcon, Layout, Response, Sense, Ui, WidgetInfo, vec2};
 
 const GRIP_WIDTH: f32 = 14.0;
@@ -64,10 +64,12 @@ pub fn list<T: Clone>(
     let name = format!("Add {}", title.to_lowercase());
     let buttons = |ui: &mut Ui| {
         ui.spacing_mut().item_spacing.x = space::XS;
-        let add = icon_button(ui, theme, Icon::Plus, &name, None, false).clicked();
         more(ui);
-        add
+        icon_button(ui, theme, Icon::Plus, &name, None, false).clicked()
     };
+    if entries.is_some_and(<[T]>::is_empty) {
+        return empty_section(ui, title, buttons).then_some((Change::Add, true));
+    }
     let (add, change) = section_with(ui, title, buttons, |ui| {
         let Some(entries) = entries else {
             ui.weak("Mixed. Add one to replace them.");
@@ -81,17 +83,20 @@ pub fn list<T: Clone>(
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = space::XS;
                     let grip = grip(ui, theme);
-                    ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
-                        if icon_button(ui, theme, Icon::Minus, "Remove", None, false).clicked() {
-                            change = Some((Change::Remove(index), true));
-                        }
-                        let size = ui.available_size();
+                    // An entry can have several lines. The button is level with the first.
+                    ui.with_layout(Layout::left_to_right(Align::Min), |ui| {
+                        let mut size = ui.available_size();
+                        size.x -= height::CONTROL + space::XS;
                         let content =
                             ui.allocate_ui_with_layout(size, Layout::top_down(Align::Min), |ui| {
+                                ui.set_min_width(size.x);
                                 show(ui, entry, index)
                             });
                         if let Some((value, done)) = content.inner {
                             change = Some((Change::Set(index, value), done));
+                        }
+                        if icon_button(ui, theme, Icon::Minus, "Remove", None, false).clicked() {
+                            change = Some((Change::Remove(index), true));
                         }
                     });
                     grips.push((index, grip, top));
@@ -113,6 +118,7 @@ pub fn grip(ui: &mut Ui, theme: &Theme) -> Response {
     let (rect, response) = ui.allocate_exact_size(size, Sense::click_and_drag());
     let name = "Drag, or use the arrow keys to reorder";
     response.widget_info(|| WidgetInfo::labeled(egui::Role::Button, true, name));
+    draftnook_ui::focus_ring(ui, theme, rect, &response);
     let color = if response.hovered() || response.has_focus() {
         theme.text_primary
     } else {
@@ -173,7 +179,7 @@ pub fn reorder<T>(
             });
         }
         ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
-        let stroke = egui::Stroke::new(2.0, theme.accent);
+        let stroke = egui::Stroke::new(2.0, theme.accent_line);
         ui.painter().hline(ui.max_rect().x_range(), y, stroke);
     }
     None

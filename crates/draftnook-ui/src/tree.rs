@@ -12,6 +12,7 @@ pub const INDENT: f32 = 16.0;
 pub struct TreeRow<'a> {
     pub name: &'a str,
     pub icon: Icon,
+    pub icon_color: Color32,
     /// 0 for rows that are not inside another one.
     pub depth: usize,
     /// `None` for rows that have nothing to open.
@@ -28,7 +29,7 @@ pub struct TreeRow<'a> {
 pub struct RowAction<'a> {
     pub icon: Icon,
     pub name: &'a str,
-    /// Visible even when the pointer is somewhere else.
+    /// Visible even when the pointer is somewhere else. In a selected row, all are.
     pub active: bool,
 }
 
@@ -47,7 +48,7 @@ pub fn tree_row(ui: &mut Ui, theme: &Theme, row: &TreeRow) -> TreeRowResponse {
     let (rect, response) = ui.allocate_exact_size(size, Sense::click_and_drag());
     response.widget_info(|| WidgetInfo::selected(Role::TreeItem, true, row.selected, row.name));
     let fill = if row.selected {
-        theme.accent.gamma_multiply(0.25)
+        theme.surface_selected
     } else if response.hovered() {
         theme.surface_field
     } else {
@@ -87,12 +88,12 @@ pub fn tree_row(ui: &mut Ui, theme: &Theme, row: &TreeRow) -> TreeRowResponse {
         pos2(icon_left, rect.top()),
         vec2(fonts::size::ICON, rect.height()),
     );
-    draw_icon(ui, icon, row.icon, theme.text_muted);
+    draw_icon(ui, icon, row.icon, row.icon_color);
     let mut action = None;
     let mut right = rect.right() - space::XS;
     let hovered = ui.rect_contains_pointer(rect);
     for (index, button) in row.actions.iter().enumerate().rev() {
-        if !button.active && !hovered {
+        if !button.active && !hovered && !row.selected {
             continue;
         }
         let area = Rect::from_min_max(
@@ -125,7 +126,7 @@ pub fn tree_row(ui: &mut Ui, theme: &Theme, row: &TreeRow) -> TreeRowResponse {
             Align2::LEFT_CENTER,
             // A name can come from a file or an agent, and there is only room for one line.
             row.name.replace('\n', " "),
-            fonts::regular(fonts::size::BODY),
+            fonts::row(row.selected),
             if row.muted && !row.selected {
                 theme.text_muted
             } else {
@@ -141,7 +142,7 @@ pub fn tree_row(ui: &mut Ui, theme: &Theme, row: &TreeRow) -> TreeRowResponse {
 }
 
 fn draw_icon(ui: &Ui, rect: Rect, icon: Icon, color: Color32) {
-    paint::icon(ui, rect.center(), icon, fonts::size::BODY, color);
+    paint::icon(ui, rect.center(), icon, fonts::size::ICON, color);
 }
 
 #[cfg(test)]
@@ -161,6 +162,7 @@ mod tests {
                 let row = TreeRow {
                     name: "Card",
                     icon: Icon::Frame,
+                    icon_color: DARK.text_muted,
                     depth: 1,
                     open: Some(open),
                     selected: false,

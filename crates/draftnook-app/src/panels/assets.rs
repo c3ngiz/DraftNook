@@ -84,10 +84,11 @@ impl Assets {
         let size = vec2(ui.available_width(), SIDE + space::XS);
         let (rect, response) = ui.allocate_exact_size(size, Sense::click_and_drag());
         response.widget_info(|| WidgetInfo::labeled(Role::Button, true, name));
+        draftnook_ui::focus_ring(ui, theme, rect, &response);
         if !ui.is_rect_visible(rect) {
             return None;
         }
-        if response.hovered() || response.has_focus() {
+        if response.hovered() {
             ui.painter()
                 .rect_filled(rect, radius::CONTROL, theme.surface_field);
         }

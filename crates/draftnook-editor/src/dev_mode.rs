@@ -19,6 +19,7 @@ impl Command {
                 | Self::ShowLibrary
                 | Self::NewWindow
                 | Self::Settings
+                | Self::ToggleTheme
                 | Self::Shortcuts
                 | Self::OpenFile
                 | Self::Save

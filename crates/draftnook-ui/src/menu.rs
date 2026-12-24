@@ -3,14 +3,15 @@
 use egui::containers::menu::SubMenu;
 use egui::{
     Align2, Color32, Key, Popup, Response, Role, Sense, Separator, SetOpenCommand, Ui, Vec2,
-    WidgetInfo,
+    WidgetInfo, vec2,
 };
 
 use crate::fonts::{self, Icon};
-use crate::tokens::{Theme, space};
+use crate::tokens::{Theme, height, space};
 use crate::{list, paint};
 
-const MENU_WIDTH: f32 = 240.0;
+/// Room for the longest command.
+const MENU_WIDTH: f32 = 256.0;
 pub const ARROW_WIDTH: f32 = 20.0;
 
 pub struct MenuItem<'a, T> {
@@ -41,6 +42,31 @@ pub fn menu_button<T: Copy>(
     let width = width.min(ui.available_width());
     let label = (label, theme.text_primary);
     let response = list::closed(ui, theme, Role::Button, width, name, label);
+    open(ui, theme, &response, items)
+}
+
+/// Like `menu_button`, for the title of a panel: larger, and without an area.
+pub fn title_menu<T: Copy>(
+    ui: &mut Ui,
+    theme: &Theme,
+    name: &str,
+    label: &str,
+    items: &[MenuItem<T>],
+) -> Option<T> {
+    let font = fonts::semibold(fonts::size::TITLE);
+    let text = ui
+        .painter()
+        .layout_no_wrap(label.to_owned(), font.clone(), theme.text_primary);
+    let width = text.size().x + space::XS + fonts::size::ICON + 2.0 * space::S;
+    let size = vec2(width.min(ui.available_width()), height::CONTROL);
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+    let enabled = ui.is_enabled();
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, format!("{name}: {label}")));
+    paint::control(ui, theme, &response, Color32::TRANSPARENT);
+    let mut area = rect.shrink2(vec2(space::S, 0.0));
+    list::draw_icon(ui, area, Icon::ChevronDown, theme.text_muted);
+    area.max.x -= fonts::size::ICON + space::XS;
+    list::draw_with_font(ui, area, label, font, theme.text_primary);
     open(ui, theme, &response, items)
 }
 

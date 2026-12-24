@@ -25,7 +25,7 @@ pub fn value_row(ui: &mut Ui, theme: &Theme, row: &ValueRow) -> Response {
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
     response
         .widget_info(|| WidgetInfo::selected(Role::ListBoxOption, true, row.selected, row.name));
-    list::background(ui, theme, rect, response.hovered() || row.selected);
+    list::background(ui, theme, rect, response.hovered(), row.selected);
     paint::ring(ui, theme, rect.shrink(3.0), response.has_focus());
     let mut area = rect.shrink2(vec2(space::S, 0.0));
     if let Some(color) = row.color {
@@ -40,12 +40,24 @@ pub fn value_row(ui: &mut Ui, theme: &Theme, row: &ValueRow) -> Response {
             Align2::RIGHT_CENTER,
             row.value,
             fonts::regular(fonts::size::LABEL),
-            theme.text_muted,
+            // Muted text would be too weak on the color of a selected row.
+            match row.selected {
+                true => theme.text_primary,
+                false => theme.text_muted,
+            },
         );
         area.max.x = (value.left() - space::S).max(area.left());
     }
-    list::draw_text_in(ui, area, row.name, theme.text_primary);
+    let font = fonts::row(row.selected);
+    list::draw_with_font(ui, area, row.name, font, theme.text_primary);
     response
+}
+
+/// What gives the field its value.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ChipKind {
+    Variable,
+    Style,
 }
 
 pub struct ChipResponse {
@@ -55,14 +67,20 @@ pub struct ChipResponse {
 }
 
 /// Stands for a field whose value has a name. `label` says what the value is for and may
-/// be empty. `action` is the name of the button that brings the field back.
-pub fn chip(ui: &mut Ui, theme: &Theme, label: &str, name: &str, action: &str) -> ChipResponse {
+/// be empty. The icon on the right turns into the button that brings the field back.
+pub fn chip(ui: &mut Ui, theme: &Theme, label: &str, name: &str, kind: ChipKind) -> ChipResponse {
+    let (icon, action) = match kind {
+        ChipKind::Variable => (Icon::Variable, "Detach variable"),
+        ChipKind::Style => (Icon::SwatchBook, "Detach style"),
+    };
+    // Always from the theme of the window, although the canvas has the same color.
+    let name_color = theme.canvas_selection;
     let size = vec2(ui.available_width(), height::CONTROL);
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
     let enabled = ui.is_enabled();
     let text = format!("{label} {name}");
     response.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, text.trim()));
-    paint::control(ui, theme, &response, theme.border_subtle);
+    paint::control(ui, theme, &response, theme.surface_field);
     let mut area = rect.shrink2(vec2(space::S, 0.0));
     if !label.is_empty() {
         let font = fonts::regular(fonts::size::LABEL);
@@ -78,9 +96,15 @@ pub fn chip(ui: &mut Ui, theme: &Theme, label: &str, name: &str, action: &str) -
     }
     let button = right_end(rect);
     area.max.x = button.left();
-    list::draw_text_in(ui, area, name, theme.text_primary);
+    list::draw_text_in(ui, area, name, name_color);
     let remove = ui.interact(button, response.id.with("remove"), Sense::click());
-    inner_button(ui, theme, &remove, Icon::Unlink, action);
+    if ui.rect_contains_pointer(rect) || remove.has_focus() {
+        inner_button(ui, theme, &remove, Icon::Unlink, action);
+    } else {
+        // Screen readers also find the button while nobody can see it.
+        remove.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, action));
+        paint::icon(ui, button.center(), icon, fonts::size::BODY, name_color);
+    }
     ChipResponse {
         response: response.on_hover_text(format!("{label} {name}").trim()),
         removed: remove.on_hover_text(action).clicked(),
@@ -122,4 +146,26 @@ fn inner_button(ui: &Ui, theme: &Theme, response: &Response, icon: Icon, name: &
         false => theme.text_muted,
     };
     paint::icon(ui, response.rect.center(), icon, fonts::size::BODY, color);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::Screen;
+    use crate::tokens::DARK;
+    use egui::Key;
+
+    #[test]
+    fn the_keyboard_reaches_the_hidden_button() {
+        let mut removed = 0;
+        let mut show = |ui: &mut Ui| {
+            let chip = chip(ui, &DARK, "Gap", "space/m", ChipKind::Variable);
+            removed += usize::from(chip.removed);
+        };
+        let mut screen = Screen::new();
+        for key in [Key::Tab, Key::Tab, Key::Enter] {
+            screen.press(key, &mut show);
+        }
+        assert_eq!(removed, 1);
+    }
 }

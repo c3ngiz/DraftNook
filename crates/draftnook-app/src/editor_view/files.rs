@@ -405,6 +405,7 @@ impl EditorApp {
         self.renaming_dialog = None;
         self.simplify_dialog = None;
         self.message = None;
+        self.agents.forget_changes();
         self.page_list = PageList::default();
         self.layer_tree = LayerTree::default();
         self.renaming = None;

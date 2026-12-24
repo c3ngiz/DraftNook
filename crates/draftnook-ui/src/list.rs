@@ -1,6 +1,8 @@
 //! The list that dropdowns and menus open.
 
-use egui::{Align2, Color32, Key, Popup, Rect, Response, Role, Sense, Ui, WidgetInfo, vec2};
+use egui::{
+    Align2, Color32, FontId, Key, Popup, Rect, Response, Role, Sense, Ui, WidgetInfo, vec2,
+};
 
 use crate::fonts::{self, Icon};
 use crate::paint;
@@ -61,6 +63,44 @@ pub(crate) fn closed(
     response
 }
 
+/// A field that shows what is chosen and opens a list below it. The caller draws that list
+/// and remembers whether it is open.
+pub fn disclosure(
+    ui: &mut Ui,
+    theme: &Theme,
+    icon: Icon,
+    name: &str,
+    (label, detail): (&str, &str),
+    is_open: bool,
+) -> Response {
+    let size = vec2(ui.available_width(), height::LARGE_BUTTON);
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+    let enabled = ui.is_enabled();
+    let text = format!("{name}: {label}, {detail}");
+    response.widget_info(|| WidgetInfo::selected(Role::Button, enabled, is_open, &text));
+    paint::control(ui, theme, &response, theme.surface_field);
+    let mut area = rect.shrink2(vec2(space::S, 0.0));
+    let center = area.left_center() + vec2(fonts::size::ICON / 2.0, 0.0);
+    paint::icon(ui, center, icon, fonts::size::ICON, theme.text_muted);
+    let arrow = match is_open {
+        true => Icon::ChevronUp,
+        false => Icon::ChevronDown,
+    };
+    draw_icon(ui, area, arrow, theme.text_muted);
+    area.min.x += fonts::size::ICON + space::S;
+    area.max.x -= fonts::size::ICON + space::S;
+    let detail = ui.painter().text(
+        area.right_center(),
+        Align2::RIGHT_CENTER,
+        detail,
+        fonts::regular(fonts::size::BODY),
+        theme.text_muted,
+    );
+    area.max.x = (detail.left() - space::S).max(area.left());
+    draw_with_font(ui, area, label, fonts::row(true), theme.text_primary);
+    response
+}
+
 /// Draws a row with its label, and returns the area for more content.
 pub(crate) fn row(
     ui: &mut Ui,
@@ -72,7 +112,7 @@ pub(crate) fn row(
     let size = vec2(ui.available_width(), height::CONTROL);
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
     response.widget_info(|| WidgetInfo::selected(role, true, selected, label));
-    background(ui, theme, rect, response.hovered());
+    marked(ui, theme, rect, response.hovered());
     paint::ring(ui, theme, rect.shrink(3.0), response.has_focus());
     let area = rect.shrink2(vec2(space::S, 0.0));
     draw_text(ui, area, label, theme.text_primary);
@@ -91,16 +131,7 @@ pub fn table_row(
     let size = vec2(ui.available_width(), height::CONTROL);
     let (rect, response) = ui.allocate_exact_size(size, Sense::click_and_drag());
     response.widget_info(|| WidgetInfo::selected(Role::ListBoxOption, true, selected, name));
-    if selected {
-        paint::frame(
-            ui,
-            rect,
-            theme.accent.gamma_multiply(0.25),
-            Color32::TRANSPARENT,
-        );
-    } else {
-        background(ui, theme, rect, response.hovered());
-    }
+    background(ui, theme, rect, response.hovered(), selected);
     paint::ring(ui, theme, rect.shrink(3.0), response.has_focus());
     let mut area = rect.shrink2(vec2(space::S, 0.0));
     // Muted text would be too weak on the color of a selected row.
@@ -113,13 +144,24 @@ pub fn table_row(
         draw_text_in(ui, area.with_min_x(left), text, color);
         area.max.x = left - space::S;
     }
-    draw_text_in(ui, area, name, theme.text_primary);
+    draw_with_font(ui, area, name, fonts::row(selected), theme.text_primary);
     (response, area)
 }
 
-pub(crate) fn background(ui: &Ui, theme: &Theme, rect: Rect, is_marked: bool) {
-    if is_marked {
+/// The background of a row in a panel.
+pub(crate) fn background(ui: &Ui, theme: &Theme, rect: Rect, hovered: bool, selected: bool) {
+    if selected {
+        paint::frame(ui, rect, theme.surface_selected, Color32::TRANSPARENT);
+    } else if hovered {
         paint::frame(ui, rect, theme.surface_field, Color32::TRANSPARENT);
+    }
+}
+
+/// The background of the row below the pointer in a list that floats. It is a little weaker
+/// than a selected row, so that muted text is readable on it.
+pub(crate) fn marked(ui: &Ui, theme: &Theme, rect: Rect, is_marked: bool) {
+    if is_marked {
+        paint::frame(ui, rect, theme.border_subtle, Color32::TRANSPARENT);
     }
 }
 
@@ -132,7 +174,10 @@ pub(crate) fn draw_text(ui: &Ui, area: Rect, text: &str, color: Color32) {
 
 /// Draws a label on the left and cuts it off at the end of the area.
 pub(crate) fn draw_text_in(ui: &Ui, area: Rect, text: &str, color: Color32) {
-    let font = fonts::regular(fonts::size::BODY);
+    draw_with_font(ui, area, text, fonts::regular(fonts::size::BODY), color);
+}
+
+pub(crate) fn draw_with_font(ui: &Ui, area: Rect, text: &str, font: FontId, color: Color32) {
     ui.painter()
         .with_clip_rect(area.intersect(ui.clip_rect()))
         .text(area.left_center(), Align2::LEFT_CENTER, text, font, color);

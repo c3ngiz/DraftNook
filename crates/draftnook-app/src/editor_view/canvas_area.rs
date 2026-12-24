@@ -6,15 +6,16 @@ use draftnook_doc::kurbo::{Point, Size, Vec2};
 use draftnook_doc::{DocumentKind, NodeId};
 use draftnook_editor::{Command, Tool};
 use draftnook_scene::Scene;
-use draftnook_ui::tokens::{height, space};
-use draftnook_ui::{context_menu, fonts, rename_field};
+use draftnook_ui::tokens::{self, height, space};
+use draftnook_ui::{Theme, context_menu, fonts, rename_field};
 use eframe::egui::{
     CursorIcon, Event, Key, PointerButton, Pos2, Rect, Response, Role, Sense, Ui, WidgetInfo, vec2,
 };
 
 use super::EditorApp;
+use super::side_panels::LeftPanel;
 use crate::canvas::frame_names::{self, FrameName};
-use crate::canvas::{board, eyedropper, grid_handles, overlay, rulers, typing};
+use crate::canvas::{agent_marks, board, eyedropper, grid_handles, overlay, rulers, typing};
 use crate::panels::handoff;
 use crate::{menus, shortcuts};
 
@@ -37,7 +38,7 @@ fn resize_cursor(direction: Vec2) -> CursorIcon {
 
 impl EditorApp {
     /// The scene for the canvas.
-    fn shown_scene(&mut self) -> Arc<Scene> {
+    fn shown_scene(&mut self, marks: &Theme) -> Arc<Scene> {
         let scene = self.editor.scene();
         let zoom = self.editor.view.zoom();
         let is_current = |(from, at, _): &&(Arc<Scene>, f64, Arc<Scene>)| {
@@ -46,7 +47,7 @@ impl EditorApp {
         if let Some((_, _, outlines)) = self.outlines.as_ref().filter(is_current) {
             return Arc::clone(outlines);
         }
-        let color = overlay::color(self.theme.canvas_text);
+        let color = overlay::color(marks.canvas_text);
         let outlines = self.editor.outlines(color).map(Arc::new);
         let shown = Arc::clone(outlines.as_ref().unwrap_or(scene));
         self.outlines = outlines.map(|outlines| (Arc::clone(scene), zoom, outlines));
@@ -54,6 +55,7 @@ impl EditorApp {
     }
 
     pub(super) fn canvas(&mut self, ui: &mut Ui, keys_are_taken: bool, escape_is_taken: bool) {
+        let marks = tokens::for_canvas(self.canvas_color());
         let area = ui.max_rect();
         let size = Size::new(area.width().into(), area.height().into());
         self.editor.set_canvas_size(size);
@@ -73,20 +75,22 @@ impl EditorApp {
             true => self.editor.ready_frames().to_vec(),
             false => vec![],
         };
-        let names = frame_names::layout(ui, &self.theme, &self.editor, &ready);
+        let names = frame_names::layout(ui, marks, &self.editor, &ready);
         let response = self.read_pointer(ui, &names, escape_is_taken);
         let pointer = response
             .hover_pos()
             .map(|pointer| overlay::canvas_point(ui, pointer));
         self.canvas_menu(ui, &response, pointer);
-        let scene = self.shown_scene();
+        let scene = self.shown_scene(marks);
         if self.is(DocumentKind::Board) && !self.editor.shows_outlines() {
-            board::dots(ui, &self.theme, self.editor.view);
+            board::dots(ui, marks, self.editor.view);
         }
         self.canvas.show(ui, &scene, self.editor.view.to_affine());
         frame_names::show(ui, &names);
-        overlay::show(ui, &self.theme, &self.editor, pointer);
-        overlay::highlight(ui, &self.theme, &self.editor, self.agents.changed(ui.ctx()));
+        overlay::show(ui, marks, &self.editor, pointer);
+        let is_open = self.left_panel == Some(LeftPanel::Agents) && !self.hides_interface;
+        let changed = self.agents.changed(ui.ctx(), &self.editor, is_open);
+        agent_marks::show(ui, marks, &self.editor, changed);
         if self.editor.is_dev_mode()
             && let Some(layer) = handoff::signs(ui, &self.theme, &self.editor)
         {
@@ -100,11 +104,11 @@ impl EditorApp {
             && !ui.input(|input| input.key_down(Key::Space))
         {
             let angle = self.editor.shown_angle();
-            overlay::turning_pointer(ui, &self.theme, at, angle);
+            overlay::turning_pointer(ui, marks, at, angle);
         }
-        self.canvas_edit = grid_handles::show(ui, &self.theme, &self.editor);
+        self.canvas_edit = grid_handles::show(ui, marks, &self.editor);
         rulers::show(ui, &self.theme, &self.editor);
-        typing::show(ui, &self.theme, &self.editor);
+        typing::show(ui, marks, &self.editor);
         self.rename_on_canvas(ui, &names);
 
         let is_empty = self.editor.scene().items.is_empty();

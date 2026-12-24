@@ -8,17 +8,16 @@ use draftnook_doc::{
 };
 use draftnook_editor::{Edit, Editor, Layers};
 use draftnook_text::FontFamily;
-use draftnook_ui::tokens::{height, space};
+use draftnook_ui::tokens::space;
 use draftnook_ui::{
-    Icon, Theme, dropdown, icon_button, pair, search_dropdown, section, section_with,
+    Icon, Theme, dropdown, icon_button, pair, search_dropdown, section, section_with, with_button,
 };
-use eframe::egui::{Ui, vec2};
+use eframe::egui::Ui;
 
 use super::paints::Look;
 use super::variables::{bindable, only_variable};
 use super::{Number, styles};
 use crate::font_preview;
-use crate::inspector::from_right;
 
 /// Only for text layers.
 pub fn show(ui: &mut Ui, look: &mut Look, layers: &Layers) -> Option<Edit> {
@@ -58,7 +57,14 @@ pub fn show(ui: &mut Ui, look: &mut Look, layers: &Layers) -> Option<Edit> {
             |ui| choice(ui, theme, layers, "Size", &SIZINGS, |text| &mut text.sizing),
             |ui| truncate(ui, theme, layers),
         );
-        let words = only_variable(ui, theme, layers, BindTarget::Content, "Text");
+        let words = only_variable(
+            ui,
+            theme,
+            layers,
+            BindTarget::Content,
+            "Text",
+            "Text from a variable",
+        );
         let edits = [
             font, paragraphs, case, alignment, style, sizing, truncate, words,
         ];
@@ -238,32 +244,31 @@ fn choice<T: PartialEq + Copy>(
 
 /// A button to show only some lines, and how many.
 fn truncate(ui: &mut Ui, theme: &Theme, layers: &Layers) -> Option<Edit> {
-    from_right(ui, |ui| {
-        let is_on = layers.all(|node| content(node).is_some_and(|text| text.max_lines.is_some()));
-        if icon_button(ui, theme, Icon::Ellipsis, "Truncate", None, is_on).clicked() {
-            let lines = (!is_on).then_some(1);
-            let ops = layers.change(|node| change(node, |text| text.max_lines = lines));
-            return Some(Edit::finished(ops));
-        }
+    let is_on = layers.all(|node| content(node).is_some_and(|text| text.max_lines.is_some()));
+    let field = |ui: &mut Ui| {
         if !is_on {
             return None;
         }
-        let size = vec2(ui.available_width(), height::CONTROL);
-        let field = ui.allocate_ui(size, |ui| {
-            number("Lines", 1.0..=1000.0, "").show(
-                ui,
-                theme,
-                layers,
-                |node| {
-                    content(node)
-                        .and_then(|text| text.max_lines)
-                        .map_or(1.0, f64::from)
-                },
-                |node, lines| change(node, |text| text.max_lines = Some(lines.round() as u32)),
-            )
-        });
-        field.inner
-    })
+        number("Lines", 1.0..=1000.0, "").show(
+            ui,
+            theme,
+            layers,
+            |node| {
+                content(node)
+                    .and_then(|text| text.max_lines)
+                    .map_or(1.0, f64::from)
+            },
+            |node, lines| change(node, |text| text.max_lines = Some(lines.round() as u32)),
+        )
+    };
+    let button = |ui: &mut Ui| {
+        let button = icon_button(ui, theme, Icon::Ellipsis, "Truncate", None, is_on);
+        let lines = (!is_on).then_some(1);
+        let switch = || layers.change(|node| change(node, |text| text.max_lines = lines));
+        button.clicked().then(|| Edit::finished(switch()))
+    };
+    let (field, button) = with_button(ui, field, button);
+    button.or(field)
 }
 
 fn content(node: &Node) -> Option<&TextContent> {
@@ -358,25 +363,23 @@ fn weight_name(weight: u16) -> String {
 
 /// The height in use, and a button that lets it follow the size of the font.
 fn line_height(ui: &mut Ui, theme: &Theme, layers: &Layers) -> Option<Edit> {
-    from_right(ui, |ui| {
+    let field = |ui: &mut Ui| {
+        number("Line", 1.0..=MAX_LENGTH, "").show(
+            ui,
+            theme,
+            layers,
+            |node| content(node).map_or(0.0, TextContent::used_line_height),
+            |node, height| change(node, |text| text.line_height = Some(height)),
+        )
+    };
+    let button = |ui: &mut Ui| {
         let is_automatic =
             layers.all(|node| content(node).is_some_and(|text| text.line_height.is_none()));
         let name = "Automatic line height";
         let button = icon_button(ui, theme, Icon::WandSparkles, name, None, is_automatic);
-        if button.clicked() && !is_automatic {
-            let ops = layers.change(|node| change(node, |text| text.line_height = None));
-            return Some(Edit::finished(ops));
-        }
-        let size = vec2(ui.available_width(), height::CONTROL);
-        let field = ui.allocate_ui(size, |ui| {
-            number("Line", 1.0..=MAX_LENGTH, "").show(
-                ui,
-                theme,
-                layers,
-                |node| content(node).map_or(0.0, TextContent::used_line_height),
-                |node, height| change(node, |text| text.line_height = Some(height)),
-            )
-        });
-        field.inner
-    })
+        let reset = || layers.change(|node| change(node, |text| text.line_height = None));
+        (button.clicked() && !is_automatic).then(|| Edit::finished(reset()))
+    };
+    let (field, button) = with_button(ui, field, button);
+    button.or(field)
 }

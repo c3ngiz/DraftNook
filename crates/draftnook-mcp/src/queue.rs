@@ -28,6 +28,12 @@ impl<'a> Design<'a> {
             changes: vec![],
         }
     }
+
+    /// Tells the user what the last step in the history was.
+    pub(crate) fn record(&mut self, text: String, layers: Vec<NodeId>) {
+        let step = self.editor.position();
+        self.changes.push(Change { text, layers, step });
+    }
 }
 
 /// What an agent has done in one request, for the user.
@@ -35,6 +41,8 @@ impl<'a> Design<'a> {
 pub struct Change {
     pub text: String,
     pub layers: Vec<NodeId>,
+    /// See `Editor::way_back`.
+    pub step: u64,
 }
 
 /// Something to do with the design. Without one, it only answers that there is none.
