@@ -547,14 +547,30 @@ The first layer starts 88 higher than before, which is room for three more rows.
 
 **Not seen yet:** the icon that turns into "Detach" below the pointer, dragging pages, several selected layers, and the prototype tab with the new line at the top.
 
-### Package D: agents
+### Package D: agents (built)
 
 | # | Commit | Points |
 |---|---|---|
-| 1 | `app: a panel for agents` | 12 |
-| 2 | `editor: take back several steps of an agent` | 13 |
-| 3 | `app: undo in the panel for agents` | 13 |
-| 4 | `app: a sign on what an agent changed` | 14 |
+| 1 | `editor: take back several steps of an agent` | 13 |
+| 2 | `app: a panel for agents` | 12, 13 |
+| 3 | `app: a sign on what an agent changed` | 14 |
+
+What differs from the points above:
+
+- The panel and its undo buttons are one commit, because the list needs the history from the start: it hides what was taken back.
+- The panel has no menu of the file, as in the design. A green point on the button in the rail says that an agent is connected, also while the panel is closed.
+- An older change opens below the pointer, with the keyboard focus, or with a click. The click is for touch screens.
+- The newest change follows the same rule as the older ones: after a change of the user, the text "You have changed something since." replaces "Undo".
+- In dev mode, nothing can be taken back here, because dev mode does not change designs.
+- The list keeps the last 100 changes, not 20.
+- Each changed layer has its own dashed line, and there is one sign for all. With more than 20 layers, there is one line around all of them.
+- The names of layers have the same indent as in the layer tree. In the design, they start further left.
+
+![The panel for agents, with a selected layer next to the marks](images/package_d_agents.png)
+
+**Checked in the running app with a test agent:** the states off, nobody there and connected, three changed layers with their names, a click on a name, "Undo to here" over several steps, and a change of the user in between. The marks and the panel were seen in both themes. Tests cover the steps, redo, the keyboard and the place of the sign.
+
+**Not seen yet:** a problem with the connection, more than five names, more than 20 marks, marks on a board or a deck, and that opening another file empties the list.
 
 ### Package E: library
 
