@@ -1,6 +1,6 @@
 # Update 1: a more capable MCP server
 
-**Status:** package A is done, merged on 2026-12-24. Packages B to F are planned  
+**Status:** package A is done, merged on 2026-12-24. Package B is built on the branch `update-01-package-b`. Packages C to F are planned  
 **Based on:** 22 points from the first real design job done by an agent through MCP  
 **Features:** MCP-1, MCP-2, MCP-4 in [MVP.md](../../MVP.md), section 6  
 **Builds on:** [milestone 23](../milestones/milestone_23.md)
@@ -39,6 +39,28 @@ All 7 commits exist. There are five new tools: `set_mode`, `duplicate_layers`, `
 - A deck has one page, so creating and copying pages is refused there.
 
 **Not checked:** a connection from Claude Code itself with the new tools. The tests use the real server, but a client of their own.
+
+## Result of package B
+
+All 4 commits exist. `create_instance` accepts `props`, `values`, `inside` and `depth`. The new tool `create_instances` does the same for a list. An instance can have its own gap and padding, and its layers their own size, size mode, limits and variables for all of that.
+
+**Checked:** all 607 tests pass, 6 of them new. In the real editor with `examples/marlow.dnk`, the tab bar got another padding, which was reset again, and one tab got a width of its own.
+
+**Different from the plan**
+
+- The list of instances is a tool of its own. One tool with both forms would have had to make `component` optional.
+- The mistake with the width of 100 was also in the app, when placing, pasting or duplicating. The fix is in the editor, so both have it.
+- Gap and padding are the only parts of a layout that an instance keeps. If the component changes its direction or alignment, that still arrives.
+- "Remove auto layout" is off for instances now. It could not work there, but changed the size mode.
+
+**Limits**
+
+- Width and height are stored together, and so are gap and padding. An instance with its own width no longer follows a new height of its component, until "size" is reset.
+- Layers in an instance cannot be moved. So dragging a left or top handle makes them grow, but outside of a layout their corner stays.
+- Several layers or a group in an instance cannot be resized with the mouse, because that would have to move them.
+- Without an auto layout around it, a frame that hugs its content and is attached to both sides can get another size than the wanted one.
+
+**Not checked:** a connection from Claude Code itself, and components of a library.
 
 ## Overview
 
@@ -526,7 +548,7 @@ Solves 1, 2, 4, 18, 19, 20, 21 and undo from 22. The greatest benefit for the le
 | 6 | `mcp: show clip, skip failed updates` | 18, 20 |
 | 7 | `mcp: undo the last step of an agent` | 22 |
 
-### Package B: instances
+### Package B: instances (done)
 
 | # | Commit | Points |
 |---|---|---|
