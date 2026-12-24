@@ -237,3 +237,156 @@ fn a_deck_has_one_page() {
         assert!(error.unwrap_err().contains("only one page"));
     });
 }
+
+#[test]
+fn an_instance_of_a_filling_component_is_as_wide_as_the_component() {
+    with_server(Editor::new(Document::new()), |client| {
+        let bar = json!({ "kind": "frame", "props": { "width_mode": "fill", "height": 48 } });
+        let column = json!({
+            "kind": "frame", "props": { "layout": "column", "width": 340 }, "children": [bar],
+        });
+        let made = client.call("create_layers", json!({ "layers": [column] }));
+        let column = made.unwrap()[0].clone();
+        let bar = &column["children"][0]["id"];
+        client
+            .call("create_component", json!({ "id": bar }))
+            .unwrap();
+        for parent in [Value::Null, column["id"].clone()] {
+            let new = json!({ "component": bar, "parent": parent });
+            let instance = client.call("create_instance", new).unwrap();
+            assert_eq!(instance[0]["box"][2], 340.0);
+        }
+    });
+}
+
+#[test]
+fn several_instances_get_their_own_labels_in_one_step() {
+    let mut before = 0;
+    let mut editor = with_server(Editor::new(Document::new()), |client| {
+        let label = json!({ "kind": "text", "props": { "text": "Label" } });
+        let button = |name: &str| {
+            json!({
+                "kind": "frame", "children": [label],
+                "props": { "name": name, "layout": "row", "padding": [8, 16, 8, 16] },
+            })
+        };
+        let make = |layer: Value| {
+            let made = client.call("create_layers", json!({ "layers": [layer] }));
+            made.unwrap()[0].clone()
+        };
+        let component = |layer: &Value| {
+            let new = json!({ "id": layer["id"] });
+            client.call("create_component", new).unwrap();
+        };
+        let button = make(button("Button"));
+        component(&button);
+        let (id, label) = (&button["id"], &button["children"][0]["id"]);
+        let new = |text: &str| {
+            json!({
+                "component": id, "props": { "name": text, "width": 200 },
+                "inside": [{ "id": label, "props": { "text": text } }],
+            })
+        };
+        let all = json!([new("Save"), new("Cancel"), new("Delete")]);
+        let made = client.call("create_instances", json!({ "instances": all }));
+        let made = made.unwrap();
+        for (made, text) in made
+            .as_array()
+            .unwrap()
+            .iter()
+            .zip(["Save", "Cancel", "Delete"])
+        {
+            assert_eq!(
+                (&made["name"], &made["box"][2]),
+                (&json!(text), &json!(200.0))
+            );
+            let read = client.call("get_layers", json!({ "id": made["id"] }));
+            assert_eq!(read.unwrap()["children"][0]["props"]["text"], text);
+        }
+        let page = client.call("get_layers", json!({ "depth": 1 })).unwrap();
+        let names = page["children"].as_array().unwrap().iter();
+        let names: Vec<_> = names.map(|layer| layer["props"]["name"].clone()).collect();
+        assert_eq!(names, ["Button", "Save", "Cancel", "Delete"]);
+
+        // A label in an instance in a component.
+        let card = make(json!({ "kind": "frame", "props": { "name": "Card" } }));
+        let inner = json!({ "component": id, "parent": card["id"] });
+        let inner = client.call("create_instance", inner).unwrap();
+        let deep = &inner[0]["children"][0]["id"];
+        component(&card);
+        let mut new = json!({
+            "component": card["id"], "inside": [{ "id": deep, "props": { "text": "Deep" } }],
+        });
+        let short = client.call("create_instance", new.clone()).unwrap();
+        assert_eq!(short[0]["children"][0]["child_count"], 1);
+        new["depth"] = json!(5);
+        let made = client.call("create_instance", new.clone()).unwrap();
+        let shown = &made[0]["children"][0]["children"][0]["id"];
+        let read = client.call("get_layers", json!({ "id": shown })).unwrap();
+        assert_eq!(read["props"]["text"], "Deep");
+
+        // One wrong instance stops all of them.
+        new["inside"][0]["id"] = card["id"].clone();
+        let error = client.call("create_instance", new).unwrap_err();
+        assert!(error.contains("not in the component \"Card\""), "{error}");
+        let wrong = json!({
+            "component": id, "inside": [{ "id": label, "props": { "radius": 4 } }],
+        });
+        let both = json!({ "instances": [{ "component": id }, wrong] });
+        let error = client.call("create_instances", both).unwrap_err();
+        assert!(
+            error.contains("Instance 2: inside") && error.contains("radius"),
+            "{error}"
+        );
+        let page = client.call("list_pages", json!({})).unwrap();
+        before = page[0]["layers"].as_u64().unwrap();
+        client
+            .call("create_instances", json!({ "instances": all }))
+            .unwrap();
+    });
+    let count = |editor: &Editor| editor.document().pages()[0].children.len() as u64;
+    assert_eq!(count(&editor), before + 3);
+    editor.run(Command::Undo);
+    assert_eq!(count(&editor), before);
+}
+
+#[test]
+fn an_instance_starts_as_the_wanted_variant() {
+    with_server(marlow(), |client| {
+        let all = client.call("list_components", json!({})).unwrap();
+        let all = all["items"].as_array().unwrap();
+        let variants = all.iter().filter(|all| all.get("variant_of").is_some());
+        let variants: Vec<_> = variants.collect();
+        let value = |component: &Value| {
+            let name = component["name"]
+                .as_str()
+                .unwrap()
+                .split(", ")
+                .next()
+                .unwrap();
+            let (name, value) = name.split_once('=').unwrap();
+            (name.to_owned(), value.to_owned())
+        };
+        let first = variants[0];
+        let (name, old) = value(first);
+        let is_other = |other: &&&Value| {
+            other["variant_of"] == first["variant_of"]
+                && value(other).0 == name
+                && value(other).1 != old
+        };
+        let (_, new) = value(variants.iter().find(is_other).unwrap());
+        let made = json!({ "component": first["id"], "values": { &name: new } });
+        let made = client.call("create_instance", made).unwrap();
+        let read = client
+            .call("get_layers", json!({ "id": made[0]["id"] }))
+            .unwrap();
+        let shown = all
+            .iter()
+            .find(|all| all["id"] == read["component"])
+            .unwrap();
+        assert_eq!(value(shown), (name.clone(), new));
+        let wrong = json!({ "component": first["id"], "values": { &name: "Nonsense" } });
+        let error = client.call("create_instance", wrong).unwrap_err();
+        assert!(error.contains(&old), "{error}");
+    });
+}

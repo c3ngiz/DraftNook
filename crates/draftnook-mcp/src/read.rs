@@ -107,10 +107,11 @@ pub(crate) fn selection(design: &Design) -> Value {
     paged(layers.collect(), 0)
 }
 
-/// The result of a change: the IDs, and the sizes that follow from it.
-pub(crate) fn outcome(design: &Design, layers: &[NodeId], with_children: bool) -> Value {
+/// The result of a change: the IDs, and the sizes that follow from it. `depth` is how many
+/// levels of layers inside are shown.
+pub(crate) fn outcome(design: &Design, layers: &[NodeId], depth: u32) -> Value {
     let document = design.editor.document();
-    fn describe(document: &Document, id: NodeId, with_children: bool) -> Value {
+    fn describe(document: &Document, id: NodeId, depth: u32) -> Value {
         let Some(node) = document.measured(id) else {
             return json!({ "id": ids::layer(id), "is_deleted": true });
         };
@@ -121,17 +122,17 @@ pub(crate) fn outcome(design: &Design, layers: &[NodeId], with_children: bool) -
             "name": node.name,
             "box": area,
         });
-        if with_children && !node.children.is_empty() {
+        if depth > 0 && !node.children.is_empty() {
             let children = node.children.iter();
-            let children = children.map(|child| describe(document, *child, true));
+            let children = children.map(|child| describe(document, *child, depth - 1));
             answer["children"] = children.collect();
+        } else if !node.children.is_empty() {
+            answer["child_count"] = node.children.len().into();
         }
         answer
     }
     let layers = layers.iter();
-    layers
-        .map(|id| describe(document, *id, with_children))
-        .collect()
+    layers.map(|id| describe(document, *id, depth)).collect()
 }
 
 struct Reader<'a> {

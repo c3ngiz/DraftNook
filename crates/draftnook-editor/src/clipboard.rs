@@ -466,6 +466,7 @@ impl Editor {
             let place = from_page * node.transform.to_affine(node.size);
             node.transform = node.transform.with_affine(place, node.size);
         }
+        self.keep_shown_size(&mut subtree, parent);
         Op::Insert {
             subtree,
             parent,
