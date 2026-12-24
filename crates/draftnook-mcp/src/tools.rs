@@ -12,6 +12,7 @@ use serde_json::{Value, json};
 use crate::instances::{self, CreateInstances, NewInstance, SetVariant};
 use crate::pages::{self, CreatePage, UpdatePage};
 use crate::queue::{Design, Queue};
+use crate::styles::{self, SetTextStyles};
 use crate::system::{self, BindVariable, CreateComponent, SetMode, SetVariables};
 use crate::write::{self, DuplicateLayers, NewLayer, Update};
 use crate::{read, screenshot};
@@ -304,6 +305,22 @@ impl Tools {
     )]
     async fn set_mode(&self, Parameters(new): Parameters<SetMode>) -> CallToolResult {
         self.answer(move |design| system::set_mode(design, &new))
+            .await
+    }
+
+    #[tool(
+        description = "Creates and changes text styles, as one undo step. A style with a name \
+        that exists is changed, and with it all texts that use it. To use one, set `text_style` \
+        of a text."
+    )]
+    async fn set_text_styles(&self, Parameters(new): Parameters<SetTextStyles>) -> CallToolResult {
+        self.answer(move |design| styles::set_text(design, &new))
+            .await
+    }
+
+    #[tool(description = "Lists all styles for fills, texts, effects and guides.")]
+    async fn list_styles(&self, Parameters(list): Parameters<List>) -> CallToolResult {
+        self.answer(move |design| Ok(styles::list(design, list.skip)))
             .await
     }
 

@@ -235,7 +235,7 @@ fn kind(kind: &NodeKind) -> &'static str {
 }
 
 /// The part of a long list that fits into one answer.
-fn paged(items: Vec<Value>, skip: usize) -> Value {
+pub(crate) fn paged(items: Vec<Value>, skip: usize) -> Value {
     let count = items.len();
     let items: Vec<_> = items.into_iter().skip(skip).take(PAGE).collect();
     let end = skip.saturating_add(items.len());

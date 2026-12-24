@@ -3,8 +3,8 @@
 use draftnook_doc::kurbo::Point;
 use draftnook_doc::{
     Align, AutoLayout, Color, Constraint, Dashes, Direction, Document, Fill, Gap, Grid,
-    GridPlacement, Limits, Modes, Node, NodeKind, Prop, Sizing, Stroke, StrokePosition, TextAlign,
-    TextContent, TextSizing, VariableValue,
+    GridPlacement, Limits, Modes, Node, NodeKind, Prop, Sizing, Stroke, StrokePosition, StyleKind,
+    TextAlign, TextContent, TextSizing, VariableValue,
 };
 use serde_json::{Map, Value};
 
@@ -13,6 +13,7 @@ use super::{
     AlignMode, LayoutMode, OneOrFour, PinMode, PositionMode, Props, SizeMode, TextAlignMode,
 };
 use crate::ids;
+use crate::read::start;
 
 const MAX_NAME: usize = 500;
 const DEFAULT_STROKE_WIDTH: f64 = 1.0;
@@ -36,7 +37,7 @@ impl Props {
         new.change_place(&mut changes)?;
         new.change_look(&mut changes, document)?;
         new.change_layout(&mut changes)?;
-        new.change_text(&mut changes)?;
+        new.change_text(&mut changes, document)?;
         Ok(changes.props)
     }
 
@@ -66,6 +67,18 @@ impl Props {
         {
             together.extend(["gap", "spread", "padding", "align_x", "align_y"]);
             together.extend(["columns", "rows", "row_gap"]);
+        }
+        // With another font size, the style would be gone without a word.
+        let font = [
+            "font",
+            "font_size",
+            "font_weight",
+            "line_height",
+            "letter_spacing",
+        ];
+        let is_new = |name: &str| new.get(name).is_some_and(|value| !is_same(name, value));
+        if font.into_iter().any(is_new) {
+            together.push("text_style");
         }
         new.retain(|name, value| together.contains(&name.as_str()) || !is_same(name, value));
         serde_json::from_value(Value::Object(new)).unwrap_or_else(|_| self.clone())
@@ -374,7 +387,17 @@ impl Props {
         Ok(())
     }
 
-    fn change_text(&self, changes: &mut Changes) -> Result<(), String> {
+    fn change_text(&self, changes: &mut Changes, document: &Document) -> Result<(), String> {
+        let style = match self.text_style.as_deref() {
+            None => None,
+            Some("none") => Some(None),
+            Some(id) => {
+                let style = ids::read_style(id).and_then(|id| document.style(id));
+                let style = style.filter(|style| style.value.kind() == StyleKind::Text);
+                let missing = "text_style: there is no text style with this ID. Use list_styles.";
+                Some(Some(style.ok_or(missing)?))
+            }
+        };
         let NodeKind::Text(old) = &changes.node.kind else {
             let is_used = self.text.is_some()
                 || self.font.is_some()
@@ -384,13 +407,32 @@ impl Props {
                 || self.text_align.is_some()
                 || self.italic.is_some()
                 || self.letter_spacing.is_some()
-                || self.max_lines.is_some();
+                || self.max_lines.is_some()
+                || style.is_some();
             return match is_used {
                 true => Err("text, font and everything after it: only for texts".to_owned()),
                 false => Ok(()),
             };
         };
         let mut content = old.clone();
+        match style {
+            None => {}
+            // The look stays, but from now on it belongs to the text.
+            Some(None) if changes.node.styles.contains_key(&StyleKind::Text) => {
+                changes.set("text_style", Prop::Kind(changes.node.kind.clone()))?;
+                changes.set("text_style", Prop::Style(StyleKind::Text, None))?;
+            }
+            Some(None) => {}
+            Some(Some(style)) => {
+                // The values stay in the style. This only shows what the text looks like then.
+                if let Some(prop) = style.value.prop(&changes.node) {
+                    changes.node = changes.node.with(prop);
+                }
+                if let NodeKind::Text(styled) = &changes.node.kind {
+                    content = styled.clone();
+                }
+            }
+        }
         if let Some(font) = &self.font {
             if font.trim().is_empty() || font.len() > MAX_NAME {
                 return Err("font: this is no name of a font".to_owned());
@@ -414,6 +456,21 @@ impl Props {
             Some(0) => None,
             lines => lines,
         };
+        if let Some(Some(style)) = style {
+            let styled = StyleKind::Text.value(&changes.node);
+            let wanted = changes
+                .node
+                .with(Prop::Kind(NodeKind::Text(content.clone())));
+            if StyleKind::Text.value(&wanted) != styled {
+                return Err(format!(
+                    "text_style and font, font_size, font_weight, line_height or letter_spacing: \
+                     the style \"{}\" decides them. Leave one of both out.",
+                    start(&style.name)
+                ));
+            }
+            let prop = Prop::Style(StyleKind::Text, Some(style.id));
+            changes.set("text_style", prop)?;
+        }
         changes.set_text(content)?;
         if let Some(text) = &self.text {
             if text.len() > TextContent::MAX_BYTES {

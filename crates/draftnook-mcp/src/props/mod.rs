@@ -2,7 +2,7 @@
 
 use draftnook_doc::{
     Align, Color, Constraint, Direction, Fill, Gap, Node, NodeKind, Paint, Sizing, StrokePosition,
-    TextAlign, Track, sizing_of,
+    StyleKind, TextAlign, Track, sizing_of,
 };
 use rmcp::schemars::{self, JsonSchema};
 use serde::{Deserialize, Serialize};
@@ -131,6 +131,11 @@ pub(crate) struct Props {
     /// Only for texts, like all of the following.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub text: Option<String>,
+    /// The ID of a text style. See list_styles. It decides the font and its size, weight, line
+    /// height and letter spacing. With one of these changed or with `none`, the text is
+    /// separated from its style.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub text_style: Option<String>,
     /// The name of a font family. Inter always works.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub font: Option<String>,
@@ -384,6 +389,8 @@ impl Props {
         }
         if let NodeKind::Text(content) = &node.kind {
             props.text = Some(cut(&content.text));
+            let style = node.styles.get(&StyleKind::Text);
+            props.text_style = style.map(|style| ids::style(*style));
             props.font = Some(content.family.clone());
             props.font_size = Some(content.size);
             props.font_weight = Some(content.weight);
@@ -455,8 +462,21 @@ pub(crate) fn extras(node: &Node) -> Vec<String> {
     if node.mask.is_some() {
         extras.push("mask".to_owned());
     }
-    if !node.styles.is_empty() {
-        extras.push("uses styles".to_owned());
-    }
+    extras.extend(node.styles.iter().filter_map(|(kind, style)| {
+        let kind = match kind {
+            StyleKind::Text => return None,
+            kind => style_kind(*kind),
+        };
+        Some(format!("uses the {kind} style {}", ids::style(*style)))
+    }));
     extras
+}
+
+pub(crate) fn style_kind(kind: StyleKind) -> &'static str {
+    match kind {
+        StyleKind::Fills => "fill",
+        StyleKind::Text => "text",
+        StyleKind::Effects => "effects",
+        StyleKind::Guides => "guides",
+    }
 }

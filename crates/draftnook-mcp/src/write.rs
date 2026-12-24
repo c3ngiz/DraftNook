@@ -39,7 +39,7 @@ pub(crate) struct NewLayer {
 #[derive(Clone, Copy, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 #[schemars(crate = "schemars")]
-enum NewKind {
+pub(crate) enum NewKind {
     Frame,
     Rectangle,
     Ellipse,
@@ -186,7 +186,7 @@ fn build(
     Ok(id)
 }
 
-fn plain(kind: NewKind, parent: Parent) -> Node {
+pub(crate) fn plain(kind: NewKind, parent: Parent) -> Node {
     let rect = Rect::new(0.0, 0.0, DEFAULT_SIZE, DEFAULT_SIZE);
     let line = Rect::new(0.0, 0.0, DEFAULT_SIZE, 0.0);
     match kind {
