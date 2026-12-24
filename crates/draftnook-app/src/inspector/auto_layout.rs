@@ -8,13 +8,12 @@ use draftnook_editor::{Command, Edit, Editor, Layers};
 use draftnook_ui::tokens::{height, space};
 use draftnook_ui::{
     FieldResult, Icon, Theme, checkbox, dropdown, icon_button, nine_places, pair, section,
-    text_field,
+    text_field, with_button,
 };
-use eframe::egui::{self, Id, Layout, Ui, vec2};
+use eframe::egui::{self, Id, Layout, Ui};
 
 use super::variables::bindable;
 use super::{Number, named_row};
-use crate::inspector::from_right;
 
 const COLUMNS: &str = "Columns";
 const ALIGNS: [Align; 3] = [Align::Start, Align::Center, Align::End];
@@ -177,23 +176,23 @@ fn is_row(layers: &Layers) -> bool {
 }
 
 fn main_gap(ui: &mut Ui, theme: &Theme, layers: &Layers) -> Option<Edit> {
-    from_right(ui, |ui| {
-        let is_auto = all(layers, |layout| layout.gap == Gap::Auto);
-        let icon = Icon::AlignHorizontalSpaceBetween;
-        if icon_button(ui, theme, icon, "Spread evenly", None, is_auto).clicked() {
-            let gap = if is_auto { Gap::Fixed(0.0) } else { Gap::Auto };
-            return Some(change(layers, |layout| layout.gap = gap));
+    let is_auto = all(layers, |layout| layout.gap == Gap::Auto);
+    let field = |ui: &mut Ui| {
+        if is_auto {
+            ui.centered_and_justified(|ui| ui.weak("Auto gap"));
+            return None;
         }
-        let size = vec2(ui.available_width(), height::CONTROL);
-        let field = ui.allocate_ui(size, |ui| {
-            if is_auto {
-                ui.centered_and_justified(|ui| ui.weak("Auto gap"));
-                return None;
-            }
-            fixed_gap(ui, theme, layers)
-        });
-        field.inner
-    })
+        fixed_gap(ui, theme, layers)
+    };
+    let button = |ui: &mut Ui| {
+        let icon = Icon::AlignHorizontalSpaceBetween;
+        let button = icon_button(ui, theme, icon, "Spread evenly", None, is_auto);
+        let gap = if is_auto { Gap::Fixed(0.0) } else { Gap::Auto };
+        let spread = || change(layers, |layout| layout.gap = gap);
+        button.clicked().then(spread)
+    };
+    let (field, button) = with_button(ui, field, button);
+    button.or(field)
 }
 
 fn fixed_gap(ui: &mut Ui, theme: &Theme, layers: &Layers) -> Option<Edit> {

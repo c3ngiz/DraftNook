@@ -31,7 +31,7 @@ use std::ops::RangeInclusive;
 use draftnook_doc::{Color, DocumentKind, Node, NodeKind, Prop, StyleKind};
 use draftnook_editor::{Command, Edit, Editor, Ink, Layers, Stamp, StopPlace, Tool};
 use draftnook_ui::tokens::{height, space};
-use draftnook_ui::{Icon, Theme, fonts, number_field, pair, section, segmented_control};
+use draftnook_ui::{Icon, Theme, fonts, number_field, pair, right_end, section, segmented_control};
 use eframe::egui::{Align, Label, Layout, RichText, ScrollArea, Ui, vec2};
 use picker::Picker;
 
@@ -284,26 +284,28 @@ fn header(
     let locked = layers.all(|node| node.locked);
     let buttons = [
         (
-            Command::ToggleVisible,
-            if hidden { Icon::EyeOff } else { Icon::Eye },
-        ),
-        (
             Command::ToggleLocked,
             if locked { Icon::Lock } else { Icon::LockOpen },
+        ),
+        (
+            Command::ToggleVisible,
+            if hidden { Icon::EyeOff } else { Icon::Eye },
         ),
     ];
     let mut clicked = None;
     ui.horizontal(|ui| {
         ui.label(fonts::icon(icon, fonts::size::ICON).color(theme.text_muted));
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            ui.spacing_mut().item_spacing.x = space::XS;
-            for (command, icon) in buttons {
-                let is_enabled = editor.is_enabled(command);
-                let button = |ui: &mut Ui| command_button(ui, theme, command, icon);
-                if ui.add_enabled_ui(is_enabled, button).inner {
-                    clicked = Some(command);
+            right_end(ui, |ui| {
+                ui.spacing_mut().item_spacing.x = space::XS;
+                for (command, icon) in buttons {
+                    let is_enabled = editor.is_enabled(command);
+                    let button = |ui: &mut Ui| command_button(ui, theme, command, icon);
+                    if ui.add_enabled_ui(is_enabled, button).inner {
+                        clicked = Some(command);
+                    }
                 }
-            }
+            });
             ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                 let name = RichText::new(name).font(fonts::semibold(fonts::size::TITLE));
                 ui.add(Label::new(name).truncate());
@@ -336,17 +338,6 @@ fn align(ui: &mut Ui, theme: &Theme, editor: &Editor) -> Option<Command> {
         }
     });
     clicked
-}
-
-/// One row whose controls come from the right, so that a field gets the rest of it.
-fn from_right<T>(ui: &mut Ui, content: impl FnOnce(&mut Ui) -> T) -> T {
-    let size = vec2(ui.available_width(), height::CONTROL);
-    let layout = Layout::right_to_left(Align::Min);
-    let row = ui.allocate_ui_with_layout(size, layout, |ui| {
-        ui.spacing_mut().item_spacing.x = space::XS;
-        content(ui)
-    });
-    row.inner
 }
 
 /// A number that belongs to one property of the layers.

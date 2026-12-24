@@ -105,14 +105,17 @@ pub fn message(
     let content = |ui: &mut Ui| {
         ui.set_max_width(MESSAGE_WIDTH);
         ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
-            if icon_button(ui, theme, Icon::X, "Close", None, false).clicked() {
-                result = MessageResult::Closed;
-            }
-            if let Some(action) = action
-                && button(ui, theme, action, ButtonKind::Secondary).clicked()
-            {
-                result = MessageResult::Action;
-            }
+            let buttons = |ui: &mut Ui| {
+                if let Some(action) = action
+                    && button(ui, theme, action, ButtonKind::Secondary).clicked()
+                {
+                    result = MessageResult::Action;
+                }
+                if icon_button(ui, theme, Icon::X, "Close", None, false).clicked() {
+                    result = MessageResult::Closed;
+                }
+            };
+            ui.horizontal(|ui| crate::right_end(ui, buttons));
             let line = |ui: &mut Ui| {
                 ui.label(fonts::icon(icon, fonts::size::ICON).color(color));
                 ui.add(egui::Label::new(text).wrap());

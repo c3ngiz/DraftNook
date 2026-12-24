@@ -5,10 +5,10 @@ use draftnook_doc::kurbo::Size;
 use draftnook_editor::{Command, Deletion, Tool};
 use draftnook_ui::tokens::{height, space};
 use draftnook_ui::{
-    ButtonKind, Icon, button, large_icon_button, main_menu, menu_button, segmented_control,
-    title_menu,
+    ButtonKind, Icon, button, large_icon_button, main_menu, menu_button, right_end,
+    segmented_control, title_menu,
 };
-use eframe::egui::{Align, Layout, Ui, vec2};
+use eframe::egui::{Ui, vec2};
 
 use super::EditorApp;
 use crate::agents::State;
@@ -180,7 +180,7 @@ impl EditorApp {
     pub(super) fn inspector(&mut self, ui: &mut Ui) {
         // A narrow panel has no room for both next to each other.
         if ui.available_width() < ONE_LINE_WIDTH {
-            self.view_buttons(ui);
+            ui.horizontal(|ui| self.view_buttons(ui));
             self.inspector_tabs(ui);
         } else {
             ui.horizontal(|ui| {
@@ -211,15 +211,14 @@ impl EditorApp {
         ];
         let items = zoom.map(|command| menus::item(&self.editor, command));
         let label = format!("{:.0}%", self.editor.view.zoom() * 100.0);
-        ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
+        right_end(ui, |ui| {
+            if Command::Present.works_on(self.editor.document().kind())
+                && menus::command_button(ui, &self.theme, Command::Present, Icon::Play)
+            {
+                self.run(ui.ctx(), Command::Present);
+            }
             if let Some(command) = menu_button(ui, &self.theme, "Zoom", &label, &items) {
                 self.run(ui.ctx(), command);
-            }
-            if !Command::Present.works_on(self.editor.document().kind()) {
-                return;
-            }
-            if menus::command_button(ui, &self.theme, Command::Present, Icon::Play) {
-                self.run(ui.ctx(), Command::Present);
             }
         });
     }
