@@ -1,6 +1,6 @@
 # Update 1: a more capable MCP server
 
-**Status:** package A is done, merged on 2026-12-24. Package B is done, merged on 2026-12-24. Package C is done, merged on 2026-12-24. Packages D to F are planned  
+**Status:** package A is done, merged on 2026-12-24. Package B is done, merged on 2026-12-24. Package C is done, merged on 2026-12-24. Package D is done, merged on 2026-12-24. Packages E and F are planned  
 **Based on:** 22 points from the first real design job done by an agent through MCP  
 **Features:** MCP-1, MCP-2, MCP-4 in [MVP.md](../../MVP.md), section 6  
 **Builds on:** [milestone 23](../milestones/milestone_23.md)
@@ -90,6 +90,31 @@ All 4 commits exist. There is no new tool, only new properties for `create_layer
 - `bind_variable` sets all four corners or sides, not a single one.
 
 **Not checked:** a connection from Claude Code itself.
+
+## Result of package D
+
+All 3 commits exist.
+
+- **Effects (6):** the property `effects` has drop shadows, inner shadows, layer blurs and background blurs. Glass, noise and texture are named, and only an empty list removes them.
+- **Gradients (15):** `fill` accepts and shows linear, radial, angular and diamond gradients. Linear ones have an `angle` like in CSS.
+- **Text styles (5):** the new tools `set_text_styles` and `list_styles`, and the property `text_style`.
+
+**Checked:** all 617 tests pass, 6 of them new. Two cards with a gradient, a shadow and text styles were created through the server and looked at in the real editor, one in Light and one in Dark.
+
+**Different from the plan**
+
+- `list_styles` also shows the values of styles for fills and effects. For other styles than those for texts, `get_layers` names the ID.
+- `text_style` together with a font size is only an error if the size differs from that of the style. Otherwise, agents could not send back what they have read.
+
+**Limits**
+
+- If a layer changes its proportions later, the angle of its gradient changes too, like in the app. Only new layers keep the angle until they have their real size.
+- Strokes have no gradients for agents.
+- A gradient that somebody moved by hand, or one with an opacity, stays "fill with gradient".
+- Agents cannot rename or delete styles, and cannot create styles for fills and effects.
+- An automatic line height cannot be restored after another one was set.
+
+**Not checked:** a connection from Claude Code itself, and styles of a library.
 
 ## Overview
 
@@ -595,7 +620,7 @@ Solves 1, 2, 4, 18, 19, 20, 21 and undo from 22. The greatest benefit for the le
 | 3 | `mcp: limits and free positions` | 16 |
 | 4 | `mcp: grids` | 17 |
 
-### Package D: looks
+### Package D: looks (done)
 
 | # | Commit | Points |
 |---|---|---|

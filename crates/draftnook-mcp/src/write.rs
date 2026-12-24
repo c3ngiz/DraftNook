@@ -13,7 +13,7 @@ use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
 use crate::ids;
-use crate::props::{LayoutMode, Props, SizeMode};
+use crate::props::{LayoutMode, Props, SizeMode, keep_angle};
 use crate::queue::{Change, Design};
 use crate::read::{self, find, find_page, find_parent, outcome, start};
 
@@ -39,7 +39,7 @@ pub(crate) struct NewLayer {
 #[derive(Clone, Copy, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 #[schemars(crate = "schemars")]
-enum NewKind {
+pub(crate) enum NewKind {
     Frame,
     Rectangle,
     Ellipse,
@@ -96,24 +96,24 @@ pub(crate) fn create(
             index: end + number,
         });
     }
-    settle_pinned(design, &mut ops)?;
+    settle_sizes(design, &mut ops)?;
     let text = format!("Created {}", layers_text(count(layers)));
     commit(design, ops, text, &created)?;
     Ok(outcome(design, &created, depth.unwrap_or(u32::MAX)))
 }
 
-/// The place of a pinned layer belongs to the saved size of its frame. A frame that hugs or
-/// fills only gets its real size in the document. So this size is found out in a draft
-/// without pins, and saved.
-fn settle_pinned(design: &Design, ops: &mut [Op]) -> Result<(), String> {
-    let is_pinned = |op: &Op| match op {
-        Op::Insert { subtree, .. } => {
-            let mut nodes = subtree.nodes.values();
-            nodes.any(|node| node.constraints != <[Constraint; 2]>::default())
-        }
+/// The place of a pinned layer and the angle of a gradient belong to the saved size. A layer
+/// that hugs or fills only gets its real size in the document. So this size is found out in
+/// a draft without pins, and saved.
+fn settle_sizes(design: &Design, ops: &mut [Op]) -> Result<(), String> {
+    let needs_size = |op: &Op| match op {
+        Op::Insert { subtree, .. } => subtree.nodes.values().any(|node| {
+            let has_gradient = node.fills.iter().any(|fill| fill.gradient().is_some());
+            has_gradient || node.constraints != <[Constraint; 2]>::default()
+        }),
         _ => false,
     };
-    if !ops.iter().any(is_pinned) {
+    if !ops.iter().any(needs_size) {
         return Ok(());
     }
     let mut unpinned = ops.to_vec();
@@ -129,9 +129,13 @@ fn settle_pinned(design: &Design, ops: &mut [Op]) -> Result<(), String> {
     for op in ops {
         if let Op::Insert { subtree, .. } = op {
             for (id, node) in &mut subtree.nodes {
-                if node.is_frame()
-                    && let Some(shown) = draft.document().node(*id)
-                {
+                let Some(shown) = draft.document().node(*id) else {
+                    continue;
+                };
+                for fill in &mut node.fills {
+                    keep_angle(fill, node.size, shown.size);
+                }
+                if node.is_frame() {
                     node.size = shown.size;
                 }
             }
@@ -182,7 +186,7 @@ fn build(
     Ok(id)
 }
 
-fn plain(kind: NewKind, parent: Parent) -> Node {
+pub(crate) fn plain(kind: NewKind, parent: Parent) -> Node {
     let rect = Rect::new(0.0, 0.0, DEFAULT_SIZE, DEFAULT_SIZE);
     let line = Rect::new(0.0, 0.0, DEFAULT_SIZE, 0.0);
     match kind {

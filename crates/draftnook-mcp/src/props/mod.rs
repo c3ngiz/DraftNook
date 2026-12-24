@@ -1,8 +1,8 @@
 //! The properties of a layer, as agents read and write them.
 
 use draftnook_doc::{
-    Align, Constraint, Direction, Fill, Gap, Node, NodeKind, Paint, Sizing, StrokePosition,
-    TextAlign, Track, sizing_of,
+    Align, Color, Constraint, Direction, Fill, Gap, Node, NodeKind, Paint, Sizing, StrokePosition,
+    StyleKind, TextAlign, Track, sizing_of,
 };
 use rmcp::schemars::{self, JsonSchema};
 use serde::{Deserialize, Serialize};
@@ -10,8 +10,13 @@ use serde::{Deserialize, Serialize};
 use crate::ids;
 
 mod change;
+mod effects;
+mod gradient;
 
 pub(crate) use change::read_color;
+use effects::EffectProps;
+use gradient::FillProps;
+pub(crate) use gradient::keep_angle;
 
 /// Longer texts are cut, unless the agent asks for exactly this layer.
 const SHORT: usize = 300;
@@ -60,10 +65,9 @@ pub(crate) struct Props {
     /// In degrees, clockwise.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub rotation: Option<f64>,
-    /// `#RRGGBB`, `#RRGGBBAA`, the ID of a color variable such as `v3`, or `none`.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub fill: Option<String>,
-    /// The color of the outline, like `fill`.
+    pub fill: Option<FillProps>,
+    /// The color of the outline, like `fill`, but no gradient.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub stroke: Option<String>,
     /// One number, or top, right, bottom and left. `[0, 0, 1, 0]` is a line at the bottom.
@@ -79,6 +83,9 @@ pub(crate) struct Props {
     /// One number, or top left, top right, bottom right and bottom left.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub radius: Option<OneOrFour>,
+    /// Shadows and blurs, from back to front. The list replaces all that the layer has.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub effects: Option<Vec<EffectProps>>,
     /// From 0 to 1.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub opacity: Option<f64>,
@@ -124,6 +131,11 @@ pub(crate) struct Props {
     /// Only for texts, like all of the following.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub text: Option<String>,
+    /// The ID of a text style. See list_styles. It decides the font and its size, weight, line
+    /// height and letter spacing. With one of these changed or with `none`, the text is
+    /// separated from its style.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub text_style: Option<String>,
     /// The name of a font family. Inter always works.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub font: Option<String>,
@@ -326,13 +338,14 @@ impl Props {
             cell: node
                 .grid
                 .map(|cell| vec![cell.column, cell.row, cell.column_span, cell.row_span]),
+            effects: effects::describe(&node.effects).filter(|effects| !effects.is_empty()),
             opacity: (node.opacity < 1.0).then_some(node.opacity),
             visible: (!node.visible).then_some(false),
             locked: node.locked.then_some(true),
             ..Self::default()
         };
         if let [fill] = &node.fills[..] {
-            props.fill = color_text(fill);
+            props.fill = FillProps::of(fill, node.size);
         }
         if let [stroke] = &node.strokes[..] {
             props.stroke = color_text(&stroke.fill);
@@ -376,6 +389,8 @@ impl Props {
         }
         if let NodeKind::Text(content) = &node.kind {
             props.text = Some(cut(&content.text));
+            let style = node.styles.get(&StyleKind::Text);
+            props.text_style = style.map(|style| ids::style(*style));
             props.font = Some(content.family.clone());
             props.font_size = Some(content.size);
             props.font_weight = Some(content.weight);
@@ -402,9 +417,15 @@ fn color_text(fill: &Fill) -> Option<String> {
     };
     match color.variable {
         _ if !fill.visible => None,
-        Some(variable) if fill.opacity == 1.0 => Some(ids::variable(variable)),
+        Some(_) if fill.opacity == 1.0 => Some(color_name(color)),
         _ => fill.color().map(|color| color.to_string()),
     }
+}
+
+/// The variable that the color comes from, or else its numbers.
+fn color_name(color: Color) -> String {
+    let variable = color.variable.map(ids::variable);
+    variable.unwrap_or_else(|| color.to_string())
 }
 
 /// Nobody needs more than two decimal places to understand a design.
@@ -428,17 +449,34 @@ pub(crate) fn extras(node: &Node) -> Vec<String> {
             (count, None) => Some(format!("{count} {name}s")),
         }
     };
-    extras.extend(paints("fill", node.fills.iter().collect()));
+    let is_described =
+        matches!(&node.fills[..], [fill] if FillProps::of(fill, node.size).is_some());
+    if !is_described {
+        extras.extend(paints("fill", node.fills.iter().collect()));
+    }
     let strokes = node.strokes.iter().map(|stroke| &stroke.fill);
     extras.extend(paints("stroke", strokes.collect()));
-    if !node.effects.is_empty() {
-        extras.push(format!("{} effects", node.effects.len()));
+    if effects::describe(&node.effects).is_none() {
+        extras.push(format!("effects: {}", effects::names(&node.effects)));
     }
     if node.mask.is_some() {
         extras.push("mask".to_owned());
     }
-    if !node.styles.is_empty() {
-        extras.push("uses styles".to_owned());
-    }
+    extras.extend(node.styles.iter().filter_map(|(kind, style)| {
+        let kind = match kind {
+            StyleKind::Text => return None,
+            kind => style_kind(*kind),
+        };
+        Some(format!("uses the {kind} style {}", ids::style(*style)))
+    }));
     extras
+}
+
+pub(crate) fn style_kind(kind: StyleKind) -> &'static str {
+    match kind {
+        StyleKind::Fills => "fill",
+        StyleKind::Text => "text",
+        StyleKind::Effects => "effects",
+        StyleKind::Guides => "guides",
+    }
 }

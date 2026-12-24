@@ -1,6 +1,6 @@
-//! How agents name things: `12` is a layer, `p1` a page and `v3` a variable.
+//! How agents name things: `12` is a layer, `p1` a page, `v3` a variable and `s4` a style.
 
-use draftnook_doc::{NodeId, PageId, VariableId};
+use draftnook_doc::{NodeId, PageId, StyleId, VariableId};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
@@ -25,6 +25,14 @@ pub(crate) fn page(id: PageId) -> String {
 
 pub(crate) fn variable(id: VariableId) -> String {
     write("v", id)
+}
+
+pub(crate) fn style(id: StyleId) -> String {
+    write("s", id)
+}
+
+pub(crate) fn read_style(id: &str) -> Option<StyleId> {
+    read("s", id)
 }
 
 pub(crate) fn read_layer(id: &str) -> Option<NodeId> {
