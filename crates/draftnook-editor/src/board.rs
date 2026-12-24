@@ -105,7 +105,8 @@ impl Editor {
         // Between two cells, the closer one counts.
         let distance = |item: &SceneItem| {
             let point = item.transform.inverse() * page;
-            let area = item.size.to_rect();
+            // A narrow cell has less than no space for its text, and `clamp` would panic.
+            let area = item.size.to_rect().abs();
             let nearest = Point::new(
                 point.x.clamp(area.x0, area.x1),
                 point.y.clamp(area.y0, area.y1),
@@ -324,6 +325,19 @@ mod tests {
         // Everything about the second note is one step.
         board.run(Command::Undo);
         assert_eq!(texts(&board), ["One"]);
+    }
+
+    #[test]
+    fn a_double_click_opens_a_narrow_table() {
+        for width in [5.0, 30.0, 59.0] {
+            let mut board = board();
+            board.run(Command::TableTool);
+            let end = (300.0 + width, 360.0);
+            drag(&mut board, (300.0, 300.0), end, Modifiers::NONE);
+            board.finish_typing();
+            board.double_click((302.0, 310.0).into());
+            assert!(board.is_typing(), "{width}");
+        }
     }
 
     #[test]
