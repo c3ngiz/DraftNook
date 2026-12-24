@@ -4,17 +4,18 @@ use std::collections::BTreeMap;
 
 use draftnook_doc::kurbo::{Rect, Vec2};
 use draftnook_doc::{
-    Color, LineEnd, Node, NodeId, NodeKind, Op, OpError, Parent, Prop, Subtree, TextContent,
+    Color, Document, DocumentKind, LineEnd, Node, NodeId, NodeKind, Op, OpError, Parent, Prop,
+    Subtree, TextContent,
 };
 use draftnook_editor::NEW_FILL;
 use rmcp::schemars::{self, JsonSchema};
 use serde::Deserialize;
-use serde_json::Value;
+use serde_json::{Map, Value, json};
 
 use crate::ids;
 use crate::props::{LayoutMode, Props, SizeMode};
 use crate::queue::{Change, Design};
-use crate::read::{find, find_parent, outcome, start};
+use crate::read::{self, find, find_page, find_parent, outcome, start};
 
 /// More in one request would block the app for a noticeable time.
 const MAX_LAYERS: usize = 1000;
@@ -53,6 +54,23 @@ enum NewKind {
 pub(crate) struct Update {
     id: String,
     props: Props,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(crate = "schemars")]
+pub(crate) struct DuplicateLayers {
+    /// Layers, or one page such as `p1`.
+    ids: Vec<String>,
+    /// The page or the layer that gets the copies. Without it, each copy goes right in front
+    /// of its original.
+    parent: Option<String>,
+    /// How far the copies are to the right of their originals.
+    #[serde(default)]
+    x: f64,
+    /// How far the copies are below their originals.
+    #[serde(default)]
+    y: f64,
 }
 
 pub(crate) fn create(
@@ -232,6 +250,98 @@ pub(crate) fn move_layers(
     let text = format!("Moved {}", layers_text(layers.len()));
     commit(design, ops, text, &layers)?;
     Ok(outcome(design, &layers, false))
+}
+
+/// Copies layers, or one page.
+pub(crate) fn duplicate(design: &mut Design, new: &DuplicateLayers) -> Result<Value, String> {
+    if let [id] = &new.ids[..]
+        && id.starts_with('p')
+    {
+        return duplicate_page(design, id, new);
+    }
+    let layers = find_all(design, &new.ids)?;
+    let document = design.editor.document();
+    let target = match new.parent.as_deref() {
+        None if layers.iter().any(|id| document.is_inside_instance(*id)) => {
+            return Err(STRUCTURE.to_owned());
+        }
+        None => None,
+        parent => {
+            let parent = find_holder(design, parent)?;
+            Some((parent, index_in(design, parent, None)?))
+        }
+    };
+    let distance = Vec2::new(new.x, new.y);
+    if !distance.is_finite() {
+        return Err("x and y: must be numbers".to_owned());
+    }
+    let (ops, ids) = design.editor.duplicate_ops(&layers, target, distance);
+    check_inserted(&ops)?;
+    let copies: Vec<_> = ids.iter().map(|(_, copy)| *copy).collect();
+    let text = format!("Duplicated {}", layers_text(copies.len()));
+    commit(design, ops, text, &copies)?;
+    let mut answer = outcome(design, &copies, false);
+    let document = design.editor.document();
+    for (copy, (from, id)) in answer.as_array_mut().into_iter().flatten().zip(ids) {
+        copy["from"] = ids::layer(from).into();
+        copy["inside"] = copied_inside(document, Parent::Node(from), Parent::Node(id));
+    }
+    Ok(answer)
+}
+
+fn duplicate_page(design: &mut Design, page: &str, new: &DuplicateLayers) -> Result<Value, String> {
+    if new.parent.is_some() || new.x != 0.0 || new.y != 0.0 {
+        return Err("parent, x and y: only for layers, not for a page".to_owned());
+    }
+    check_has_pages(design)?;
+    let from = find_page(design, page)?;
+    let copy = design.editor.duplicate_page_ops(from);
+    let (id, ops) = copy.ok_or("ids: the page is gone")?;
+    check_inserted(&ops)?;
+    commit(design, ops, "Duplicated a page".to_owned(), &[])?;
+    let mut answer = read::page(design, id);
+    answer["from"] = page.into();
+    let document = design.editor.document();
+    answer["inside"] = copied_inside(document, Parent::Page(from), Parent::Page(id));
+    Ok(json!([answer]))
+}
+
+fn check_inserted(ops: &[Op]) -> Result<(), String> {
+    let inserted = ops.iter().map(|op| match op {
+        Op::Insert { subtree, .. } => subtree.nodes.len(),
+        _ => 0,
+    });
+    match inserted.sum() {
+        // An empty page is fine.
+        0 => Ok(()),
+        count => check_count(count),
+    }
+}
+
+/// The old and the new ID of each layer inside, so that an agent can go on with a copy
+/// without reading it. What instances show is left out, because it belongs to them.
+fn copied_inside(document: &Document, from: Parent, copy: Parent) -> Value {
+    let mut ids = Map::new();
+    let mut waiting = vec![(from, copy)];
+    while let Some((from, copy)) = waiting.pop() {
+        if copy.node().is_some_and(|id| document.origin(id).is_some()) {
+            continue;
+        }
+        let [from, copy] = [from, copy].map(|parent| document.children(parent).unwrap_or_default());
+        for (from, copy) in from.iter().zip(copy) {
+            ids.insert(ids::layer(*from), ids::layer(*copy).into());
+            waiting.push((Parent::Node(*from), Parent::Node(*copy)));
+        }
+    }
+    Value::Object(ids)
+}
+
+/// The slides of a deck are frames on its only page.
+pub(crate) fn check_has_pages(design: &Design) -> Result<(), String> {
+    match design.editor.document().kind() {
+        DocumentKind::Deck => Err("A deck has only one page. Its slides are frames.".to_owned()),
+        DocumentKind::Design | DocumentKind::Board => Ok(()),
+    }
 }
 
 pub(crate) fn delete(design: &mut Design, ids: &[String]) -> Result<Value, String> {

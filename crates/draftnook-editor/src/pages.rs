@@ -41,9 +41,15 @@ impl Editor {
 
     /// Copies a page with all its layers and shows the copy.
     pub fn duplicate_page(&mut self, page: PageId) {
-        let Some(original) = self.document.page(page).cloned() else {
-            return;
-        };
+        if let Some((id, ops)) = self.duplicate_page_ops(page) {
+            self.commit(ops);
+            self.show_page(id);
+        }
+    }
+
+    /// Also returns the ID of the copy. `None` if the page does not exist.
+    pub fn duplicate_page_ops(&mut self, page: PageId) -> Option<(PageId, Vec<Op>)> {
+        let original = self.document.page(page).cloned()?;
         let id = self.source.reserve_page_id();
         let mut ops = vec![Op::InsertPage {
             page: Page {
@@ -77,8 +83,7 @@ impl Editor {
                 prop: PageProp::Flows(flows),
             });
         }
-        self.commit(ops);
-        self.show_page(id);
+        Some((id, ops))
     }
 
     /// Removes a page with all its layers. The last page stays.

@@ -416,6 +416,25 @@ impl Editor {
         ops.collect()
     }
 
+    /// What `insert_copies` does, for any layers and without selecting them. Also returns
+    /// the IDs of the originals with those of their copies, from back to front.
+    pub fn duplicate_ops(
+        &mut self,
+        layers: &[NodeId],
+        target: Option<(Parent, usize)>,
+        distance: Vec2,
+    ) -> (Vec<Op>, Vec<(NodeId, NodeId)>) {
+        let pages = self.document.pages().iter();
+        let layers: Vec<_> = pages
+            .flat_map(|page| in_page_order(&self.document, page.id, layers))
+            .filter(|id| !self.is_inside(*id, layers))
+            .collect();
+        let copies = self.copy_layers(&layers);
+        let ops = self.insert_copies(&copies, target, distance);
+        let ids = copies.iter().map(|(old, copy)| (*old, copy.subtree.root));
+        (ops, ids.collect())
+    }
+
     /// `from` is the top left corner around the originals.
     pub(crate) fn finish_copies(&mut self, from: Point, ops: Vec<Op>, copies: &[(NodeId, Copied)]) {
         self.commit(ops);
