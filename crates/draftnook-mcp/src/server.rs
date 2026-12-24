@@ -18,6 +18,9 @@ use tokio::sync::oneshot;
 use crate::queue::{Change, Design, Job, Queue};
 use crate::tools::Tools;
 
+/// Room for a picture of 10 MB, which needs a third more as Base64.
+const MAX_REQUEST_BYTES: usize = 14 * 1024 * 1024;
+
 /// Runs until it is dropped. That also ends all connections.
 pub struct Server {
     address: SocketAddr,
@@ -100,6 +103,7 @@ fn router(queue: Queue, token: &str) -> Router {
     let config = StreamableHttpServerConfig::default()
         .with_legacy_session_mode(false)
         .with_json_response(true)
+        .with_max_request_body_bytes(MAX_REQUEST_BYTES)
         // Off by default. It keeps out the websites in the browser of the user.
         .enforce_origin_validation();
     let service = StreamableHttpService::new(
