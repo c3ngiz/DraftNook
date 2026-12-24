@@ -8,6 +8,7 @@ use draftnook_doc::{
 };
 use serde_json::{Map, Value};
 
+use super::effects;
 use super::{
     AlignMode, LayoutMode, OneOrFour, PinMode, PositionMode, Props, SizeMode, TextAlignMode,
 };
@@ -191,6 +192,7 @@ impl Props {
             }
             changes.set("radius", Prop::CornerRadii(radius.all()))?;
         }
+        self.change_effects(changes, document)?;
         let set = [
             ("opacity", self.opacity.map(Prop::Opacity)),
             ("visible", self.visible.map(Prop::Visible)),
@@ -202,6 +204,27 @@ impl Props {
             }
         }
         Ok(())
+    }
+
+    fn change_effects(&self, changes: &mut Changes, document: &Document) -> Result<(), String> {
+        let Some(new) = &self.effects else {
+            return Ok(());
+        };
+        let old = &changes.node.effects;
+        if !new.is_empty() && effects::describe(old).is_none() {
+            return Err(format!(
+                "effects: this layer has {}, and a new list would remove that. If you want \
+                 this, send an empty list first.",
+                effects::names(old)
+            ));
+        }
+        let read = new.iter().map(|effect| effect.read(document));
+        let new = read.collect::<Result<Vec<_>, _>>()?;
+        let needs_shape = new.iter().any(|effect| effect.kind.needs_shape());
+        if needs_shape && changes.node.kind == NodeKind::Group {
+            return Err("effects: a group can only have drop shadows and layer blurs".to_owned());
+        }
+        changes.set("effects", Prop::Effects(new))
     }
 
     /// What is not named stays, also if the color changes.

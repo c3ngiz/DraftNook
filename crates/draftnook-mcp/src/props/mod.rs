@@ -1,7 +1,7 @@
 //! The properties of a layer, as agents read and write them.
 
 use draftnook_doc::{
-    Align, Constraint, Direction, Fill, Gap, Node, NodeKind, Paint, Sizing, StrokePosition,
+    Align, Color, Constraint, Direction, Fill, Gap, Node, NodeKind, Paint, Sizing, StrokePosition,
     TextAlign, Track, sizing_of,
 };
 use rmcp::schemars::{self, JsonSchema};
@@ -10,8 +10,10 @@ use serde::{Deserialize, Serialize};
 use crate::ids;
 
 mod change;
+mod effects;
 
 pub(crate) use change::read_color;
+use effects::EffectProps;
 
 /// Longer texts are cut, unless the agent asks for exactly this layer.
 const SHORT: usize = 300;
@@ -79,6 +81,9 @@ pub(crate) struct Props {
     /// One number, or top left, top right, bottom right and bottom left.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub radius: Option<OneOrFour>,
+    /// Shadows and blurs, from back to front. The list replaces all that the layer has.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub effects: Option<Vec<EffectProps>>,
     /// From 0 to 1.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub opacity: Option<f64>,
@@ -326,6 +331,7 @@ impl Props {
             cell: node
                 .grid
                 .map(|cell| vec![cell.column, cell.row, cell.column_span, cell.row_span]),
+            effects: effects::describe(&node.effects).filter(|effects| !effects.is_empty()),
             opacity: (node.opacity < 1.0).then_some(node.opacity),
             visible: (!node.visible).then_some(false),
             locked: node.locked.then_some(true),
@@ -402,9 +408,15 @@ fn color_text(fill: &Fill) -> Option<String> {
     };
     match color.variable {
         _ if !fill.visible => None,
-        Some(variable) if fill.opacity == 1.0 => Some(ids::variable(variable)),
+        Some(_) if fill.opacity == 1.0 => Some(color_name(color)),
         _ => fill.color().map(|color| color.to_string()),
     }
+}
+
+/// The variable that the color comes from, or else its numbers.
+fn color_name(color: Color) -> String {
+    let variable = color.variable.map(ids::variable);
+    variable.unwrap_or_else(|| color.to_string())
 }
 
 /// Nobody needs more than two decimal places to understand a design.
@@ -431,8 +443,8 @@ pub(crate) fn extras(node: &Node) -> Vec<String> {
     extras.extend(paints("fill", node.fills.iter().collect()));
     let strokes = node.strokes.iter().map(|stroke| &stroke.fill);
     extras.extend(paints("stroke", strokes.collect()));
-    if !node.effects.is_empty() {
-        extras.push(format!("{} effects", node.effects.len()));
+    if effects::describe(&node.effects).is_none() {
+        extras.push(format!("effects: {}", effects::names(&node.effects)));
     }
     if node.mask.is_some() {
         extras.push("mask".to_owned());
