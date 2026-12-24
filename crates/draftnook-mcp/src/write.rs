@@ -7,7 +7,7 @@ use draftnook_doc::{
     Color, Constraint, Document, DocumentKind, LineEnd, Node, NodeId, NodeKind, Op, OpError,
     Parent, Prop, Subtree, TextContent,
 };
-use draftnook_editor::NEW_FILL;
+use draftnook_editor::{NEW_FILL, name_of_text};
 use rmcp::schemars::{self, JsonSchema};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
@@ -230,11 +230,8 @@ fn with_defaults(new: &NewLayer) -> Props {
         }
     }
     // The list of layers is easier to read with what a text says.
-    if props.name.is_none()
-        && let Some(text) = props.text.as_deref().map(str::trim)
-        && !text.is_empty()
-    {
-        props.name = Some(start(text));
+    if props.name.is_none() {
+        props.name = props.text.as_deref().and_then(name_of_text);
     }
     props
 }
