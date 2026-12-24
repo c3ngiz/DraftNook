@@ -104,6 +104,14 @@ pub(crate) struct Props {
     pub line_height: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub text_align: Option<TextAlignMode>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub italic: Option<bool>,
+    /// In percent of the font size.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub letter_spacing: Option<f64>,
+    /// Longer texts end with "…". 0 shows all lines. Needs a `width`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max_lines: Option<u32>,
 }
 
 /// Four sides or corners, or the same number for all of them.
@@ -261,6 +269,10 @@ impl Props {
                 TextAlign::Right => Some(TextAlignMode::Right),
                 TextAlign::Justified => Some(TextAlignMode::Justified),
             };
+            props.italic = content.italic.then_some(true);
+            let spacing = content.letter_spacing;
+            props.letter_spacing = (spacing != 0.0).then_some(spacing);
+            props.max_lines = content.max_lines;
         }
         props
     }
