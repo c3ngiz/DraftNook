@@ -494,7 +494,16 @@ What differs from the points above:
 
 This found four mistakes, which are fixed: selected text in a field was orange on orange, the pattern behind transparent colors was nearly black, overlays in a presentation got a light shade, and the name of the new command did not fit into the menu.
 
-**Not seen yet:** the dialogs for deleting, missing fonts, libraries and updates, layers on a board, several slides, text editing on the canvas, an overlay in a presentation, and the full way through the app with Tab. The focus ring was seen on fields and in the rail. All other controls draw it with the same function.
+**Checked later, in both themes:** the dialogs for deleting, missing fonts, publishing, libraries and updates, layers on a board, several slides, text editing on the canvas, an overlay in a presentation, rulers, and a dark page. The way with Tab was checked through the editor (rail, toolbar, layers, inspector) and the library, each part in one theme.
+
+This found four mistakes, which are fixed:
+
+- Lists in dialogs cut off the focus ring of their first row.
+- The handle that sorts fills and variables had no focus ring, and a component in Assets looked the same with the focus as below the pointer.
+- The corners of the pictures of slides stuck out of their round frames.
+- An instance without auto layout showed the title "Auto layout" with nothing below it.
+
+**Known:** Tab also stops at the inner edges of the two side panels, and nothing shows it. These edges come from egui and do not react to keys. In a few rows of the inspector and the library, Tab goes from right to left.
 
 ### Package B: controls (built)
 
@@ -519,7 +528,7 @@ What differs from the points above:
 
 **Checked in the running app, in both themes:** the editor with and without a selection, dev mode, the main menu, the settings, a board with the stamps, and the library, also at the smallest width of 960. The list of files was only seen in dark.
 
-**Not seen yet:** the gallery, Variables, Tools and Assets with the new shapes, a menu row below the pointer, a quiet button below the pointer, and dragging layers. The rows are still 28 high, so the calculation for dragging did not change. In the smallest window, the toolbar of a board is wider than the canvas between both panels, as before.
+**Checked later, in both themes:** the gallery, Variables, Tools, Assets, the list of files, a menu row below the pointer and dragging layers. A quiet button below the pointer was seen in light. In the smallest window, the toolbar of a board is wider than the canvas between both panels, as before.
 
 ### Package C: editor (built)
 
@@ -547,7 +556,7 @@ The first layer starts 88 higher than before, which is room for three more rows.
 
 **Checked later, in both themes:** several selected layers and the prototype tab. A test drags a page. The longest command in the menu "Edit" was cut off, so menus are now 256 wide and not 240.
 
-**Not seen yet:** the icon that turns into "Detach" below the pointer. Only a test clicks it.
+The icon that turns into "Detach" below the pointer was seen in dark.
 
 ### Package D: agents (built)
 
@@ -609,7 +618,9 @@ What differs from the points above:
 
 Reading the pictures of 1000 files takes 0.10 to 0.23 seconds in a development build, with or without the kind.
 
-**Not seen yet:** the empty star below a real pointer, and files that are only in the cloud. The code never reads those files, so their cards should show the icon of a design and no picture.
+The empty star below the pointer was seen in both themes.
+
+**Not seen yet:** files that are only in the cloud. The code never reads those files, so their cards should show the icon of a design and no picture.
 
 ## Decisions for you
 
