@@ -536,11 +536,13 @@ fn name_of(kind: &NodeKind, text: &str) -> String {
         NodeKind::Board(layer) => layer.name(),
         _ => "Text",
     };
-    let line = text.lines().map(str::trim).find(|line| !line.is_empty());
-    line.map_or_else(
-        || empty.to_owned(),
-        |line| line.chars().take(NAME_LENGTH).collect(),
-    )
+    name_of_text(text).unwrap_or_else(|| empty.to_owned())
+}
+
+/// The start of the first line, for the list of layers. `None` if there is nothing to read.
+pub fn name_of_text(text: &str) -> Option<String> {
+    let line = text.lines().map(str::trim).find(|line| !line.is_empty())?;
+    Some(line.chars().take(NAME_LENGTH).collect())
 }
 
 #[cfg(test)]
