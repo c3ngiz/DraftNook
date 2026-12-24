@@ -9,14 +9,13 @@ use draftnook_doc::{
 };
 use draftnook_editor::{Edit, Layers};
 use draftnook_ui::tokens::{height, space};
-use draftnook_ui::{Theme, checkbox, dropdown, pair, section};
+use draftnook_ui::{Theme, checkbox, dropdown, pair};
 use eframe::egui::{Ui, vec2};
 
-use super::appearance::{degrees, percent};
 use super::colors::color;
 use super::list::{change_lists, list};
 use super::paints::{Look, eye};
-use super::{Number, styles};
+use super::{Number, degrees, percent, styles};
 
 /// Soft and close, like a card that lies on the page.
 const NEW_SHADOW: Shadow = Shadow {
@@ -42,9 +41,7 @@ const NEW_NOISE: Noise = Noise {
 pub fn show(ui: &mut Ui, look: &mut Look, layers: &Layers) -> Option<Edit> {
     let kind = StyleKind::Effects;
     if styles::common(layers, kind).is_some() {
-        let theme = look.theme;
-        let show = |ui: &mut Ui| styles::current(ui, look, layers, kind);
-        return section(ui, theme, "Effect", None, show).1.flatten();
+        return styles::styled_section(ui, look, layers, kind, "Effect");
     }
     let shown = layers.common(|node| node.effects.clone());
     let has_group = !layers.all(|node| node.kind != NodeKind::Group);
@@ -73,11 +70,9 @@ pub fn show(ui: &mut Ui, look: &mut Look, layers: &Layers) -> Option<Edit> {
         return numbers.or(chosen);
     };
     let new = Effect::new(EffectKind::DropShadow(NEW_SHADOW));
-    let is_same = shown.is_some();
     Some(change_lists(
         layers,
         result,
-        is_same,
         |node| &node.effects,
         new,
         Prop::Effects,
@@ -172,11 +167,7 @@ const fn length(
     min: f64,
     part: fn(&mut EffectKind) -> Option<&mut f64>,
 ) -> Setting {
-    let number = Number {
-        label,
-        range: min..=MAX_LENGTH,
-        unit: "",
-    };
+    let number = Number::new(label, min..=MAX_LENGTH, "");
     Setting {
         scale: 1.0,
         number,

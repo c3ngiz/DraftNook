@@ -35,15 +35,15 @@ impl<T: Clone> Change<T> {
     }
 }
 
-/// Changes such a list of all layers. `is_same` says whether they have the same one.
-pub fn change_lists<T: Clone>(
+/// Changes such a list of all layers.
+pub fn change_lists<T: Clone + PartialEq>(
     layers: &Layers,
     (change, done): (Change<T>, bool),
-    is_same: bool,
     list: impl Fn(&Node) -> &Vec<T>,
     new: T,
     prop: impl Fn(Vec<T>) -> Prop,
 ) -> Edit {
+    let is_same = layers.common(|node| list(node).clone()).is_some();
     let ops = layers.change(|node| {
         let old = is_same.then(|| list(node).clone());
         vec![prop(change.clone().apply(old, new.clone()))]

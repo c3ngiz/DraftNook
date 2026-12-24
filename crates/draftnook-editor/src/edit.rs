@@ -68,6 +68,11 @@ impl Layers<'_> {
         self.shown.iter().all(|node| test(node))
     }
 
+    /// Gives all layers this property.
+    pub fn set(&self, prop: Prop) -> Edit {
+        Edit::finished(self.change(|_| vec![prop.clone()]))
+    }
+
     /// One operation for each new property that `change` returns. For groups, a new
     /// size means one for every layer inside.
     pub fn change(&self, change: impl Fn(&Node) -> Vec<Prop>) -> Vec<Op> {

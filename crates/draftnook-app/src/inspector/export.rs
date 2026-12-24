@@ -47,17 +47,8 @@ pub fn show(
         },
     );
     let new = ExportSetting::new(count as f64 + 1.0);
-    let is_same = shown.is_some();
-    let edit = result.map(|result| {
-        change_lists(
-            layers,
-            result,
-            is_same,
-            |node| &node.exports,
-            new,
-            Prop::Exports,
-        )
-    });
+    let edit =
+        result.map(|result| change_lists(layers, result, |node| &node.exports, new, Prop::Exports));
     let mut export = None;
     if !files.is_empty() {
         if let Some(preview) = preview {
@@ -124,11 +115,7 @@ fn quality(
     let ExportFormat::Jpg { .. } = setting.format else {
         return None;
     };
-    let number = Number {
-        label: "Quality",
-        range: 1.0..=100.0,
-        unit: "%",
-    };
+    let number = Number::new("Quality", 1.0..=100.0, "%");
     let get = |node: &Node| match node.exports.get(index).map(|setting| setting.format) {
         Some(ExportFormat::Jpg { quality }) => quality.into(),
         _ => 0.0,

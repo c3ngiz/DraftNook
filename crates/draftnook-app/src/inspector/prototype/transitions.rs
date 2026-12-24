@@ -7,6 +7,7 @@ use draftnook_ui::{Theme, dropdown, text_field};
 use eframe::egui::{Sense, Stroke, Ui, vec2};
 
 use super::Number;
+use crate::inspector::percent;
 use crate::inspector::prototype::kind;
 
 pub(super) const KINDS: [(TransitionKind, &str); 6] = [
@@ -81,11 +82,7 @@ pub(super) fn transition_rows(
         *handles = curve(&typed).unwrap_or(*handles);
     }
     let bounce = matches!(transition.easing, Easing::Spring(_)).then(|| {
-        let bounce = Number {
-            label: "Bounce",
-            range: 0.0..=100.0,
-            unit: "%",
-        };
+        let bounce = percent("Bounce");
         let get = |transition: &Transition| match transition.easing {
             Easing::Spring(bounce) => bounce * 100.0,
             _ => 0.0,
@@ -95,11 +92,7 @@ pub(super) fn transition_rows(
         };
         transition_number(ui, theme, layers, bounce, place, get, set)
     });
-    let duration = Number {
-        label: "Duration",
-        range: 0.0..=60_000.0,
-        unit: "ms",
-    };
+    let duration = Number::new("Duration", 0.0..=60_000.0, "ms");
     let get = |transition: &Transition| transition.duration;
     let set = |transition: &mut Transition, time| transition.duration = time;
     let duration = transition_number(ui, theme, layers, duration, place, get, set);

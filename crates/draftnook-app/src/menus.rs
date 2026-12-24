@@ -6,7 +6,7 @@ use draftnook_ui::{Icon, MenuItem, Theme, icon_button};
 use eframe::egui::Ui;
 
 /// Commands that belong together, and a line between them and the next ones.
-type Sections = &'static [&'static [Command]];
+pub type Sections = &'static [&'static [Command]];
 
 /// The button that changes the theme shows where a click leads.
 pub fn theme_button(theme: &Theme) -> (Icon, &'static str) {
@@ -284,6 +284,24 @@ pub fn command_button(ui: &mut Ui, theme: &Theme, command: Command, icon: Icon) 
     let info = command.info();
     let shortcut = Some(info.shortcut()).filter(|keys| !keys.is_empty());
     icon_button(ui, theme, icon, info.name, shortcut, false).clicked()
+}
+
+/// Buttons for several commands. Returns the one that was clicked.
+pub fn command_buttons(
+    ui: &mut Ui,
+    theme: &Theme,
+    editor: &Editor,
+    buttons: &[(Command, Icon)],
+) -> Option<Command> {
+    let mut clicked = None;
+    for (command, icon) in buttons {
+        let button = |ui: &mut Ui| command_button(ui, theme, *command, *icon);
+        let is_enabled = editor.is_enabled(*command);
+        if ui.add_enabled_ui(is_enabled, button).inner {
+            clicked = Some(*command);
+        }
+    }
+    clicked
 }
 
 #[cfg(test)]

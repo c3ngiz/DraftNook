@@ -8,7 +8,7 @@ use eframe::egui::{Align, Label, Layout, Ui, vec2};
 
 use super::picker::Picker;
 use super::{properties, variants};
-use crate::menus::command_button;
+use crate::menus::command_buttons;
 
 pub enum Request {
     /// Show this component instead.
@@ -29,40 +29,36 @@ pub fn show(ui: &mut Ui, picker: &mut Picker) -> Option<Request> {
     }
     let is_instance = ids.iter().all(|id| document.instance(*id).is_some());
     let (_, request) = section(ui, theme, "Instance", None, |ui| {
-        let chosen = is_instance
-            .then(|| {
-                picker.pick(
-                    ui,
-                    "Component",
-                    editor.selected_component(),
-                    &editor.swap_options(),
-                )
-            })
-            .flatten()
-            .map(Request::Swap);
-        let owner = editor
-            .selected_component()
-            .map(|component| document.property_owner(component));
-        let owner = owner.and_then(|owner| document.node(owner)?.as_component());
-        if let Some(owner) = owner.filter(|_| is_instance) {
-            properties::about(ui, theme, owner);
-        }
-        let variant = is_instance
-            .then(|| variants::choose(ui, theme, editor))
-            .flatten()
-            .map(Request::Variant);
-        let property = is_instance
-            .then(|| properties::fill_in(ui, picker))
-            .flatten()
-            .map(Request::Property);
+        let chosen = match is_instance {
+            true => choices(ui, picker),
+            false => None,
+        };
         let command = commands(ui, theme, editor).map(Request::Run);
         let reset = match ids {
             [id] => changes(ui, theme, editor, *id).map(Request::Reset),
             _ => None,
         };
-        chosen.or(variant).or(property).or(command).or(reset)
+        chosen.or(command).or(reset)
     });
     request
+}
+
+/// The component, its variant and its properties.
+fn choices(ui: &mut Ui, picker: &mut Picker) -> Option<Request> {
+    let (theme, editor) = (picker.theme, picker.editor);
+    let document = editor.document();
+    let current = editor.selected_component();
+    let chosen = picker.pick(ui, "Component", current, &editor.swap_options());
+    let owner = current.map(|component| document.property_owner(component));
+    let owner = owner.and_then(|owner| document.node(owner)?.as_component());
+    if let Some(owner) = owner {
+        properties::about(ui, theme, owner);
+    }
+    let variant = variants::choose(ui, theme, editor);
+    let property = properties::fill_in(ui, picker);
+    let chosen = chosen.map(Request::Swap);
+    let chosen = chosen.or(variant.map(Request::Variant));
+    chosen.or(property.map(Request::Property))
 }
 
 fn commands(ui: &mut Ui, theme: &Theme, editor: &Editor) -> Option<Command> {
@@ -76,21 +72,15 @@ fn commands(ui: &mut Ui, theme: &Theme, editor: &Editor) -> Option<Command> {
         (Command::ResetInstance, Icon::RotateCcw),
         (Command::DetachInstance, Icon::Unlink),
     ];
-    let mut clicked = None;
-    ui.horizontal(|ui| {
+    let row = ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = space::XS;
-        for (command, icon) in buttons {
-            let button = |ui: &mut Ui| command_button(ui, theme, command, icon);
-            let is_enabled = editor.is_enabled(command);
-            if ui.add_enabled_ui(is_enabled, button).inner {
-                clicked = Some(command);
-            }
-        }
+        let clicked = command_buttons(ui, theme, editor, &buttons);
         if is_removed {
             ui.weak("Component deleted");
         }
+        clicked
     });
-    clicked
+    row.inner
 }
 
 /// One row for each change, with a button that takes it back.

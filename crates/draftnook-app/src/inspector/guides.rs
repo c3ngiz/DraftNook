@@ -7,13 +7,12 @@ use draftnook_doc::{
 };
 use draftnook_editor::{Edit, Layers};
 use draftnook_ui::tokens::{height, space};
-use draftnook_ui::{dropdown, pair, section};
+use draftnook_ui::{dropdown, pair};
 use eframe::egui::{Ui, vec2};
 
-use super::auto_layout::optional_number;
 use super::list::{change_lists, list};
 use super::paints::{Look, eye};
-use super::{Number, styles};
+use super::{Number, optional_number, styles};
 
 pub fn show(ui: &mut Ui, look: &mut Look, layers: &Layers) -> Option<Edit> {
     if !layers.all(Node::is_frame) {
@@ -22,8 +21,7 @@ pub fn show(ui: &mut Ui, look: &mut Look, layers: &Layers) -> Option<Edit> {
     let kind = StyleKind::Guides;
     let theme = look.theme;
     if styles::common(layers, kind).is_some() {
-        let show = |ui: &mut Ui| styles::current(ui, look, layers, kind);
-        return section(ui, theme, "Layout guide", None, show).1.flatten();
+        return styles::styled_section(ui, look, layers, kind, "Layout guide");
     }
     let shown = layers.common(|node| node.guides.clone());
     let look = RefCell::new(look);
@@ -46,11 +44,10 @@ pub fn show(ui: &mut Ui, look: &mut Look, layers: &Layers) -> Option<Edit> {
     let Some(result) = result else {
         return numbers.or(chosen);
     };
-    let (is_same, new) = (shown.is_some(), LayoutGuide::NEW);
+    let new = LayoutGuide::NEW;
     Some(change_lists(
         layers,
         result,
-        is_same,
         |node| &node.guides,
         new,
         Prop::Guides,
@@ -193,11 +190,7 @@ impl Guides<'_> {
         get: impl Fn(&mut GuideKind) -> f64,
         set: impl Fn(&mut GuideKind, f64),
     ) -> Option<Edit> {
-        let number = Number {
-            label,
-            range,
-            unit: "",
-        };
+        let number = Number::new(label, range, "");
         let get = |node: &Node| self.kind(node).map_or(0.0, |mut kind| get(&mut kind));
         number.show(ui, self.look.theme, self.layers, get, |node, value| {
             self.changed(node, |kind| set(kind, value))

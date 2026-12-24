@@ -34,13 +34,13 @@ pub fn show(ui: &mut Ui, look: &mut Look, layers: &Layers) -> Option<Edit> {
     };
     let (chosen, edit) = section_with(ui, "Typography", button, |ui| {
         let font = match is_styled {
-            true => styles::current(ui, &mut look.borrow_mut(), layers, kind).flatten(),
+            true => styles::current(ui, &mut look.borrow_mut(), layers, kind),
             false => font(ui, theme, layers),
         };
         let (paragraphs, case) = pair(
             ui,
             |ui| {
-                number("Paragraphs", 0.0..=MAX_LENGTH, "").show(
+                Number::new("Paragraphs", 0.0..=MAX_LENGTH, "").show(
                     ui,
                     theme,
                     layers,
@@ -89,7 +89,7 @@ pub fn on_board(ui: &mut Ui, look: &Look, layers: &Layers) -> Option<Edit> {
 }
 
 fn size(ui: &mut Ui, theme: &Theme, layers: &Layers) -> Option<Edit> {
-    number("Size", TextContent::SIZES, "").show(
+    Number::new("Size", TextContent::SIZES, "").show(
         ui,
         theme,
         layers,
@@ -116,7 +116,7 @@ pub fn font(ui: &mut Ui, theme: &Theme, layers: &Layers) -> Option<Edit> {
         ui,
         |ui| line_height(ui, theme, layers),
         |ui| {
-            number("Letters", TextContent::LETTER_SPACINGS, "%").show(
+            Number::new("Letters", TextContent::LETTER_SPACINGS, "%").show(
                 ui,
                 theme,
                 layers,
@@ -249,7 +249,7 @@ fn truncate(ui: &mut Ui, theme: &Theme, layers: &Layers) -> Option<Edit> {
         if !is_on {
             return None;
         }
-        number("Lines", 1.0..=1000.0, "").show(
+        Number::new("Lines", 1.0..=1000.0, "").show(
             ui,
             theme,
             layers,
@@ -279,10 +279,6 @@ fn change(node: &Node, change: impl Fn(&mut TextContent)) -> Vec<Prop> {
     let mut kind = node.kind.clone();
     kind.texts_mut().iter_mut().for_each(change);
     vec![Prop::Kind(kind)]
-}
-
-fn number<'a>(label: &'a str, range: std::ops::RangeInclusive<f64>, unit: &'a str) -> Number<'a> {
-    Number { label, range, unit }
 }
 
 fn family(
@@ -364,7 +360,7 @@ fn weight_name(weight: u16) -> String {
 /// The height in use, and a button that lets it follow the size of the font.
 fn line_height(ui: &mut Ui, theme: &Theme, layers: &Layers) -> Option<Edit> {
     let field = |ui: &mut Ui| {
-        number("Line", 1.0..=MAX_LENGTH, "").show(
+        Number::new("Line", 1.0..=MAX_LENGTH, "").show(
             ui,
             theme,
             layers,
