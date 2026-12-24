@@ -33,16 +33,22 @@ impl Editor {
     }
 
     pub(crate) fn has_auto_layout(&self) -> bool {
-        self.selected_nodes()
-            .any(|node| node.auto_layout().is_some())
+        let mut ids = self.selection.iter();
+        ids.any(|id| self.own_layout(*id).is_some())
+    }
+
+    /// A frame with a layout that does not come from a component.
+    fn own_layout(&self, id: NodeId) -> Option<&Node> {
+        let node = self.document.node(id)?;
+        let is_own = node.auto_layout().is_some() && self.document.origin(id).is_none();
+        is_own.then_some(node)
     }
 
     /// Everything stays where the layout has put it.
     pub(crate) fn remove_auto_layout(&mut self) {
         let mut ops = vec![];
         for id in &self.selection {
-            let node = self.document.node(*id);
-            let Some(node) = node.filter(|node| node.auto_layout().is_some()) else {
+            let Some(node) = self.own_layout(*id) else {
                 continue;
             };
             let set = |prop| Op::Set { node: *id, prop };

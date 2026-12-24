@@ -42,12 +42,16 @@ impl Editor {
         let items = self.selection.iter().filter_map(|id| scene.item(*id));
         let items: Vec<_> = items.collect();
         if let [item] = items[..] {
+            let node = self.document.node(item.node);
+            let is_group = node.is_some_and(|node| node.kind.is_group());
             return Some(SelectionBox {
                 transform: item.transform,
                 size: item.size,
                 is_line: self.is_line(item.node),
                 // Its two ends are moved in another way, see `connector_ends`.
-                is_locked: item.locked || self.is_connector(item.node),
+                is_locked: item.locked
+                    || self.is_connector(item.node)
+                    || self.is_structure_fixed() && is_group,
             });
         }
         let bounds = items.iter().map(|item| item.bounds());
@@ -56,7 +60,8 @@ impl Editor {
             transform: Affine::translate(bounds.origin().to_vec2()),
             size: bounds.size(),
             is_line: false,
-            is_locked: items.iter().any(|item| item.locked),
+            // In an instance, the distances between the layers cannot change.
+            is_locked: self.is_structure_fixed() || items.iter().any(|item| item.locked),
         })
     }
 
