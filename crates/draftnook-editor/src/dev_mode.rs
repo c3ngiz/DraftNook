@@ -32,6 +32,7 @@ impl Command {
                 | Self::CopyAsSvg
                 | Self::CopyAsCss
                 | Self::GoToComponent
+                | Self::SelectAll
                 | Self::SelectChildren
                 | Self::SelectParent
                 | Self::SelectSameFill

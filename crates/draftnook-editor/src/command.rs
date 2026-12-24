@@ -94,6 +94,7 @@ pub enum Command {
     Rename,
     ToggleVisible,
     ToggleLocked,
+    SelectAll,
     SelectChildren,
     JoinPoints,
     SelectParent,
@@ -292,6 +293,7 @@ pub const COMMANDS: &[CommandInfo] = &[
     info(Command::Find, "Find and replace", &["Ctrl+F"]),
     info(Command::ToggleVisible, "Show or hide", &["Ctrl+Shift+H"]),
     info(Command::ToggleLocked, "Lock or unlock", &["Ctrl+Shift+L"]),
+    info(Command::SelectAll, "Select all", &["Ctrl+A"]),
     info(Command::SelectChildren, "Select children", &["Enter"]),
     info(Command::JoinPoints, "Join points", &["Ctrl+J"]),
     info(Command::SelectParent, "Select parent", &["Shift+Enter"]),
@@ -594,6 +596,8 @@ impl Editor {
             | Command::TableTool
             | Command::CodeTool
             | Command::StarTool => true,
+            // While someone edits a path, "all" would mean its points.
+            Command::SelectAll => self.path_edit.is_none() && !self.selectable().is_empty(),
             Command::SelectChildren if self.pen.is_some() => true,
             Command::SelectChildren if self.dev_mode => !self.selected_children().is_empty(),
             Command::SelectChildren => {
@@ -843,6 +847,7 @@ impl Editor {
                 self.set_locked(&self.selection.clone(), !all_locked);
             }
             Command::JoinPoints => self.join_points(),
+            Command::SelectAll => self.selection = self.selectable(),
             Command::SelectChildren if self.dev_mode => self.selection = self.selected_children(),
             Command::SelectChildren => match self.selection[..] {
                 _ if self.cropping.is_some() => self.stop_crop(),
@@ -921,6 +926,23 @@ impl Editor {
             .filter_map(|id| self.document.node(*id))
     }
 
+    /// The layers beside the selected ones. Without a selection, or with layers from several
+    /// places, those of the page. Hidden and locked ones cannot be clicked either.
+    fn selectable(&self) -> Vec<NodeId> {
+        let mut parents = self.selected_nodes().map(|node| node.parent);
+        let parent = match parents.next() {
+            Some(first) if parents.all(|parent| parent == first) => first,
+            None if let Some(slide) = self.current_slide() => Parent::Node(slide),
+            _ => Parent::Page(self.page),
+        };
+        let mut nodes = self.document.children(parent).unwrap_or_default().to_vec();
+        nodes.retain(|id| {
+            let node = self.document.node(*id);
+            node.is_some_and(|node| node.visible && !node.locked)
+        });
+        nodes
+    }
+
     fn selected_children(&self) -> Vec<NodeId> {
         self.selected_nodes()
             .flat_map(|node| node.children.clone())
@@ -943,6 +965,7 @@ impl Editor {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use draftnook_doc::{Color, kurbo};
 
     #[test]
     fn every_command_is_in_the_table_once() {
@@ -951,6 +974,45 @@ mod tests {
         for info in COMMANDS {
             assert_eq!(info.command.info().name, info.name);
         }
+    }
+
+    #[test]
+    fn select_all_stays_beside_the_selection() {
+        let mut editor = Editor::new(draftnook_doc::sample::cards(4));
+        let ids = editor.document().pages()[0].children.clone();
+        editor.run(Command::SelectAll);
+        assert_eq!(editor.selection, ids);
+
+        editor.set_locked(&ids[..1], true);
+        editor.set_visible(&ids[1..2], false);
+        editor.run(Command::SelectAll);
+        assert_eq!(editor.selection, ids[2..]);
+
+        editor.run(Command::Group);
+        let group = editor.selection.clone();
+        editor.selection = ids[2..3].to_vec();
+        editor.run(Command::SelectAll);
+        assert_eq!(editor.selection, ids[2..]);
+        editor.selection = group.clone();
+        editor.run(Command::SelectAll);
+        assert_eq!(editor.selection, group);
+
+        // Layers from two places: a layer and its group are never selected together.
+        editor.selection = vec![ids[0], ids[2]];
+        editor.run(Command::SelectAll);
+        assert_eq!(editor.selection, group);
+    }
+
+    #[test]
+    fn select_all_in_a_deck_means_the_slide() {
+        let mut deck = Editor::new(Document::of_kind(DocumentKind::Deck));
+        let slide = Parent::Node(deck.document().slides()[0]);
+        let rect = kurbo::Rect::new(0.0, 0.0, 10.0, 10.0);
+        let node = Node::rectangle(slide, "A", rect, Color::hex(0));
+        let id = deck.source.add_node(node).unwrap();
+        deck.refresh();
+        deck.run(Command::SelectAll);
+        assert_eq!(deck.selection, [id]);
     }
 
     #[test]

@@ -529,6 +529,7 @@ Boards and decks use the same document, renderer and file format as designs, wit
 | `Ctrl+S` | Save now | `Shift+D` / `Ctrl+Alt+Enter` or `F5` | Dev mode / present |
 | `Ctrl+Shift+E` | Export | `Ctrl+\` or `Ctrl+.` | Hide interface |
 | `Shift+R` / `Shift+G` | Rulers / layout guides | `Ctrl+Shift+3` | Outline view |
+| `Ctrl+A` | Select all beside the selection | `Shift+Enter` / `Enter` | Select parent / children |
 | `Shift+S` | Section | `Shift+H` / `Shift+V` | Flip |
 | `Ctrl+J` / `Ctrl+E` / `Ctrl+Alt+O` | Join points / flatten / outline strokes | `Alt+Shift+U/S/I/E` / `Ctrl+Alt+M` | Union, subtract, intersect, exclude / use as mask |
 

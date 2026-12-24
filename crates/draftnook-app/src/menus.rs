@@ -60,7 +60,11 @@ pub const MAIN: &[(&str, Sections)] = &[
             ],
             &[Command::CopyProperties, Command::PasteProperties],
             &[Command::Find],
-            &[Command::SelectChildren, Command::SelectParent],
+            &[
+                Command::SelectAll,
+                Command::SelectChildren,
+                Command::SelectParent,
+            ],
             &[
                 Command::SelectSameFill,
                 Command::SelectSameStroke,
