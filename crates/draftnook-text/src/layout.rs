@@ -4,8 +4,8 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use cosmic_text::{
-    Align, Attrs, Buffer, Ellipsize, EllipsizeHeightLimit, Family, LayoutGlyph, LayoutRun, Metrics,
-    Shaping, Style, Weight, Wrap,
+    Align, Attrs, Buffer, Ellipsize, EllipsizeHeightLimit, Family, FeatureTag, FontFeatures,
+    LayoutGlyph, LayoutRun, Metrics, Shaping, Style, Weight, Wrap,
 };
 use draftnook_doc::kurbo::{Affine, BezPath, Point, Rect, Shape, Size, Vec2};
 use draftnook_doc::{Color, TextAlign, TextContent, TextList, TextSizing, VerticalAlign};
@@ -230,6 +230,11 @@ fn shape(
         .style(style);
     if content.letter_spacing != 0.0 {
         attrs = attrs.letter_spacing((content.letter_spacing / 100.0) as f32);
+    }
+    if content.tabular_numbers {
+        let mut features = FontFeatures::new();
+        features.enable(FeatureTag::new(b"tnum"));
+        attrs = attrs.font_features(features);
     }
     let align = match content.align {
         TextAlign::Justified if width.is_some() => Align::Justified,
@@ -585,6 +590,24 @@ mod tests {
         // Each of the three letters gets half of the size of 16.
         assert!((new.width - old.width - 24.0).abs() < 0.01, "{new:?}");
         assert!((new.height - old.height - 10.0).abs() < 0.01, "{new:?}");
+    }
+
+    #[test]
+    fn tabular_numbers_all_have_the_same_width() {
+        let fonts = Fonts::default();
+        let width = |text: &str, tabular_numbers| {
+            let content = TextContent {
+                tabular_numbers,
+                ..TextContent::new(text)
+            };
+            fonts.layout(&content, Size::ZERO).size.width
+        };
+        assert!(width("111", false) < width("888", false) - 1.0);
+        for digit in '0'..='9' {
+            let digits = digit.to_string().repeat(3);
+            assert_eq!(width(&digits, true), width("888", true), "{digit}");
+        }
+        assert_eq!(width("Total", true), width("Total", false));
     }
 
     #[test]
