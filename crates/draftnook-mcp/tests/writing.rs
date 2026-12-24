@@ -494,3 +494,20 @@ fn corners_and_strokes_have_details() {
         }
     });
 }
+
+#[test]
+fn a_long_title_ends_after_one_line() {
+    with_server(Editor::new(Document::new()), |client| {
+        let title = json!({
+            "text": "A long title that needs several lines", "width": 120.0, "font_size": 20.0,
+            "line_height": 24.0, "italic": true, "letter_spacing": -2.0, "max_lines": 1,
+        });
+        let id = read_back(client, "text", title);
+        let read = set(client, &id, json!({ "font_weight": 600 })).unwrap();
+        assert_eq!(read["height"], 24.0, "{read}");
+        let read = set(client, &id, json!({ "max_lines": 0 })).unwrap();
+        assert!(read["height"].as_f64().unwrap() > 24.0, "{read}");
+        let error = set(client, &id, json!({ "letter_spacing": -90 })).unwrap_err();
+        assert!(error.contains("letter_spacing"), "{error}");
+    });
+}

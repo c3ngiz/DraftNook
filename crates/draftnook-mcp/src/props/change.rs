@@ -272,9 +272,12 @@ impl Props {
                 || self.font_size.is_some()
                 || self.font_weight.is_some()
                 || self.line_height.is_some()
-                || self.text_align.is_some();
+                || self.text_align.is_some()
+                || self.italic.is_some()
+                || self.letter_spacing.is_some()
+                || self.max_lines.is_some();
             return match is_used {
-                true => Err("text, font, line_height and text_align: only for texts".to_owned()),
+                true => Err("text, font and everything after it: only for texts".to_owned()),
                 false => Ok(()),
             };
         };
@@ -294,6 +297,13 @@ impl Props {
             Some(TextAlignMode::Center) => TextAlign::Center,
             Some(TextAlignMode::Right) => TextAlign::Right,
             Some(TextAlignMode::Justified) => TextAlign::Justified,
+        };
+        content.italic = self.italic.unwrap_or(content.italic);
+        content.letter_spacing = self.letter_spacing.unwrap_or(content.letter_spacing);
+        content.max_lines = match self.max_lines {
+            None => content.max_lines,
+            Some(0) => None,
+            lines => lines,
         };
         changes.set_text(content)?;
         if let Some(text) = &self.text {
@@ -330,7 +340,8 @@ impl Changes {
         if kind == self.node.kind {
             return Ok(());
         }
-        self.set("font_size, font_weight or line_height", Prop::Kind(kind))
+        let field = "font_size, font_weight, line_height or letter_spacing";
+        self.set(field, Prop::Kind(kind))
     }
 }
 
