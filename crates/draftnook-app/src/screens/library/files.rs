@@ -457,10 +457,10 @@ fn kind_icon(kind: DocumentKind) -> Icon {
     }
 }
 
-/// How many files there are, like "2 folders, 12 designs".
+/// How many there are, like "2 folders, 12 files". Boards and decks are files as well.
 fn count_text(items: &[Item]) -> String {
-    let designs = items.iter().filter(|item| item.entry.is_some()).count();
-    let counts = [(items.len() - designs, "folder"), (designs, "design")];
+    let files = items.iter().filter(|item| item.entry.is_some()).count();
+    let counts = [(items.len() - files, "folder"), (files, "file")];
     let texts = counts.iter().filter(|(count, _)| *count > 0);
     let texts = texts.map(|(count, name)| match count {
         1 => format!("1 {name}"),
@@ -487,7 +487,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn folders_and_designs_are_counted_apart() {
+    fn folders_and_files_are_counted_apart() {
         let folder = Item {
             path: Path::new("Clients"),
             entry: None,
@@ -498,12 +498,12 @@ mod tests {
             size: 1,
             is_local: true,
         };
-        let design = || Item {
+        let file = || Item {
             path: &entry.path,
             entry: Some(&entry),
         };
         assert_eq!(count_text(&[]), "");
-        assert_eq!(count_text(&[design(), design()]), "2 designs");
-        assert_eq!(count_text(&[folder, design()]), "1 folder, 1 design");
+        assert_eq!(count_text(&[file(), file()]), "2 files");
+        assert_eq!(count_text(&[folder, file()]), "1 folder, 1 file");
     }
 }

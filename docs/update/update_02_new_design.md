@@ -597,7 +597,7 @@ With the first commit of each package, the tables in MVP.md, section 5, change t
 
 What differs from the points above:
 
-- The line above the files counts folders apart: "1 folder, 2 designs". Boards and decks count as designs.
+- The line above the files counts folders apart: "1 folder, 2 files". Boards and decks are files too, so the word is not "designs" as in the picture below.
 - "Read the folders again" is also there in an empty place and in the trash.
 - An empty star appears below the pointer and also on the selected card. Otherwise, touch screens could not reach it. Folders have no star, like before.
 - The kind is the first field of the document. So the library reads only its first 64 bytes, and a large file is not slower than a small one.
