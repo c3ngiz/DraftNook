@@ -315,8 +315,9 @@ impl eframe::App for EditorApp {
             self.outlines = None;
         }
         self.agents.update(ctx, &mut self.settings);
-        let editor = &self.editor;
-        self.present.take_if(|present| !present.show(ctx, editor));
+        let (editor, theme) = (&self.editor, &self.theme);
+        self.present
+            .take_if(|present| !present.show(ctx, theme, editor));
         self.slideshow.take_if(|slideshow| !slideshow.show(ctx));
         // Somebody who types in another program has left this text.
         let is_here = ctx.input(|input| input.viewport().focused) != Some(false);

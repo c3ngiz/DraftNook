@@ -82,7 +82,8 @@ impl Present {
     }
 
     /// Call this in every frame of the main window. Returns false once the window is closed.
-    pub fn show(&self, ctx: &Context, editor: &Editor) -> bool {
+    pub fn show(&self, ctx: &Context, theme: &Theme, editor: &Editor) -> bool {
+        let id = ViewportId::from_hash_of("present");
         let title = {
             let mut stage = lock(&self.0);
             if stage.is_closed {
@@ -91,9 +92,12 @@ impl Present {
             if std::mem::take(&mut stage.wants_restart) {
                 stage.restart(editor);
             }
+            if stage.theme != *theme {
+                stage.theme = theme.clone();
+                ctx.request_repaint_of(id);
+            }
             stage.title.clone()
         };
-        let id = ViewportId::from_hash_of("present");
         let builder = ViewportBuilder::default()
             .with_title(title)
             .with_inner_size([560.0, 900.0])
@@ -359,7 +363,20 @@ mod tests {
     use super::*;
     use draftnook_doc::kurbo::Rect as PageRect;
     use draftnook_doc::{Document, Flow, Node, Op, PageProp, Parent};
-    use draftnook_ui::tokens::DARK;
+    use draftnook_ui::tokens::{DARK, LIGHT};
+
+    #[test]
+    fn an_open_prototype_gets_the_new_theme() {
+        let editor = Editor::new(Document::new());
+        let present = Present::new(DARK, &editor, Arc::default(), String::new());
+        let ctx = Context::default();
+        draftnook_ui::apply(&ctx, &LIGHT, draftnook_text::INTER);
+        let output = ctx.run_ui(Default::default(), |ui| {
+            present.show(ui.ctx(), &LIGHT, &editor);
+        });
+        output.drop_without_applying_deltas();
+        assert!(!lock(&present.0).theme.is_dark);
+    }
 
     #[test]
     fn a_restart_takes_the_design_as_it_is_now() {
