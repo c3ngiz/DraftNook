@@ -128,7 +128,7 @@ pub fn show(ui: &Ui, theme: &Theme, editor: &Editor, pointer: Option<Point>) {
         for (x, y) in [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)] {
             let corner = Point::new(x * size.width, y * size.height);
             let center = position(ui, editor, transform * corner);
-            let (fill, line) = (theme.canvas_background, theme.canvas_selection);
+            let (fill, line) = (theme.canvas_handle, theme.canvas_selection);
             let stroke = Stroke::new(1.0, line);
             ui.painter().circle(center, HANDLE_SIZE / 2.0, fill, stroke);
         }
@@ -156,7 +156,7 @@ fn curve_handle(ui: &Ui, theme: &Theme, editor: &Editor, from: Point, to: Point)
     let ends = [from, to].map(|end| position(ui, editor, end));
     ui.painter().line_segment(ends, stroke);
     let square = Rect::from_center_size(ends[1], Vec2::splat(HANDLE_SIZE - 2.0));
-    let (fill, side) = (theme.canvas_background, StrokeKind::Middle);
+    let (fill, side) = (theme.canvas_handle, StrokeKind::Middle);
     ui.painter()
         .rect(square, CornerRadius::ZERO, fill, stroke, side);
 }
@@ -165,7 +165,7 @@ fn point(ui: &Ui, theme: &Theme, editor: &Editor, at: Point, is_selected: bool) 
     let stroke = Stroke::new(1.0, theme.canvas_selection);
     let fill = match is_selected {
         true => theme.canvas_selection,
-        false => theme.canvas_background,
+        false => theme.canvas_handle,
     };
     let center = position(ui, editor, at);
     ui.painter().circle(center, HANDLE_SIZE / 2.0, fill, stroke);
@@ -198,7 +198,7 @@ fn connections(ui: &Ui, theme: &Theme, editor: &Editor) {
     }
     if let Some(at) = editor.connect_handle().filter(|_| !editor.is_dragging()) {
         let at = ui.max_rect().min + vec2(at.x as f32, at.y as f32);
-        let line = Stroke::new(1.0, theme.canvas_background);
+        let line = Stroke::new(1.0, theme.canvas_handle);
         ui.painter().circle(at, HANDLE_SIZE * 0.75, color, line);
     }
 }
@@ -314,7 +314,7 @@ fn dot(ui: &Ui, theme: &Theme, editor: &Editor, at: Point, is_active: bool) {
     let line = theme.canvas_selection;
     let (size, fill) = match is_active {
         true => (1.5 * HANDLE_SIZE, line),
-        false => (HANDLE_SIZE, theme.canvas_background),
+        false => (HANDLE_SIZE, theme.canvas_handle),
     };
     let center = position(ui, editor, at);
     let stroke = Stroke::new(1.0, line);
@@ -406,7 +406,7 @@ fn handles(ui: &Ui, theme: &Theme, editor: &Editor, area: &SelectionBox) {
         ui.painter().rect(
             Rect::from_center_size(center, Vec2::splat(HANDLE_SIZE)),
             CornerRadius::ZERO,
-            theme.canvas_background,
+            theme.canvas_handle,
             Stroke::new(1.0, theme.canvas_selection),
             StrokeKind::Inside,
         );
@@ -455,16 +455,20 @@ fn size_label(ui: &Ui, theme: &Theme, editor: &Editor, area: &SelectionBox) {
     );
 }
 
-/// Light text on a colored background. `align` says which part of it is at `place`.
+/// Text on a background of this color. `align` says which part of it is at `place`.
 fn label(ui: &Ui, theme: &Theme, text: &str, place: Pos2, align: Align2, color: Color32) {
+    let text_color = match color == theme.canvas_guide {
+        true => theme.canvas_handle,
+        false => theme.canvas_on_selection,
+    };
     let font = fonts::semibold(fonts::size::LABEL);
     let text = ui
         .painter()
-        .layout_no_wrap(text.to_owned(), font, theme.text_primary);
+        .layout_no_wrap(text.to_owned(), font, text_color);
     let rect = align.anchor_size(place, text.size() + 2.0 * vec2(space::XS, space::XXS));
     ui.painter().rect_filled(rect, radius::CONTROL, color);
     let place = pos2(rect.left() + space::XS, rect.top() + space::XXS);
-    ui.painter().galley(place, text, theme.text_primary);
+    ui.painter().galley(place, text, text_color);
 }
 
 /// At most two digits after the point, and none if they are zero.
@@ -478,8 +482,7 @@ pub fn turning_pointer(ui: &Ui, theme: &Theme, at: Pos2, angle: Option<f64>) {
     ui.ctx().set_cursor_icon(CursorIcon::None);
     let line = Stroke::new(1.0, theme.canvas_selection);
     let radius = fonts::size::ICON * 0.75;
-    ui.painter()
-        .circle(at, radius, theme.canvas_background, line);
+    ui.painter().circle(at, radius, theme.canvas_handle, line);
     let icon = char::from(Icon::RotateCw).to_string();
     let font = fonts::icon_font(fonts::size::ICON);
     let color = theme.canvas_text;

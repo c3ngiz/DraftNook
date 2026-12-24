@@ -116,9 +116,9 @@ fn saved_size(editor: &Editor, grid: &SelectedGrid, axis: Axis, index: usize) ->
 /// the pointer is over it. Returns whether it was clicked.
 fn tag(ui: &Ui, theme: &Theme, id: eframe::egui::Id, center: Pos2, text: &str, name: &str) -> bool {
     let font = fonts::regular(fonts::size::LABEL);
-    let galley = ui
-        .painter()
-        .layout_no_wrap(text.to_owned(), font.clone(), theme.text_primary);
+    let galley =
+        ui.painter()
+            .layout_no_wrap(text.to_owned(), font.clone(), theme.canvas_on_selection);
     let size = vec2((galley.size().x + 2.0 * space::XS).max(HEIGHT), HEIGHT);
     let rect = Rect::from_center_size(center, size);
     // Without the drag, the canvas below would start a gesture.
@@ -146,7 +146,7 @@ fn tag(ui: &Ui, theme: &Theme, id: eframe::egui::Id, center: Pos2, text: &str, n
         Align2::CENTER_CENTER,
         text,
         font,
-        theme.text_primary,
+        theme.canvas_on_selection,
     );
     let clicked = response.clicked();
     response.on_hover_text(name);

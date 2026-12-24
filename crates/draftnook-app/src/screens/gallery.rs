@@ -2,7 +2,7 @@
 //!
 //! Start it with `cargo run -- --gallery`.
 
-use draftnook_ui::tokens::space;
+use draftnook_ui::tokens::{self, space};
 use draftnook_ui::{
     ButtonKind, Card, ColorStop, Icon, MenuItem, MessageKind, MessageResult, PaletteResult, Rgba,
     Theme, ValueRow, button, card, checkbox, chip, color_button, color_swatches, dialog, dropdown,
@@ -380,6 +380,14 @@ impl eframe::App for GalleryApp {
                 ui.heading("Widget gallery");
                 let hint = "Use the mouse, or Tab, Space, Enter and the arrow keys.";
                 ui.weak(hint);
+                let mut is_light = Some(!self.theme.is_dark);
+                if toggle(ui, &self.theme, "Light theme", &mut is_light) {
+                    self.theme = match self.theme.is_dark {
+                        true => tokens::LIGHT,
+                        false => tokens::DARK,
+                    };
+                    draftnook_ui::apply_theme(ui.ctx(), &self.theme);
+                }
 
                 section(ui, "Button", |ui| self.buttons(ui));
                 section(ui, "Icon button", |ui| self.icon_buttons(ui));

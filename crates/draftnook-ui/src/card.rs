@@ -46,7 +46,7 @@ pub fn card(ui: &mut Ui, theme: &Theme, width: f32, card: &Card) -> (Response, R
     match card.picture {
         Some(picture) => {
             ui.painter()
-                .rect_filled(area, radius::MENU, theme.canvas_background);
+                .rect_filled(area, radius::MENU, theme.preview_background);
             let whole = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
             egui::Image::new(picture)
                 .uv(whole)

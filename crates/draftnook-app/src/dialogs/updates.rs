@@ -153,7 +153,7 @@ impl Entry {
                         let (rect, _) =
                             ui.allocate_exact_size(vec2(PICTURE, PICTURE), Sense::hover());
                         let painter = ui.painter();
-                        painter.rect_filled(rect, radius::CONTROL, theme.canvas_background);
+                        painter.rect_filled(rect, radius::CONTROL, theme.preview_background);
                         if let Some(picture) = picture {
                             let color = eframe::egui::Color32::WHITE;
                             painter.image(picture.id(), rect, WHOLE, color);

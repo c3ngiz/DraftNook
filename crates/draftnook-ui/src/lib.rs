@@ -57,7 +57,7 @@ pub use palette::{PaletteResult, palette};
 pub use pins::pins;
 pub use search_dropdown::search_dropdown;
 pub use section::{pair, section, section_with};
-pub use style::apply;
+pub use style::{apply, apply_theme};
 pub use text_area::text_area;
 pub use text_field::{FieldResult, live_field, rename_field, search_field, text_field};
 pub use tokens::Theme;
