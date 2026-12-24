@@ -159,15 +159,7 @@ fn choose<T: PartialEq + Copy, L: Named>(
     let old = *value;
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = space::XXS;
-        // In a row that is filled from the right, the last option comes first.
-        let is_reversed = ui.layout().prefer_right_to_left();
-        for index in 0..options.len() {
-            let index = if is_reversed {
-                options.len() - 1 - index
-            } else {
-                index
-            };
-            let (option, label) = &options[index];
+        for (option, label) in options {
             let selected = old == Some(*option);
             let response = show(ui, label, selected);
             let enabled = ui.is_enabled();

@@ -10,11 +10,9 @@ use draftnook_editor::{Command, Editor};
 use draftnook_ui::tokens::{height, radius};
 use draftnook_ui::{
     INDENT, Icon, RowAction, Theme, TreeRow, context_menu, fonts, icon_button, rename_field,
-    search_field, tree_row,
+    search_field, tree_row, with_button,
 };
-use eframe::egui::{
-    Align, Color32, CursorIcon, Key, Layout, Rect, RichText, ScrollArea, Stroke, StrokeKind, Ui,
-};
+use eframe::egui::{Color32, CursorIcon, Key, Rect, RichText, ScrollArea, Stroke, StrokeKind, Ui};
 
 use crate::menus;
 
@@ -109,33 +107,35 @@ impl LayerTree {
             if !was_searching {
                 ui.label(RichText::new("Layers").font(fonts::semibold(fonts::size::BODY)));
             }
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let (icon, name) = match was_searching {
-                    true => (Icon::X, "Close the search"),
-                    false => (Icon::Search, "Search layers"),
-                };
-                let button = icon_button(ui, theme, icon, name, None, false);
-                if button.clicked() {
-                    self.is_searching = !was_searching;
-                    self.takes_focus = !was_searching;
-                    self.filter.clear();
-                }
-                if !was_searching {
-                    return;
-                }
-                let field = search_field(ui, theme, "Search layers", &mut self.filter);
-                if std::mem::take(&mut self.takes_focus) {
-                    field.request_focus();
-                    return;
-                }
-                // With a text in it, it must stay. Otherwise, nobody knows where the
-                // other layers are.
-                // A press on the button closes it when the button is released.
-                let is_left = field.lost_focus() && !button.is_pointer_button_down_on();
-                if is_left && self.filter.is_empty() {
-                    self.is_searching = false;
-                }
-            });
+            let field = |ui: &mut Ui| {
+                was_searching.then(|| search_field(ui, theme, "Search layers", &mut self.filter))
+            };
+            let (icon, name) = match was_searching {
+                true => (Icon::X, "Close the search"),
+                false => (Icon::Search, "Search layers"),
+            };
+            let button = |ui: &mut Ui| icon_button(ui, theme, icon, name, None, false);
+            let (field, button) = with_button(ui, field, button);
+            if button.clicked() {
+                self.is_searching = !was_searching;
+                self.takes_focus = !was_searching;
+                self.filter.clear();
+                return;
+            }
+            let Some(field) = field else {
+                return;
+            };
+            if std::mem::take(&mut self.takes_focus) {
+                field.request_focus();
+                return;
+            }
+            // With a text in it, it must stay. Otherwise, nobody knows where the other
+            // layers are.
+            // A press on the button closes it when the button is released.
+            let is_left = field.lost_focus() && !button.is_pointer_button_down_on();
+            if is_left && self.filter.is_empty() {
+                self.is_searching = false;
+            }
         });
     }
 

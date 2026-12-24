@@ -9,11 +9,9 @@ use draftnook_library::{Entry, Listing, Trashed, matches, name};
 use draftnook_ui::tokens::{height, space};
 use draftnook_ui::{
     ButtonKind, Card, CardResponse, Icon, Theme, button, card, card_height, dropdown, fonts,
-    icon_button, icon_segments, large_button, table_row,
+    icon_button, icon_segments, large_button, right_end, table_row,
 };
-use eframe::egui::{
-    Align, Key, Label, Layout, Response, RichText, ScrollArea, Sense, Ui, Vec2, vec2,
-};
+use eframe::egui::{Key, Label, Response, RichText, ScrollArea, Sense, Ui, Vec2, vec2};
 
 use super::{Action, LibraryScreen, Place, Request, Scanned};
 use crate::ago::ago;
@@ -26,8 +24,12 @@ const CARD_WIDTH: f32 = 220.0;
 /// The space between cards.
 const CARD_GAPS: Vec2 = vec2(20.0, 28.0);
 const ORDER_WIDTH: f32 = 88.0;
-/// "Open other file…" with its text, and the button on its left.
-const OPEN_WITH_TEXT: f32 = 184.0;
+/// All buttons of the header, with the text of "Open other file…". In a narrow one, the
+/// buttons for a board and a deck have only an icon.
+const BUTTONS: f32 = 534.0;
+const NARROW_BUTTONS: f32 = 378.0;
+/// The button of a file in the trash, with the space on its left.
+const RESTORE_WIDTH: f32 = 76.0;
 /// Below this width, the title has its own line, and only the main button has a text.
 const WIDE_HEADER: f32 = 560.0;
 
@@ -126,14 +128,25 @@ impl LibraryScreen {
             if !is_narrow {
                 action = self.path(ui, theme, root);
             }
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if large_button(ui, theme, Icon::Plus, "New design", ButtonKind::Primary).clicked()
+            // In a small window, the title needs the room of the text.
+            let is_short = ui.available_width() < if is_narrow { NARROW_BUTTONS } else { BUTTONS };
+            right_end(ui, |ui| {
+                if let Place::Folder(folder) = &self.place
+                    && icon_button(ui, theme, Icon::FolderPlus, "Add folder", None, false).clicked()
                 {
-                    action = Some(Action::Ask(Request::New(DocumentKind::Design)));
+                    action = Some(Action::NewFolder(folder.clone()));
+                }
+                let (icon, name) = (Icon::Folder, "Open other file…");
+                let open = match is_short {
+                    true => icon_button(ui, theme, icon, name, None, false),
+                    false => large_button(ui, theme, icon, name, ButtonKind::Quiet),
+                };
+                if open.clicked() {
+                    action = Some(Action::Ask(Request::OpenOther));
                 }
                 for (kind, name) in [
-                    (DocumentKind::Board, "New board"),
                     (DocumentKind::Deck, "New deck"),
+                    (DocumentKind::Board, "New board"),
                 ] {
                     let icon = kind_icon(kind);
                     let new = match is_narrow {
@@ -144,19 +157,9 @@ impl LibraryScreen {
                         action = Some(Action::Ask(Request::New(kind)));
                     }
                 }
-                let (icon, name) = (Icon::Folder, "Open other file…");
-                // In a small window, the title needs the room of the text.
-                let open = match ui.available_width() < OPEN_WITH_TEXT {
-                    true => icon_button(ui, theme, icon, name, None, false),
-                    false => large_button(ui, theme, icon, name, ButtonKind::Quiet),
-                };
-                if open.clicked() {
-                    action = Some(Action::Ask(Request::OpenOther));
-                }
-                if let Place::Folder(folder) = &self.place
-                    && icon_button(ui, theme, Icon::FolderPlus, "Add folder", None, false).clicked()
+                if large_button(ui, theme, Icon::Plus, "New design", ButtonKind::Primary).clicked()
                 {
-                    action = Some(Action::NewFolder(folder.clone()));
+                    action = Some(Action::Ask(Request::New(DocumentKind::Design)));
                 }
             });
         });
@@ -259,12 +262,11 @@ impl LibraryScreen {
                 let name = name(&trashed.path);
                 let row = ui.push_id(&trashed.path, |ui| {
                     ui.horizontal(|ui| {
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            let restore = button(ui, theme, "Restore", ButtonKind::Secondary);
-                            table_row(ui, theme, &name, &columns, false);
-                            restore.clicked()
-                        })
-                        .inner
+                        let size = vec2(ui.available_width() - RESTORE_WIDTH, height::CONTROL);
+                        ui.allocate_ui(size, |ui| table_row(ui, theme, &name, &columns, false));
+                        let restore =
+                            |ui: &mut Ui| button(ui, theme, "Restore", ButtonKind::Secondary);
+                        right_end(ui, restore).clicked()
                     })
                     .inner
                 });
@@ -280,13 +282,10 @@ impl LibraryScreen {
     fn looks(&mut self, ui: &mut Ui, theme: &Theme, text: &str, has_files: bool) {
         ui.horizontal(|ui| {
             ui.label(RichText::new(text).font(fonts::semibold(fonts::size::BODY)));
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if has_files {
-                    let looks = [
-                        (Look::Grid, (Icon::LayoutGrid, "Grid")),
-                        (Look::List, (Icon::List, "List")),
-                    ];
-                    icon_segments(ui, theme, &mut self.look, &looks);
+            right_end(ui, |ui| {
+                let name = "Read the folders again";
+                if icon_button(ui, theme, Icon::RefreshCw, name, Some("F5"), false).clicked() {
+                    self.refresh();
                 }
                 // Recent designs have an order of their own.
                 if has_files && (self.place != Place::Recent || !self.search.is_empty()) {
@@ -298,9 +297,12 @@ impl LibraryScreen {
                         }
                     });
                 }
-                let name = "Read the folders again";
-                if icon_button(ui, theme, Icon::RefreshCw, name, Some("F5"), false).clicked() {
-                    self.refresh();
+                if has_files {
+                    let looks = [
+                        (Look::Grid, (Icon::LayoutGrid, "Grid")),
+                        (Look::List, (Icon::List, "List")),
+                    ];
+                    icon_segments(ui, theme, &mut self.look, &looks);
                 }
             });
         });

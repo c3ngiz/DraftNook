@@ -64,9 +64,8 @@ pub fn list<T: Clone>(
     let name = format!("Add {}", title.to_lowercase());
     let buttons = |ui: &mut Ui| {
         ui.spacing_mut().item_spacing.x = space::XS;
-        let add = icon_button(ui, theme, Icon::Plus, &name, None, false).clicked();
         more(ui);
-        add
+        icon_button(ui, theme, Icon::Plus, &name, None, false).clicked()
     };
     if entries.is_some_and(<[T]>::is_empty) {
         return empty_section(ui, title, buttons).then_some((Change::Add, true));
@@ -84,17 +83,20 @@ pub fn list<T: Clone>(
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = space::XS;
                     let grip = grip(ui, theme);
-                    ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
-                        if icon_button(ui, theme, Icon::Minus, "Remove", None, false).clicked() {
-                            change = Some((Change::Remove(index), true));
-                        }
-                        let size = ui.available_size();
+                    // An entry can have several lines. The button is level with the first.
+                    ui.with_layout(Layout::left_to_right(Align::Min), |ui| {
+                        let mut size = ui.available_size();
+                        size.x -= height::CONTROL + space::XS;
                         let content =
                             ui.allocate_ui_with_layout(size, Layout::top_down(Align::Min), |ui| {
+                                ui.set_min_width(size.x);
                                 show(ui, entry, index)
                             });
                         if let Some((value, done)) = content.inner {
                             change = Some((Change::Set(index, value), done));
+                        }
+                        if icon_button(ui, theme, Icon::Minus, "Remove", None, false).clicked() {
+                            change = Some((Change::Remove(index), true));
                         }
                     });
                     grips.push((index, grip, top));

@@ -2,15 +2,14 @@
 
 use draftnook_doc::{BindTarget, BlendMode, MAX_LENGTH, MaskMode, Node, NodeKind, Prop};
 use draftnook_editor::{Edit, Layers};
-use draftnook_ui::tokens::height;
 use draftnook_ui::{
     Icon, Theme, checkbox, dropdown, icon_button, number_field, pair, section, segmented_control,
+    with_button,
 };
-use eframe::egui::{Id, Ui, vec2};
+use eframe::egui::{Id, Ui};
 
 use super::Number;
 use super::variables::{bindable, modes, only_variable};
-use crate::inspector::from_right;
 
 pub fn show(ui: &mut Ui, theme: &Theme, layers: &Layers) -> Option<Edit> {
     let (_, edit) = section(ui, theme, "Appearance", None, |ui| {
@@ -146,14 +145,15 @@ pub const fn percent(label: &str) -> Number<'_> {
 
 /// One number for all corners, and a button to show them separately.
 fn corner_radius(ui: &mut Ui, theme: &Theme, layers: &Layers, separate: &mut bool) -> Option<Edit> {
-    from_right(ui, |ui| {
+    let button = |ui: &mut Ui| {
         if icon_button(ui, theme, Icon::Scan, "Separate corners", None, *separate).clicked() {
             *separate = !*separate;
         }
+    };
+    let field = |ui: &mut Ui| {
         let radii = layers.common(|node| node.corner_radii);
         let same = radii.filter(|radii| radii.iter().all(|radius| *radius == radii[0]));
         let value = same.map(|radii| radii[0]);
-        let size = vec2(ui.available_width(), height::CONTROL);
         let field = |ui: &mut Ui| {
             let edit = number_field(ui, theme, "Radius", value, "")?;
             let ops = layers.change(|node| {
@@ -167,9 +167,9 @@ fn corner_radius(ui: &mut Ui, theme: &Theme, layers: &Layers, separate: &mut boo
             let done = edit.done;
             Some(Edit { ops, done })
         };
-        let field = |ui: &mut Ui| bindable(ui, theme, layers, &BindTarget::RADII, "Radius", field);
-        ui.allocate_ui(size, field).inner
-    })
+        bindable(ui, theme, layers, &BindTarget::RADII, "Radius", field)
+    };
+    with_button(ui, field, button).0
 }
 
 fn corner_smoothing(ui: &mut Ui, theme: &Theme, layers: &Layers) -> Option<Edit> {
