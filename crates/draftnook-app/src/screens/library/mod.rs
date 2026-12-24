@@ -28,7 +28,7 @@ use files::{Look, Order};
 
 use crate::thumbnails::Thumbnails;
 
-const SIDEBAR_WIDTH: f32 = 220.0;
+const SIDEBAR_WIDTH: f32 = 232.0;
 
 /// What the screen cannot do itself.
 pub enum Request {

@@ -19,7 +19,7 @@ pub fn checkbox(ui: &mut Ui, theme: &Theme, label: &str, state: &mut Option<bool
     let (fill, outline) = colors(theme, *state, &response);
     let outline = Stroke::new(1.0, outline);
     ui.painter()
-        .rect(area, radius::CONTROL, fill, outline, StrokeKind::Inside);
+        .rect(area, radius::SMALL, fill, outline, StrokeKind::Inside);
     let icon = match state {
         Some(true) => Some(Icon::Check),
         Some(false) => None,

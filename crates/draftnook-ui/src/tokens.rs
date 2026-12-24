@@ -3,7 +3,7 @@
 //! Primitive tokens name raw values and are private to this file. Semantic tokens name
 //! a purpose. Widgets can only reach the semantic ones, so a new theme is one more table.
 
-use egui::{Color32, Rgba};
+use egui::{Color32, Rgba, Shadow};
 
 mod primitive {
     use egui::Color32;
@@ -153,6 +153,18 @@ pub const LIGHT: Theme = Theme {
     status_success: primitive::GREEN_700,
 };
 
+impl Theme {
+    /// For everything that floats: menus, dialogs and the toolbar.
+    pub fn shadow(&self) -> Shadow {
+        Shadow {
+            offset: [0, 6],
+            blur: 20,
+            spread: 0,
+            color: self.shadow_float,
+        }
+    }
+}
+
 /// Contrast ratio as defined by WCAG 2: from 1 (equal) to 21 (black on white).
 fn contrast(a: Color32, b: Color32) -> f32 {
     let luminance = |color: Color32| {
@@ -195,15 +207,18 @@ pub mod space {
 
 /// Corner radii, in points.
 pub mod radius {
-    pub const CONTROL: u8 = 4;
+    /// Small parts of a control, such as the box of a checkbox.
+    pub const SMALL: u8 = 4;
+    pub const CONTROL: u8 = 6;
     pub const MENU: u8 = 8;
-    pub const TOOLBAR: u8 = 12;
+    pub const CARD: u8 = 10;
+    pub const TOOLBAR: u8 = 14;
 }
 
 /// Heights of controls, in points.
 pub mod height {
     pub const CONTROL: f32 = 28.0;
-    pub const TOOLBAR_CONTROL: f32 = 40.0;
+    pub const TOOLBAR_CONTROL: f32 = 36.0;
 }
 
 #[cfg(test)]

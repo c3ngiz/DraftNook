@@ -59,8 +59,9 @@ use crate::screens::variables::VariablesScreen;
 use crate::settings::Settings;
 use crate::shortcuts;
 
-const RAIL_WIDTH: f32 = 56.0;
-const PANEL_WIDTH: f32 = 240.0;
+const RAIL_WIDTH: f32 = 52.0;
+const LEFT_PANEL_WIDTH: f32 = 248.0;
+const INSPECTOR_WIDTH: f32 = 272.0;
 /// At the smallest window size the canvas keeps a usable width between both panels.
 const PANEL_WIDTHS: std::ops::RangeInclusive<f32> = 200.0..=320.0;
 
@@ -267,6 +268,8 @@ impl EditorApp {
     }
 
     fn floating(&self, ui: &Ui, rect: Rect) {
+        let shadow = self.theme.shadow().as_shape(rect, radius::TOOLBAR);
+        ui.painter().add(shadow);
         ui.painter().rect(
             rect,
             radius::TOOLBAR,
@@ -362,7 +365,7 @@ impl eframe::App for EditorApp {
         // layers they were meant for.
         if !self.hides_interface {
             Panel::right("inspector")
-                .default_size(PANEL_WIDTH)
+                .default_size(INSPECTOR_WIDTH)
                 .size_range(PANEL_WIDTHS)
                 .frame(panel)
                 .show(ui, |ui| {
@@ -372,7 +375,7 @@ impl eframe::App for EditorApp {
         }
         if let Some(open) = self.left_panel.filter(|_| !self.hides_interface) {
             Panel::left("left_panel")
-                .default_size(PANEL_WIDTH)
+                .default_size(LEFT_PANEL_WIDTH)
                 .size_range(PANEL_WIDTHS)
                 .frame(panel)
                 .show(ui, |ui| {

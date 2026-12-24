@@ -141,7 +141,7 @@ pub fn tree_row(ui: &mut Ui, theme: &Theme, row: &TreeRow) -> TreeRowResponse {
 }
 
 fn draw_icon(ui: &Ui, rect: Rect, icon: Icon, color: Color32) {
-    paint::icon(ui, rect.center(), icon, fonts::size::BODY, color);
+    paint::icon(ui, rect.center(), icon, fonts::size::ICON, color);
 }
 
 #[cfg(test)]

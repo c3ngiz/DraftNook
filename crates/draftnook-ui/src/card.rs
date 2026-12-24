@@ -42,15 +42,15 @@ pub fn card(ui: &mut Ui, theme: &Theme, width: f32, card: &Card) -> (Response, R
         return (response, name);
     }
     ui.painter()
-        .rect_filled(area, radius::MENU, theme.surface_field);
+        .rect_filled(area, radius::CARD, theme.surface_field);
     match card.picture {
         Some(picture) => {
             ui.painter()
-                .rect_filled(area, radius::MENU, theme.preview_background);
+                .rect_filled(area, radius::CARD, theme.preview_background);
             let whole = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
             egui::Image::new(picture)
                 .uv(whole)
-                .corner_radius(radius::MENU)
+                .corner_radius(radius::CARD)
                 .paint_at(ui, area);
         }
         None => {
@@ -70,7 +70,7 @@ pub fn card(ui: &mut Ui, theme: &Theme, width: f32, card: &Card) -> (Response, R
     };
     let outline = Stroke::new(thickness, color);
     ui.painter()
-        .rect_stroke(area, radius::MENU, outline, StrokeKind::Inside);
+        .rect_stroke(area, radius::CARD, outline, StrokeKind::Inside);
     paint::focus_ring(ui, theme, area, &response);
     let mut text = name;
     if card.is_starred {

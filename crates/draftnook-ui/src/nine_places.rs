@@ -43,7 +43,7 @@ pub fn nine_places(
                 (DOT_SIZE, theme.text_muted)
             };
             let dot = Rect::from_center_size(cell.center(), Vec2::splat(size));
-            ui.painter().rect_filled(dot, radius::CONTROL / 2, color);
+            ui.painter().rect_filled(dot, radius::SMALL / 2, color);
             paint::focus_ring(ui, theme, cell, &response);
             if response.clicked() {
                 *value = Some(place);

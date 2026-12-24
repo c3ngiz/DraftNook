@@ -145,6 +145,7 @@ pub(crate) fn frame(theme: &Theme) -> Frame {
         .fill(theme.surface_panel)
         .stroke(egui::Stroke::new(1.0, theme.border_subtle))
         .corner_radius(radius::MENU)
+        .shadow(theme.shadow())
 }
 
 #[cfg(test)]
