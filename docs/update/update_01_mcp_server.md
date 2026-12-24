@@ -1,6 +1,6 @@
 # Update 1: a more capable MCP server
 
-**Status:** package A is done, merged on 2026-12-24. Package B is done, merged on 2026-12-24. Package C is done, merged on 2026-12-24. Package D is built on the branch `update-01-package-d`. Packages E and F are planned  
+**Status:** package A is done, merged on 2026-12-24. Package B is done, merged on 2026-12-24. Package C is done, merged on 2026-12-24. Package D is done, merged on 2026-12-24. Packages E and F are planned  
 **Based on:** 22 points from the first real design job done by an agent through MCP  
 **Features:** MCP-1, MCP-2, MCP-4 in [MVP.md](../../MVP.md), section 6  
 **Builds on:** [milestone 23](../milestones/milestone_23.md)
