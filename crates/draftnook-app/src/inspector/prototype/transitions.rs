@@ -163,7 +163,7 @@ pub(super) fn preview(ui: &mut Ui, theme: &Theme, easing: Easing) {
         let done = easing.at(time) as f32;
         inside.left_bottom() + vec2(time as f32 * inside.width(), -done * inside.height())
     });
-    painter.line(points.collect(), Stroke::new(2.0, theme.accent));
+    painter.line(points.collect(), Stroke::new(2.0, theme.accent_line));
 }
 
 #[cfg(test)]

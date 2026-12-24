@@ -14,6 +14,7 @@ mod color_fields;
 mod color_picker;
 mod dialog;
 mod dropdown;
+mod entry;
 mod expression;
 pub mod eyedropper;
 pub mod fonts;
@@ -25,6 +26,7 @@ mod number_field;
 mod paint;
 mod palette;
 mod pins;
+mod row;
 mod search_dropdown;
 mod section;
 mod style;
@@ -35,29 +37,36 @@ mod text_field;
 pub mod tokens;
 mod tree;
 
-pub use button::{ButtonKind, button, icon_button, tool_button};
-pub use card::{Card, card, card_height};
+pub use button::{
+    ButtonKind, button, icon_button, large_button, large_icon_button, tool_button, wide_button,
+};
+pub use card::{Card, CardResponse, card, card_height};
 pub use check::{checkbox, toggle};
-pub use chip::{ChipResponse, ValueRow, chip, field_button, value_row};
-pub use choice::{segmented_control, tabs};
+pub use chip::{ChipKind, ChipResponse, ValueRow, chip, field_button, value_row};
+pub use choice::{icon_segments, segmented_control, tabs};
 pub use color::{Rgba, parse_hex, to_hex};
 pub use color_picker::{
     ColorEdit, arrow_keys, color_button, color_choice, color_swatches, paint_button,
 };
 pub use dialog::{MessageKind, MessageResult, dialog, dialog_with, message};
 pub use dropdown::dropdown;
+pub use entry::{EntryResponse, entry};
 pub use expression::{ExpressionError, evaluate};
 pub use fonts::{Icon, icon};
 pub use gradient_bar::{ColorStop, gradient_bar};
-pub use list::table_row;
-pub use menu::{ARROW_WIDTH, MenuItem, context_menu, icon_menu, main_menu, menu_button};
+pub use list::{disclosure, table_row};
+pub use menu::{
+    ARROW_WIDTH, MenuItem, context_menu, icon_menu, main_menu, menu_button, title_menu,
+};
 pub use nine_places::nine_places;
 pub use number_field::{NumberChange, NumberEdit, number_field};
+pub use paint::focus_ring;
 pub use palette::{PaletteResult, palette};
 pub use pins::pins;
+pub use row::{right_end, with_button};
 pub use search_dropdown::search_dropdown;
-pub use section::{pair, section, section_with};
-pub use style::apply;
+pub use section::{empty_section, pair, section, section_with};
+pub use style::{apply, apply_theme};
 pub use text_area::text_area;
 pub use text_field::{FieldResult, live_field, rename_field, search_field, text_field};
 pub use tokens::Theme;

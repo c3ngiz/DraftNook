@@ -4,12 +4,10 @@ use std::collections::VecDeque;
 use std::time::{Duration, Instant, SystemTime};
 
 use draftnook_doc::NodeId;
-use draftnook_mcp::{Change, Design, Server, new_token};
-use draftnook_ui::tokens::space;
-use draftnook_ui::{Icon, Theme, icon_button};
-use eframe::egui::{Context, Popup, Ui};
+use draftnook_editor::{Editor, WayBack};
+use draftnook_mcp::{Design, Server, new_token};
+use eframe::egui::Context;
 
-use crate::ago::ago;
 use crate::settings::Settings;
 
 /// Always the same, so that an agent has to be set up only once.
@@ -19,7 +17,27 @@ const PAUSE: Duration = Duration::from_secs(3);
 /// Agents do not say goodbye. After this time without a request, they count as gone.
 const PRESENCE: Duration = Duration::from_secs(60);
 const HIGHLIGHT: Duration = Duration::from_secs(2);
-const MAX_CHANGES: usize = 20;
+const MAX_CHANGES: usize = 100;
+
+/// What an agent has done in one request.
+pub struct Change {
+    pub text: String,
+    pub layers: Vec<NodeId>,
+    /// See `Editor::way_back`.
+    pub step: u64,
+    pub time: SystemTime,
+    /// The same as `time`, but nobody can change this clock.
+    since: Instant,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum State {
+    Off,
+    Problem,
+    /// Everything works, but nobody is there.
+    Waiting,
+    Connected,
+}
 
 #[derive(Default)]
 pub struct Agents {
@@ -27,10 +45,8 @@ pub struct Agents {
     /// Why there is no server, and since when.
     problem: Option<(String, Instant)>,
     last_request: Option<Instant>,
-    /// The newest one first.
-    changes: VecDeque<(SystemTime, String)>,
-    /// The layers that were changed last.
-    changed: Option<(Vec<NodeId>, Instant)>,
+    /// The newest one first. Also those that were taken back, because redo brings them back.
+    changes: VecDeque<Change>,
 }
 
 impl Agents {
@@ -40,17 +56,23 @@ impl Agents {
             self.stop();
             return;
         }
-        let waits = |(_, since): &(String, Instant)| since.elapsed() < PAUSE;
-        if self.server.is_some() || self.problem.as_ref().is_some_and(waits) {
+        if self.server.is_some() {
             return;
         }
-        let ctx = ctx.clone();
+        if let Some((_, since)) = &self.problem
+            && let Some(rest) = PAUSE.checked_sub(since.elapsed())
+        {
+            // The other window can close while nobody touches this one.
+            ctx.request_repaint_after(rest);
+            return;
+        }
+        let window = ctx.clone();
         let token = match &settings.token {
             Some(token) => Ok(token.clone()),
             None => new_token(),
         };
         let server = token.and_then(|token| {
-            let server = Server::start(PORT, &token, move || ctx.request_repaint())?;
+            let server = Server::start(PORT, &token, move || window.request_repaint())?;
             settings.token = Some(token);
             Ok(server)
         });
@@ -67,6 +89,7 @@ impl Agents {
                     _ => format!("The connection does not work. {error}"),
                 };
                 self.problem = Some((text, Instant::now()));
+                ctx.request_repaint_after(PAUSE);
             }
         }
     }
@@ -93,60 +116,70 @@ impl Agents {
             return;
         };
         self.last_request = Some(Instant::now());
-        for Change { text, layers } in changes {
-            self.changes.push_front((SystemTime::now(), text));
-            self.changed = Some((layers, Instant::now()));
+        for change in changes {
+            self.changes.push_front(Change {
+                text: change.text,
+                layers: change.layers,
+                step: change.step,
+                time: SystemTime::now(),
+                since: Instant::now(),
+            });
         }
         self.changes.truncate(MAX_CHANGES);
     }
 
-    /// The layers to highlight now.
-    pub fn changed(&self, ctx: &Context) -> &[NodeId] {
-        match &self.changed {
-            Some((layers, since)) if since.elapsed() < HIGHLIGHT => {
-                ctx.request_repaint_after(HIGHLIGHT - since.elapsed());
-                layers
+    /// For another design. The steps in the list belong to the old one.
+    pub fn forget_changes(&mut self) {
+        self.changes.clear();
+    }
+
+    /// Without those that were taken back.
+    pub fn changes(&self, editor: &Editor) -> impl Iterator<Item = (&Change, WayBack)> {
+        let changes = self.changes.iter();
+        let changes = changes.map(|change| (change, editor.way_back(change.step)));
+        changes.filter(|(_, way)| *way != WayBack::Gone)
+    }
+
+    /// The layers of the newest change. Without `stays`, only for a moment.
+    pub fn changed(&self, ctx: &Context, editor: &Editor, stays: bool) -> &[NodeId] {
+        let Some((change, _)) = self.changes(editor).next() else {
+            return &[];
+        };
+        if stays {
+            return &change.layers;
+        }
+        match HIGHLIGHT.checked_sub(change.since.elapsed()) {
+            Some(rest) => {
+                ctx.request_repaint_after(rest);
+                &change.layers
             }
-            _ => &[],
+            None => &[],
         }
     }
 
-    /// The sign in the rail. A click shows what agents have done.
-    pub fn sign(&self, ui: &mut Ui, theme: &Theme) {
-        if self.server.is_none() && self.problem.is_none() {
-            return;
+    pub fn state(&self) -> State {
+        let is_here = |last: Instant| last.elapsed() < PRESENCE;
+        match (&self.server, &self.problem) {
+            (Some(_), _) if self.last_request.is_some_and(is_here) => State::Connected,
+            (Some(_), _) => State::Waiting,
+            (None, Some(_)) => State::Problem,
+            (None, None) => State::Off,
         }
-        let rest = self
-            .last_request
-            .and_then(|last| PRESENCE.checked_sub(last.elapsed()));
-        if let Some(rest) = rest {
-            ui.ctx().request_repaint_after(rest);
+    }
+
+    /// When an agent counts as gone, the window has to show that.
+    pub fn watch(&self, ctx: &Context) {
+        if let Some(last) = self.last_request
+            && let Some(rest) = PRESENCE.checked_sub(last.elapsed())
+        {
+            ctx.request_repaint_after(rest);
         }
-        let name = match rest {
-            Some(_) => "An agent is connected",
-            None => "Agents",
-        };
-        let button = icon_button(ui, theme, Icon::Bot, name, None, rest.is_some());
-        Popup::menu(&button).gap(space::XS).show(|ui| {
-            ui.label(name);
-            ui.weak(self.status());
-            if !self.changes.is_empty() {
-                ui.separator();
-            }
-            let now = SystemTime::now();
-            for (time, text) in &self.changes {
-                ui.horizontal(|ui| {
-                    ui.label(text);
-                    ui.weak(ago(*time, now));
-                });
-            }
-        });
     }
 
     /// For the settings.
     pub fn status(&self) -> &str {
         match (&self.server, &self.problem) {
-            (Some(_), _) => "Ready. Only programs with the token get in.",
+            (Some(_), _) => "Only programs with the token get in.",
             (None, Some((problem, _))) => problem,
             (None, None) => "Off",
         }

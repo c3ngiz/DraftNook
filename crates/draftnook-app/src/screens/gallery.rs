@@ -2,13 +2,13 @@
 //!
 //! Start it with `cargo run -- --gallery`.
 
-use draftnook_ui::tokens::space;
+use draftnook_ui::tokens::{self, space};
 use draftnook_ui::{
-    ButtonKind, Card, ColorStop, Icon, MenuItem, MessageKind, MessageResult, PaletteResult, Rgba,
-    Theme, ValueRow, button, card, checkbox, chip, color_button, color_swatches, dialog, dropdown,
-    fonts, gradient_bar, icon_button, live_field, menu_button, message, nine_places, number_field,
-    palette, pins, search_dropdown, segmented_control, table_row, tabs, text_area, text_field,
-    toggle, value_row,
+    ButtonKind, Card, ChipKind, ColorStop, Icon, MenuItem, MessageKind, MessageResult,
+    PaletteResult, Rgba, Theme, ValueRow, button, card, checkbox, chip, color_button,
+    color_swatches, dialog, dropdown, fonts, gradient_bar, icon_button, large_button, live_field,
+    menu_button, message, nine_places, number_field, palette, pins, search_dropdown,
+    segmented_control, table_row, tabs, text_area, text_field, toggle, value_row,
 };
 use eframe::egui::{self, RichText, ScrollArea, Ui, vec2};
 
@@ -95,6 +95,7 @@ impl GalleryApp {
         let kinds = [
             ("Primary", ButtonKind::Primary),
             ("Secondary", ButtonKind::Secondary),
+            ("Quiet", ButtonKind::Quiet),
             ("Danger", ButtonKind::Danger),
         ];
         ui.horizontal(|ui| {
@@ -104,6 +105,13 @@ impl GalleryApp {
                 }
             }
             ui.label(format!("{} clicks", self.clicks));
+        });
+        ui.horizontal(|ui| {
+            for (label, kind) in kinds {
+                if large_button(ui, &self.theme, Icon::Plus, label, kind).clicked() {
+                    self.clicks += 1;
+                }
+            }
         });
         ui.add_enabled_ui(false, |ui| {
             ui.horizontal(|ui| {
@@ -237,7 +245,7 @@ impl GalleryApp {
             };
             value_row(ui, &self.theme, &row);
         }
-        chip(ui, &self.theme, "Gap", "space/medium", "Detach");
+        chip(ui, &self.theme, "Gap", "space/medium", ChipKind::Variable);
     }
 
     fn menu(&mut self, ui: &mut Ui) {
@@ -352,7 +360,7 @@ impl GalleryApp {
                     picture: None,
                     icon: Icon::File,
                     selected,
-                    is_starred: selected,
+                    star: Some(selected),
                 };
                 card(ui, &self.theme, FIELD_WIDTH / 2.0, &content);
             }
@@ -380,6 +388,14 @@ impl eframe::App for GalleryApp {
                 ui.heading("Widget gallery");
                 let hint = "Use the mouse, or Tab, Space, Enter and the arrow keys.";
                 ui.weak(hint);
+                let mut is_light = Some(!self.theme.is_dark);
+                if toggle(ui, &self.theme, "Light theme", &mut is_light) {
+                    self.theme = match self.theme.is_dark {
+                        true => tokens::LIGHT,
+                        false => tokens::DARK,
+                    };
+                    draftnook_ui::apply_theme(ui.ctx(), &self.theme);
+                }
 
                 section(ui, "Button", |ui| self.buttons(ui));
                 section(ui, "Icon button", |ui| self.icon_buttons(ui));

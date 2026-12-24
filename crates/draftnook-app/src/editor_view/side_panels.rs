@@ -3,13 +3,15 @@
 use draftnook_doc::DocumentKind;
 use draftnook_doc::kurbo::Size;
 use draftnook_editor::{Command, Deletion, Tool};
-use draftnook_ui::tokens::space;
+use draftnook_ui::tokens::{height, space};
 use draftnook_ui::{
-    ButtonKind, Icon, button, icon_button, main_menu, menu_button, segmented_control,
+    ButtonKind, Icon, button, large_icon_button, main_menu, menu_button, right_end,
+    segmented_control, title_menu,
 };
-use eframe::egui::{Align, Layout, Ui};
+use eframe::egui::{Ui, vec2};
 
 use super::EditorApp;
+use crate::agents::State;
 use crate::dialogs::deleting::Deleting;
 use crate::inspector::{instance, styles};
 use crate::panels::assets;
@@ -21,12 +23,19 @@ const FRAME_PRESETS: [(&str, f64, f64); 3] = [
     ("Desktop", 1440.0, 1024.0),
 ];
 
+/// The tabs of the inspector, play and zoom.
+const ONE_LINE_WIDTH: f32 = 248.0;
+
+/// Agents, theme and help.
+const BOTTOM_BUTTONS: f32 = 3.0;
+
 /// What the rail opens.
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum LeftPanel {
     File,
     Assets,
     Tools,
+    Agents,
 }
 
 impl EditorApp {
@@ -37,7 +46,7 @@ impl EditorApp {
 
     pub(super) fn rail(&mut self, ui: &mut Ui) {
         ui.vertical_centered(|ui| {
-            let logo = icon_button(ui, &self.theme, Icon::Menu, "Main menu", None, false);
+            let logo = large_icon_button(ui, &self.theme, Icon::Menu, "Main menu", None, false);
             let menus = menus::MAIN.iter();
             let menus =
                 menus.map(|(name, commands)| (*name, menus::sections(&self.editor, commands)));
@@ -57,7 +66,7 @@ impl EditorApp {
                     continue;
                 }
                 let is_open = self.left_panel == Some(panel) && self.variables.is_none();
-                if icon_button(ui, &self.theme, icon, name, None, is_open).clicked() {
+                if large_icon_button(ui, &self.theme, icon, name, None, is_open).clicked() {
                     self.left_panel = (!is_open).then_some(panel);
                     self.variables = None;
                 }
@@ -65,17 +74,53 @@ impl EditorApp {
             let is_open = self.variables.is_some();
             let name = Command::Variables.info().name;
             if self.editor.is_enabled(Command::Variables)
-                && icon_button(ui, &self.theme, Icon::Variable, name, None, is_open).clicked()
+                && large_icon_button(ui, &self.theme, Icon::Variable, name, None, is_open).clicked()
             {
                 self.run(ui.ctx(), Command::Variables);
             }
+            // The buttons below stand at the bottom of the rail.
+            let group =
+                BOTTOM_BUTTONS * height::TOOLBAR_CONTROL + (BOTTOM_BUTTONS - 1.0) * space::S;
+            ui.add_space((ui.available_height() - group).max(0.0));
+            self.agents_button(ui);
+            let (icon, name) = menus::theme_button(&self.theme);
+            if large_icon_button(ui, &self.theme, icon, name, None, false).clicked() {
+                self.run(ui.ctx(), Command::ToggleTheme);
+            }
             let keys = Command::Shortcuts.info().shortcut();
             let icon = Icon::CircleQuestionMark;
-            if icon_button(ui, &self.theme, icon, "Help", Some(keys), false).clicked() {
+            if large_icon_button(ui, &self.theme, icon, "Help", Some(keys), false).clicked() {
                 self.run(ui.ctx(), Command::Shortcuts);
             }
-            self.agents.sign(ui, &self.theme);
         });
+    }
+
+    /// A point says that an agent is here, also while the panel is closed.
+    fn agents_button(&mut self, ui: &mut Ui) {
+        self.agents.watch(ui.ctx());
+        let is_connected = self.agents.state() == State::Connected;
+        let name = match is_connected {
+            true => "Agents: one is connected",
+            false => "Agents",
+        };
+        let is_open = self.left_panel == Some(LeftPanel::Agents) && self.variables.is_none();
+        let button = large_icon_button(ui, &self.theme, Icon::Bot, name, None, is_open);
+        if is_connected {
+            let place = button.rect.right_top() + vec2(-space::S, space::S);
+            ui.painter()
+                .circle_filled(place, space::XS, self.theme.status_success);
+        }
+        if button.clicked() {
+            self.left_panel = (!is_open).then_some(LeftPanel::Agents);
+            self.variables = None;
+        }
+    }
+
+    pub(super) fn agents_panel(&mut self, ui: &mut Ui) {
+        let panel = &mut self.agents_panel;
+        if panel.show(ui, &self.theme, &self.agents, &mut self.editor) {
+            self.run(ui.ctx(), Command::Settings);
+        }
     }
 
     pub(super) fn assets(&mut self, ui: &mut Ui) {
@@ -100,7 +145,6 @@ impl EditorApp {
         let (theme, editor) = (&self.theme, &mut self.editor);
         if editor.document().kind() != DocumentKind::Deck {
             let page = self.page_list.show(ui, theme, editor);
-            ui.separator();
             return page.or(self.layer_tree.show(ui, theme, editor));
         }
         let mut shown = Some(self.shows_layers);
@@ -128,12 +172,38 @@ impl EditorApp {
             Command::SaveAs,
         ];
         let items = items.map(|command| menus::item(&self.editor, command));
-        if let Some(command) = menu_button(ui, &self.theme, "File", &self.file.name(), &items) {
+        if let Some(command) = title_menu(ui, &self.theme, "File", &self.file.name(), &items) {
             self.run(ui.ctx(), command);
         }
     }
 
     pub(super) fn inspector(&mut self, ui: &mut Ui) {
+        // A narrow panel has no room for both next to each other.
+        if ui.available_width() < ONE_LINE_WIDTH {
+            ui.horizontal(|ui| self.view_buttons(ui));
+            self.inspector_tabs(ui);
+        } else {
+            ui.horizontal(|ui| {
+                self.inspector_tabs(ui);
+                self.view_buttons(ui);
+            });
+        }
+        self.inspector_content(ui);
+    }
+
+    fn inspector_tabs(&mut self, ui: &mut Ui) {
+        let mut tab = Some(self.editor.is_prototyping);
+        let tabs = [(false, "Design"), (true, "Prototype")];
+        if self.is(DocumentKind::Design)
+            && !self.editor.is_dev_mode()
+            && segmented_control(ui, &self.theme, &mut tab, &tabs)
+        {
+            self.editor.is_prototyping = tab.unwrap_or_default();
+        }
+    }
+
+    /// Play and zoom, on the right.
+    fn view_buttons(&mut self, ui: &mut Ui) {
         let zoom = [
             Command::ZoomActual,
             Command::ZoomFit,
@@ -141,28 +211,25 @@ impl EditorApp {
         ];
         let items = zoom.map(|command| menus::item(&self.editor, command));
         let label = format!("{:.0}%", self.editor.view.zoom() * 100.0);
-        ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
+        right_end(ui, |ui| {
+            if Command::Present.works_on(self.editor.document().kind())
+                && menus::command_button(ui, &self.theme, Command::Present, Icon::Play)
+            {
+                self.run(ui.ctx(), Command::Present);
+            }
             if let Some(command) = menu_button(ui, &self.theme, "Zoom", &label, &items) {
                 self.run(ui.ctx(), command);
             }
-            if !Command::Present.works_on(self.editor.document().kind()) {
-                return;
-            }
-            if menus::command_button(ui, &self.theme, Command::Present, Icon::Play) {
-                self.run(ui.ctx(), Command::Present);
-            }
         });
+    }
+
+    fn inspector_content(&mut self, ui: &mut Ui) {
         if self.editor.is_dev_mode() {
             let files = self.dev_panel.show(ui, &self.theme, &mut self.editor);
             if let Some(files) = files {
                 self.exporter.start(files);
             }
             return;
-        }
-        let mut tab = Some(self.editor.is_prototyping);
-        let tabs = [(false, "Design"), (true, "Prototype")];
-        if self.is(DocumentKind::Design) && segmented_control(ui, &self.theme, &mut tab, &tabs) {
-            self.editor.is_prototyping = tab.unwrap_or_default();
         }
         if self.editor.tool == Tool::Frame && self.is(DocumentKind::Design) {
             self.frame_presets(ui);

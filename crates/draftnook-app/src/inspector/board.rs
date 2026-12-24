@@ -6,7 +6,7 @@ use draftnook_doc::{
 use draftnook_editor::{Command, Edit, Editor, INK_COLORS, Ink, Layers, NOTE_COLORS, Stamp, Tool};
 use draftnook_ui::tokens::space;
 use draftnook_ui::{
-    Icon, Theme, color_swatches, dropdown, section, segmented_control, toggle, tool_button,
+    Icon, Theme, color_swatches, dropdown, large_icon_button, section, segmented_control, toggle,
 };
 use eframe::egui::{ScrollArea, Ui, vec2};
 
@@ -140,7 +140,7 @@ fn stamps(ui: &mut Ui, theme: &Theme, editor: &Editor) -> Option<Stamp> {
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = vec2(space::XS, space::XS);
             for (name, icon) in STAMPS {
-                if tool_button(ui, theme, icon, name, None, chosen.name == name).clicked() {
+                if large_icon_button(ui, theme, icon, name, None, chosen.name == name).clicked() {
                     new = stamp((name, icon));
                 }
             }

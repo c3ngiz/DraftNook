@@ -4,8 +4,8 @@ use draftnook_doc::{BindTarget, CollectionId, ModeId, VariableId, VariableKind, 
 use draftnook_editor::{Edit, Editor, Layers};
 use draftnook_ui::tokens::space;
 use draftnook_ui::{
-    ButtonKind, Icon, Theme, ValueRow, button, chip, dropdown, field_button, search_field,
-    value_row,
+    ButtonKind, ChipKind, Icon, Theme, ValueRow, button, chip, dropdown, field_button,
+    search_field, value_row,
 };
 use eframe::egui::{Popup, PopupCloseBehavior, RectAlign, Response, ScrollArea, Ui};
 
@@ -29,7 +29,7 @@ pub fn bindable(
     let kind = targets.first()?.kind();
     let open = |button: &Response| popup(theme, editor, kind, current, None, button);
     if let Some(variable) = current.and_then(|id| editor.document().variable(id)) {
-        let chip = chip(ui, theme, label, &variable.name, "Detach variable");
+        let chip = chip(ui, theme, label, &variable.name, ChipKind::Variable);
         if chip.removed {
             return Some(connect(layers, targets, None));
         }
@@ -48,13 +48,14 @@ pub fn bindable(
     response.inner.or(chosen)
 }
 
-/// For properties without a field of their own.
+/// For properties without a field of their own. `text` is on the button that opens the list.
 pub fn only_variable(
     ui: &mut Ui,
     theme: &Theme,
     layers: &Layers,
     target: BindTarget,
     label: &str,
+    text: &str,
 ) -> Option<Edit> {
     let targets = &[target];
     let is_bound = bound(layers, targets).is_some();
@@ -64,8 +65,8 @@ pub fn only_variable(
     if is_bound {
         return bindable(ui, theme, layers, targets, label, |_| None);
     }
-    let text = format!("{label} from a variable");
-    let button = button(ui, theme, &text, ButtonKind::Secondary);
+    let button = button(ui, theme, text, ButtonKind::Secondary);
+    let button = button.on_hover_text(format!("{label} from a variable"));
     let chosen = popup(theme, layers.editor(), target.kind(), None, None, &button)?;
     Some(connect(layers, targets, Some(chosen)))
 }

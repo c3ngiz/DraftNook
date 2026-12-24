@@ -120,7 +120,12 @@ pub fn show(ui: &mut Ui, theme: &Theme, editor: &Editor, layers: &Layers) -> Opt
             let absolute = auto_layout::absolute(ui, theme, editor, layers);
             (absolute, auto_layout::cells(ui, theme, editor, layers))
         };
-        let (absolute, cells) = ui.add_enabled_ui(!is_fixed, place).inner;
+        // Without an auto layout around them, not even an empty place.
+        let has_layout = layers.all(|node| editor.document().layout_of_parent(node).is_some());
+        let (absolute, cells) = match has_layout {
+            true => ui.add_enabled_ui(!is_fixed, place).inner,
+            false => (None, None),
+        };
         let constraints = constraints::show(ui, theme, editor, layers);
         let size = width.or(height).or(sizing);
         let place = x.or(y).or(angle).or(flipped).or(cells).or(constraints);

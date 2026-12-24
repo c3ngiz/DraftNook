@@ -12,8 +12,8 @@ mod tokens;
 
 pub use archive::{read, write};
 pub use disk::{
-    Stamp, library_info, open, open_library, save, save_copy, save_json, save_library, stamp,
-    thumbnail,
+    Stamp, library_info, open, open_library, preview, save, save_copy, save_json, save_library,
+    stamp,
 };
 pub use error::FileError;
 pub use lock::{InUse, Lock, is_in_use};

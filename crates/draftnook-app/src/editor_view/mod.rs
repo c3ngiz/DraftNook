@@ -24,7 +24,8 @@ use draftnook_text::Fonts;
 use draftnook_ui::Theme;
 use draftnook_ui::tokens::{radius, space};
 use eframe::egui::{
-    CentralPanel, Context, Frame, Key, Margin, Panel, Popup, Pos2, Rect, Stroke, StrokeKind, Ui,
+    CentralPanel, Color32, Context, Frame, Key, Margin, Panel, Popup, Pos2, Rect, Stroke,
+    StrokeKind, Ui,
 };
 use files::{CurrentFile, Message, Question};
 use side_panels::LeftPanel;
@@ -43,6 +44,7 @@ use crate::dialogs::tokens::TokensDialog;
 use crate::dialogs::updates::UpdatesDialog;
 use crate::exporter::Exporter;
 use crate::importer::Importer;
+use crate::panels::agents::AgentsPanel;
 use crate::panels::assets;
 use crate::panels::dev_mode::DevPanel;
 use crate::panels::layers::LayerTree;
@@ -58,8 +60,9 @@ use crate::screens::variables::VariablesScreen;
 use crate::settings::Settings;
 use crate::shortcuts;
 
-const RAIL_WIDTH: f32 = 56.0;
-const PANEL_WIDTH: f32 = 240.0;
+const RAIL_WIDTH: f32 = 52.0;
+const LEFT_PANEL_WIDTH: f32 = 248.0;
+const INSPECTOR_WIDTH: f32 = 272.0;
 /// At the smallest window size the canvas keeps a usable width between both panels.
 const PANEL_WIDTHS: std::ops::RangeInclusive<f32> = 200.0..=320.0;
 
@@ -97,6 +100,8 @@ pub struct EditorApp {
     /// Where copies of unsaved work go. Tests and tools run without one.
     recovery: Option<Recovery>,
     settings: Settings,
+    /// As this window has read or written them the last time.
+    saved_settings: Settings,
     agents: Agents,
     present: Option<Present>,
     slideshow: Option<Slideshow>,
@@ -124,6 +129,7 @@ pub struct EditorApp {
     variables: Option<VariablesScreen>,
     /// A component that was dropped, and where.
     dropped: Option<(NodeId, Pos2)>,
+    agents_panel: AgentsPanel,
     page_list: PageList,
     slide_list: SlideList,
     /// Whether a deck shows its layers in the place of its slides.
@@ -173,6 +179,7 @@ impl EditorApp {
             fonts,
             recovery: None,
             settings: Settings::default(),
+            saved_settings: Settings::default(),
             agents: Agents::default(),
             present: None,
             slideshow: None,
@@ -192,6 +199,7 @@ impl EditorApp {
             previews: Previews::default(),
             variables: None,
             dropped: None,
+            agents_panel: AgentsPanel::default(),
             page_list: PageList::default(),
             slide_list: SlideList::default(),
             shows_layers: false,
@@ -254,7 +262,20 @@ impl EditorApp {
         self.editor.document().kind() == kind
     }
 
+    /// What is visible behind the layers. The outline view ignores the color of the page.
+    fn canvas_color(&self) -> Color32 {
+        let color = self.theme.canvas_background;
+        match self.editor.shown().page(self.editor.page()) {
+            Some(page) if !self.editor.shows_outlines() => {
+                color.blend(overlay::color32(page.background))
+            }
+            _ => color,
+        }
+    }
+
     fn floating(&self, ui: &Ui, rect: Rect) {
+        let shadow = self.theme.shadow().as_shape(rect, radius::TOOLBAR);
+        ui.painter().add(shadow);
         ui.painter().rect(
             rect,
             radius::TOOLBAR,
@@ -290,9 +311,16 @@ fn leave_text_field(ui: &Ui) {
 impl eframe::App for EditorApp {
     // Before each frame, and also while the window is minimized.
     fn logic(&mut self, ctx: &Context, _: &mut eframe::Frame) {
+        // Before the frame, so that it never mixes two themes.
+        if self.theme != *self.settings.theme.colors() {
+            self.theme = self.settings.theme.colors().clone();
+            draftnook_ui::apply_theme(ctx, &self.theme);
+            self.outlines = None;
+        }
         self.agents.update(ctx, &mut self.settings);
-        let editor = &self.editor;
-        self.present.take_if(|present| !present.show(ctx, editor));
+        let (editor, theme) = (&self.editor, &self.theme);
+        self.present
+            .take_if(|present| !present.show(ctx, theme, editor));
         self.slideshow.take_if(|slideshow| !slideshow.show(ctx));
         // Somebody who types in another program has left this text.
         let is_here = ctx.input(|input| input.viewport().focused) != Some(false);
@@ -342,10 +370,14 @@ impl eframe::App for EditorApp {
         }
         // Before everything that can change the selection, so typed values still reach the
         // layers they were meant for.
+        // The edge that resizes a panel is a stop for Tab in egui, but the keys do nothing
+        // there. Without the edge in the frame of the key press, Tab goes past it.
+        let has_edges = !ui.input(|input| input.key_pressed(Key::Tab));
         if !self.hides_interface {
             Panel::right("inspector")
-                .default_size(PANEL_WIDTH)
+                .default_size(INSPECTOR_WIDTH)
                 .size_range(PANEL_WIDTHS)
+                .resizable(has_edges)
                 .frame(panel)
                 .show(ui, |ui| {
                     self.inspector(ui);
@@ -354,21 +386,21 @@ impl eframe::App for EditorApp {
         }
         if let Some(open) = self.left_panel.filter(|_| !self.hides_interface) {
             Panel::left("left_panel")
-                .default_size(PANEL_WIDTH)
+                .default_size(LEFT_PANEL_WIDTH)
                 .size_range(PANEL_WIDTHS)
+                .resizable(has_edges)
                 .frame(panel)
                 .show(ui, |ui| {
-                    self.file_menu(ui);
-                    // A section brings its own line.
-                    if open != LeftPanel::Tools {
-                        ui.separator();
+                    if open == LeftPanel::Agents {
+                        return self.agents_panel(ui);
                     }
+                    self.file_menu(ui);
                     match open {
                         LeftPanel::Assets => return self.assets(ui),
                         LeftPanel::Tools => {
                             return self.tools.show(ui, &self.theme, &mut self.editor);
                         }
-                        LeftPanel::File => {}
+                        LeftPanel::File | LeftPanel::Agents => {}
                     }
                     if let Some(command) = self.file_panel(ui) {
                         self.run(ui.ctx(), command);
@@ -379,19 +411,12 @@ impl eframe::App for EditorApp {
             Panel::bottom("notes")
                 .default_size(NOTES_HEIGHT)
                 .size_range(NOTES_HEIGHTS)
-                .resizable(true)
+                .resizable(has_edges)
                 .frame(panel)
                 .show(ui, |ui| slides::notes(ui, &self.theme, &mut self.editor));
         }
-        let page = self.editor.shown().page(self.editor.page());
-        let mut background = self.theme.canvas_background;
-        if let Some(page) = page
-            && !self.editor.shows_outlines()
-        {
-            background = background.blend(overlay::color32(page.background));
-        }
         CentralPanel::no_frame()
-            .frame(Frame::new().fill(background))
+            .frame(Frame::new().fill(self.canvas_color()))
             .show(ui, |ui| self.canvas(ui, keys_are_taken, escape_is_taken));
         self.palette(ui.ctx());
         self.handle_files(ui.ctx(), frame);

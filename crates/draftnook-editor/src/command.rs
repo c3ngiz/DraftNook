@@ -23,6 +23,7 @@ pub enum Command {
     ShowLibrary,
     NewWindow,
     Settings,
+    ToggleTheme,
     OpenFile,
     Save,
     SaveAs,
@@ -159,6 +160,7 @@ pub const COMMANDS: &[CommandInfo] = &[
     info(Command::ShowLibrary, "Back to library", &[]),
     info(Command::NewWindow, "New window", &["Ctrl+Shift+N"]),
     info(Command::Settings, "Settings…", &["Ctrl+,"]),
+    info(Command::ToggleTheme, "Toggle dark and light theme", &[]),
     info(Command::Shortcuts, "Keyboard shortcuts", &["F1"]),
     info(Command::Save, "Save", &["Ctrl+S"]),
     info(Command::SaveAs, "Save as…", &["Ctrl+Shift+S"]),
@@ -540,6 +542,7 @@ impl Editor {
             | Command::ShowLibrary
             | Command::NewWindow
             | Command::Settings
+            | Command::ToggleTheme
             | Command::Shortcuts
             | Command::OpenFile
             | Command::Save
@@ -810,6 +813,7 @@ impl Editor {
             | Command::ShowLibrary
             | Command::NewWindow
             | Command::Settings
+            | Command::ToggleTheme
             | Command::Shortcuts
             | Command::OpenFile
             | Command::Save

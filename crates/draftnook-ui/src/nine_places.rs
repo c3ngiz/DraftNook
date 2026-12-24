@@ -36,14 +36,14 @@ pub fn nine_places(
             response
                 .widget_info(|| WidgetInfo::selected(Role::RadioButton, enabled, selected, name));
             let (size, color) = if selected {
-                (3.0 * DOT_SIZE, theme.accent)
+                (3.0 * DOT_SIZE, theme.text_primary)
             } else if response.hovered() {
                 (2.0 * DOT_SIZE, theme.text_primary)
             } else {
                 (DOT_SIZE, theme.text_muted)
             };
             let dot = Rect::from_center_size(cell.center(), Vec2::splat(size));
-            ui.painter().rect_filled(dot, radius::CONTROL / 2, color);
+            ui.painter().rect_filled(dot, radius::SMALL / 2, color);
             paint::focus_ring(ui, theme, cell, &response);
             if response.clicked() {
                 *value = Some(place);

@@ -28,7 +28,7 @@ use files::{Look, Order};
 
 use crate::thumbnails::Thumbnails;
 
-const SIDEBAR_WIDTH: f32 = 220.0;
+const SIDEBAR_WIDTH: f32 = 232.0;
 
 /// What the screen cannot do itself.
 pub enum Request {
@@ -36,6 +36,7 @@ pub enum Request {
     OpenInNewWindow(PathBuf),
     New(DocumentKind),
     Settings,
+    ToggleTheme,
     /// Asks for a file that can be anywhere.
     OpenOther,
     /// Asks for another folder.
@@ -183,10 +184,12 @@ impl LibraryScreen {
     pub fn show(&mut self, ui: &mut Ui, theme: &Theme) -> Option<Request> {
         self.scan(ui.ctx());
         let frame = Frame::new().fill(theme.surface_panel);
+        let page = Frame::new()
+            .fill(theme.surface_app)
+            .inner_margin(Margin::same(space::XL as i8));
         let Some(root) = self.root.clone() else {
-            let frame = frame.inner_margin(Margin::same(space::XL as i8));
-            let panel = CentralPanel::no_frame().frame(frame);
-            return panel.show(ui, |ui| welcome(ui, theme)).inner;
+            let panel = CentralPanel::no_frame().frame(page);
+            return panel.show(ui, |ui| welcome(ui, &theme.on_app())).inner;
         };
         // Taken out, so the parts below can change the rest of the screen.
         let listing = self.listing.take();
@@ -199,9 +202,9 @@ impl LibraryScreen {
             .resizable(false)
             .frame(frame.inner_margin(Margin::same(space::S as i8)))
             .show(ui, |ui| self.sidebar(ui, theme, &root, folders));
-        let files = CentralPanel::no_frame()
-            .frame(frame.inner_margin(Margin::same(space::XL as i8)))
-            .show(ui, |ui| self.files(ui, theme, &root, listing.as_ref()));
+        let files = CentralPanel::no_frame().frame(page).show(ui, |ui| {
+            self.files(ui, &theme.on_app(), &root, listing.as_ref())
+        });
         let question = self.ask(ui.ctx(), theme, &listing);
         self.listing = listing;
         self.drag(ui);
@@ -312,7 +315,7 @@ impl LibraryScreen {
         if !ui.rect_contains_pointer(area) {
             return None;
         }
-        let outline = Stroke::new(2.0, theme.accent);
+        let outline = Stroke::new(2.0, theme.accent_line);
         ui.painter()
             .rect_stroke(area, radius::CONTROL, outline, StrokeKind::Inside);
         let is_released = ui.input(|input| input.pointer.primary_released());
@@ -418,7 +421,7 @@ impl LibraryScreen {
 /// The first start asks for a folder.
 fn welcome(ui: &mut Ui, theme: &Theme) -> Option<Request> {
     ui.label(
-        RichText::new("Welcome to DraftNook").font(fonts::semibold(fonts::size::DIALOG_TITLE)),
+        RichText::new("Welcome to DraftNook").font(fonts::semibold(fonts::size::SCREEN_TITLE)),
     );
     ui.add_space(space::S);
     ui.label("Your designs are normal files in a normal folder. Which one should it be?");
@@ -440,4 +443,130 @@ fn welcome(ui: &mut Ui, theme: &Theme) -> Option<Request> {
         }
     });
     request
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use draftnook_ui::tokens::DARK;
+    use eframe::egui::{Modifiers, PointerButton, Pos2, RawInput, pos2};
+    use std::fs;
+    use std::time::Duration;
+
+    /// The first card, and the first project on the left.
+    const CARD: Pos2 = pos2(400.0, 250.0);
+    const PROJECT: Pos2 = pos2(100.0, 218.0);
+
+    struct Test {
+        ctx: Context,
+        time: f64,
+        root: PathBuf,
+        screen: LibraryScreen,
+    }
+
+    impl Test {
+        /// With the file "A.dnk" and the empty project "Clients".
+        fn new(name: &str) -> Self {
+            let root =
+                std::env::temp_dir().join(format!("draftnook-{}-{name}", std::process::id()));
+            fs::create_dir_all(root.join("Clients")).unwrap();
+            fs::write(root.join("A.dnk"), "test").unwrap();
+            let ctx = Context::default();
+            draftnook_ui::apply(&ctx, &DARK, draftnook_text::INTER);
+            let screen = LibraryScreen::new(&ctx, Some(root.clone()));
+            let mut test = Self {
+                ctx,
+                time: 0.0,
+                root,
+                screen,
+            };
+            test.wait();
+            test
+        }
+
+        /// Until the other thread has read the folder.
+        fn wait(&mut self) {
+            for _ in 0..500 {
+                self.frame(vec![]);
+                if self.screen.scanning.is_none() {
+                    return self.frame(vec![]);
+                }
+                thread::sleep(Duration::from_millis(10));
+            }
+            panic!("the folder was not read");
+        }
+
+        fn frame(&mut self, events: Vec<Event>) {
+            self.time += 0.1;
+            let input = RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(960.0, 600.0))),
+                time: Some(self.time),
+                events,
+                ..RawInput::default()
+            };
+            let output = self.ctx.run_ui(input, |ui| {
+                self.screen.show(ui, &DARK);
+            });
+            output.drop_without_applying_deltas();
+        }
+
+        fn button(&mut self, pos: Pos2, pressed: bool) {
+            self.frame(vec![
+                Event::PointerMoved(pos),
+                Event::PointerButton {
+                    pos,
+                    button: PointerButton::Primary,
+                    pressed,
+                    modifiers: Modifiers::NONE,
+                },
+            ]);
+        }
+
+        fn press(&mut self, key: Key) {
+            for pressed in [true, false] {
+                self.frame(vec![Event::Key {
+                    key,
+                    physical_key: None,
+                    pressed,
+                    repeat: false,
+                    modifiers: Modifiers::NONE,
+                }]);
+            }
+        }
+    }
+
+    impl Drop for Test {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.root);
+        }
+    }
+
+    #[test]
+    fn a_card_can_be_dragged_into_a_project() {
+        let mut test = Test::new("library-drag");
+        test.frame(vec![Event::PointerMoved(CARD)]);
+        test.button(CARD, true);
+        test.frame(vec![Event::PointerMoved(CARD.lerp(PROJECT, 0.5))]);
+        test.frame(vec![Event::PointerMoved(PROJECT)]);
+        assert!(test.screen.dragged.is_some());
+        test.button(PROJECT, false);
+        assert!(test.root.join("Clients/A.dnk").exists());
+        assert!(test.screen.dragged.is_none());
+    }
+
+    #[test]
+    fn a_card_can_be_renamed() {
+        let mut test = Test::new("library-rename");
+        test.frame(vec![Event::PointerMoved(CARD)]);
+        test.button(CARD, true);
+        test.button(CARD, false);
+        test.press(Key::F2);
+        // The field gets the focus and chooses its text.
+        for _ in 0..3 {
+            test.frame(vec![]);
+        }
+        test.frame(vec![Event::Text("New".to_owned())]);
+        test.press(Key::Enter);
+        assert!(test.root.join("New.dnk").exists());
+    }
 }

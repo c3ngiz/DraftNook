@@ -41,7 +41,7 @@ pub use design_system::collections::{group_of, keep_groups_together};
 pub use design_system::colors::UsedColor;
 pub use design_system::deletion::{Deletion, Uses};
 pub use edit::{Edit, Layers};
-pub use editor::Editor;
+pub use editor::{Editor, WayBack};
 pub use gesture::{
     Connection, Crop, Dot, DraggedConnection, Drawing, GradientHandles, INK_COLORS, Ink, Modifiers,
     NEW_FILL, NEW_STROKE, PointIndex, SECTION_FILL, SelectedPoints, SelectionBox, ShownPath, Stamp,

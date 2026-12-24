@@ -8,6 +8,14 @@ use eframe::egui::Ui;
 /// Commands that belong together, and a line between them and the next ones.
 type Sections = &'static [&'static [Command]];
 
+/// The button that changes the theme shows where a click leads.
+pub fn theme_button(theme: &Theme) -> (Icon, &'static str) {
+    match theme.is_dark {
+        true => (Icon::Sun, "Light theme"),
+        false => (Icon::Moon, "Dark theme"),
+    }
+}
+
 pub const MAIN: &[(&str, Sections)] = &[
     (
         "File",
@@ -74,7 +82,11 @@ pub const MAIN: &[(&str, Sections)] = &[
                 Command::ToggleGuides,
                 Command::TogglePixels,
             ],
-            &[Command::ToggleOutlines, Command::ToggleInterface],
+            &[
+                Command::ToggleOutlines,
+                Command::ToggleInterface,
+                Command::ToggleTheme,
+            ],
             &[
                 Command::Present,
                 Command::DevMode,

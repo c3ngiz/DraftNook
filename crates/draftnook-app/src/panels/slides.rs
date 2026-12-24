@@ -3,9 +3,9 @@
 use draftnook_doc::{NodeId, SLIDE_SIZE};
 use draftnook_editor::{Command, Editor};
 use draftnook_ui::tokens::{radius, space};
-use draftnook_ui::{Icon, Theme, context_menu, fonts, icon_button, text_area};
+use draftnook_ui::{Icon, Theme, context_menu, fonts, icon_button, right_end, text_area};
 use eframe::egui::{
-    Align, Align2, Layout, Rect, Role, ScrollArea, Sense, Stroke, StrokeKind, Ui, WidgetInfo, vec2,
+    Align2, Rect, Role, ScrollArea, Sense, Stroke, StrokeKind, Ui, WidgetInfo, vec2,
 };
 
 use crate::menus;
@@ -29,10 +29,10 @@ impl SlideList {
         previews: &mut Previews,
     ) -> Option<Command> {
         let mut command = None;
-        ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
+        let buttons = |ui: &mut Ui| {
             for (icon, wanted) in [
-                (Icon::Plus, Command::AddSlide),
                 (Icon::LayoutGrid, Command::ZoomFit),
+                (Icon::Plus, Command::AddSlide),
             ] {
                 let info = wanted.info();
                 let shortcut = Some(info.shortcut());
@@ -40,7 +40,8 @@ impl SlideList {
                     command = Some(wanted);
                 }
             }
-        });
+        };
+        ui.horizontal(|ui| right_end(ui, buttons));
         let slides = editor.document().slides();
         let current = editor.current_slide();
         ScrollArea::vertical().show(ui, |ui| {
@@ -91,7 +92,7 @@ impl SlideList {
             previews.draw_slide(ui, editor, slide, picture);
         }
         let stroke = match is_current || response.has_focus() {
-            true => Stroke::new(2.0, theme.accent),
+            true => Stroke::new(2.0, theme.accent_line),
             false => Stroke::new(1.0, theme.border_strong),
         };
         ui.painter()
@@ -129,7 +130,7 @@ impl SlideList {
                 Some(row) => row.top() - space::S / 2.0,
                 None => rows.last().map_or(0.0, |row| row.bottom() + space::S / 2.0),
             };
-            let stroke = Stroke::new(2.0, theme.accent);
+            let stroke = Stroke::new(2.0, theme.accent_line);
             ui.painter().hline(ui.max_rect().x_range(), y, stroke);
             return;
         }

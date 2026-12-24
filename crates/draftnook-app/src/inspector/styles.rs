@@ -4,8 +4,8 @@ use draftnook_doc::{Color, Style, StyleId, StyleKind, StyleValue};
 use draftnook_editor::{Edit, Editor, Layers, LoadedLibrary};
 use draftnook_ui::tokens::space;
 use draftnook_ui::{
-    ButtonKind, FieldResult, Icon, Theme, ValueRow, button, chip, icon_button, section, text_field,
-    value_row,
+    ButtonKind, ChipKind, FieldResult, Icon, Theme, ValueRow, button, chip, icon_button, section,
+    text_field, value_row,
 };
 use eframe::egui::{Id, Popup, PopupCloseBehavior, RectAlign, Response, ScrollArea, Ui};
 
@@ -41,7 +41,7 @@ pub fn current(
 ) -> Option<Option<Edit>> {
     let id = common(layers, kind)?;
     let style = look.editor.document().style(id)?;
-    let chip = chip(ui, look.theme, "", &style.name, "Detach style");
+    let chip = chip(ui, look.theme, "", &style.name, ChipKind::Style);
     if chip.removed {
         return Some(Some(use_style(look.editor, kind, None)));
     }

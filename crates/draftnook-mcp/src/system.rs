@@ -14,7 +14,7 @@ use serde_json::{Map, Value, json};
 
 use crate::ids;
 use crate::props::read_color;
-use crate::queue::{Change, Design};
+use crate::queue::Design;
 use crate::read::{find, find_page, outcome, page, start};
 use crate::write::{check_count, check_instance, check_locks, commit};
 
@@ -162,8 +162,7 @@ pub(crate) fn create_variants(design: &mut Design, new: &CreateVariants) -> Resu
         .combine_for_agent(new.name.trim(), &variants)
         .ok_or("Nothing was changed. These components cannot become a set here.")?;
     let text = format!("Created the variants of {}", start(&new.name));
-    let layers = vec![set];
-    design.changes.push(Change { text, layers });
+    design.record(text, vec![set]);
     Ok(outcome(design, &[set], 1))
 }
 
@@ -225,7 +224,7 @@ pub(crate) fn create_properties(
         links => format!("Created {} properties", links.len()),
     };
     let layers = links.iter().map(|link| link.layer).collect();
-    design.changes.push(Change { text, layers });
+    design.record(text, layers);
     let made = links
         .iter()
         .map(|link| json!({ "name": link.name, "component": ids::layer(link.component) }));

@@ -3,7 +3,7 @@
 use std::io::{Read, Seek, Write};
 use std::path::{Path, PathBuf};
 
-use draftnook_doc::{AssetId, Document, Library};
+use draftnook_doc::{AssetId, Document, DocumentKind, Library};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use zip::CompressionMethod::Stored;
@@ -124,6 +124,20 @@ pub(crate) fn read_manifest(zip: &mut ZipArchive<impl Read + Seek>) -> Result<Ma
     Ok(serde_json::from_slice(&read_entry(zip, MANIFEST)?)?)
 }
 
+/// Reads only the start of the document, because it can be large. The kind is its first
+/// field, and designs leave it out.
+pub(crate) fn read_kind(zip: &mut ZipArchive<impl Read + Seek>) -> Result<DocumentKind, FileError> {
+    let mut start = vec![];
+    zip.by_name(DOCUMENT)?.take(64).read_to_end(&mut start)?;
+    let start = String::from_utf8_lossy(&start);
+    // The texts between quotes: the name of the first field, and its value.
+    let mut texts = start.split('"').skip(1).step_by(2);
+    match (texts.next(), texts.next()) {
+        (Some("kind"), Some(kind)) => Ok(serde_json::from_value(kind.into())?),
+        _ => Ok(DocumentKind::Design),
+    }
+}
+
 fn parse(json: &[u8], version: u32) -> Result<Document, FileError> {
     if version == FORMAT_VERSION {
         return Ok(serde_json::from_slice(json)?);
@@ -187,6 +201,20 @@ mod tests {
         let opened = read(Cursor::new(bytes(&deck))).unwrap();
         assert_eq!(opened.slides(), [node]);
         assert_eq!(opened.node(node), deck.node(node));
+    }
+
+    #[test]
+    fn the_kind_is_known_without_reading_the_document() {
+        for kind in [
+            DocumentKind::Design,
+            DocumentKind::Board,
+            DocumentKind::Deck,
+        ] {
+            let mut document = Document::of_kind(kind);
+            document.add_page("kind");
+            let mut zip = ZipArchive::new(Cursor::new(bytes(&document))).unwrap();
+            assert_eq!(read_kind(&mut zip).unwrap(), kind);
+        }
     }
 
     /// Two layers with the same picture, and a picture without a layer.

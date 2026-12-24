@@ -3,9 +3,9 @@
 use draftnook_editor::{Editor, VariantChoice, VariantEdit};
 use draftnook_ui::{
     ButtonKind, FieldResult, Icon, Theme, button, dropdown, icon_button, section_with, text_field,
-    toggle,
+    toggle, with_button,
 };
-use eframe::egui::{Align, Layout, RichText, Ui};
+use eframe::egui::{RichText, Ui};
 
 use super::named_row;
 
@@ -108,18 +108,16 @@ pub fn set(ui: &mut Ui, theme: &Theme, editor: &Editor) -> Option<VariantEdit> {
 
 /// The name of a property, and a button that removes it from all variants.
 fn property(ui: &mut Ui, theme: &Theme, name: String) -> Option<VariantEdit> {
-    ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
-        let remove = icon_button(ui, theme, Icon::Trash2, "Remove property", None, false);
-        let mut new = name.clone();
-        let field = text_field(ui, theme, "Property", &mut new, None);
-        match field {
-            FieldResult::Committed => Some(VariantEdit::RenameProperty(name, new)),
-            _ => remove
-                .clicked()
-                .then_some(VariantEdit::RemoveProperty(name)),
-        }
-    })
-    .inner
+    let mut new = name.clone();
+    let field = |ui: &mut Ui| text_field(ui, theme, "Property", &mut new, None);
+    let button = |ui: &mut Ui| icon_button(ui, theme, Icon::Trash2, "Remove property", None, false);
+    let (field, remove) = with_button(ui, field, button);
+    match field {
+        FieldResult::Committed => Some(VariantEdit::RenameProperty(name, new)),
+        _ => remove
+            .clicked()
+            .then_some(VariantEdit::RemoveProperty(name)),
+    }
 }
 
 #[cfg(test)]

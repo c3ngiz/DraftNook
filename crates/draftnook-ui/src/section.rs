@@ -1,10 +1,10 @@
 //! A part of a side panel with a title.
 
-use egui::{Align, Layout, RichText, Ui};
+use egui::{RichText, Ui};
 
 use crate::fonts::{self, Icon};
-use crate::icon_button;
 use crate::tokens::{Theme, height, space};
+use crate::{icon_button, right_end};
 
 /// Draws a line, the title, and the content below. `action` is a button on the right of
 /// the title. Returns whether it was clicked, and what the content returned.
@@ -24,8 +24,7 @@ pub fn section<T>(
     section_with(ui, title, action, content)
 }
 
-/// Like `section`, with any buttons on the right of the title. The first one is on the
-/// right end.
+/// Like `section`, with any buttons on the right of the title.
 pub fn section_with<A, T>(
     ui: &mut Ui,
     title: &str,
@@ -36,12 +35,22 @@ pub fn section_with<A, T>(
     let row = ui.horizontal(|ui| {
         ui.set_min_height(height::CONTROL);
         ui.label(RichText::new(title).font(fonts::semibold(fonts::size::BODY)));
-        ui.with_layout(Layout::right_to_left(Align::Center), actions)
-            .inner
+        right_end(ui, actions)
     });
     let content = ui.push_id(title, content).inner;
     ui.add_space(space::XS);
     (row.inner, content)
+}
+
+/// The one line of a section without content: a weak title and its buttons. Several of
+/// them stand together, so they have no line between them.
+pub fn empty_section<A>(ui: &mut Ui, title: &str, actions: impl FnOnce(&mut Ui) -> A) -> A {
+    let row = ui.horizontal(|ui| {
+        ui.set_min_height(height::CONTROL);
+        ui.weak(title);
+        right_end(ui, actions)
+    });
+    row.inner
 }
 
 /// Two controls next to each other.

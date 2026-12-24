@@ -9,9 +9,14 @@ use crate::tokens::{Theme, height, radius, space};
 /// Makes egui use our fonts, colors and sizes. Call it once when the app starts.
 /// `inter` is the font file, which text layers use as well.
 pub fn apply(ctx: &egui::Context, theme: &Theme, inter: &'static [u8]) {
-    // Without this, egui follows the light or dark setting of Windows.
-    ctx.set_theme(egui::Theme::Dark);
     ctx.set_fonts(fonts::definitions(inter));
+    apply_theme(ctx, theme);
+}
+
+/// Changes to another theme. Loading the fonts again would take too long.
+pub fn apply_theme(ctx: &egui::Context, theme: &Theme) {
+    // Without this, egui follows the light or dark setting of Windows.
+    ctx.set_theme(egui::Theme::from_dark_mode(theme.is_dark));
     ctx.global_style_mut(|style| {
         style.text_styles = [
             (TextStyle::Small, fonts::regular(fonts::size::LABEL)),
@@ -35,12 +40,15 @@ pub fn apply(ctx: &egui::Context, theme: &Theme, inter: &'static [u8]) {
         visuals.window_stroke = Stroke::new(1.0, theme.border_subtle);
         visuals.window_corner_radius = CornerRadius::same(radius::MENU);
         visuals.menu_corner_radius = CornerRadius::same(radius::MENU);
+        visuals.window_shadow = theme.shadow();
+        visuals.popup_shadow = theme.shadow();
         visuals.extreme_bg_color = theme.surface_field;
         visuals.weak_text_color = Some(theme.text_muted);
         visuals.error_fg_color = theme.status_danger;
         visuals.selection.bg_fill = theme.accent.gamma_multiply(0.35);
-        visuals.selection.stroke = Stroke::new(1.0, theme.accent);
-        visuals.text_cursor.stroke = Stroke::new(1.5, theme.accent);
+        // egui draws selected text in this color.
+        visuals.selection.stroke = Stroke::new(1.0, theme.text_primary);
+        visuals.text_cursor.stroke = Stroke::new(1.5, theme.accent_line);
 
         let widgets = &mut visuals.widgets;
         widgets.noninteractive =
