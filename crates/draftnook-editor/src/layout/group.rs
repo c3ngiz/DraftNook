@@ -34,9 +34,19 @@ impl Editor {
 
     fn wrap(&mut self, kind: NodeKind, mask: Option<MaskMode>) {
         let nodes = self.ordered_selection();
-        let Some((parent, index)) = nodes.last().and_then(|id| self.document.place(*id)) else {
-            return;
-        };
+        if let Some(id) = self.wrap_layers(nodes, kind, mask) {
+            self.select_new(vec![id]);
+        }
+    }
+
+    /// The new layer, which contains the others in this order.
+    pub(crate) fn wrap_layers(
+        &mut self,
+        nodes: Vec<NodeId>,
+        kind: NodeKind,
+        mask: Option<MaskMode>,
+    ) -> Option<NodeId> {
+        let (parent, index) = nodes.last().and_then(|id| self.document.place(*id))?;
         let from_page = self.document.to_page(parent).inverse();
         let bounds = nodes.iter().filter_map(|id| {
             let node = self.document.measured(*id)?;
@@ -44,9 +54,7 @@ impl Editor {
             let place = place * node.transform.to_affine(node.size);
             Some(place.transform_rect_bbox(node.size.to_rect()))
         });
-        let Some(bounds) = bounds.reduce(|all, node| all.union(node)) else {
-            return;
-        };
+        let bounds = bounds.reduce(|all, node| all.union(node))?;
         let (name, look) = match &kind {
             NodeKind::Group if mask.is_some() => ("Mask group", None),
             NodeKind::Group => ("Group", None),
@@ -97,7 +105,7 @@ impl Editor {
             ops.extend(self.moved_to(node, to_wrapper));
         }
         self.commit(ops);
-        self.select_new(vec![id]);
+        Some(id)
     }
 
     /// Two shapes can be combined, and a single boolean group can get another operation.

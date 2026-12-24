@@ -3,8 +3,8 @@
 use std::collections::BTreeMap;
 
 use draftnook_doc::{
-    BindTarget, Collection, Component, Document, Mode, Node, Op, PageProp, Prop, Sizing, Variable,
-    VariableId, VariableKind, VariableValue, sizing_of,
+    BindTarget, Collection, Component, Document, Mode, Node, NodeId, Op, PageProp, Prop, Sizing,
+    Variable, VariableId, VariableKind, VariableValue, Variant, sizing_of,
 };
 use draftnook_editor::keep_groups_together;
 use rmcp::schemars::{self, JsonSchema};
@@ -13,9 +13,9 @@ use serde_json::{Map, Value, json};
 
 use crate::ids;
 use crate::props::read_color;
-use crate::queue::Design;
+use crate::queue::{Change, Design};
 use crate::read::{find, find_page, outcome, page, start};
-use crate::write::{check_instance, commit};
+use crate::write::{check_count, check_instance, commit};
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -48,6 +48,89 @@ pub(crate) fn create_component(
     let ops = vec![Op::Set { node: id, prop }];
     commit(design, ops, "Created a component".to_owned(), &[id])?;
     Ok(outcome(design, &[id], 0))
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(crate = "schemars")]
+pub(crate) struct CreateVariants {
+    /// The name of the set, such as Toggle.
+    name: String,
+    /// At least two. The first one is the default.
+    variants: Vec<NewVariant>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(crate = "schemars")]
+struct NewVariant {
+    /// A component. All of them must be next to each other in the same page or frame.
+    id: String,
+    /// What makes it different, such as `{"State": "On"}`. All variants need the same
+    /// properties, but no two the same values.
+    values: BTreeMap<String, String>,
+}
+
+pub(crate) fn create_variants(design: &mut Design, new: &CreateVariants) -> Result<Value, String> {
+    if !is_name(&new.name) {
+        return Err("name: needs 1 to 200 letters".to_owned());
+    }
+    if new.variants.len() < 2 {
+        return Err("variants: a set needs at least two".to_owned());
+    }
+    check_count(new.variants.len())?;
+    let document = design.editor.document();
+    let mut variants: Vec<(NodeId, Variant)> = vec![];
+    let mut place = None;
+    for variant in &new.variants {
+        let id = find(design, &variant.id)?;
+        let error = |text: &str| Err(format!("variants: {} {text}", ids::layer(id)));
+        let node = document.node(id).ok_or("id: the layer is gone")?;
+        if node.component.is_none() || document.origin(id).is_some() {
+            return error("is not a component. Use create_component first");
+        }
+        if document.set_of(id).is_some() {
+            return error("is already a variant");
+        }
+        if *place.get_or_insert(node.parent) != node.parent {
+            return error("is not in the same page or frame as the first one");
+        }
+        // They become a part of its name, where these characters separate them.
+        let is_usable =
+            |text: &String| is_name(text) && text.trim() == text && !text.contains(['=', ',']);
+        let mut texts = variant
+            .values
+            .iter()
+            .flat_map(|(name, value)| [name, value]);
+        if variant.values.is_empty() || !texts.all(is_usable) {
+            return error("needs values, without = or , or spaces around them");
+        }
+        let values: Variant = variant.values.clone().into_iter().collect();
+        for (other, others) in &variants {
+            if *other == id {
+                return error("is listed twice");
+            }
+            if !others
+                .iter()
+                .map(|(name, _)| name)
+                .eq(variant.values.keys())
+            {
+                return error("has other properties than the first one");
+            }
+            if *others == values {
+                return error("has the same values as another one");
+            }
+        }
+        variants.push((id, values));
+    }
+    let set = design
+        .editor
+        .combine_for_agent(new.name.trim(), &variants)
+        .ok_or("Nothing was changed. These components cannot become a set here.")?;
+    let text = format!("Created the variants of {}", start(&new.name));
+    let layers = vec![set];
+    design.changes.push(Change { text, layers });
+    Ok(outcome(design, &[set], 1))
 }
 
 #[derive(Deserialize, JsonSchema)]
