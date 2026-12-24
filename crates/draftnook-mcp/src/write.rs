@@ -4,16 +4,18 @@ use std::collections::BTreeMap;
 
 use draftnook_doc::kurbo::{Rect, Vec2};
 use draftnook_doc::{
-    Color, LineEnd, Node, NodeId, NodeKind, Op, OpError, Parent, Subtree, TextContent,
+    Color, Document, DocumentKind, LineEnd, Node, NodeId, NodeKind, Op, OpError, Parent, Prop,
+    Subtree, TextContent,
 };
 use draftnook_editor::NEW_FILL;
 use rmcp::schemars::{self, JsonSchema};
 use serde::Deserialize;
-use serde_json::Value;
+use serde_json::{Map, Value, json};
 
+use crate::ids;
 use crate::props::{LayoutMode, Props, SizeMode};
 use crate::queue::{Change, Design};
-use crate::read::{find, find_parent, outcome, start};
+use crate::read::{self, find, find_page, find_parent, outcome, start};
 
 /// More in one request would block the app for a noticeable time.
 const MAX_LAYERS: usize = 1000;
@@ -52,6 +54,23 @@ enum NewKind {
 pub(crate) struct Update {
     id: String,
     props: Props,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(crate = "schemars")]
+pub(crate) struct DuplicateLayers {
+    /// Layers, or one page such as `p1`.
+    ids: Vec<String>,
+    /// The page or the layer that gets the copies. Without it, each copy goes right in front
+    /// of its original.
+    parent: Option<String>,
+    /// How far the copies are to the right of their originals.
+    #[serde(default)]
+    x: f64,
+    /// How far the copies are below their originals.
+    #[serde(default)]
+    y: f64,
 }
 
 pub(crate) fn create(
@@ -107,7 +126,7 @@ fn build(
     let name = start(name);
     let props = with_defaults(new);
     let changes = props.changes(design.editor.document(), &node, &node);
-    for prop in changes.map_err(|error| (name.clone(), error))? {
+    for (_, prop) in changes.map_err(|error| (name.clone(), error))? {
         node = node.with(prop);
     }
     if !new.children.is_empty() && !node.is_frame() {
@@ -174,30 +193,61 @@ fn with_defaults(new: &NewLayer) -> Props {
     props
 }
 
-pub(crate) fn update(design: &mut Design, updates: &[Update]) -> Result<Value, String> {
+/// With `skips_failed`, one wrong update does not stop the others.
+pub(crate) fn update(
+    design: &mut Design,
+    updates: &[Update],
+    skips_failed: bool,
+) -> Result<Value, String> {
     check_count(updates.len())?;
     let mut ops = vec![];
     let mut changed = vec![];
+    let mut failed = vec![];
     for update in updates {
-        let id = find(design, &update.id)?;
-        let document = design.editor.document();
-        let (Some(node), Some(shown)) = (document.node(id), document.measured(id)) else {
-            continue;
-        };
-        let changes = update.props.changes(document, node, &shown);
-        let changes = changes.map_err(|error| {
-            let name = start(&node.name);
-            format!(
-                "Nothing was changed. Layer {} \"{name}\": {error}",
-                start(&update.id)
-            )
-        })?;
-        ops.extend(changes.into_iter().map(|prop| Op::Set { node: id, prop }));
-        changed.push(id);
+        match update_ops(design, update) {
+            Ok((id, new)) => {
+                ops.extend(new);
+                changed.push(id);
+            }
+            Err(error) if skips_failed => failed.push((&update.id, error)),
+            Err(error) => return Err(format!("Nothing was changed. {error}")),
+        }
+    }
+    if let ([], [(_, error), ..]) = (&changed[..], &failed[..]) {
+        let count = failed.len();
+        return Err(format!(
+            "Nothing was changed. All {count} failed. The first: {error}"
+        ));
     }
     let text = format!("Changed {}", layers_text(changed.len()));
     commit(design, ops, text, &changed)?;
-    Ok(outcome(design, &changed, false))
+    let changed = outcome(design, &changed, false);
+    if !skips_failed {
+        return Ok(changed);
+    }
+    let failed = failed.iter();
+    let failed = failed.map(|(id, error)| json!({ "id": start(id), "error": error }));
+    Ok(json!({ "changed": changed, "failed": failed.collect::<Value>() }))
+}
+
+fn update_ops(design: &Design, update: &Update) -> Result<(NodeId, Vec<Op>), String> {
+    let id = find(design, &update.id)?;
+    let document = design.editor.document();
+    let node = document.node(id).ok_or("The layer is gone.")?;
+    let shown = document.measured(id).ok_or("The layer is gone.")?;
+    let changes = update.props.changes(document, node, &shown);
+    let ops = changes.and_then(|changes| {
+        let checked = changes.into_iter().map(|(field, prop)| {
+            check_instance(design, id, field, &prop)?;
+            Ok(Op::Set { node: id, prop })
+        });
+        checked.collect()
+    });
+    let ops = ops.map_err(|error: String| {
+        let name = start(&node.name);
+        format!("Layer {} \"{name}\": {error}", start(&update.id))
+    })?;
+    Ok((id, ops))
 }
 
 pub(crate) fn move_layers(
@@ -226,6 +276,98 @@ pub(crate) fn move_layers(
     Ok(outcome(design, &layers, false))
 }
 
+/// Copies layers, or one page.
+pub(crate) fn duplicate(design: &mut Design, new: &DuplicateLayers) -> Result<Value, String> {
+    if let [id] = &new.ids[..]
+        && id.starts_with('p')
+    {
+        return duplicate_page(design, id, new);
+    }
+    let layers = find_all(design, &new.ids)?;
+    let document = design.editor.document();
+    let target = match new.parent.as_deref() {
+        None if layers.iter().any(|id| document.is_inside_instance(*id)) => {
+            return Err(STRUCTURE.to_owned());
+        }
+        None => None,
+        parent => {
+            let parent = find_holder(design, parent)?;
+            Some((parent, index_in(design, parent, None)?))
+        }
+    };
+    let distance = Vec2::new(new.x, new.y);
+    if !distance.is_finite() {
+        return Err("x and y: must be numbers".to_owned());
+    }
+    let (ops, ids) = design.editor.duplicate_ops(&layers, target, distance);
+    check_inserted(&ops)?;
+    let copies: Vec<_> = ids.iter().map(|(_, copy)| *copy).collect();
+    let text = format!("Duplicated {}", layers_text(copies.len()));
+    commit(design, ops, text, &copies)?;
+    let mut answer = outcome(design, &copies, false);
+    let document = design.editor.document();
+    for (copy, (from, id)) in answer.as_array_mut().into_iter().flatten().zip(ids) {
+        copy["from"] = ids::layer(from).into();
+        copy["inside"] = copied_inside(document, Parent::Node(from), Parent::Node(id));
+    }
+    Ok(answer)
+}
+
+fn duplicate_page(design: &mut Design, page: &str, new: &DuplicateLayers) -> Result<Value, String> {
+    if new.parent.is_some() || new.x != 0.0 || new.y != 0.0 {
+        return Err("parent, x and y: only for layers, not for a page".to_owned());
+    }
+    check_has_pages(design)?;
+    let from = find_page(design, page)?;
+    let copy = design.editor.duplicate_page_ops(from);
+    let (id, ops) = copy.ok_or("ids: the page is gone")?;
+    check_inserted(&ops)?;
+    commit(design, ops, "Duplicated a page".to_owned(), &[])?;
+    let mut answer = read::page(design, id);
+    answer["from"] = page.into();
+    let document = design.editor.document();
+    answer["inside"] = copied_inside(document, Parent::Page(from), Parent::Page(id));
+    Ok(json!([answer]))
+}
+
+fn check_inserted(ops: &[Op]) -> Result<(), String> {
+    let inserted = ops.iter().map(|op| match op {
+        Op::Insert { subtree, .. } => subtree.nodes.len(),
+        _ => 0,
+    });
+    match inserted.sum() {
+        // An empty page is fine.
+        0 => Ok(()),
+        count => check_count(count),
+    }
+}
+
+/// The old and the new ID of each layer inside, so that an agent can go on with a copy
+/// without reading it. What instances show is left out, because it belongs to them.
+fn copied_inside(document: &Document, from: Parent, copy: Parent) -> Value {
+    let mut ids = Map::new();
+    let mut waiting = vec![(from, copy)];
+    while let Some((from, copy)) = waiting.pop() {
+        if copy.node().is_some_and(|id| document.origin(id).is_some()) {
+            continue;
+        }
+        let [from, copy] = [from, copy].map(|parent| document.children(parent).unwrap_or_default());
+        for (from, copy) in from.iter().zip(copy) {
+            ids.insert(ids::layer(*from), ids::layer(*copy).into());
+            waiting.push((Parent::Node(*from), Parent::Node(*copy)));
+        }
+    }
+    Value::Object(ids)
+}
+
+/// The slides of a deck are frames on its only page.
+pub(crate) fn check_has_pages(design: &Design) -> Result<(), String> {
+    match design.editor.document().kind() {
+        DocumentKind::Deck => Err("A deck has only one page. Its slides are frames.".to_owned()),
+        DocumentKind::Design | DocumentKind::Board => Ok(()),
+    }
+}
+
 pub(crate) fn delete(design: &mut Design, ids: &[String]) -> Result<Value, String> {
     let layers = find_all(design, ids)?;
     let document = design.editor.document();
@@ -242,6 +384,28 @@ pub(crate) fn delete(design: &mut Design, ids: &[String]) -> Result<Value, Strin
     let text = format!("Deleted {}", layers_text(layers.len()));
     commit(design, ops, text, &layers)?;
     Ok(outcome(design, &layers, false))
+}
+
+/// An instance would silently drop what its component decides about.
+pub(crate) fn check_instance(
+    design: &Design,
+    id: NodeId,
+    field: &str,
+    prop: &Prop,
+) -> Result<(), String> {
+    let document = design.editor.document();
+    let is_same = |node: &Node| node.with(prop.clone()) == *node;
+    if document.node(id).is_none_or(is_same) {
+        return Ok(());
+    }
+    match design.editor.decided_by(id, prop) {
+        None => Ok(()),
+        Some(component) => Err(format!(
+            "{field}: comes from the component \"{}\" ({}). Change it there.",
+            start(document.component_name(component).unwrap_or_default()),
+            ids::layer(component)
+        )),
+    }
 }
 
 const STRUCTURE: &str = "Nothing was changed. The structure of an instance comes from its \
@@ -292,7 +456,8 @@ pub(crate) fn index_in(
 }
 
 /// The same door as for every change with the mouse.
-/// `text` is for the user, who sees what agents do.
+/// `text` is for the user, who sees what agents do. If everything is like this already,
+/// the request has succeeded, and there is no undo step.
 pub(crate) fn commit(
     design: &mut Design,
     ops: Vec<Op>,
@@ -301,16 +466,24 @@ pub(crate) fn commit(
 ) -> Result<(), String> {
     // The user can have left a text without finishing it. That is a step of its own.
     design.editor.finish_typing();
-    let before = design.editor.position();
-    design.editor.try_commit(ops).map_err(refused)?;
-    if design.editor.position() == before {
-        return Err("Nothing was changed. Everything is like this already, \
-                    or cannot be changed here."
+    if design.editor.commit_for_agent(ops).map_err(refused)? {
+        let layers = layers.to_vec();
+        design.changes.push(Change { text, layers });
+    }
+    Ok(())
+}
+
+pub(crate) fn undo(design: &mut Design) -> Result<Value, String> {
+    if !design.editor.undo_for_agent() {
+        return Err("Nothing was undone. The last change is not from an agent, \
+                    and only the user can take back their own."
             .to_owned());
     }
-    let layers = layers.to_vec();
-    design.changes.push(Change { text, layers });
-    Ok(())
+    design.changes.push(Change {
+        text: "Took back a change".to_owned(),
+        layers: vec![],
+    });
+    Ok(json!({ "undone": true }))
 }
 
 /// "3 layers"

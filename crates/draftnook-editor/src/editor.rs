@@ -1,5 +1,6 @@
 //! The state of an open file: document, page, selection, tool and view.
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use draftnook_doc::kurbo::{Point, Rect, Size};
@@ -28,6 +29,8 @@ pub struct Editor {
     /// that needs a position or a size reads it here.
     pub(crate) document: Document,
     pub(crate) history: History,
+    /// The undo steps that agents have made. See `History::position`.
+    agent_steps: BTreeSet<u64>,
     pub(crate) page: PageId,
     pub(crate) fonts: Arc<Fonts>,
     pub(crate) libraries: Vec<LoadedLibrary>,
@@ -96,6 +99,7 @@ impl Editor {
             source: document,
             document: Document::new(),
             history: History::default(),
+            agent_steps: BTreeSet::new(),
             page,
             fonts,
             libraries: vec![],
@@ -274,6 +278,37 @@ impl Editor {
         result
     }
 
+    /// Like `try_commit`, for an agent. A request that changes nothing makes no undo step,
+    /// and returns false.
+    pub fn commit_for_agent(&mut self, ops: Vec<Op>) -> Result<bool, OpError> {
+        // Even without operations, settling can measure texts again.
+        if ops.is_empty() {
+            return Ok(false);
+        }
+        let (settled, ops) = self.settle(ops)?;
+        if settled == self.source {
+            return Ok(false);
+        }
+        self.source.reserve_ids_of(&settled);
+        let result = self.history.commit(&mut self.source, ops);
+        self.refresh();
+        result?;
+        self.agent_steps.insert(self.position());
+        Ok(true)
+    }
+
+    /// Takes back the last step, but only if an agent has made it. Returns false if the
+    /// user has changed something since, or if there is no such step.
+    pub fn undo_for_agent(&mut self) -> bool {
+        self.finish_typing();
+        if self.is_dragging() || !self.agent_steps.contains(&self.position()) {
+            return false;
+        }
+        self.history.undo(&mut self.source);
+        self.refresh();
+        true
+    }
+
     /// See `Document::file_id`.
     pub fn file_id(&mut self) -> FileId {
         self.source.file_id()
@@ -285,6 +320,10 @@ impl Editor {
 
     pub fn reserve_id(&mut self) -> NodeId {
         self.source.reserve_id()
+    }
+
+    pub fn reserve_page_id(&mut self) -> PageId {
+        self.source.reserve_page_id()
     }
 
     pub fn reserve_collection_id(&mut self) -> CollectionId {

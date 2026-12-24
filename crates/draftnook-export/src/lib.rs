@@ -23,7 +23,7 @@ use draftnook_text::Fonts;
 pub use code::{Code, Language, code};
 pub use names::FileNames;
 pub use pdf::pdf;
-pub use picture::{jpg, picture, pixels, png};
+pub use picture::{jpg, picture, pixels, png, png_of};
 pub use svg::svg;
 pub use thumbnail::thumbnail;
 

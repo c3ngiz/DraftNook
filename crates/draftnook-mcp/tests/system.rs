@@ -4,8 +4,8 @@
 mod common;
 
 use common::{Client, marlow, with_server};
-use draftnook_doc::Document;
-use draftnook_editor::Editor;
+use draftnook_doc::{Document, DocumentKind};
+use draftnook_editor::{Command, Editor};
 use serde_json::{Value, json};
 
 fn frame(client: &Client, name: &str) -> Value {
@@ -138,5 +138,102 @@ fn layers_follow_variables() {
             let error = error.unwrap_err();
             assert!(error.contains(reason), "{reason}: {error}");
         }
+    });
+}
+
+#[test]
+fn frames_and_pages_get_another_mode() {
+    with_server(marlow(), |client| {
+        let set = |id: &Value, mode: Value| {
+            let new = json!({ "id": id, "collection": "Theme", "mode": mode });
+            client.call("set_mode", new)
+        };
+        let page = || client.call("get_layers", json!({ "depth": 1 })).unwrap();
+        let find = |name: &str| {
+            let page = page();
+            let layers = page["children"].as_array().unwrap();
+            let found = layers.iter().find(|layer| layer["props"]["name"] == name);
+            found.unwrap().clone()
+        };
+        let screen = find("Home")["id"].clone();
+        let picture = || {
+            client
+                .call("get_screenshot", json!({ "id": screen }))
+                .unwrap()
+        };
+        // The first change of this older file also measures its texts again.
+        set(&screen, json!("Light")).unwrap();
+        let light = picture();
+        set(&screen, json!("Dark")).unwrap();
+        assert_eq!(find("Home")["modes"], json!({ "Theme": "Dark" }));
+        assert!(picture() != light);
+        set(&screen, Value::Null).unwrap();
+        assert_eq!(find("Home").get("modes"), None);
+        assert!(picture() == light);
+
+        let id = page()["id"].clone();
+        set(&id, json!("Dark")).unwrap();
+        let pages = client.call("list_pages", json!({})).unwrap();
+        assert_eq!(pages[0]["modes"], json!({ "Theme": "Dark" }));
+        assert!(picture() != light);
+
+        let error = set(&screen, json!("dark")).unwrap_err();
+        assert!(error.contains("Light") && error.contains("Dark"), "{error}");
+        let wrong = json!({ "id": screen, "collection": "Themes" });
+        let error = client.call("set_mode", wrong).unwrap_err();
+        assert!(error.contains("Theme"), "{error}");
+    });
+}
+
+#[test]
+fn pages_are_created_named_and_moved() {
+    let mut editor = with_server(Editor::new(Document::new()), |client| {
+        let first = client.call("list_pages", json!({})).unwrap()[0].clone();
+        let dark = client.call("create_page", json!({ "name": "Dark" }));
+        let dark = dark.unwrap();
+        assert_eq!(dark["is_shown"], false);
+        let light = json!({ "name": "Light", "index": 0 });
+        client.call("create_page", light).unwrap();
+        let update = |new: Value| client.call("update_page", new);
+        let new = json!({
+            "id": dark["id"], "name": "Night", "index": 0, "background": "#101010",
+        });
+        let pages = update(new.clone()).unwrap();
+        let names = pages.as_array().unwrap().iter().map(|page| &page["name"]);
+        let names: Vec<_> = names.collect();
+        assert_eq!(names, [&json!("Night"), &json!("Light"), &first["name"]]);
+        assert_eq!(pages[0]["background"], "#101010FF");
+        assert_eq!(pages[2]["is_shown"], true);
+        // Nothing new.
+        update(new).unwrap();
+
+        for (wrong, reason) in [
+            (json!({ "id": dark["id"], "index": 3 }), "3 pages"),
+            (json!({ "id": dark["id"], "name": " " }), "name"),
+            (
+                json!({ "id": dark["id"], "background": "none" }),
+                "needs a color",
+            ),
+            (json!({ "id": "p99" }), "p99"),
+        ] {
+            let error = update(wrong).unwrap_err();
+            assert!(error.contains(reason), "{reason}: {error}");
+        }
+    });
+    // Three requests have changed something.
+    assert_eq!(editor.position(), 3);
+    editor.run(Command::Undo);
+    assert_eq!(editor.document().pages()[0].name, "Light");
+}
+
+#[test]
+fn a_deck_has_one_page() {
+    let deck = Document::of_kind(DocumentKind::Deck);
+    with_server(Editor::new(deck), |client| {
+        let error = client.call("create_page", json!({ "name": "Two" }));
+        assert!(error.unwrap_err().contains("only one page"));
+        let page = client.call("list_pages", json!({})).unwrap()[0]["id"].clone();
+        let error = client.call("duplicate_layers", json!({ "ids": [page] }));
+        assert!(error.unwrap_err().contains("only one page"));
     });
 }

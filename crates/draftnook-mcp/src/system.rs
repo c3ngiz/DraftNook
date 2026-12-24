@@ -4,8 +4,8 @@ use std::collections::BTreeMap;
 
 use draftnook_doc::kurbo::Point;
 use draftnook_doc::{
-    BindTarget, Collection, Component, Mode, Op, Prop, Sizing, Variable, VariableId, VariableKind,
-    VariableValue, sizing_of,
+    BindTarget, Collection, Component, Mode, Op, PageProp, Prop, Sizing, Variable, VariableId,
+    VariableKind, VariableValue, sizing_of,
 };
 use draftnook_editor::keep_groups_together;
 use rmcp::schemars::{self, JsonSchema};
@@ -15,8 +15,8 @@ use serde_json::{Value, json};
 use crate::ids;
 use crate::props::read_color;
 use crate::queue::Design;
-use crate::read::{find, outcome, start};
-use crate::write::{commit, find_holder, index_in};
+use crate::read::{find, find_page, outcome, page, start};
+use crate::write::{check_instance, commit, find_holder, index_in};
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -213,7 +213,7 @@ pub(crate) fn set_variables(design: &mut Design, new: &SetVariables) -> Result<V
     Ok(changed.into())
 }
 
-fn is_name(name: &str) -> bool {
+pub(crate) fn is_name(name: &str) -> bool {
     !name.trim().is_empty() && name.len() <= 200
 }
 
@@ -411,10 +411,72 @@ pub(crate) fn bind_variable(design: &mut Design, new: &BindVariable) -> Result<V
         let prop = Prop::Binding(target, variable.map(|variable| variable.id));
         ops.push(Op::Set { node: id, prop });
     }
+    for op in &ops {
+        if let Op::Set { prop, .. } = op {
+            check_instance(design, id, "property", prop)?;
+        }
+    }
     let text = match variable {
         Some(_) => "Connected a variable",
         None => "Separated a variable",
     };
     commit(design, ops, text.to_owned(), &[id])?;
+    Ok(outcome(design, &[id], false))
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(crate = "schemars")]
+pub(crate) struct SetMode {
+    /// A frame, an instance or a page.
+    id: String,
+    /// The name of a collection. See list_variables.
+    collection: String,
+    /// The name of the mode, such as Dark. Without it, a frame follows what is around it,
+    /// and a page uses the first mode.
+    mode: Option<String>,
+}
+
+pub(crate) fn set_mode(design: &mut Design, new: &SetMode) -> Result<Value, String> {
+    let collections = design.editor.document().collections();
+    let collection = collections.iter().find(|all| all.name == new.collection);
+    let collection = collection.ok_or_else(|| {
+        let names: Vec<_> = collections.iter().map(|all| &all.name).collect();
+        let wanted = start(&new.collection);
+        format!("collection: there is no \"{wanted}\", but these: {names:?}")
+    })?;
+    let mode = match &new.mode {
+        None => None,
+        Some(name) => {
+            let found = collection.modes.iter().find(|mode| mode.name == *name);
+            let missing = || {
+                let names: Vec<_> = collection.modes.iter().map(|mode| &mode.name).collect();
+                format!(
+                    "mode: there is no \"{}\", but these: {names:?}",
+                    start(name)
+                )
+            };
+            Some(found.ok_or_else(missing)?.id)
+        }
+    };
+    let collection = collection.id;
+    let text = "Chose a mode".to_owned();
+    if new.id.starts_with('p') {
+        let id = find_page(design, &new.id)?;
+        let prop = PageProp::Mode(collection, mode);
+        commit(design, vec![Op::SetPage { page: id, prop }], text, &[])?;
+        return Ok(page(design, id));
+    }
+    let id = find(design, &new.id)?;
+    if !design
+        .editor
+        .document()
+        .node(id)
+        .is_some_and(|node| node.is_frame())
+    {
+        return Err("id: only frames, instances and pages can have a mode".to_owned());
+    }
+    let prop = Prop::Mode(collection, mode);
+    commit(design, vec![Op::Set { node: id, prop }], text, &[id])?;
     Ok(outcome(design, &[id], false))
 }

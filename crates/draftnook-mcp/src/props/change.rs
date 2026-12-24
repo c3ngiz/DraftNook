@@ -5,6 +5,7 @@ use draftnook_doc::{
     Align, AutoLayout, Color, Direction, Document, Fill, Gap, Modes, Node, NodeKind, Prop, Sizing,
     Stroke, TextAlign, TextContent, TextSizing, VariableValue,
 };
+use serde_json::{Map, Value};
 
 use super::{AlignMode, LayoutMode, Props, SizeMode, TextAlignMode};
 use crate::ids;
@@ -14,22 +15,54 @@ const DEFAULT_STROKE_WIDTH: f64 = 1.0;
 
 impl Props {
     /// What must change in a layer so that it has these properties. `shown` is the layer
-    /// as agents see it, with the size of its content if it is a group.
+    /// as agents see it, with the size of its content if it is a group. Each change comes
+    /// with the names of the properties behind it.
     pub fn changes(
         &self,
         document: &Document,
         node: &Node,
         shown: &Node,
-    ) -> Result<Vec<Prop>, String> {
+    ) -> Result<Vec<(&'static str, Prop)>, String> {
         let mut changes = Changes {
             node: node.clone(),
             props: vec![],
         };
-        self.change_box(&mut changes, shown)?;
-        self.change_look(&mut changes, document)?;
-        self.change_layout(&mut changes)?;
-        self.change_text(&mut changes)?;
+        let new = self.without_same(&Self::of(shown, true));
+        new.change_box(&mut changes, shown)?;
+        new.change_look(&mut changes, document)?;
+        new.change_layout(&mut changes)?;
+        new.change_text(&mut changes)?;
         Ok(changes.props)
+    }
+
+    /// Agents often send back what they have read, with rounded numbers. That is no change.
+    fn without_same(&self, old: &Self) -> Self {
+        let fields = |props: &Self| match serde_json::to_value(props) {
+            Ok(Value::Object(fields)) => fields,
+            _ => Map::new(),
+        };
+        let (mut new, old) = (fields(self), fields(old));
+        let is_same = |name: &str, value: &Value| old.get(name) == Some(value);
+        // These only make sense together.
+        let mut together = vec![];
+        for (size, mode) in [("width", "width_mode"), ("height", "height_mode")] {
+            let fixed = || Value::from("fixed");
+            let old_mode = old.get(mode).cloned().unwrap_or_else(fixed);
+            let new_mode = new.get(mode).cloned();
+            let new_mode = new_mode.or(new.get(size).map(|_| fixed()));
+            let has_same_size = new.get(size).is_none_or(|value| is_same(size, value));
+            if !has_same_size || new_mode.is_some_and(|mode| mode != old_mode) {
+                together.extend([size, mode]);
+            }
+        }
+        if new
+            .get("layout")
+            .is_some_and(|value| !is_same("layout", value))
+        {
+            together.extend(["gap", "spread", "padding", "align_x", "align_y"]);
+        }
+        new.retain(|name, value| together.contains(&name.as_str()) || !is_same(name, value));
+        serde_json::from_value(Value::Object(new)).unwrap_or_else(|_| self.clone())
     }
 
     fn change_box(&self, changes: &mut Changes, shown: &Node) -> Result<(), String> {
@@ -181,7 +214,7 @@ impl Props {
             return Err("gap, spread, padding, align_x and align_y: need a layout".to_owned());
         }
         if layout != old {
-            changes.set("gap or padding", Prop::Layout(layout))?;
+            changes.set("layout, gap or padding", Prop::Layout(layout))?;
         }
         Ok(())
     }
@@ -233,16 +266,16 @@ impl Props {
 /// The properties so far, and the layer as it is after them.
 struct Changes {
     node: Node,
-    props: Vec<Prop>,
+    props: Vec<(&'static str, Prop)>,
 }
 
 impl Changes {
     /// `field` tells the agent what to repair.
-    fn set(&mut self, field: &str, prop: Prop) -> Result<(), String> {
+    fn set(&mut self, field: &'static str, prop: Prop) -> Result<(), String> {
         let checked = prop.check();
         checked.map_err(|error| format!("{field}: {error}"))?;
         self.node = self.node.with(prop.clone());
-        self.props.push(prop);
+        self.props.push((field, prop));
         Ok(())
     }
 

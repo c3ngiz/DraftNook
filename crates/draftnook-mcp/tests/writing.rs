@@ -168,3 +168,241 @@ fn instances_keep_their_structure_but_change_their_look() {
     assert!(!same_layers(&before, &after));
     assert!(same_layers(&before, &undone));
 }
+
+#[test]
+fn an_instance_names_what_its_component_decides() {
+    let [_, after, undone] = undone(Editor::new(Document::new()), |client| {
+        let label = json!({ "kind": "text", "props": { "text": "Label" } });
+        let card = json!({
+            "kind": "frame",
+            "props": { "name": "Card", "layout": "column", "width": 300 },
+            "children": [label],
+        });
+        let card = client.call("create_layers", json!({ "layers": [card] }));
+        let card = card.unwrap()[0]["id"].clone();
+        client
+            .call("create_component", json!({ "id": card }))
+            .unwrap();
+        let instance = client.call("create_instance", json!({ "component": card }));
+        let instance = instance.unwrap()[0].clone();
+        let (root, label) = (&instance["id"], &instance["children"][0]["id"]);
+        let update = |id: &Value, props: Value| {
+            let updates = json!([{ "id": id, "props": props }]);
+            client.call("update_layers", json!({ "updates": updates }))
+        };
+        for (id, props, field) in [
+            (root, json!({ "padding": [9, 9, 9, 9] }), "padding"),
+            (label, json!({ "width": 150 }), "width"),
+            (label, json!({ "width_mode": "fill" }), "width_mode"),
+            (label, json!({ "name": "Other" }), "name"),
+            // The color alone would work, but the position would get lost.
+            (label, json!({ "x": 40, "fill": "#FF0000" }), "x, y"),
+        ] {
+            let error = update(id, props).unwrap_err();
+            let text = format!(
+                "comes from the component \"Card\" ({})",
+                card.as_str().unwrap()
+            );
+            assert!(error.contains(field) && error.contains(&text), "{error}");
+        }
+        let gap = json!({ "collection": "Theme", "variables": [
+            { "name": "gap", "kind": "number", "values": { "Mode 1": 8 } },
+        ] });
+        let gap = client.call("set_variables", gap).unwrap()[0]["id"].clone();
+        let bind = json!({ "id": root, "property": "gap", "variable": gap });
+        let error = client.call("bind_variable", bind).unwrap_err();
+        assert!(error.contains("Card"), "{error}");
+        update(root, json!({ "width": 400, "x": 500 })).unwrap();
+        update(label, json!({ "text": "Mine", "fill": "#FF0000" })).unwrap();
+    });
+    assert_ne!(after, undone);
+}
+
+#[test]
+fn repeating_a_request_makes_no_undo_step() {
+    let editor = with_server(marlow(), |client| {
+        // Everything that was read, also inside of instances, is no change.
+        let page = client.call("get_layers", json!({ "depth": 9 })).unwrap();
+        let mut waiting = vec![page["children"].clone()];
+        let mut updates = vec![];
+        while let Some(layers) = waiting.pop() {
+            for layer in layers.as_array().into_iter().flatten() {
+                updates.push(json!({ "id": layer["id"], "props": layer["props"] }));
+                waiting.push(layer["children"].clone());
+            }
+        }
+        assert!(updates.len() > 100);
+        for update in &updates {
+            let new = json!({ "updates": [update] });
+            let answer = client.call("update_layers", new);
+            assert!(answer.is_ok(), "{update}: {answer:?}");
+        }
+    });
+    assert_eq!(editor.position(), 0);
+    let new = json!({ "collection": "New", "variables": [
+        { "name": "a", "kind": "number", "values": { "Mode 1": 1 } },
+    ] });
+    let editor = with_server(Editor::new(Document::new()), |client| {
+        for _ in 0..3 {
+            client.call("set_variables", new.clone()).unwrap();
+        }
+    });
+    assert_eq!(editor.position(), 1);
+}
+
+#[test]
+fn a_screen_is_duplicated_and_undone_in_one_step() {
+    let [before, after, undone] = undone(marlow(), |client| {
+        let page = client.call("get_layers", json!({ "depth": 1 })).unwrap();
+        let children = page["children"].as_array().unwrap();
+        let home = children
+            .iter()
+            .find(|layer| layer["props"]["name"] == "Home")
+            .unwrap();
+        let new = json!({ "ids": [home["id"]], "x": 1200, "y": 50 });
+        let copy = client.call("duplicate_layers", new).unwrap()[0].clone();
+        assert_eq!(copy["from"], home["id"]);
+        assert_eq!(
+            copy["box"][0],
+            home["props"]["x"].as_f64().unwrap() + 1200.0
+        );
+        assert_eq!(copy["box"][1], home["props"]["y"].as_f64().unwrap() + 50.0);
+        // The IDs lead to the same layers.
+        let inside = copy["inside"].as_object().unwrap();
+        assert!(inside.len() > 5);
+        for (from, to) in inside {
+            let read = |id: &str| {
+                let arguments = json!({ "id": id, "depth": 0 });
+                client.call("get_layers", arguments).unwrap()
+            };
+            let [mut from, mut to] = [read(from), read(to.as_str().unwrap())];
+            for layer in [&mut from, &mut to] {
+                layer.as_object_mut().unwrap().remove("id");
+            }
+            assert_eq!(from["props"], to["props"]);
+        }
+        let picture = |id: &Value| client.call("get_screenshot", json!({ "id": id })).unwrap();
+        assert!(picture(&home["id"]) == picture(&copy["id"]));
+    });
+    assert!(!same_layers(&before, &after));
+    assert!(same_layers(&before, &undone));
+}
+
+#[test]
+fn copies_go_to_other_parents_and_pages() {
+    let editor = with_server(Editor::new(Document::new()), |client| {
+        let made = client.call("create_layers", json!({ "layers": [row(), row()] }));
+        let made = made.unwrap();
+        let [first, second] = [0, 1].map(|index| made[index]["id"].clone());
+        let inner = &made[0]["children"][0]["id"];
+        // The circle inside goes with its row.
+        let new = json!({ "ids": [first, inner], "parent": second });
+        let copy = client.call("duplicate_layers", new).unwrap();
+        assert_eq!(copy.as_array().unwrap().len(), 1);
+        let read = client.call("get_layers", json!({ "id": second })).unwrap();
+        assert_eq!(read["children"][2]["id"], copy[0]["id"]);
+
+        client
+            .call("create_component", json!({ "id": first }))
+            .unwrap();
+        let copy = client.call("duplicate_layers", json!({ "ids": [first] }));
+        let copy = copy.unwrap();
+        assert_eq!(copy[0]["inside"], json!({}));
+        let read = client.call("get_layers", json!({ "id": copy[0]["id"] }));
+        assert_eq!(read.unwrap()["component"], first);
+
+        let page = client.call("list_pages", json!({})).unwrap()[0].clone();
+        let copy = client.call("duplicate_layers", json!({ "ids": [page["id"]] }));
+        let copy = copy.unwrap()[0].clone();
+        assert_eq!(
+            copy["name"],
+            format!("{} copy", page["name"].as_str().unwrap())
+        );
+        assert_eq!(copy["layers"], page["layers"]);
+        // The user stays where they are.
+        assert_eq!(copy["is_shown"], false);
+        let wrong = json!({ "ids": [page["id"]], "x": 10 });
+        let error = client.call("duplicate_layers", wrong).unwrap_err();
+        assert!(error.contains("not for a page"), "{error}");
+        let far = json!({ "ids": [first], "x": 1e300 });
+        assert!(client.call("duplicate_layers", far).is_err());
+    });
+    assert_eq!(editor.document().pages().len(), 2);
+}
+
+#[test]
+fn failed_updates_can_be_skipped() {
+    let mut editor = with_server(Editor::new(Document::new()), |client| {
+        let made = client.call("create_layers", json!({ "layers": [row()] }));
+        let made = made.unwrap()[0].clone();
+        let [circle, text] = [0, 1].map(|index| &made["children"][index]["id"]);
+        let updates = json!([
+            { "id": circle, "props": { "fill": "#FF0000" } },
+            { "id": text, "props": { "radius": 4 } },
+            { "id": "4711", "props": { "x": 4 } },
+            { "id": text, "props": { "text": "New" } },
+        ]);
+        let update = |updates: &Value, skips: bool| {
+            let new = json!({ "updates": updates, "skip_failed": skips });
+            client.call("update_layers", new)
+        };
+        assert!(update(&updates, false).unwrap_err().contains("radius"));
+        let answer = update(&updates, true).unwrap();
+        assert_eq!(answer["changed"].as_array().unwrap().len(), 2);
+        assert_eq!(answer["failed"][0]["id"], *text);
+        let error = answer["failed"][0]["error"].as_str().unwrap();
+        assert!(
+            error.contains("radius") && error.contains("Dark mode"),
+            "{error}"
+        );
+        assert_eq!(answer["failed"][1]["id"], "4711");
+        let error = update(&json!([updates[1], updates[2]]), true).unwrap_err();
+        assert!(error.contains("All 2 failed"), "{error}");
+    });
+    assert_eq!(editor.position(), 2);
+    editor.run(Command::Undo);
+    // Both changes were one step.
+    let texts = editor
+        .document()
+        .nodes()
+        .filter_map(|(id, _)| editor.text(id));
+    let texts: Vec<_> = texts.map(|content| content.text.as_str()).collect();
+    assert_eq!(texts, ["Dark mode"]);
+}
+
+#[test]
+fn an_agent_only_undoes_its_own_changes() {
+    let create = |client: &Client| {
+        client
+            .call("create_layers", json!({ "layers": [row()] }))
+            .unwrap();
+    };
+    let undo = |client: &Client| client.call("undo", json!({}));
+    let mut editor = with_server(Editor::new(Document::new()), |client| {
+        assert!(undo(client).unwrap_err().contains("not from an agent"));
+        create(client);
+        create(client);
+        undo(client).unwrap();
+        create(client);
+        // Both, one after the other.
+        undo(client).unwrap();
+        undo(client).unwrap();
+        assert!(undo(client).is_err());
+        create(client);
+    });
+    assert_eq!(editor.document().nodes().count(), 3);
+    let row = editor.document().pages()[0].children[0];
+    editor.select(row);
+    editor.run(Command::Duplicate);
+    let mut editor = with_server(editor, |client| {
+        assert!(undo(client).unwrap_err().contains("user"));
+        create(client);
+        undo(client).unwrap();
+        assert!(undo(client).is_err());
+    });
+    assert_eq!(editor.document().nodes().count(), 6);
+    // Without the step of the user, that of the agent is the last one again.
+    editor.run(Command::Undo);
+    let editor = with_server(editor, |client| assert!(undo(client).is_ok()));
+    assert_eq!(editor.document().nodes().count(), 0);
+}

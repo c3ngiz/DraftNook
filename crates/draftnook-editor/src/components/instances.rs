@@ -323,6 +323,25 @@ impl Editor {
         }
     }
 
+    /// The component that decides about this property of a layer. `None` if the property
+    /// can be changed here. The value has to be a new one.
+    pub fn decided_by(&self, id: NodeId, prop: &Prop) -> Option<NodeId> {
+        let origin = self.document.origin(id)?;
+        let shown = self.document.node(id)?;
+        let is_root = origin.path.is_empty();
+        if (is_root && prop.is_own()) || !split(shown, prop.clone(), is_root).is_empty() {
+            return None;
+        }
+        // The nearest instance around the layer shows it.
+        let mut around = if is_root { id } else { shown.parent.node()? };
+        loop {
+            if let Some(instance) = self.document.instance(around) {
+                return Some(instance.component);
+            }
+            around = self.document.node(around)?.parent.node()?;
+        }
+    }
+
     fn overridden(&self, document: &Document, id: NodeId, prop: Prop) -> Option<Op> {
         let origin = self.document.origin(id)?;
         let shown = self.document.node(id)?;
