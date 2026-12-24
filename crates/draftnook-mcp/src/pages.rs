@@ -1,6 +1,6 @@
-//! Creating, naming and ordering pages. Deleting one is up to the user.
+//! Creating, naming, ordering and deleting pages.
 
-use draftnook_doc::{Op, Page, PageProp};
+use draftnook_doc::{Op, Page, PageProp, Parent};
 use rmcp::schemars::{self, JsonSchema};
 use serde::Deserialize;
 use serde_json::Value;
@@ -72,6 +72,26 @@ pub(crate) fn update(design: &mut Design, new: &UpdatePage) -> Result<Value, Str
         ops.push(Op::MovePage { page: id, index });
     }
     commit(design, ops, "Changed a page".to_owned(), &[])?;
+    Ok(pages(design))
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(crate = "schemars")]
+pub(crate) struct DeletePage {
+    id: String,
+}
+
+pub(crate) fn delete(design: &mut Design, old: &DeletePage) -> Result<Value, String> {
+    let id = find_page(design, &old.id)?;
+    let document = design.editor.document();
+    if document.pages().len() == 1 {
+        return Err("id: the last page has to stay".to_owned());
+    }
+    let layers = document.children(Parent::Page(id)).unwrap_or_default();
+    let mut ops: Vec<_> = layers.iter().map(|id| Op::Remove { node: *id }).collect();
+    ops.push(Op::RemovePage { page: id });
+    commit(design, ops, "Deleted a page".to_owned(), &[])?;
     Ok(pages(design))
 }
 

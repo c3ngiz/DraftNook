@@ -9,14 +9,20 @@ use rmcp::{ServerHandler, tool, tool_handler, tool_router};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use crate::charts::{self, CreateChart};
+use crate::check::{self, CheckDesign};
 use crate::export::{self, ExportLayer};
 use crate::imports::{self, AddImage, ImportSvg};
 use crate::instances::{self, CreateInstances, NewInstance, SetVariant};
-use crate::pages::{self, CreatePage, UpdatePage};
+use crate::pages::{self, CreatePage, DeletePage, UpdatePage};
 use crate::prototype::{self, SetFlow, SetInteractions};
 use crate::queue::{Design, Queue};
+use crate::search::{self, FindLayers};
 use crate::styles::{self, SetTextStyles};
-use crate::system::{self, BindVariable, CreateComponent, CreateVariants, SetMode, SetVariables};
+use crate::system::{
+    self, BindVariable, CreateComponent, CreateProperty, CreateVariants, SetMode, SetVariables,
+};
+use crate::tokens::{self, DeleteTokens, RenameToken};
 use crate::write::{self, DuplicateLayers, NewLayer, Update};
 use crate::{read, screenshot};
 
@@ -144,6 +150,11 @@ impl Tools {
         self.answer(move |design| pages::update(design, &new)).await
     }
 
+    #[tool(description = "Deletes a page with all its layers, as one undo step.")]
+    async fn delete_page(&self, Parameters(old): Parameters<DeletePage>) -> CallToolResult {
+        self.answer(move |design| pages::delete(design, &old)).await
+    }
+
     #[tool(description = "The layers that the user has selected.")]
     async fn get_selection(&self) -> CallToolResult {
         self.answer(|design| Ok(read::selection(design))).await
@@ -157,6 +168,15 @@ impl Tools {
     async fn get_layers(&self, Parameters(wanted): Parameters<GetLayers>) -> CallToolResult {
         let depth = wanted.depth.unwrap_or(2);
         self.answer(move |design| read::layers(design, wanted.id.as_deref(), depth, wanted.skip))
+            .await
+    }
+
+    #[tool(
+        description = "Finds layers by name, text, component or variable, without reading the \
+        whole design. With several of them, a layer must fit all."
+    )]
+    async fn find_layers(&self, Parameters(wanted): Parameters<FindLayers>) -> CallToolResult {
+        self.answer(move |design| search::layers(design, &wanted))
             .await
     }
 
@@ -201,6 +221,25 @@ impl Tools {
             )
         })
         .await
+    }
+
+    #[tool(
+        description = "Draws numbers as a line, an area or bars, as one undo step. The chart \
+        has no axes or labels: add them as texts. For other kinds, use import_svg."
+    )]
+    async fn create_chart(&self, Parameters(new): Parameters<CreateChart>) -> CallToolResult {
+        self.answer(move |design| charts::create(design, &new))
+            .await
+    }
+
+    #[tool(
+        description = "Looks for mistakes: texts with a low contrast (WCAG) or cut off, colors \
+        that follow no variable, and links of the prototype without a target. Use it when you \
+        have finished a screen."
+    )]
+    async fn check_design(&self, Parameters(wanted): Parameters<CheckDesign>) -> CallToolResult {
+        self.answer(move |design| check::check(design, &wanted))
+            .await
     }
 
     #[tool(
@@ -332,6 +371,16 @@ impl Tools {
     }
 
     #[tool(
+        description = "Lets every instance of a component have its own text, icon or hidden \
+        layer, under a name. Then `values` of create_instance and set_variant fill it in, \
+        without IDs of layers inside."
+    )]
+    async fn create_property(&self, Parameters(new): Parameters<CreateProperty>) -> CallToolResult {
+        self.answer(move |design| system::create_property(design, &new))
+            .await
+    }
+
+    #[tool(
         description = "Adds an instance, which follows its component. `props` and `inside` \
         make it different right away, for example with a width and another label. Later, \
         update_layers does the same."
@@ -350,7 +399,10 @@ impl Tools {
             .await
     }
 
-    #[tool(description = "Lets an instance show another variant of its component.")]
+    #[tool(
+        description = "Lets an instance show another variant of its component, or other values \
+        of its properties, such as another label or icon."
+    )]
     async fn set_variant(&self, Parameters(new): Parameters<SetVariant>) -> CallToolResult {
         self.answer(move |design| instances::set_variant(design, &new))
             .await
@@ -391,6 +443,21 @@ impl Tools {
     )]
     async fn set_text_styles(&self, Parameters(new): Parameters<SetTextStyles>) -> CallToolResult {
         self.answer(move |design| styles::set_text(design, &new))
+            .await
+    }
+
+    #[tool(description = "Gives a variable or a style another name. Everything keeps using it.")]
+    async fn rename_token(&self, Parameters(new): Parameters<RenameToken>) -> CallToolResult {
+        self.answer(move |design| tokens::rename(design, &new))
+            .await
+    }
+
+    #[tool(
+        description = "Deletes variables, styles or whole collections, as one undo step. Layers \
+        that used them keep their look."
+    )]
+    async fn delete_tokens(&self, Parameters(old): Parameters<DeleteTokens>) -> CallToolResult {
+        self.answer(move |design| tokens::delete(design, &old))
             .await
     }
 

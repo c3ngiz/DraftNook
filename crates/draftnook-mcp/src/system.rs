@@ -3,8 +3,9 @@
 use std::collections::BTreeMap;
 
 use draftnook_doc::{
-    BindTarget, Collection, Component, Document, Mode, Node, NodeId, Op, PageProp, Prop, Sizing,
-    Variable, VariableId, VariableKind, VariableValue, Variant, sizing_of,
+    BindTarget, Collection, CollectionId, Component, Document, Mode, ModeId, Node, NodeId, Op,
+    PageProp, Prop, PropertyKind, Sizing, Variable, VariableId, VariableKind, VariableValue,
+    Variant, sizing_of,
 };
 use draftnook_editor::keep_groups_together;
 use rmcp::schemars::{self, JsonSchema};
@@ -15,7 +16,7 @@ use crate::ids;
 use crate::props::read_color;
 use crate::queue::{Change, Design};
 use crate::read::{find, find_page, outcome, page, start};
-use crate::write::{check_count, check_instance, commit};
+use crate::write::{check_count, check_instance, check_locks, commit};
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -123,6 +124,7 @@ pub(crate) fn create_variants(design: &mut Design, new: &CreateVariants) -> Resu
         }
         variants.push((id, values));
     }
+    check_locks(document, variants.iter().map(|(id, _)| *id))?;
     let set = design
         .editor
         .combine_for_agent(new.name.trim(), &variants)
@@ -131,6 +133,80 @@ pub(crate) fn create_variants(design: &mut Design, new: &CreateVariants) -> Resu
     let layers = vec![set];
     design.changes.push(Change { text, layers });
     Ok(outcome(design, &[set], 1))
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(crate = "schemars")]
+pub(crate) struct CreateProperty {
+    /// A layer inside of a component. Several layers can use the same property: call this for
+    /// each of them, with the same name.
+    layer: String,
+    kind: NewPropertyKind,
+    /// Such as "Label", "Show icon" or "Icon".
+    name: String,
+}
+
+#[derive(Clone, Copy, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+#[schemars(crate = "schemars")]
+enum NewPropertyKind {
+    /// What a text layer says.
+    Text,
+    /// Whether the layer is shown.
+    Visible,
+    /// Which component an instance shows, for example another icon.
+    Component,
+}
+
+pub(crate) fn create_property(design: &mut Design, new: &CreateProperty) -> Result<Value, String> {
+    let name = new.name.trim();
+    if !is_name(name) {
+        return Err("name: needs 1 to 200 letters".to_owned());
+    }
+    let id = find(design, &new.layer)?;
+    let document = design.editor.document();
+    let around = |id: &NodeId| document.node(*id)?.parent.node();
+    let mut parents = std::iter::successors(around(&id), around);
+    let component = parents.find(|id| {
+        let node = document.node(*id);
+        node.is_some_and(|node| node.component.is_some())
+    });
+    // In an instance, the layers belong to another component.
+    let origin = document.origin(id);
+    let is_part = origin.is_some_and(|origin| origin.instance != id || !origin.path.is_empty());
+    let component = component.filter(|_| !is_part);
+    let component = component.ok_or("layer: must be inside of a component")?;
+    if let Some(set) = document.set_of(component)
+        && document
+            .variant_options(set)
+            .iter()
+            .any(|(other, _)| other == name)
+    {
+        return Err("name: the variants already use it".to_owned());
+    }
+    let kind = match new.kind {
+        NewPropertyKind::Text => PropertyKind::Text,
+        NewPropertyKind::Visible => PropertyKind::Visible,
+        NewPropertyKind::Component => PropertyKind::Component,
+    };
+    if document.shown_value(id, kind).is_none() {
+        return Err("kind: text needs a text layer, and component needs an instance".to_owned());
+    }
+    let is_taken = |property: &draftnook_doc::Property| {
+        property.name == name && property.default.kind() != kind
+    };
+    if document.properties(component).iter().any(is_taken) {
+        return Err("name: a property of another kind has it".to_owned());
+    }
+    check_locks(document, [id])?;
+    if !design.editor.link_for_agent(id, kind, name) {
+        return Err("Nothing was changed. This layer cannot use a property.".to_owned());
+    }
+    let text = format!("Created the property {}", start(name));
+    let layers = vec![id];
+    design.changes.push(Change { text, layers });
+    Ok(json!({ "name": name, "component": ids::layer(component) }))
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -498,29 +574,44 @@ pub(crate) struct SetMode {
     mode: Option<String>,
 }
 
-pub(crate) fn set_mode(design: &mut Design, new: &SetMode) -> Result<Value, String> {
-    let collections = design.editor.document().collections();
-    let collection = collections.iter().find(|all| all.name == new.collection);
-    let collection = collection.ok_or_else(|| {
+pub(crate) fn find_collection<'a>(
+    document: &'a Document,
+    name: &str,
+) -> Result<&'a Collection, String> {
+    let collections = document.collections();
+    let found = collections.iter().find(|all| all.name == name);
+    found.ok_or_else(|| {
         let names: Vec<_> = collections.iter().map(|all| &all.name).collect();
-        let wanted = start(&new.collection);
+        let wanted = start(name);
         format!("collection: there is no \"{wanted}\", but these: {names:?}")
+    })
+}
+
+/// Agents only know the names of both.
+pub(crate) fn find_mode(
+    document: &Document,
+    collection: &str,
+    mode: &str,
+) -> Result<(CollectionId, ModeId), String> {
+    let collection = find_collection(document, collection)?;
+    let found = collection.modes.iter().find(|other| other.name == mode);
+    let found = found.ok_or_else(|| {
+        let names: Vec<_> = collection.modes.iter().map(|mode| &mode.name).collect();
+        let wanted = start(mode);
+        format!("mode: there is no \"{wanted}\", but these: {names:?}")
     })?;
-    let mode = match &new.mode {
-        None => None,
-        Some(name) => {
-            let found = collection.modes.iter().find(|mode| mode.name == *name);
-            let missing = || {
-                let names: Vec<_> = collection.modes.iter().map(|mode| &mode.name).collect();
-                format!(
-                    "mode: there is no \"{}\", but these: {names:?}",
-                    start(name)
-                )
-            };
-            Some(found.ok_or_else(missing)?.id)
+    Ok((collection.id, found.id))
+}
+
+pub(crate) fn set_mode(design: &mut Design, new: &SetMode) -> Result<Value, String> {
+    let document = design.editor.document();
+    let (collection, mode) = match &new.mode {
+        None => (find_collection(document, &new.collection)?.id, None),
+        Some(mode) => {
+            let (collection, mode) = find_mode(document, &new.collection, mode)?;
+            (collection, Some(mode))
         }
     };
-    let collection = collection.id;
     let text = "Chose a mode".to_owned();
     if new.id.starts_with('p') {
         let id = find_page(design, &new.id)?;

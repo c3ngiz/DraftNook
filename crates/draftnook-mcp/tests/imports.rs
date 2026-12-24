@@ -248,7 +248,16 @@ fn a_photo_does_not_flood_the_answer() {
     let data = STANDARD.encode(file.into_inner());
     with_server(Editor::new(Document::new()), |client| {
         let photo = client.call("add_image", json!({ "name": "Noise", "data": data }));
-        let error = export(client, &photo.unwrap()[0]["id"], "svg").unwrap_err();
+        let photo = photo.unwrap()[0]["id"].clone();
+        let error = export(client, &photo, "svg").unwrap_err();
         assert!(error.contains("200 KB is the limit"), "{error}");
+        let short = json!({ "id": photo, "format": "svg", "pictures": false });
+        let short = client.call("export_layer", short).unwrap();
+        assert_eq!(short["left_out"], 1);
+        let content = short["content"].as_str().unwrap();
+        assert!(
+            content.contains("<image ") && content.ends_with("</svg>\n"),
+            "{content}"
+        );
     });
 }
