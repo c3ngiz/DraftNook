@@ -51,6 +51,7 @@ impl AgentsPanel {
             return settings;
         };
         let mut undo = None;
+        ui.add_space(space::XS);
         ScrollArea::vertical().show(ui, |ui| {
             if card(ui, theme, editor, newest, *way) {
                 undo = Some(newest.step);
