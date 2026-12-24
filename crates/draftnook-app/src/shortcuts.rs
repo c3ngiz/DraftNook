@@ -42,13 +42,26 @@ pub fn pressed(ui: &Ui) -> Vec<Command> {
     })
 }
 
+/// Whether holding the key down runs the command again and again. The others run once, or
+/// a key held a little too long would make groups inside of groups.
+fn repeats(command: Command) -> bool {
+    matches!(
+        command,
+        Command::Undo
+            | Command::Redo
+            | Command::Duplicate
+            | Command::BringForward
+            | Command::SendBackward
+    )
+}
+
 fn command(event: &Event) -> Option<Command> {
     let Event::Key {
         key,
         physical_key,
         pressed: true,
+        repeat,
         modifiers,
-        ..
     } = event
     else {
         return None;
@@ -65,7 +78,7 @@ fn command(event: &Event) -> Option<Command> {
             })
         })
     })?;
-    Some(info.command)
+    (!repeat || repeats(info.command)).then_some(info.command)
 }
 
 /// Copying, cutting and pasting of layers. The system reports these as events of their own.
@@ -175,6 +188,21 @@ mod tests {
         for wrong in ["", "Ctrl", "Hello", "Ctrl+Hello"] {
             assert_eq!(normal(wrong), None, "{wrong}");
         }
+    }
+
+    #[test]
+    fn only_some_commands_repeat_while_a_key_is_held() {
+        let hold = |key| {
+            command(&Event::Key {
+                key,
+                physical_key: Some(key),
+                pressed: true,
+                repeat: true,
+                modifiers: Modifiers::CTRL | Modifiers::COMMAND,
+            })
+        };
+        assert_eq!(hold(Key::G), None);
+        assert_eq!(hold(Key::Z), Some(Command::Undo));
     }
 
     #[test]
