@@ -7,7 +7,9 @@ use draftnook_doc::kurbo::{Affine, Point, Rect};
 use draftnook_doc::{Noise, Texture};
 use tiny_skia::{Pixmap, PixmapPaint, PremultipliedColorU8, Transform};
 
-use crate::{color, visible, zoom};
+use crate::paint::color;
+use crate::path::zoom;
+use crate::visible;
 
 /// A number from 0 to 1 that always belongs to this cell of a grid.
 fn random(x: i64, y: i64) -> f64 {

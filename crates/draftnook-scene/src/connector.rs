@@ -4,7 +4,7 @@ use draftnook_doc::kurbo::{self, BezPath, ParamCurve, Rect, Size};
 use draftnook_doc::{Document, LineEnd, Node, NodeId};
 use draftnook_text::Fonts;
 
-use crate::widest;
+use crate::shapes::widest;
 
 /// How round the corners are.
 const CORNER_RADIUS: f64 = 8.0;

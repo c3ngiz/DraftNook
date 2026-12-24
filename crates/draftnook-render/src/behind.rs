@@ -11,7 +11,8 @@ use tiny_skia::{Path, Pixmap, PixmapPaint, Transform};
 use crate::blur::{Outside, blurred_part, reach};
 use crate::cache::Cache;
 use crate::merge::draw_cut;
-use crate::{fill_rule, glass, mask_of, outline, visible, zoom};
+use crate::path::{fill_rule, mask_of, outline, zoom};
+use crate::{glass, visible};
 
 /// The finished pictures, by a hash of the pixels behind the layer and of the effect. So
 /// nobody has to know when something behind the layer changes.

@@ -10,7 +10,9 @@ use tiny_skia::{ColorU8, FillRule, Mask, MaskType, Pixmap, PixmapPaint, Transfor
 
 use crate::blur::{blur, enlarged, reach, step};
 use crate::cache::Cache;
-use crate::{cap, draw_content, fill_rule, outline, visible, zoom};
+use crate::layer::draw_content;
+use crate::path::{cap, fill_rule, outline, zoom};
+use crate::visible;
 
 /// The finished shadows, by a hash of everything they are made of. That includes the
 /// mask before the blur, so nobody has to know when a shadow changes.
