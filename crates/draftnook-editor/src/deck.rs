@@ -11,7 +11,7 @@ impl Editor {
         let selected = self.selection().first();
         let selected = selected.and_then(|id| {
             let mut slides = slides.iter();
-            slides.find(|slide| self.document().with_descendants(**slide).contains(id))
+            slides.find(|slide| *slide == id || self.is_inside(*id, &[**slide]))
         });
         let center = self.page_point(self.canvas_size().to_rect().center());
         let distance = |slide: &&NodeId| {

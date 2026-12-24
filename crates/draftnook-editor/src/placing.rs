@@ -97,8 +97,7 @@ impl Editor {
             return self.paste_target(PastePlace::Center, false);
         };
         let parent = self.container_at(self.scene(), self.page_point(at), &[], false);
-        let children = self.document.children(parent)?;
-        Some((parent, children.len()))
+        Some((parent, self.front_of(parent)))
     }
 
     /// Centers the layers, which start at (0, 0), around a point on the canvas.

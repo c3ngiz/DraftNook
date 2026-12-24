@@ -84,10 +84,7 @@ impl Editor {
         ops.push(Op::SetLibraries(known));
         let (settled, ops) = self.settle_after(ops, vec![])?;
         settled.validate()?;
-        self.source.reserve_ids_of(&settled);
-        let result = self.history.commit(&mut self.source, ops);
-        self.refresh();
-        result
+        self.record(&settled, ops)
     }
 }
 

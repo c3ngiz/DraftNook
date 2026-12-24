@@ -152,12 +152,9 @@ impl Editor {
         let Some(shown) = shown.collect::<Option<Vec<_>>>() else {
             return vec![];
         };
-        let Some(&(set, _)) = shown.first() else {
+        let Some(set) = common(shown.iter().map(|(set, _)| Some(*set))) else {
             return vec![];
         };
-        if shown.iter().any(|(other, _)| *other != set) {
-            return vec![];
-        }
         let variants = self.source.variants(set);
         let value = |component: NodeId, name: &str| {
             let (_, pairs) = variants.iter().find(|(id, _)| *id == component)?;
