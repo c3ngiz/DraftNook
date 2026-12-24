@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-24
 **Tested:** DraftNook 0.1.0, `main` at `19ca1aa`
-**Status:** report only, nothing is fixed yet
+**Status:** B1 to B6 are fixed, each tried again, and `Ctrl+A` exists (G1). G2 to G4 and the small points are open. The text below says how it was before, and "Fixed" says what changed
 
 ## Summary
 
@@ -51,7 +51,7 @@ After each random run, everything was undone and redone and compared with the st
 | Then `Ctrl+D` | Repeats the same distance | yes |
 | Undo | One step | yes |
 | Locked layer, dev mode | No copy | yes |
-| Movement of 3 px, or back to the start | A copy on top of the original | **no, see B2** |
+| Movement of 3 px, or back to the start | A copy on top of the original | **no, see B2** (fixed) |
 
 Alt has two jobs: hold it to measure a distance (SEL-6), and drag with it to copy (SEL-7). That makes accidents more likely.
 
@@ -65,6 +65,7 @@ Alt has two jobs: hold it to measure a distance (SEL-6), and drag with it to cop
 - **Cause:** `part_at` in `crates/draftnook-editor/src/board.rs:110` looks for the closest cell with `clamp`. In a narrow cell, the space for the text is smaller than zero after the padding, and `clamp` panics when its minimum is larger than its maximum.
 - **Idea:** never let the size be negative in `part_at`. A minimum width for tables would help too, because nobody can read a cell without space.
 - **What is lost:** the backup is made 2 seconds after a change, so at most the last moments. This is from the code and was not tried.
+- **Fixed:** `part_at` can work with such a cell. A minimum width for tables was not added.
 
 ### B2. Alt and a very small movement leave a copy that is hard to see (medium)
 
@@ -73,6 +74,7 @@ Alt has two jobs: hold it to measure a distance (SEL-6), and drag with it to cop
 - **Expected:** no copy without a real drag.
 - **Cause:** `DRAG_DISTANCE` in `crates/draftnook-editor/src/gesture/mod.rs:51` is 3 px for every drag. `pointer_up` then makes the copy, also when it did not move in the end.
 - **Idea:** make no copy when it would lie exactly on its original. That also solves "back to the start". A longer distance for Alt, such as 8 px, would cover the rest.
+- **Fixed:** with Alt, nothing happens until the pointer is 8 px away from the start, also when it comes back. A copy closer than that needs `Ctrl+D` or the arrow keys.
 
 ### B3. A held key repeats commands like Group and Add auto layout (medium)
 
@@ -80,6 +82,7 @@ Alt has two jobs: hold it to measure a distance (SEL-6), and drag with it to cop
 - **Result:** each repeat of the key runs the command again. A key sent 11 times made 11 groups inside each other. `Shift+D` and `Ctrl+Shift+H` switch on and off all the time, so the end is chance.
 - **Expected:** once for each press. Repeating is right for undo, redo, `Ctrl+D`, the order and the arrow keys.
 - **Cause:** `command` in `crates/draftnook-app/src/shortcuts.rs` ignores the field `repeat` of the key event.
+- **Fixed:** only undo, redo, duplicate, forward and backward repeat, and the arrow keys as before. `Ctrl+V` repeats too, because Windows sends it as a text and not as a key.
 
 ### B4. `Ctrl+V` pastes in the wrong place after a `Ctrl+Shift+V` without layers (low)
 
@@ -87,23 +90,26 @@ Alt has two jobs: hold it to measure a distance (SEL-6), and drag with it to cop
 - **Result:** the layer lands exactly on its original, as if it was `Ctrl+Shift+V`. The next `Ctrl+V` is right again.
 - **Expected:** `Ctrl+V` always pastes in the middle.
 - **Cause:** `paste_place` is set when the key is pressed, but only pasted text takes it back (`read_keys` in `crates/draftnook-app/src/editor_view/canvas_area.rs:139`).
+- **Fixed:** the place only counts for the text that arrives in the next frame.
 
 ### B5. Undo after Delete does not select the layers again (low)
 
 - **Try:** select two layers, press Delete, then `Ctrl+Z`.
 - **Result:** the layers are back, but nothing is selected.
 - **Expected:** they are selected, as in Figma, so that work can go on.
+- **Fixed:** layers that come back with undo or redo are selected.
 
 ### B6. `Ctrl+Shift+C` during an Alt + drag shows a wrong message (low)
 
 - **Result:** "There is nothing to see. The layer is hidden or empty."
 - **Cause:** the selection is already the copy, which is not in the document before the mouse button is released.
+- **Fixed:** copying does nothing during a drag.
 
 ## What is missing
 
 | | Gap | Today |
 | --- | --- | --- |
-| G1 | `Ctrl+A` to select all layers | Nothing happens. The app has no such command. It works in texts |
+| G1 | `Ctrl+A` to select all layers | **Fixed:** selects all layers beside the selected one, or those of the page. In a deck, those of the slide. Hidden and locked layers stay out, and it is off while someone edits a path |
 | G2 | `Ctrl++` and `Ctrl+-` to zoom | Only `Ctrl` + wheel, `Ctrl+0`, `Shift+1` and `Shift+2` |
 | G3 | The same key closes what it opened (`Ctrl+K`, `F1`, `Ctrl+,`) | Only Escape or a click closes it |
 | G4 | A key for the next layer beside the selected one (Tab in Figma) | Tab moves the keyboard focus, which is needed for accessibility. Another key would be better |
@@ -132,9 +138,6 @@ Alt has two jobs: hold it to measure a distance (SEL-6), and drag with it to cop
 - **Windows dialogs.** The test checked that opening, saving, placing an image and a new window are asked for, not the dialogs themselves.
 - **The keys of the library, the prototype and the slideshow.** They are not part of the design window.
 
-## Suggested order
+## After the fixes
 
-1. B1, because it closes the app. It is a small change with one test.
-2. B2 and B3, because they change designs without anyone noticing.
-3. G1, because everyone tries `Ctrl+A`.
-4. B4 to B6, G2 and G3.
+692 tests pass, six of them new. The steps of all bugs were tried again, and 1,125 new random runs with 45,000 actions found nothing.
