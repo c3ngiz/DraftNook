@@ -366,10 +366,14 @@ impl eframe::App for EditorApp {
         }
         // Before everything that can change the selection, so typed values still reach the
         // layers they were meant for.
+        // The edge that resizes a panel is a stop for Tab in egui, but the keys do nothing
+        // there. Without the edge in the frame of the key press, Tab goes past it.
+        let has_edges = !ui.input(|input| input.key_pressed(Key::Tab));
         if !self.hides_interface {
             Panel::right("inspector")
                 .default_size(INSPECTOR_WIDTH)
                 .size_range(PANEL_WIDTHS)
+                .resizable(has_edges)
                 .frame(panel)
                 .show(ui, |ui| {
                     self.inspector(ui);
@@ -380,6 +384,7 @@ impl eframe::App for EditorApp {
             Panel::left("left_panel")
                 .default_size(LEFT_PANEL_WIDTH)
                 .size_range(PANEL_WIDTHS)
+                .resizable(has_edges)
                 .frame(panel)
                 .show(ui, |ui| {
                     if open == LeftPanel::Agents {
@@ -402,7 +407,7 @@ impl eframe::App for EditorApp {
             Panel::bottom("notes")
                 .default_size(NOTES_HEIGHT)
                 .size_range(NOTES_HEIGHTS)
-                .resizable(true)
+                .resizable(has_edges)
                 .frame(panel)
                 .show(ui, |ui| slides::notes(ui, &self.theme, &mut self.editor));
         }
