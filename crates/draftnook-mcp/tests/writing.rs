@@ -622,3 +622,63 @@ fn a_gallery_has_columns_and_a_wide_picture() {
         assert_eq!([&grid["gap"], &grid["row_gap"]], [6.0, 6.0]);
     });
 }
+
+#[test]
+fn gradients_keep_their_angle() {
+    with_server(Editor::new(Document::new()), |client| {
+        let theme = json!({ "collection": "Theme", "variables": [
+            { "name": "accent", "kind": "color", "values": { "Mode 1": "#4F46E5" } },
+        ] });
+        let color = client.call("set_variables", theme).unwrap()[0]["id"].clone();
+        let gradient = json!({ "gradient": "linear", "angle": 135.0, "stops": [
+            { "at": 0.0, "color": color }, { "at": 1.0, "color": "#7C3AEDFF" },
+        ] });
+        // The size is known only after the text has its place.
+        let card = json!({
+            "kind": "frame",
+            "props": { "layout": "row", "padding": [10, 80, 10, 80], "fill": gradient },
+            "children": [{ "kind": "text", "props": { "text": "Card", "fill": gradient } }],
+        });
+        let made = client
+            .call("create_layers", json!({ "layers": [card] }))
+            .unwrap()[0]
+            .clone();
+        let id = &made["id"];
+        let read = client.call("get_layers", json!({ "id": id })).unwrap();
+        assert_eq!(read["props"]["fill"], gradient);
+        assert_eq!(read["children"][0]["props"]["fill"], gradient);
+        assert!(read.get("also").is_none(), "{read}");
+
+        let radial =
+            json!({ "gradient": "radial", "stops": [{ "at": 0.5, "color": "#000000FF" }] });
+        assert_eq!(
+            set(client, id, json!({ "fill": radial })).unwrap()["fill"],
+            radial
+        );
+        let stop = |at: f64, color: &str| json!([{ "at": at, "color": color }]);
+        for (fill, reason) in [
+            (json!({ "gradient": "linear", "stops": [] }), "fill"),
+            (
+                json!({ "gradient": "linear", "stops": stop(2.0, "#000000") }),
+                "fill",
+            ),
+            (
+                json!({ "gradient": "linear", "stops": stop(0.0, "red") }),
+                "#RRGGBB",
+            ),
+            (
+                json!({ "gradient": "linear", "stops": stop(0.0, "none") }),
+                "transparent",
+            ),
+            (
+                json!({ "gradient": "radial", "angle": 5, "stops": stop(0.0, "#000000") }),
+                "angle",
+            ),
+            (json!({ "gradient": "wavy" }), "a gradient such as"),
+            (json!(7), "a gradient such as"),
+        ] {
+            let error = set(client, id, json!({ "fill": fill })).unwrap_err();
+            assert!(error.contains(reason), "{reason}: {error}");
+        }
+    });
+}

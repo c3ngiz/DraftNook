@@ -181,9 +181,8 @@ impl Props {
 
     fn change_look(&self, changes: &mut Changes, document: &Document) -> Result<(), String> {
         if let Some(fill) = &self.fill {
-            let color = read_color(document, "fill", fill)?;
-            let fills = color.map(Fill::solid).into_iter().collect();
-            changes.set("fill", Prop::Fills(fills))?;
+            let fill = fill.read(document, changes.node.size)?;
+            changes.set("fill", Prop::Fills(fill.into_iter().collect()))?;
         }
         self.change_stroke(changes, document)?;
         if let Some(radius) = self.radius {
