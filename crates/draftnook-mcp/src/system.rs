@@ -3,13 +3,13 @@
 use std::collections::BTreeMap;
 
 use draftnook_doc::{
-    BindTarget, Collection, Component, Mode, Op, PageProp, Prop, Sizing, Variable, VariableId,
-    VariableKind, VariableValue, sizing_of,
+    BindTarget, Collection, Component, Document, Mode, Node, Op, PageProp, Prop, Sizing, Variable,
+    VariableId, VariableKind, VariableValue, sizing_of,
 };
 use draftnook_editor::keep_groups_together;
 use rmcp::schemars::{self, JsonSchema};
-use serde::Deserialize;
-use serde_json::{Value, json};
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value, json};
 
 use crate::ids;
 use crate::props::read_color;
@@ -254,7 +254,7 @@ pub(crate) struct BindVariable {
     variable: Option<String>,
 }
 
-#[derive(Clone, Copy, Deserialize, JsonSchema)]
+#[derive(Clone, Copy, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 #[schemars(crate = "schemars")]
 enum BoundProperty {
@@ -267,7 +267,12 @@ enum BoundProperty {
     PaddingRight,
     PaddingBottom,
     PaddingLeft,
+    /// On all corners.
     Radius,
+    TopLeftRadius,
+    TopRightRadius,
+    BottomRightRadius,
+    BottomLeftRadius,
     StrokeWidth,
     /// The variable is in percent.
     Opacity,
@@ -277,6 +282,28 @@ enum BoundProperty {
 }
 
 impl BoundProperty {
+    /// Those for several sides come before the single sides.
+    const ALL: [Self; 18] = [
+        Self::Width,
+        Self::Height,
+        Self::Gap,
+        Self::Padding,
+        Self::PaddingTop,
+        Self::PaddingRight,
+        Self::PaddingBottom,
+        Self::PaddingLeft,
+        Self::Radius,
+        Self::TopLeftRadius,
+        Self::TopRightRadius,
+        Self::BottomRightRadius,
+        Self::BottomLeftRadius,
+        Self::StrokeWidth,
+        Self::Opacity,
+        Self::FontSize,
+        Self::Text,
+        Self::Visible,
+    ];
+
     fn targets(self) -> Vec<BindTarget> {
         let target = match self {
             Self::Padding => return BindTarget::PADDING.to_vec(),
@@ -288,6 +315,10 @@ impl BoundProperty {
             Self::PaddingRight => BindTarget::PaddingRight,
             Self::PaddingBottom => BindTarget::PaddingBottom,
             Self::PaddingLeft => BindTarget::PaddingLeft,
+            Self::TopLeftRadius => BindTarget::TopLeftRadius,
+            Self::TopRightRadius => BindTarget::TopRightRadius,
+            Self::BottomRightRadius => BindTarget::BottomRightRadius,
+            Self::BottomLeftRadius => BindTarget::BottomLeftRadius,
             Self::StrokeWidth => BindTarget::StrokeWidth,
             Self::Opacity => BindTarget::Opacity,
             Self::FontSize => BindTarget::FontSize,
@@ -296,6 +327,25 @@ impl BoundProperty {
         };
         vec![target]
     }
+}
+
+/// The variables that a layer follows, by the names that `bind_variable` understands.
+pub(crate) fn bindings(document: &Document, node: &Node) -> Map<String, Value> {
+    let mut rest = node.bindings.clone();
+    rest.retain(|_, id| document.variable(*id).is_some());
+    let mut answer = Map::new();
+    for property in BoundProperty::ALL {
+        let targets = property.targets();
+        let Some(id) = rest.get(&targets[0]).copied() else {
+            continue;
+        };
+        if targets.iter().all(|target| rest.get(target) == Some(&id)) {
+            targets.iter().for_each(|target| _ = rest.remove(target));
+            let name = json!(property).as_str().unwrap_or_default().to_owned();
+            answer.insert(name, ids::variable(id).into());
+        }
+    }
+    answer
 }
 
 pub(crate) fn bind_variable(design: &mut Design, new: &BindVariable) -> Result<Value, String> {

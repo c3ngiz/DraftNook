@@ -601,3 +601,35 @@ fn a_text_in_an_instance_gets_another_style() {
         assert_eq!(read(&instance)["props"]["fill"], "#FF0000FF");
     });
 }
+
+#[test]
+fn layers_name_the_variables_they_follow() {
+    with_server(Editor::new(Document::new()), |client| {
+        let new = json!({ "collection": "Sizes", "variables": [
+            { "name": "a", "kind": "number", "values": { "Mode 1": 8 } },
+            { "name": "b", "kind": "number", "values": { "Mode 1": 4 } },
+        ]});
+        let created = client.call("set_variables", new).unwrap();
+        let [a, b] = [0, 1].map(|index| created[index]["id"].clone());
+        let id = frame(client, "Card");
+        let read = |client: &Client| {
+            client.call("get_layers", json!({ "id": id })).unwrap()["bindings"].clone()
+        };
+        assert_eq!(read(client), Value::Null);
+        let bind = |property: &str, variable: &Value| {
+            let new = json!({ "id": id, "property": property, "variable": variable });
+            client.call("bind_variable", new).unwrap();
+            read(client)
+        };
+        bind("radius", &a);
+        assert_eq!(bind("padding", &a), json!({ "padding": a, "radius": a }));
+        // With a different one, each side is named.
+        let sides = json!({
+            "padding_top": b, "padding_right": a, "padding_bottom": a, "padding_left": a,
+            "radius": a,
+        });
+        assert_eq!(bind("padding_top", &b), sides);
+        bind("padding", &Value::Null);
+        assert_eq!(bind("radius", &Value::Null), Value::Null);
+    });
+}

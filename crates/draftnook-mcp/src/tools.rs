@@ -151,7 +151,8 @@ impl Tools {
 
     #[tool(
         description = "Shows the layers inside of a page or a layer, from back to front, \
-        with their properties. Properties with their normal value are left out. Start with a small depth and look deeper where it matters."
+        with their properties. Properties with their normal value are left out. Start with a small depth and look deeper where it matters. \
+        `bindings` names the variables that properties follow. Colors have theirs as fill or stroke."
     )]
     async fn get_layers(&self, Parameters(wanted): Parameters<GetLayers>) -> CallToolResult {
         let depth = wanted.depth.unwrap_or(2);
