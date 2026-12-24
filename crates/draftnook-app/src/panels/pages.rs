@@ -129,8 +129,8 @@ impl PageList {
             // The commands always mean the page that is shown.
             editor.show_page(id);
         }
-        let sections = menus::sections(editor, menus::PAGE);
-        context_menu(ui, theme, &result.response, is_clicked, &sections)
+        let sections = || menus::sections(editor, menus::PAGE);
+        context_menu(ui, theme, &result.response, is_clicked, sections)
     }
 
     fn drop(&mut self, ui: &Ui, theme: &Theme, editor: &mut Editor, pages: &[PageId], top: f32) {

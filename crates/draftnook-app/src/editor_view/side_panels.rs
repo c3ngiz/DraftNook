@@ -47,11 +47,9 @@ impl EditorApp {
     pub(super) fn rail(&mut self, ui: &mut Ui) {
         ui.vertical_centered(|ui| {
             let logo = large_icon_button(ui, &self.theme, Icon::Menu, "Main menu", None, false);
-            let menus = menus::MAIN.iter();
-            let menus =
-                menus.map(|(name, commands)| (*name, menus::sections(&self.editor, commands)));
-            let menus: Vec<_> = menus.collect();
-            if let Some(command) = main_menu(ui, &self.theme, &logo, &menus) {
+            let sections = |menu: &menus::Sections| menus::sections(&self.editor, menu);
+            let chosen = main_menu(ui, &self.theme, &logo, menus::MAIN, sections);
+            if let Some(command) = chosen {
                 self.run(ui.ctx(), command);
             }
             ui.add_space(space::S);

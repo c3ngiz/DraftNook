@@ -3,7 +3,7 @@
 use draftnook_doc::{NodeId, SLIDE_SIZE};
 use draftnook_editor::{Command, Editor};
 use draftnook_ui::tokens::{radius, space};
-use draftnook_ui::{Icon, Theme, context_menu, fonts, icon_button, right_end, text_area};
+use draftnook_ui::{Icon, Theme, context_menu, fonts, right_end, text_area};
 use eframe::egui::{
     Align2, Rect, Role, ScrollArea, Sense, Stroke, StrokeKind, Ui, WidgetInfo, vec2,
 };
@@ -34,9 +34,7 @@ impl SlideList {
                 (Icon::LayoutGrid, Command::ZoomFit),
                 (Icon::Plus, Command::AddSlide),
             ] {
-                let info = wanted.info();
-                let shortcut = Some(info.shortcut());
-                if icon_button(ui, theme, icon, info.name, shortcut, false).clicked() {
+                if menus::command_button(ui, theme, wanted, icon) {
                     command = Some(wanted);
                 }
             }
@@ -107,8 +105,8 @@ impl SlideList {
         if is_clicked {
             editor.show_slide(slide);
         }
-        let sections = menus::sections(editor, menus::SLIDE);
-        context_menu(ui, theme, &response, is_clicked, &sections)
+        let sections = || menus::sections(editor, menus::SLIDE);
+        context_menu(ui, theme, &response, is_clicked, sections)
     }
 
     fn drop(

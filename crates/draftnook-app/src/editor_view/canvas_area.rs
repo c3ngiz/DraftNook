@@ -206,8 +206,8 @@ impl EditorApp {
             true => menus::CANVAS,
             false => menus::LAYERS,
         };
-        let sections = menus::sections(&self.editor, commands);
-        if let Some(command) = context_menu(ui, &self.theme, response, pointer.is_some(), &sections)
+        let sections = || menus::sections(&self.editor, commands);
+        if let Some(command) = context_menu(ui, &self.theme, response, pointer.is_some(), sections)
         {
             self.run(ui.ctx(), command);
         }

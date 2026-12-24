@@ -96,13 +96,14 @@ fn open<T: Copy>(ui: &Ui, theme: &Theme, button: &Response, items: &[MenuItem<T>
 }
 
 /// Leaves the focus alone, so that the arrow keys move the layers again afterwards.
-/// Opens at the pointer when `is_clicked` is true. Between the sections are lines.
-pub fn context_menu<T: Copy>(
+/// Opens at the pointer when `is_clicked` is true. Between the sections are lines. They are
+/// only created while the menu is open.
+pub fn context_menu<'a, T: Copy>(
     ui: &Ui,
     theme: &Theme,
     response: &Response,
     is_clicked: bool,
-    sections: &[Vec<MenuItem<T>>],
+    sections: impl FnOnce() -> Vec<Vec<MenuItem<'a, T>>>,
 ) -> Option<T> {
     let command = is_clicked.then_some(SetOpenCommand::Bool(true));
     let menu = Popup::menu(response)
@@ -111,20 +112,22 @@ pub fn context_menu<T: Copy>(
         .width(MENU_WIDTH);
     list::open(ui, response, menu, |ui, is_new| {
         ui.spacing_mut().item_spacing.y = 0.0;
-        all_sections(ui, theme, sections, is_new)
+        all_sections(ui, theme, &sections(), is_new)
     })
 }
 
-/// A menu of menus, below `button`. Each of them opens beside its name.
-pub fn main_menu<T: Copy>(
+/// A menu of menus, below `button`. Each of them opens beside its name. `sections` creates
+/// what is in it.
+pub fn main_menu<'a, S, T: Copy>(
     ui: &Ui,
     theme: &Theme,
     button: &Response,
-    menus: &[(&str, Vec<Vec<MenuItem<T>>>)],
+    menus: &[(&str, S)],
+    sections: impl Fn(&S) -> Vec<Vec<MenuItem<'a, T>>>,
 ) -> Option<T> {
     below_button(ui, button, |ui, is_new| {
         let mut chosen = None;
-        for (index, (name, sections)) in menus.iter().enumerate() {
+        for (index, (name, menu)) in menus.iter().enumerate() {
             let (area, response) = list::row(ui, theme, Role::MenuItem, name, false);
             list::draw_icon(ui, area, Icon::ChevronRight, theme.text_muted);
             if is_new && index == 0 {
@@ -134,7 +137,7 @@ pub fn main_menu<T: Copy>(
                 ui.set_width(MENU_WIDTH);
                 ui.spacing_mut().item_spacing.y = 0.0;
                 // egui itself moves the focus into it.
-                all_sections(ui, theme, sections, false)
+                all_sections(ui, theme, &sections(menu), false)
             });
             chosen = chosen.or(shown.and_then(|shown| shown.inner));
         }
