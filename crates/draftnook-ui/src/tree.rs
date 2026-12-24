@@ -1,10 +1,10 @@
 //! One row of a tree, for layers and later for files.
 
-use egui::{Align2, Color32, Rect, Response, Role, Sense, Ui, WidgetInfo, pos2, vec2};
+use egui::{Color32, Rect, Response, Role, Sense, Ui, WidgetInfo, pos2, vec2};
 
 use crate::fonts::{self, Icon};
-use crate::paint;
 use crate::tokens::{Theme, height, space};
+use crate::{list, paint};
 
 /// How much further right each level starts.
 pub const INDENT: f32 = 16.0;
@@ -47,14 +47,7 @@ pub fn tree_row(ui: &mut Ui, theme: &Theme, row: &TreeRow) -> TreeRowResponse {
     let size = vec2(ui.available_width(), height::CONTROL);
     let (rect, response) = ui.allocate_exact_size(size, Sense::click_and_drag());
     response.widget_info(|| WidgetInfo::selected(Role::TreeItem, true, row.selected, row.name));
-    let fill = if row.selected {
-        theme.surface_selected
-    } else if response.hovered() {
-        theme.surface_field
-    } else {
-        Color32::TRANSPARENT
-    };
-    paint::frame(ui, rect, fill, Color32::TRANSPARENT);
+    list::background(ui, theme, rect, response.hovered(), row.selected);
     paint::focus_ring(ui, theme, rect.shrink(3.0), &response);
 
     let left = rect.left() + row.depth as f32 * INDENT;
@@ -119,20 +112,13 @@ pub fn tree_row(ui: &mut Ui, theme: &Theme, row: &TreeRow) -> TreeRowResponse {
         pos2(icon.right() + space::S, rect.top()),
         pos2(right.max(icon.right() + space::S), rect.bottom()),
     );
-    ui.painter()
-        .with_clip_rect(text.intersect(ui.clip_rect()))
-        .text(
-            text.left_center(),
-            Align2::LEFT_CENTER,
-            // A name can come from a file or an agent, and there is only room for one line.
-            row.name.replace('\n', " "),
-            fonts::row(row.selected),
-            if row.muted && !row.selected {
-                theme.text_muted
-            } else {
-                theme.text_primary
-            },
-        );
+    // A name can come from a file or an agent, and there is only room for one line.
+    let name = row.name.replace('\n', " ");
+    let color = match row.muted && !row.selected {
+        true => theme.text_muted,
+        false => theme.text_primary,
+    };
+    list::draw_with_font(ui, text, &name, fonts::row(row.selected), color);
     TreeRowResponse {
         response,
         toggled,

@@ -18,28 +18,61 @@ pub(crate) fn popup(
     first_focus: usize,
     row: impl Fn(&mut Ui, usize) -> Response,
 ) -> Option<usize> {
-    let was_open = Popup::is_id_open(ui.ctx(), Popup::default_response_id(button));
-    let mut chosen = None;
-    Popup::menu(button).width(width).gap(space::XS).show(|ui| {
-        ui.spacing_mut().item_spacing.y = 0.0;
-        for index in 0..rows {
-            let response = row(ui, index);
-            // egui moves through the list with the arrow keys once a row has focus.
-            if !was_open && index == first_focus {
-                response.request_focus();
+    below_button(
+        ui,
+        button,
+        Popup::menu(button).width(width),
+        |ui, is_new| {
+            ui.spacing_mut().item_spacing.y = 0.0;
+            let mut chosen = None;
+            for index in 0..rows {
+                let response = row(ui, index);
+                // egui moves through the list with the arrow keys once a row has focus.
+                if is_new && index == first_focus {
+                    response.request_focus();
+                }
+                if response.clicked() {
+                    chosen = Some(index);
+                }
             }
-            if response.clicked() {
-                chosen = Some(index);
-                ui.close();
-            }
-        }
-    });
+            chosen
+        },
+    )
+}
 
+/// Shows `popup` and closes it once something was chosen. Then the focus goes back to the
+/// button. `content` gets whether the popup is new in this frame.
+pub(crate) fn below_button<T>(
+    ui: &Ui,
+    button: &Response,
+    popup: Popup,
+    content: impl FnOnce(&mut Ui, bool) -> Option<T>,
+) -> Option<T> {
+    let was_open = Popup::is_id_open(ui.ctx(), Popup::default_response_id(button));
+    let chosen = open(ui, button, popup, content);
     let escaped = was_open && ui.input(|input| input.key_pressed(Key::Escape));
     if chosen.is_some() || escaped {
         button.request_focus();
     }
     chosen
+}
+
+/// Like `below_button`, but leaves the focus alone.
+pub(crate) fn open<T>(
+    ui: &Ui,
+    button: &Response,
+    popup: Popup,
+    content: impl FnOnce(&mut Ui, bool) -> Option<T>,
+) -> Option<T> {
+    let was_open = Popup::is_id_open(ui.ctx(), Popup::default_response_id(button));
+    let shown = popup.gap(space::XS).show(|ui| {
+        let chosen = content(ui, !was_open);
+        if chosen.is_some() {
+            ui.close();
+        }
+        chosen
+    });
+    shown.and_then(|shown| shown.inner)
 }
 
 /// A dropdown or the button of a menu, before it opens. Screen readers say the name and
