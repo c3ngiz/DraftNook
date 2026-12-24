@@ -108,11 +108,29 @@ impl Settings {
         self
     }
 
-    pub fn save(&self, path: &Path) -> Result<(), FileError> {
+    /// Writes only what is different from `saved`, the state of the last time. Another window
+    /// can have changed the rest of the file since then.
+    pub fn save(&self, saved: &Self, path: &Path) -> Result<(), FileError> {
         if let Some(folder) = path.parent() {
             fs::create_dir_all(folder)?;
         }
-        draftnook_file::save_json(self, path)
+        let mut file: Map<String, Value> = match fs::read(path) {
+            Ok(json) => serde_json::from_slice(&json)?,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                return draftnook_file::save_json(self, path);
+            }
+            Err(error) => return Err(error.into()),
+        };
+        let (old, new) = (saved.entries()?, self.entries()?);
+        file.retain(|name, _| new.contains_key(name) || !old.contains_key(name));
+        let changed = new.into_iter();
+        file.extend(changed.filter(|(name, value)| old.get(name) != Some(value)));
+        draftnook_file::save_json(&file, path)
+    }
+
+    /// As they are in the file.
+    fn entries(&self) -> Result<Map<String, Value>, FileError> {
+        Ok(serde_json::from_value(serde_json::to_value(self)?)?)
     }
 }
 
@@ -152,18 +170,52 @@ mod tests {
             r#"{"library": "C:/designs", "scale": 0, "future": [1, 2]}"#,
         )
         .unwrap();
-        let mut settings = Settings::load(&path).unwrap();
+        let old = Settings::load(&path).unwrap();
+        let mut settings = old.clone();
         assert_eq!(settings.library, Some("C:/designs".into()));
         assert!(!settings.agents);
         assert_eq!((settings.scale, settings.step), (0.8, 1.0));
         settings.library = Some("D:/designs".into());
-        settings.save(&path).unwrap();
+        settings.save(&old, &path).unwrap();
         let json: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
         assert_eq!(json["future"], serde_json::json!([1, 2]));
         assert_eq!(json["library"], "D:/designs");
 
         fs::write(&path, "{ half").unwrap();
         assert!(Settings::load(&path).is_err());
+        assert!(settings.save(&old, &path).is_err());
+        fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn two_windows_keep_the_changes_of_each_other() {
+        let name = format!("draftnook-two-windows-{}.json", std::process::id());
+        let path = std::env::temp_dir().join(name);
+        let _ = fs::remove_file(&path);
+        let start = Settings {
+            token: Some("old".to_owned()),
+            ..Settings::default()
+        };
+        start.save(&start, &path).unwrap();
+
+        let (mut one, mut two) = (start.clone(), start.clone());
+        one.token = Some("new".to_owned());
+        one.step = 5.0;
+        one.save(&start, &path).unwrap();
+        two.theme = ThemeChoice::Light;
+        two.save(&start, &path).unwrap();
+        let both = Settings {
+            theme: ThemeChoice::Light,
+            ..one.clone()
+        };
+        assert_eq!(Settings::load(&path).unwrap(), both);
+
+        let without = Settings {
+            token: None,
+            ..one.clone()
+        };
+        without.save(&one, &path).unwrap();
+        assert_eq!(Settings::load(&path).unwrap().token, None);
         fs::remove_file(path).unwrap();
     }
 }
