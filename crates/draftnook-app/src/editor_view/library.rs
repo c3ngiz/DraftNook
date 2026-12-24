@@ -9,9 +9,10 @@ use rfd::FileDialog;
 
 use super::EditorApp;
 use super::files::{CurrentFile, Next};
-use crate::library_screen::{LibraryScreen, Request};
+use crate::dialogs::settings;
+use crate::screens::library::{LibraryScreen, Request};
 use crate::settings::Settings;
-use crate::{settings_dialog, shortcuts};
+use crate::shortcuts;
 
 impl EditorApp {
     /// Shows the library first, until a file is opened.
@@ -81,8 +82,8 @@ impl EditorApp {
             return;
         };
         match dialog.ask(ctx, &self.theme, &mut self.settings, &mut self.agents) {
-            Some(settings_dialog::Answer::ChooseLibrary) => self.choose_library(ctx, frame),
-            Some(settings_dialog::Answer::Close) => {
+            Some(settings::Answer::ChooseLibrary) => self.choose_library(ctx, frame),
+            Some(settings::Answer::Close) => {
                 self.settings_dialog = None;
                 self.save_settings();
             }

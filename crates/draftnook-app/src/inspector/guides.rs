@@ -11,7 +11,8 @@ use draftnook_ui::{dropdown, pair, section};
 use eframe::egui::{Ui, vec2};
 
 use super::auto_layout::optional_number;
-use super::paints::{Look, change_lists, eye, list};
+use super::list::{change_lists, list};
+use super::paints::{Look, eye};
 use super::{Number, styles};
 
 pub fn show(ui: &mut Ui, look: &mut Look, layers: &Layers) -> Option<Edit> {

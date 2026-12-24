@@ -10,7 +10,7 @@ use draftnook_ui::{ButtonKind, FieldResult, Theme, button, checkbox, dropdown, p
 use eframe::egui::{self, Id, RichText, TextureHandle, Ui};
 
 use super::Number;
-use super::paints::{change_lists, list};
+use super::list::{change_lists, list};
 use crate::exporter::{self, Content, File};
 use crate::previews::image;
 

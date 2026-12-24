@@ -1,3 +1,5 @@
+//! The factor of the scale tool.
+
 use std::ops::RangeInclusive;
 
 use draftnook_doc::{BindTarget, StyleKind};

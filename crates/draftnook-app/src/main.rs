@@ -1,61 +1,37 @@
 //! The DraftNook desktop app: opens the window and wires the other crates together.
+//!
+//! `editor_view` is the window with an open file. Around its `canvas` are the `panels` and
+//! the `inspector`, `dialogs` appear in front, and `screens` take its place. The other files
+//! help several of them.
 
 // Release builds open without an extra console window. Debug builds keep it for messages.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod agents;
 mod ago;
-mod assets;
-mod board;
 mod canvas;
-mod deleting;
-mod dev_panel;
+mod dialogs;
 mod editor_view;
 mod exporter;
-mod eyedropper;
 mod font_preview;
-mod frame_names;
-mod gallery;
-mod grid_handles;
-mod handoff;
 mod importer;
 mod inspector;
-mod layer_tree;
-mod libraries_dialog;
-mod library_screen;
 mod menus;
-mod missing_fonts;
-mod overlay;
-mod page_list;
-mod present;
+mod panels;
 mod previews;
-mod publish_dialog;
-mod renaming_dialog;
-mod renderer;
-mod rulers;
 mod saver;
+mod screens;
 mod settings;
-mod settings_dialog;
 mod shortcuts;
-mod shortcuts_dialog;
-mod simplify_dialog;
-mod slide_list;
-mod slideshow;
 mod thumbnails;
-mod tokens_dialog;
-mod tools;
-mod typing;
-mod updates_dialog;
-mod variables_screen;
 
 use std::path::PathBuf;
 
 use draftnook_doc::{Document, sample};
 use draftnook_ui::tokens;
-use eframe::egui;
-
 use editor_view::EditorApp;
-use gallery::GalleryApp;
+use eframe::egui;
+use screens::gallery::GalleryApp;
 
 fn main() -> eframe::Result {
     let has_flag = |flag: &str| std::env::args().any(|argument| argument == flag);

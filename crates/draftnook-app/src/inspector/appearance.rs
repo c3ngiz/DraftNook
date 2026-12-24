@@ -1,3 +1,5 @@
+//! Opacity, blend mode, corners, mask and clipping.
+
 use draftnook_doc::{BindTarget, BlendMode, MAX_LENGTH, MaskMode, Node, NodeKind, Prop};
 use draftnook_editor::{Edit, Layers};
 use draftnook_ui::tokens::height;

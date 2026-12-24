@@ -9,7 +9,7 @@ use eframe::egui::{
     Align2, CursorIcon, FontId, Pos2, Rect, Role, Sense, Ui, Vec2, WidgetInfo, vec2,
 };
 
-use crate::overlay::position;
+use crate::canvas::overlay::position;
 
 /// Above the name of the frame.
 const DISTANCE: f32 = 30.0;

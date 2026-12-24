@@ -9,7 +9,8 @@ use draftnook_ui::{
 };
 use eframe::egui::{Id, Popup, PopupCloseBehavior, RectAlign, Response, ScrollArea, Ui};
 
-use super::paints::{self, Look, rgba};
+use super::colors::rgba;
+use super::paints::{self, Look};
 use super::{effects, guides, typography};
 
 const LIST_HEIGHT: f32 = 280.0;

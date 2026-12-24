@@ -16,10 +16,10 @@ use eframe::egui::{
     WidgetInfo, vec2,
 };
 
+use crate::canvas::overlay::number;
 use crate::exporter::{Content, File};
-use crate::inspector::paints::rgba;
-use crate::overlay::number;
-use crate::{handoff, layer_tree};
+use crate::inspector::colors::rgba;
+use crate::panels::{handoff, layers};
 
 const BOX_HEIGHT: f32 = 112.0;
 
@@ -122,7 +122,7 @@ fn title(ui: &mut Ui, theme: &Theme, editor: &Editor, id: NodeId) {
         return;
     };
     ui.horizontal(|ui| {
-        let kind = icon(layer_tree::icon(document, id), fonts::size::ICON);
+        let kind = icon(layers::icon(document, id), fonts::size::ICON);
         ui.label(kind.color(theme.text_muted));
         let name = RichText::new(&node.name).font(fonts::semibold(fonts::size::TITLE));
         ui.add(Label::new(name).truncate());

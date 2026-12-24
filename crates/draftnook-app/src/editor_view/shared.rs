@@ -7,9 +7,9 @@ use eframe::egui::Context;
 
 use super::EditorApp;
 use super::files::Message;
-use crate::libraries_dialog::{Answer as Libraries, LibrariesDialog};
-use crate::publish_dialog::{Answer, PublishDialog};
-use crate::updates_dialog::UpdatesDialog;
+use crate::dialogs::libraries::{Answer as Libraries, LibrariesDialog};
+use crate::dialogs::publish::{Answer, PublishDialog};
+use crate::dialogs::updates::UpdatesDialog;
 
 const NO_FOLDER: &str = "Choose a folder for your library in the settings first.";
 

@@ -1,3 +1,5 @@
+//! The folders on the left of the library.
+
 use std::path::{Path, PathBuf};
 
 use draftnook_library::name;

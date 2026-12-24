@@ -4,7 +4,7 @@ use draftnook_doc::kurbo::Vec2;
 use draftnook_editor::{COMMANDS, Command};
 use eframe::egui::{Event, Key, Modifiers, Ui};
 
-use crate::typing;
+use crate::canvas::typing;
 
 /// Keys belong to a text field while someone types in it, to a text on the canvas, or to
 /// an open dialog.

@@ -12,9 +12,10 @@ use eframe::egui::{ScrollArea, Ui, vec2};
 
 use super::paints::{self, Look};
 use super::{Requests, align, export, header, typography};
-use crate::board::{STAMPS, stamp};
-use crate::layer_tree;
+use crate::canvas::board::{STAMPS, stamp};
+use crate::inspector::colors;
 use crate::menus::command_button;
+use crate::panels::layers;
 
 pub fn show(ui: &mut Ui, theme: &Theme, look: &mut Look) -> Requests {
     let editor = look.editor;
@@ -30,11 +31,11 @@ pub fn show(ui: &mut Ui, theme: &Theme, look: &mut Look) -> Requests {
     let Some(first) = layers.first() else {
         let page = editor.shown().page(editor.page());
         return Requests {
-            edit: page.and_then(|page| paints::background(ui, look, page)),
+            edit: page.and_then(|page| colors::background(ui, look, page)),
             ..Requests::default()
         };
     };
-    let icon = layer_tree::icon(editor.document(), editor.selection()[0]);
+    let icon = layers::icon(editor.document(), editor.selection()[0]);
     let command = header(ui, theme, editor, &layers, first, icon)
         .or(align(ui, theme, editor))
         .or(table(ui, theme, editor, first));
@@ -80,14 +81,14 @@ fn colors(ui: &mut Ui, theme: &Theme, layers: &Layers) -> Option<Edit> {
     let is_section = layers.all(|node| node.kind == NodeKind::Section);
     section(ui, theme, "Color", None, |ui| {
         let colors = NOTE_COLORS.map(|(name, color)| {
-            let color = paints::rgba(color);
+            let color = colors::rgba(color);
             // Notes must stay visible in a section of the same color.
             let light = color.map(|part| 1.0 - (1.0 - part) * 0.4);
             (name, if is_section { light } else { color })
         });
         let white = ("White", [1.0; 4]);
         let colors: Vec<_> = colors.into_iter().chain([white]).collect();
-        let chosen = color_swatches(ui, theme, &colors, common.flatten().map(paints::rgba))?;
+        let chosen = color_swatches(ui, theme, &colors, common.flatten().map(colors::rgba))?;
         let fills = vec![Fill::solid(Color::new(chosen))];
         Some(Edit::finished(
             layers.change(|_| vec![Prop::Fills(fills.clone())]),
@@ -153,8 +154,8 @@ fn stamps(ui: &mut Ui, theme: &Theme, editor: &Editor) -> Option<Stamp> {
 fn ink(ui: &mut Ui, theme: &Theme, old: Ink, is_stamp: bool) -> Option<Ink> {
     let mut ink = old;
     section(ui, theme, "Color", None, |ui| {
-        let colors = INK_COLORS.map(|(name, color)| (name, paints::rgba(color)));
-        if let Some(color) = color_swatches(ui, theme, &colors, Some(paints::rgba(ink.color))) {
+        let colors = INK_COLORS.map(|(name, color)| (name, colors::rgba(color)));
+        if let Some(color) = color_swatches(ui, theme, &colors, Some(colors::rgba(ink.color))) {
             ink.color = Color::new(color);
         }
     });

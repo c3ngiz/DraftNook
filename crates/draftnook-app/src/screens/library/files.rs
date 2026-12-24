@@ -1,3 +1,5 @@
+//! The files of the library as cards, and its trash.
+
 use std::cmp::Reverse;
 use std::path::Path;
 use std::time::SystemTime;
