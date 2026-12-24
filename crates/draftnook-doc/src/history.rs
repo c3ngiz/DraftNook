@@ -41,6 +41,11 @@ impl History {
         self.done.last().map_or(0, |step| step.number)
     }
 
+    /// The positions that undo leads through. The last step comes first.
+    pub fn steps(&self) -> impl Iterator<Item = u64> {
+        self.done.iter().rev().map(|step| step.number)
+    }
+
     pub fn can_undo(&self) -> bool {
         !self.done.is_empty()
     }
