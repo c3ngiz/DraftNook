@@ -218,8 +218,12 @@ impl EditorApp {
             self.shortcuts_dialog = None;
         }
         if self.settings_dialog.is_some() && shortcuts::take(ui, Command::Settings) {
-            self.settings_dialog = None;
-            self.save_settings();
+            // A number that is being typed counts once its field loses the focus. The dialog
+            // needs one more frame for that.
+            if let Some(id) = ui.memory(|memory| memory.focused()) {
+                ui.memory_mut(|memory| memory.surrender_focus(id));
+            }
+            self.closes_settings = true;
         }
     }
 
@@ -306,5 +310,23 @@ mod tests {
                 assert_eq!(is_open(&app), [false; 3]);
             }
         }
+
+        // A number that somebody was typing is not lost.
+        press(&mut app, Key::Comma, ctrl);
+        for _ in 0..20 {
+            if !ctx.text_edit_focused() {
+                press(&mut app, Key::Tab, Modifiers::NONE);
+            }
+        }
+        press(&mut app, Key::A, ctrl);
+        let input = RawInput {
+            events: vec![Event::Text("7".to_owned())],
+            ..Default::default()
+        };
+        let output = ctx.run_ui(input, |ui| app.ui(ui, &mut eframe::Frame::_new_kittest()));
+        output.drop_without_applying_deltas();
+        press(&mut app, Key::Comma, ctrl);
+        assert_eq!(app.settings.step, 7.0);
+        assert_eq!(is_open(&app), [false; 3]);
     }
 }

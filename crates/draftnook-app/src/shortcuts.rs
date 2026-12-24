@@ -79,6 +79,11 @@ fn command(event: &Event) -> Option<Command> {
     else {
         return None;
     };
+    let mut modifiers = *modifiers;
+    if *key == Key::Plus {
+        // On some keyboards, + needs Shift.
+        modifiers.shift = false;
+    }
     let info = COMMANDS.iter().find(|info| {
         info.shortcuts.iter().any(|shortcut| {
             parse(shortcut).is_some_and(|(wanted_modifiers, wanted)| {
@@ -232,6 +237,8 @@ mod tests {
         ] {
             assert_eq!(press(key, key, ctrl), Some(wanted));
         }
+        let with_shift = press(Key::Plus, Key::Equals, ctrl | Modifiers::SHIFT);
+        assert_eq!(with_shift, Some(Command::ZoomIn));
     }
 
     #[test]
