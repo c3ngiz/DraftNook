@@ -181,6 +181,7 @@ my-app.dnk (zip)
 - **Library:** a normal folder. `library.json` only knows stars and recent designs, `.trash` holds deleted ones with their origin, `.libraries/<file ID>.dnklib` are published files (a `.dnk` with a `library.json` that has the version and a hash of each item), and `.<name>.lock` marks an open design while Windows keeps it locked. Settings are in `%APPDATA%\DraftNook\settings.json`.
 - **Design tokens:** JSON in the format of the Design Tokens Community Group, version 2025.10, one file for each mode.
 - **Recovery:** unsaved work is copied to `%LOCALAPPDATA%\DraftNook\recovery`. A normal exit removes the copy.
+- **Crashes:** the reason is written to `%LOCALAPPDATA%\DraftNook\crashes`, one file for each run that crashed. It is never sent anywhere.
 - **Limits:** 200 MB per entry after unpacking, 100 levels of nesting, lengths up to 10 million. Operations have the same limits, so everything that can be drawn can be opened again.
 - **Untrusted input:** `.dnk`, SVG and image files are checked for size and valid references. Zip entries are never unpacked to paths they name. SVGs may not load external files.
 - **Changed on disk:** if another program changed the file, ask before overwriting.
