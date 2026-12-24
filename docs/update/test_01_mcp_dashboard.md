@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-24
 **Tested:** DraftNook 0.1.0, all 29 tools of the MCP server, on the open design "Untitled 2"
-**Status:** B1 to B5 are fixed, each with a test. G1 and G2 are closed. The other points are open  
+**Status:** B1 to B5 are fixed, each with a test. G1, G2, I1, I2, A1 and A2 are done. The other points are open  
 **Builds on:** [update 1](update_01_mcp_server.md)
 
 ## Summary
@@ -108,8 +108,8 @@ After `bind_variable`, `get_layers` shows the number, not the variable: `width: 
 
 | # | Point | Proposal |
 | --- | --- | --- |
-| I1 | The first mode of a new collection is called "Mode 1", and only the error tells it. The guess "Default" failed | Name it in the description of `set_variables` |
-| I2 | An unknown font is accepted and replaced without a word | A warning in the answer, or a `list_fonts` tool |
+| I1 (done) | The first mode of a new collection is called "Mode 1", and only the error tells it. The guess "Default" failed | Name it in the description of `set_variables` |
+| I2 (done, a warning) | An unknown font is accepted and replaced without a word | A warning in the answer, or a `list_fonts` tool |
 | I3 | The description of the properties is sent with four tools and costs an agent a lot of context | Shorter texts, or fewer tools with the full list |
 | I4 | SVG exports with angular or diamond gradients or inner shadows contain whole pictures as Base64. A row of 7 shapes gave a very long answer | An option to leave the pictures out |
 | I5 | Locked layers can be changed without a hint | Decide if that is wanted, then say it in the description |
@@ -122,8 +122,8 @@ After `bind_variable`, `get_layers` shows the number, not the variable: `width: 
 
 | # | Feature | Used for |
 | --- | --- | --- |
-| A1 | Baseline alignment in rows | Number and unit, price and currency |
-| A2 | Rows that wrap | Tags, chips |
+| A1 (done, `align_y: "baseline"`) | Baseline alignment in rows | Number and unit, price and currency |
+| A2 (done, `wrap`) | Rows that wrap | Tags, chips |
 | A3 | Component properties: text, visible, swap | Clean instances without IDs of inner layers |
 | A4 | Underline, upper case, lists, space between paragraphs | Links, longer texts |
 | A5 | Scrolling frames, and layers that stay in place | Long tables, fixed headers |
@@ -139,12 +139,14 @@ After `bind_variable`, `get_layers` shows the number, not the variable: `width: 
 
 ## Proposed order
 
-1. A1, A2, I1 and I2, which are small.
-2. The rest when a design needs it.
+The rest when a design needs it.
+
+## Tested later
+
+- **Playing the prototype.** The user clicked through it in the window, and it works. On a copy of the dashboard, the toggle became a set that switches off and on, in light and dark.
 
 ## Not tested
 
-- **Playing the prototype in the window.** On a copy of the dashboard, the toggle became a set. In the code of the player, two clicks switched it off and on again, in light and dark. Links and overlays were not clicked.
 - `get_selection` with a selection, and `undo` after a change by the user.
 - JPG and WebP, very large files, answers with more than 150 items, and exports above 200 KB.
 - Decks, boards and libraries.

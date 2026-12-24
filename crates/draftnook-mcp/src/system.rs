@@ -140,6 +140,7 @@ pub(crate) struct SetVariables {
     /// The name of the collection.
     collection: String,
     /// Modes that the collection needs, such as Light and Dark. Missing ones are created.
+    /// Without any, a new collection has a single one with the name `Mode 1`.
     #[serde(default)]
     modes: Vec<String>,
     #[serde(default)]
