@@ -23,11 +23,16 @@ pub(crate) fn page(design: &Design, id: PageId) -> Value {
     let Some(page) = document.page(id) else {
         return Value::Null;
     };
+    let background = page.background;
     let mut answer = json!({
         "id": ids::page(id),
         "name": page.name,
         "layers": page.children.len(),
         "is_shown": id == design.editor.page(),
+        "background": match background.variable {
+            Some(variable) => ids::variable(variable),
+            None => background.to_string(),
+        },
     });
     if !page.modes.is_empty() {
         answer["modes"] = modes(document, &page.modes);

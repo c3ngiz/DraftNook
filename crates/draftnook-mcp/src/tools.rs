@@ -9,6 +9,7 @@ use rmcp::{ServerHandler, tool, tool_handler, tool_router};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use crate::pages::{self, CreatePage, UpdatePage};
 use crate::queue::{Design, Queue};
 use crate::system::{
     self, BindVariable, CreateComponent, CreateInstance, SetMode, SetVariables, SetVariant,
@@ -116,6 +117,19 @@ impl Tools {
     #[tool(description = "Lists the pages of the design.")]
     async fn list_pages(&self) -> CallToolResult {
         self.answer(|design| Ok(read::pages(design))).await
+    }
+
+    #[tool(description = "Creates an empty page. The user keeps seeing the current one.")]
+    async fn create_page(&self, Parameters(new): Parameters<CreatePage>) -> CallToolResult {
+        self.answer(move |design| pages::create(design, &new)).await
+    }
+
+    #[tool(
+        description = "Changes the name, the place or the background of a page. What is not \
+        named stays. Answers with all pages in their order."
+    )]
+    async fn update_page(&self, Parameters(new): Parameters<UpdatePage>) -> CallToolResult {
+        self.answer(move |design| pages::update(design, &new)).await
     }
 
     #[tool(description = "The layers that the user has selected.")]
