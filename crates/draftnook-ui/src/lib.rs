@@ -1,4 +1,8 @@
 //! The interface design system: tokens, icons and widgets.
+//!
+//! `tokens` has the colors and sizes, `fonts` the text sizes and icons. Every other file is
+//! one widget, and `paint`, `list` and `section` are what several of them share. They know
+//! nothing about documents. `cargo run -- --gallery` shows them all.
 
 mod button;
 mod card;
