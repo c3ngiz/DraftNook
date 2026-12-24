@@ -11,9 +11,12 @@ use crate::ids;
 
 mod change;
 mod effects;
+mod gradient;
 
 pub(crate) use change::read_color;
 use effects::EffectProps;
+use gradient::FillProps;
+pub(crate) use gradient::keep_angle;
 
 /// Longer texts are cut, unless the agent asks for exactly this layer.
 const SHORT: usize = 300;
@@ -62,10 +65,9 @@ pub(crate) struct Props {
     /// In degrees, clockwise.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub rotation: Option<f64>,
-    /// `#RRGGBB`, `#RRGGBBAA`, the ID of a color variable such as `v3`, or `none`.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub fill: Option<String>,
-    /// The color of the outline, like `fill`.
+    pub fill: Option<FillProps>,
+    /// The color of the outline, like `fill`, but no gradient.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub stroke: Option<String>,
     /// One number, or top, right, bottom and left. `[0, 0, 1, 0]` is a line at the bottom.
@@ -338,7 +340,7 @@ impl Props {
             ..Self::default()
         };
         if let [fill] = &node.fills[..] {
-            props.fill = color_text(fill);
+            props.fill = FillProps::of(fill, node.size);
         }
         if let [stroke] = &node.strokes[..] {
             props.stroke = color_text(&stroke.fill);
@@ -440,7 +442,11 @@ pub(crate) fn extras(node: &Node) -> Vec<String> {
             (count, None) => Some(format!("{count} {name}s")),
         }
     };
-    extras.extend(paints("fill", node.fills.iter().collect()));
+    let is_described =
+        matches!(&node.fills[..], [fill] if FillProps::of(fill, node.size).is_some());
+    if !is_described {
+        extras.extend(paints("fill", node.fills.iter().collect()));
+    }
     let strokes = node.strokes.iter().map(|stroke| &stroke.fill);
     extras.extend(paints("stroke", strokes.collect()));
     if effects::describe(&node.effects).is_none() {
