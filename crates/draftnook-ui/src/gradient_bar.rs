@@ -80,7 +80,7 @@ pub fn gradient_bar(
         }
     }
 
-    checkerboard(ui, theme, rect);
+    checkerboard(ui, rect);
     gradient(ui, rect, track, stops);
     paint::ring(ui, theme, rect, response.has_focus());
     for (index, stop) in stops.iter().enumerate() {
