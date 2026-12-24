@@ -20,6 +20,7 @@ impl Editor {
         };
         match &gesture.action {
             Action::Draw { .. } => self.draw_snap(gesture).1,
+            Action::Move(_) if self.dragged().is_none() => Snap::default(),
             Action::Move(moving) if self.insertion(gesture, moving).is_some() => Snap::default(),
             Action::Move(moving) => self.move_snap(gesture, moving),
             Action::Resize { handle } => self.resize_snap(gesture, *handle),

@@ -50,7 +50,7 @@ use crate::clipboard::Copied;
 /// A shorter movement still counts as a click, in screen pixels.
 const DRAG_DISTANCE: f64 = 3.0;
 /// With Alt, a shorter drag makes no copy. It would lie almost on its original, where nobody
-/// sees it. This is more than the reach of snapping, which could move it back.
+/// sees it.
 const COPY_DISTANCE: f64 = 8.0;
 /// How close the pointer must be to an edge to resize, in screen pixels.
 const HANDLE_REACH: f64 = 6.0;
@@ -130,18 +130,6 @@ pub(crate) struct Gesture {
     modifiers: Modifiers,
     /// Whether the pointer has moved far enough to be more than a click.
     moved: bool,
-}
-
-impl Gesture {
-    /// Whether a drag of layers makes copies if it ends now. `None` with Alt, but too close
-    /// to the start: then nothing happens.
-    fn copies(&self) -> Option<bool> {
-        let is_far = self.now.distance(self.start) >= COPY_DISTANCE;
-        match self.modifiers.alt {
-            true => is_far.then_some(true),
-            false => Some(false),
-        }
-    }
 }
 
 #[derive(Debug, Clone)]
@@ -392,6 +380,7 @@ impl Editor {
     pub fn pointer_up(&mut self) {
         self.stop_text_drag();
         let ops = self.gesture_ops();
+        let makes_copies = self.dragged().is_some_and(|(.., copies)| copies);
         let Some(gesture) = self.gesture.take() else {
             return;
         };
@@ -406,7 +395,7 @@ impl Editor {
                 self.commit(ops);
                 return;
             }
-            Action::Move(moving) if gesture.copies() == Some(true) => {
+            Action::Move(moving) if makes_copies => {
                 self.finish_copies(moving.from, ops, &moving.copies);
                 return;
             }

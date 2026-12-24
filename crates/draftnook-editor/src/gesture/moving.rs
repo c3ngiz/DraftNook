@@ -7,13 +7,37 @@ use draftnook_doc::kurbo::{Point, Vec2};
 use draftnook_doc::{NodeId, NodeKind, Op, Parent, Prop, Transform};
 use draftnook_scene::SceneItem;
 
-use super::{Action, Gesture, Moving};
+use super::{Action, COPY_DISTANCE, Gesture, Moving};
 use crate::Editor;
 use crate::clipboard::copied_ids;
 use crate::layout::arrange::Order;
 use crate::layout::resize::turned;
 
 impl Editor {
+    /// The layers that would move if the drag ended now, and whether as copies. `None` with
+    /// Alt if the copies would lie on their originals or very close to them.
+    pub(super) fn dragged(&self) -> Option<(&Gesture, &Moving, bool)> {
+        let gesture = self.gesture.as_ref().filter(|gesture| gesture.moved)?;
+        let Action::Move(moving) = &gesture.action else {
+            return None;
+        };
+        let copies = self.makes_copies(gesture, moving)?;
+        Some((gesture, moving, copies))
+    }
+
+    fn makes_copies(&self, gesture: &Gesture, moving: &Moving) -> Option<bool> {
+        if !gesture.modifiers.alt {
+            return Some(false);
+        }
+        let is_far = gesture.now.distance(gesture.start) >= COPY_DISTANCE;
+        // Snapping, or a high zoom with whole pixels, can lead back to the start.
+        let is_away = || {
+            self.insertion(gesture, moving).is_some()
+                || self.move_snap(gesture, moving).offset.hypot() > 1e-6
+        };
+        (is_far && is_away()).then_some(true)
+    }
+
     /// With Alt, the selection becomes the copies, and the originals stay.
     pub(super) fn prepare_copies(&mut self) {
         let Some(gesture) = &self.gesture else {
@@ -22,7 +46,7 @@ impl Editor {
         let Action::Move(moving) = &gesture.action else {
             return;
         };
-        let copies = gesture.copies() == Some(true);
+        let copies = self.makes_copies(gesture, moving) == Some(true);
         let mut moving = moving.clone();
         if copies && moving.copies.is_empty() {
             moving.copies = self.copy_layers(&moving.layers);
@@ -43,7 +67,7 @@ impl Editor {
         moving: &Moving,
         distance: Vec2,
     ) -> Vec<Op> {
-        let Some(copies) = gesture.copies() else {
+        let Some(copies) = self.makes_copies(gesture, moving) else {
             return vec![];
         };
         let target = match self.insertion(gesture, moving) {
@@ -100,13 +124,7 @@ impl Editor {
 
     /// The frame that would receive the layers if the current drag ended now.
     pub fn drop_target(&self) -> Option<&SceneItem> {
-        let gesture = self.gesture.as_ref()?;
-        let Action::Move(moving) = &gesture.action else {
-            return None;
-        };
-        if !gesture.moved {
-            return None;
-        }
+        let (gesture, moving, _) = self.dragged()?;
         self.scene()
             .item(self.new_container(gesture, moving)?.node()?)
     }
@@ -241,6 +259,31 @@ mod tests {
         assert_eq!(bounds(&editor).len(), 2);
         assert_ne!(editor.selection, original);
         editor.run(Command::Undo);
+        assert_eq!(bounds(&editor).len(), 1);
+    }
+
+    #[test]
+    fn a_copy_never_lies_exactly_on_its_original() {
+        // Two layers that the first one snaps to, in both directions.
+        let mut document = Document::new();
+        let page = Parent::Page(document.add_page("Page 1"));
+        for origin in [(0.0, 0.0), (0.0, 400.0), (400.0, 0.0)] {
+            let rect = Rect::from_origin_size(origin, (100.0, 60.0));
+            let node = Node::rectangle(page, "Rectangle", rect, Color::hex(0));
+            document.add_node(node).unwrap();
+        }
+        let mut editor = Editor::new(document);
+        editor.set_canvas_size((1000.0, 1000.0).into());
+        editor.view = crate::View::default();
+        editor.pointer_down((50.0, 30.0).into(), ALT);
+        editor.pointer_move((55.9, 35.9).into(), ALT);
+        assert!(editor.guides().guides.is_empty());
+        editor.pointer_up();
+        assert_eq!(bounds(&editor).len(), 3);
+
+        // Here, 9 pixels on the screen are less than half a pixel on the page.
+        let mut editor = one_layer(32.0);
+        drag(&mut editor, (20.0, 20.0), (29.0, 20.0), ALT);
         assert_eq!(bounds(&editor).len(), 1);
     }
 
