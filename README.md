@@ -54,6 +54,10 @@ The code is split into 13 crates in `crates/`. `draftnook-app` is the program, a
 cargo doc --workspace --no-deps --open
 ```
 
+## If it crashes
+
+The reason is in the newest file in `%LOCALAPPDATA%\DraftNook\crashes`. DraftNook never sends it anywhere. Look through it before you share it, because it can contain names of folders on your computer.
+
 ## License
 
 Your choice of [MIT](LICENSE-MIT) or [Apache License 2.0](LICENSE-APACHE). DraftNook also contains the work of others, see [THIRD_PARTY.md](THIRD_PARTY.md).

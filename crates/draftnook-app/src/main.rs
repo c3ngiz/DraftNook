@@ -10,6 +10,7 @@
 mod agents;
 mod ago;
 mod canvas;
+mod crash;
 mod dialogs;
 mod editor_view;
 mod exporter;
@@ -27,13 +28,19 @@ mod thumbnails;
 
 use std::path::PathBuf;
 
+use crash::CrashLog;
 use draftnook_doc::{Document, sample};
 use draftnook_ui::tokens;
 use editor_view::EditorApp;
 use eframe::egui;
+use eframe::egui_wgpu::RenderState;
 use screens::gallery::GalleryApp;
 
 fn main() -> eframe::Result {
+    let crash_log = data_folder().map(|folder| CrashLog::new(&folder.join("crashes")));
+    if let Some(log) = &crash_log {
+        log.watch_panics();
+    }
     let has_flag = |flag: &str| std::env::args().any(|argument| argument == flag);
     let show_gallery = has_flag("--gallery");
     let many_layers = has_flag("--many-layers");
@@ -61,6 +68,9 @@ fn main() -> eframe::Result {
         options,
         Box::new(move |creation_context| {
             let ctx = &creation_context.egui_ctx;
+            if let (Some(log), Some(state)) = (crash_log, &creation_context.wgpu_render_state) {
+                watch_graphics(log, state);
+            }
             draftnook_ui::apply(ctx, &tokens::DARK, draftnook_text::INTER);
             // egui would use Ctrl+0 for the size of its texts. Here it zooms the canvas.
             ctx.options_mut(|options| options.zoom_with_keyboard = false);
@@ -74,8 +84,8 @@ fn main() -> eframe::Result {
                 };
                 let mut app = EditorApp::new(ctx, tokens::DARK, document);
                 app.load_fonts(ctx);
-                if let Some(folder) = recovery_folder() {
-                    app.start_recovery(&folder);
+                if let Some(folder) = data_folder() {
+                    app.start_recovery(&folder.join("recovery"));
                 }
                 if let Some(settings) = settings::Settings::path() {
                     app.start_library(ctx, settings);
@@ -91,7 +101,19 @@ fn main() -> eframe::Result {
     )
 }
 
-fn recovery_folder() -> Option<PathBuf> {
+/// Without the graphics card, the next picture ends the app. Only this says why it is gone.
+fn watch_graphics(log: CrashLog, state: &RenderState) {
+    let card = state.adapter.get_info();
+    state
+        .device
+        .set_device_lost_callback(move |reason, message| {
+            log.write(&format!(
+                "lost the graphics card ({reason:?}): {message}\n{card:?}"
+            ));
+        });
+}
+
+fn data_folder() -> Option<PathBuf> {
     let folder = PathBuf::from(std::env::var_os("LOCALAPPDATA")?);
-    Some(folder.join("DraftNook").join("recovery"))
+    Some(folder.join("DraftNook"))
 }
