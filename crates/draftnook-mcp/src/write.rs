@@ -247,7 +247,7 @@ pub(crate) fn update(
     let mut changed = vec![];
     let mut failed = vec![];
     for update in updates {
-        match update_ops(design, update) {
+        match update_ops(design, update, &changed) {
             Ok((id, new)) => {
                 ops.extend(new);
                 changed.push(id);
@@ -273,14 +273,32 @@ pub(crate) fn update(
     Ok(json!({ "changed": changed, "failed": failed.collect::<Value>() }))
 }
 
-fn update_ops(design: &Design, update: &Update) -> Result<(NodeId, Vec<Op>), String> {
+/// `earlier` are the layers that the same request already changes.
+fn update_ops(
+    design: &Design,
+    update: &Update,
+    earlier: &[NodeId],
+) -> Result<(NodeId, Vec<Op>), String> {
     let id = find(design, &update.id)?;
+    check_once(id, &update.id, earlier)?;
     let ops = prop_ops(design, id, &update.props).map_err(|error| {
         let node = design.editor.document().node(id);
         let name = node.map_or(String::new(), |node| start(&node.name));
         format!("Layer {} \"{name}\": {error}", start(&update.id))
     })?;
     Ok((id, ops))
+}
+
+/// Properties such as `x` and `y` are stored together. So a second update, which starts from
+/// the same document, would take back a part of the first one.
+pub(crate) fn check_once(id: NodeId, name: &str, earlier: &[NodeId]) -> Result<(), String> {
+    match earlier.contains(&id) {
+        true => Err(format!(
+            "Layer {} is listed twice. Put all its properties into one update.",
+            start(name)
+        )),
+        false => Ok(()),
+    }
 }
 
 /// What gives a layer these properties.

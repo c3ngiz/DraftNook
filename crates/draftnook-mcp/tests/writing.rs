@@ -127,6 +127,33 @@ fn layers_are_moved_and_deleted() {
 }
 
 #[test]
+fn a_deleted_component_is_gone_but_its_instance_stays() {
+    with_server(Editor::new(Document::new()), |client| {
+        let made = client.call("create_layers", json!({ "layers": [row()] }));
+        let made = &made.unwrap()[0];
+        let (id, inner) = (&made["id"], &made["children"][1]["id"]);
+        client
+            .call("create_component", json!({ "id": id }))
+            .unwrap();
+        let instance = client.call("create_instance", json!({ "component": id }));
+        let instance = &instance.unwrap()[0]["id"];
+
+        let deleted = client
+            .call("delete_layers", json!({ "ids": [id] }))
+            .unwrap();
+        assert_eq!(deleted, json!([{ "id": id, "is_deleted": true }]));
+        for id in [id, inner] {
+            let error = client.call("get_layers", json!({ "id": id })).unwrap_err();
+            assert!(error.contains("no layer"), "{error}");
+        }
+        let read = client
+            .call("get_layers", json!({ "id": instance }))
+            .unwrap();
+        assert_eq!(read["children"][1]["props"]["text"], "Dark mode");
+    });
+}
+
+#[test]
 fn instances_keep_their_structure_but_change_their_look() {
     let [before, after, undone] = undone(marlow(), |client| {
         let page = client.call("get_layers", json!({ "depth": 3 })).unwrap();
@@ -381,6 +408,14 @@ fn failed_updates_can_be_skipped() {
         assert_eq!(answer["failed"][1]["id"], "4711");
         let error = update(&json!([updates[1], updates[2]]), true).unwrap_err();
         assert!(error.contains("All 2 failed"), "{error}");
+
+        // The second one would take back the first one.
+        let twice = json!([
+            { "id": circle, "props": { "width": 30 } },
+            { "id": circle, "props": { "height": 30 } },
+        ]);
+        let error = update(&twice, false).unwrap_err();
+        assert!(error.contains("listed twice"), "{error}");
     });
     assert_eq!(editor.position(), 2);
     editor.run(Command::Undo);

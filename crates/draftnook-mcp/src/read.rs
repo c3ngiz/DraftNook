@@ -1,5 +1,7 @@
 //! Answers about the design. Each one stays small, because an agent has to read it all.
 
+use std::iter;
+
 use draftnook_doc::{
     BoardLayer, Document, Modes, NodeId, NodeKind, PageId, Parent, PropertyValue, Variable,
     VariableKind, VariableValue,
@@ -59,8 +61,16 @@ fn modes(document: &Document, modes: &Modes) -> Value {
 
 /// A layer that an agent has named.
 pub(crate) fn find(design: &Design, id: &str) -> Result<NodeId, String> {
-    let layer = ids::read_layer(id).filter(|id| design.editor.document().node(*id).is_some());
+    let layer = ids::read_layer(id).filter(|id| !is_gone(design, *id));
     layer.ok_or_else(|| format!("There is no layer \"{}\". Use get_layers.", start(id)))
+}
+
+/// Instances keep a deleted component alive, but nobody can see it any more.
+fn is_gone(design: &Design, id: NodeId) -> bool {
+    let document = design.editor.document();
+    let around = |id: &NodeId| document.node(*id)?.parent.node();
+    document.node(id).is_none()
+        || iter::successors(Some(id), around).any(|id| design.editor.is_removed(id))
 }
 
 pub(crate) fn find_page(design: &Design, id: &str) -> Result<PageId, String> {
@@ -120,7 +130,7 @@ pub(crate) fn outcome(design: &Design, layers: &[NodeId], depth: u32) -> Value {
     let document = design.editor.document();
     fn describe(document: &Document, id: NodeId, depth: u32) -> Value {
         let Some(node) = document.measured(id) else {
-            return json!({ "id": ids::layer(id), "is_deleted": true });
+            return Value::Null;
         };
         let (at, size) = (node.transform.position, node.size);
         let area = [at.x, at.y, size.width, size.height].map(short);
@@ -138,8 +148,11 @@ pub(crate) fn outcome(design: &Design, layers: &[NodeId], depth: u32) -> Value {
         }
         answer
     }
-    let layers = layers.iter();
-    layers.map(|id| describe(document, *id, depth)).collect()
+    let layers = layers.iter().map(|id| match is_gone(design, *id) {
+        true => json!({ "id": ids::layer(*id), "is_deleted": true }),
+        false => describe(document, *id, depth),
+    });
+    layers.collect()
 }
 
 struct Reader<'a> {
