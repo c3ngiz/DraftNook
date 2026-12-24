@@ -126,9 +126,8 @@ pub fn show(ui: &Ui, theme: &Theme, editor: &Editor) {
         return;
     };
     let place = |point: Point| overlay::position(ui, editor, transform * point);
-    for PageRect { x0, y0, x1, y1 } in selection {
-        let corners = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)];
-        let corners = corners.map(|corner| place(corner.into())).to_vec();
+    for rect in selection {
+        let corners = overlay::corners(ui, editor, transform, rect).to_vec();
         let color = theme.canvas_selection.gamma_multiply(0.3);
         ui.painter()
             .add(Shape::convex_polygon(corners, color, Stroke::NONE));

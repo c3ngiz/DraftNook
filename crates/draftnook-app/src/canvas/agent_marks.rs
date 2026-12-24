@@ -2,13 +2,13 @@
 //! confuses it with the selection, also without seeing colors.
 
 use draftnook_doc::NodeId;
-use draftnook_doc::kurbo::{Affine, Point, Rect as PageRect, Size};
+use draftnook_doc::kurbo::{Affine, Size};
 use draftnook_editor::Editor;
 use draftnook_ui::tokens::{Theme, radius, space};
 use draftnook_ui::{Icon, fonts};
 use eframe::egui::{Align2, Pos2, Rect, Shape, Stroke, Ui, Vec2, pos2, vec2};
 
-use super::overlay::position;
+use super::overlay::corners;
 
 const DASH: f32 = 5.0;
 const GAP: f32 = 4.0;
@@ -51,12 +51,6 @@ pub fn show(ui: &Ui, theme: &Theme, editor: &Editor, layers: &[NodeId]) {
         Rect::from_min_max(min, max)
     });
     sign(ui, theme, area, marked, selected);
-}
-
-fn corners(ui: &Ui, editor: &Editor, transform: Affine, rect: PageRect) -> [Pos2; 4] {
-    let PageRect { x0, y0, x1, y1 } = rect;
-    [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
-        .map(|corner| position(ui, editor, transform * Point::from(corner)))
 }
 
 fn outline(ui: &Ui, theme: &Theme, corners: [Pos2; 4]) {

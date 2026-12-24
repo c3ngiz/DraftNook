@@ -127,10 +127,7 @@ pub fn show(ui: &Ui, theme: &Theme, editor: &Editor, pointer: Option<Point>) {
         outline(ui, theme, editor, transform, size, 1.0);
         for (x, y) in [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)] {
             let corner = Point::new(x * size.width, y * size.height);
-            let center = position(ui, editor, transform * corner);
-            let (fill, line) = (theme.canvas_handle, theme.canvas_selection);
-            let stroke = Stroke::new(1.0, line);
-            ui.painter().circle(center, HANDLE_SIZE / 2.0, fill, stroke);
+            point(ui, theme, editor, transform * corner, false);
         }
     }
 }
@@ -380,11 +377,16 @@ pub fn position(ui: &Ui, editor: &Editor, page: Point) -> Pos2 {
 }
 
 fn outline(ui: &Ui, theme: &Theme, editor: &Editor, transform: Affine, size: Size, width: f32) {
-    let PageRect { x0, y0, x1, y1 } = size.to_rect();
-    let corners = [(x0, y0), (x1, y0), (x1, y1), (x0, y1), (x0, y0)]
-        .map(|corner| position(ui, editor, transform * Point::from(corner)));
+    let [a, b, c, d] = corners(ui, editor, transform, size.to_rect());
     let stroke = Stroke::new(width, theme.canvas_selection);
-    ui.painter().line(corners.to_vec(), stroke);
+    ui.painter().line(vec![a, b, c, d, a], stroke);
+}
+
+/// The corners of a layer in the window, clockwise from the top left.
+pub fn corners(ui: &Ui, editor: &Editor, transform: Affine, rect: PageRect) -> [Pos2; 4] {
+    let PageRect { x0, y0, x1, y1 } = rect;
+    [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+        .map(|corner| position(ui, editor, transform * Point::from(corner)))
 }
 
 fn handles(ui: &Ui, theme: &Theme, editor: &Editor, area: &SelectionBox) {

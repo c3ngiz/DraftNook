@@ -10,7 +10,7 @@ use draftnook_ui::{Icon, Theme, pair, section};
 use eframe::egui::Ui;
 
 use super::variables::bindable;
-use super::{Number, auto_layout, constraints};
+use super::{Number, constraints, sizing};
 use crate::menus::command_button;
 
 /// A layer without any size could not be seen or clicked.
@@ -107,10 +107,10 @@ pub fn show(ui: &mut Ui, theme: &Theme, editor: &Editor, layers: &Layers) -> Opt
             )
         };
         let (angle, flipped) = ui.add_enabled_ui(!is_fixed, turned).inner;
-        let sizing = auto_layout::sizings(ui, theme, editor, layers);
+        let sizing = sizing::sizings(ui, theme, editor, layers);
         let place = |ui: &mut Ui| {
-            let absolute = auto_layout::absolute(ui, theme, editor, layers);
-            (absolute, auto_layout::cells(ui, theme, editor, layers))
+            let absolute = sizing::absolute(ui, theme, editor, layers);
+            (absolute, sizing::cells(ui, theme, editor, layers))
         };
         // Without an auto layout around them, not even an empty place.
         let has_layout = layers.all(|node| editor.document().layout_of_parent(node).is_some());

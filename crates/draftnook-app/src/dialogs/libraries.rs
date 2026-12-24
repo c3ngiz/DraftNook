@@ -2,9 +2,8 @@
 
 use draftnook_doc::Library;
 use draftnook_editor::Editor;
-use draftnook_ui::tokens::space;
 use draftnook_ui::{ButtonKind, Theme, checkbox, dialog_with};
-use eframe::egui::{Context, ScrollArea};
+use eframe::egui::Context;
 
 const LIST_HEIGHT: f32 = 280.0;
 
@@ -47,9 +46,7 @@ impl LibrariesDialog {
             choices.insert(0, (Answer::FindUpdates, "Check for updates", secondary));
         }
         dialog_with(ctx, theme, "Libraries", text, &choices, |ui| {
-            let area = ScrollArea::vertical().max_height(LIST_HEIGHT);
-            area.show(ui, |ui| {
-                ui.set_width(ui.available_width());
+            super::scroll_list(ui, LIST_HEIGHT, |ui| {
                 for library in &self.available {
                     let is_enabled = enabled.iter().any(|all| all.id == library.id);
                     let mut state = Some(is_enabled);
@@ -74,7 +71,6 @@ impl LibrariesDialog {
                     });
                 }
             });
-            ui.add_space(space::L);
         })
     }
 }
