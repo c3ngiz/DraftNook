@@ -7,12 +7,14 @@ use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::{Duration, SystemTime};
 
-use draftnook_doc::{Document, Library};
+use draftnook_doc::{Document, DocumentKind, Library};
 use serde::Serialize;
 use zip::ZipArchive;
 
 use crate::FileError;
-use crate::archive::{Extras, LIBRARY, THUMBNAIL, read, read_entry, read_manifest, write_with};
+use crate::archive::{
+    Extras, LIBRARY, THUMBNAIL, read, read_entry, read_kind, read_manifest, write_with,
+};
 
 pub fn open(path: &Path) -> Result<Document, FileError> {
     read(BufReader::new(File::open(path)?))
@@ -74,10 +76,12 @@ pub fn library_info(path: &Path) -> Result<Library, FileError> {
     Ok(serde_json::from_slice(&read_entry(&mut zip, LIBRARY)?)?)
 }
 
-/// The small picture that was saved with the design. Older files have none.
-pub fn thumbnail(path: &Path) -> Option<Vec<u8>> {
-    let mut zip = archive(path).ok()?;
-    read_entry(&mut zip, THUMBNAIL).ok()
+/// What the library shows of a file, without reading all of it: its kind, and the small
+/// picture that was saved with it. Older files have no picture.
+pub fn preview(path: &Path) -> Result<(DocumentKind, Option<Vec<u8>>), FileError> {
+    let mut zip = archive(path)?;
+    let kind = read_kind(&mut zip)?;
+    Ok((kind, read_entry(&mut zip, THUMBNAIL).ok()))
 }
 
 /// The file that a recovery copy belongs to.
@@ -157,9 +161,9 @@ mod tests {
         let folder = folder("replace");
         let path = folder.join("Entwürfe 1.dnk");
         save(&sample::cards(5), None, &path).unwrap();
-        assert_eq!(thumbnail(&path), None);
+        assert_eq!(preview(&path).unwrap().1, None);
         save(&sample::cards(10), Some(b"png"), &path).unwrap();
-        assert_eq!(thumbnail(&path), Some(b"png".to_vec()));
+        assert_eq!(preview(&path).unwrap().1, Some(b"png".to_vec()));
         let opened = open(&path).unwrap();
         assert_eq!(opened.pages(), sample::cards(10).pages());
         assert_eq!(files(&folder), 1);
