@@ -1,7 +1,7 @@
 //! Putting imported files on the page.
 
 use draftnook_doc::kurbo::{Point, Size, Vec2};
-use draftnook_doc::{Document, Fill, Node, NodeId, Parent};
+use draftnook_doc::{Document, Fill, Node, NodeId, Parent, Subtree};
 
 use crate::clipboard::Copied;
 use crate::{Editor, PastePlace};
@@ -24,19 +24,7 @@ impl Editor {
         let mut layers = vec![];
         let mut x = 0.0;
         for document in documents {
-            for id in document.used_assets() {
-                if let Some(asset) = document.asset(id) {
-                    self.source.add_asset(asset.clone());
-                }
-            }
-            let pages = document.pages().iter();
-            let nodes: Vec<_> = pages.flat_map(|page| page.children.clone()).collect();
-            for id in nodes {
-                let copy = document.subtree(id);
-                let copy = copy.and_then(|copy| self.source.renumber(&copy).ok());
-                let Some(mut subtree) = copy else {
-                    continue;
-                };
+            for mut subtree in self.layers_from(&document) {
                 if let Some(node) = subtree.nodes.get_mut(&subtree.root) {
                     if is_picture(node) {
                         node.size = fit(node.size, room);
@@ -53,6 +41,22 @@ impl Editor {
             }
         }
         self.place_layers(layers, x - GAP, parent, index, at);
+    }
+
+    /// Copies of all layers of another document, ready to be inserted here. Their images are
+    /// added right away, but are saved only if a layer uses them.
+    pub fn layers_from(&mut self, document: &Document) -> Vec<Subtree> {
+        for id in document.used_assets() {
+            if let Some(asset) = document.asset(id) {
+                self.source.add_asset(asset.clone());
+            }
+        }
+        let pages = document.pages().iter();
+        let layers = pages.flat_map(|page| &page.children);
+        let layers = layers.filter_map(|id| document.subtree(*id));
+        layers
+            .filter_map(|layer| self.source.renumber(&layer).ok())
+            .collect()
     }
 
     /// Adds an instance of this component.
