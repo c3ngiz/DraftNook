@@ -52,8 +52,8 @@ enum NewKind {
 #[serde(deny_unknown_fields)]
 #[schemars(crate = "schemars")]
 pub(crate) struct Update {
-    id: String,
-    props: Props,
+    pub id: String,
+    pub props: Props,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -78,6 +78,7 @@ pub(crate) fn create(
     parent: Option<&str>,
     index: Option<usize>,
     layers: &[NewLayer],
+    depth: Option<u32>,
 ) -> Result<Value, String> {
     check_count(count(layers))?;
     let parent = find_holder(design, parent)?;
@@ -97,14 +98,14 @@ pub(crate) fn create(
     }
     let text = format!("Created {}", layers_text(count(layers)));
     commit(design, ops, text, &created)?;
-    Ok(outcome(design, &created, true))
+    Ok(outcome(design, &created, depth.unwrap_or(u32::MAX)))
 }
 
 fn count(layers: &[NewLayer]) -> usize {
     layers.iter().map(|layer| 1 + count(&layer.children)).sum()
 }
 
-fn check_count(count: usize) -> Result<(), String> {
+pub(crate) fn check_count(count: usize) -> Result<(), String> {
     match count {
         0 => Err("The list of layers is empty.".to_owned()),
         1..=MAX_LAYERS => Ok(()),
@@ -221,7 +222,7 @@ pub(crate) fn update(
     }
     let text = format!("Changed {}", layers_text(changed.len()));
     commit(design, ops, text, &changed)?;
-    let changed = outcome(design, &changed, false);
+    let changed = outcome(design, &changed, 0);
     if !skips_failed {
         return Ok(changed);
     }
@@ -232,22 +233,25 @@ pub(crate) fn update(
 
 fn update_ops(design: &Design, update: &Update) -> Result<(NodeId, Vec<Op>), String> {
     let id = find(design, &update.id)?;
-    let document = design.editor.document();
-    let node = document.node(id).ok_or("The layer is gone.")?;
-    let shown = document.measured(id).ok_or("The layer is gone.")?;
-    let changes = update.props.changes(document, node, &shown);
-    let ops = changes.and_then(|changes| {
-        let checked = changes.into_iter().map(|(field, prop)| {
-            check_instance(design, id, field, &prop)?;
-            Ok(Op::Set { node: id, prop })
-        });
-        checked.collect()
-    });
-    let ops = ops.map_err(|error: String| {
-        let name = start(&node.name);
+    let ops = prop_ops(design, id, &update.props).map_err(|error| {
+        let node = design.editor.document().node(id);
+        let name = node.map_or(String::new(), |node| start(&node.name));
         format!("Layer {} \"{name}\": {error}", start(&update.id))
     })?;
     Ok((id, ops))
+}
+
+/// What gives a layer these properties.
+pub(crate) fn prop_ops(design: &Design, id: NodeId, props: &Props) -> Result<Vec<Op>, String> {
+    let document = design.editor.document();
+    let node = document.node(id).ok_or("The layer is gone.")?;
+    let shown = document.measured(id).ok_or("The layer is gone.")?;
+    let changes = props.changes(document, node, &shown)?.into_iter();
+    let ops = changes.map(|(field, prop)| {
+        check_instance(design, id, field, &prop)?;
+        Ok(Op::Set { node: id, prop })
+    });
+    ops.collect()
 }
 
 pub(crate) fn move_layers(
@@ -273,7 +277,7 @@ pub(crate) fn move_layers(
     let ops = design.editor.move_ops(&layers, parent, index, Vec2::ZERO);
     let text = format!("Moved {}", layers_text(layers.len()));
     commit(design, ops, text, &layers)?;
-    Ok(outcome(design, &layers, false))
+    Ok(outcome(design, &layers, 0))
 }
 
 /// Copies layers, or one page.
@@ -304,7 +308,7 @@ pub(crate) fn duplicate(design: &mut Design, new: &DuplicateLayers) -> Result<Va
     let copies: Vec<_> = ids.iter().map(|(_, copy)| *copy).collect();
     let text = format!("Duplicated {}", layers_text(copies.len()));
     commit(design, ops, text, &copies)?;
-    let mut answer = outcome(design, &copies, false);
+    let mut answer = outcome(design, &copies, 0);
     let document = design.editor.document();
     for (copy, (from, id)) in answer.as_array_mut().into_iter().flatten().zip(ids) {
         copy["from"] = ids::layer(from).into();
@@ -383,7 +387,7 @@ pub(crate) fn delete(design: &mut Design, ids: &[String]) -> Result<Value, Strin
     let ops = ops.map(|id| Op::Remove { node: *id }).collect();
     let text = format!("Deleted {}", layers_text(layers.len()));
     commit(design, ops, text, &layers)?;
-    Ok(outcome(design, &layers, false))
+    Ok(outcome(design, &layers, 0))
 }
 
 /// An instance would silently drop what its component decides about.
@@ -487,11 +491,11 @@ pub(crate) fn undo(design: &mut Design) -> Result<Value, String> {
 }
 
 /// "3 layers"
-fn layers_text(count: usize) -> String {
+pub(crate) fn layers_text(count: usize) -> String {
     let plural = if count == 1 { "" } else { "s" };
     format!("{count} layer{plural}")
 }
 
-fn refused(error: OpError) -> String {
+pub(crate) fn refused(error: OpError) -> String {
     format!("Nothing was changed, because {error}.")
 }
