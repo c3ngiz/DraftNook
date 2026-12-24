@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-24
 **Tested:** DraftNook 0.1.0, `main` at `19ca1aa`
-**Status:** B1 to B6 are fixed, each tried again, and `Ctrl+A` exists (G1). G2 to G4 and the small points are open. The text below says how it was before, and "Fixed" says what changed
+**Status:** B1 to B6 are fixed, each tried again, and the missing keys G1 to G4 exist. The small points are open. The text below says how it was before, and "Fixed" says what changed
 
 ## Summary
 
@@ -110,9 +110,9 @@ Alt has two jobs: hold it to measure a distance (SEL-6), and drag with it to cop
 | | Gap | Today |
 | --- | --- | --- |
 | G1 | `Ctrl+A` to select all layers | **Fixed:** selects all layers beside the selected one, or those of the page. In a deck, those of the slide. Hidden and locked layers stay out, and it is off while someone edits a path |
-| G2 | `Ctrl++` and `Ctrl+-` to zoom | Only `Ctrl` + wheel, `Ctrl+0`, `Shift+1` and `Shift+2` |
-| G3 | The same key closes what it opened (`Ctrl+K`, `F1`, `Ctrl+,`) | Only Escape or a click closes it |
-| G4 | A key for the next layer beside the selected one (Tab in Figma) | Tab moves the keyboard focus, which is needed for accessibility. Another key would be better |
+| G2 | `Ctrl++` and `Ctrl+-` to zoom | **Added:** each press doubles or halves the zoom, and the center of the canvas stays where it is. `Ctrl+=` zooms in too, for keyboards where + needs Shift |
+| G3 | The same key closes what it opened (`Ctrl+K`, `F1`, `Ctrl+,`) | **Added:** also in the library and on the variables screen. Closing the settings this way saves them |
+| G4 | A key for the next layer beside the selected one (Tab in Figma) | **Added:** `N` for the next and `Shift+N` for the previous layer, from back to front and around again. Hidden and locked layers are left out. Tab still moves the keyboard focus, which is needed for accessibility |
 
 ## What worked well
 
@@ -151,7 +151,9 @@ A review of the fixes found four mistakes, which are fixed too:
 
 Deleting many layers was slow, because for each one the whole document was searched for instances that need it. Now one search is enough. For 10,000 layers, it takes 32 ms instead of 1 s.
 
-Still open, and not new:
+Two older problems were found then and are fixed as well:
 
-- Alt + drag of thousands of layers is slow: 0.3 s for each movement with 2,000 layers, and about 30 s with 10,000.
-- A deleted component that instances still use stays selected, although nobody can see it.
+- Alt + drag of thousands of layers was slow, because for each copy all copies before it were counted again. With 2,000 layers, a movement takes 34 ms instead of 342 ms, and with 10,000 layers 0.46 s instead of 33 s.
+- A deleted component that instances still use stayed selected, although nobody can see it. Undo selects it again.
+
+After the last changes, 698 tests pass, and 1,000 more random runs with 40,000 actions found nothing.
