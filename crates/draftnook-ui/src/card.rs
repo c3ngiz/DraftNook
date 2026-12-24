@@ -1,44 +1,70 @@
 //! A card with a picture and a name, for files and components.
 
 use egui::{
-    Rect, Response, Role, Sense, Stroke, StrokeKind, TextureHandle, Ui, WidgetInfo, pos2, vec2,
+    Color32, Mesh, Pos2, Rect, Response, Role, Sense, Shape, Stroke, StrokeKind, TextureHandle, Ui,
+    Vec2, WidgetInfo, pos2, vec2,
 };
 
 use crate::fonts::{self, Icon};
-use crate::list::{draw_icon, draw_text_in};
+use crate::list::draw_with_font;
 use crate::paint;
-use crate::tokens::{Theme, height, radius, space};
+use crate::tokens::{Theme, radius, space};
+
+/// The height of a picture, compared to its width.
+const PICTURE: f32 = 3.0 / 5.0;
+/// Between the picture and the texts.
+const GAP: f32 = 10.0;
+const NAME_HEIGHT: f32 = 16.0;
+const DETAIL_HEIGHT: f32 = 14.0;
 
 pub struct Card<'a> {
     pub name: &'a str,
     /// A second, less important text.
     pub detail: &'a str,
     pub picture: Option<&'a TextureHandle>,
-    /// Stands in for a missing picture.
+    /// What it is. A larger one stands in for a missing picture.
     pub icon: Icon,
     pub selected: bool,
-    pub is_starred: bool,
+    /// `None` for things that cannot have a star.
+    pub star: Option<bool>,
+}
+
+pub struct CardResponse {
+    pub response: Response,
+    /// Whether the star was clicked. The caller changes it.
+    pub star_clicked: bool,
+    /// The place of the name, for a field to change it.
+    pub name: Rect,
 }
 
 /// The height of a card with this width.
 pub fn card_height(width: f32) -> f32 {
-    width * 0.75 + height::CONTROL + fonts::size::BODY + space::S
+    width * PICTURE + GAP + NAME_HEIGHT + space::XXS + DETAIL_HEIGHT
 }
 
-/// A picture with a name below it. Also returns the place of the name, for a field to
-/// change it.
-pub fn card(ui: &mut Ui, theme: &Theme, width: f32, card: &Card) -> (Response, Rect) {
+/// A picture with a name below it.
+pub fn card(ui: &mut Ui, theme: &Theme, width: f32, card: &Card) -> CardResponse {
     let size = vec2(width, card_height(width));
     let (rect, response) = ui.allocate_exact_size(size, Sense::click_and_drag());
     response
         .widget_info(|| WidgetInfo::selected(Role::ListBoxOption, true, card.selected, card.name));
-    let area = Rect::from_min_size(rect.min, vec2(width, width * 0.75));
-    let name = Rect::from_min_size(
-        area.left_bottom() + vec2(space::XS, space::XS),
-        vec2(width - space::S, fonts::size::BODY + space::S),
+    let area = Rect::from_min_size(rect.min, vec2(width, width * PICTURE));
+    let line = Rect::from_min_size(
+        area.left_bottom() + vec2(0.0, GAP),
+        vec2(width, NAME_HEIGHT),
     );
+    let line = line.shrink2(vec2(space::XS, 0.0));
+    let side = fonts::size::ICON + space::S;
+    let mut name = line.with_min_x(line.left() + side);
+    if card.star.is_some() {
+        name.max.x -= side;
+    }
     if !ui.is_rect_visible(rect) {
-        return (response, name);
+        return CardResponse {
+            response,
+            star_clicked: false,
+            name,
+        };
     }
     ui.painter()
         .rect_filled(area, radius::CARD, theme.surface_field);
@@ -46,9 +72,8 @@ pub fn card(ui: &mut Ui, theme: &Theme, width: f32, card: &Card) -> (Response, R
         Some(picture) => {
             ui.painter()
                 .rect_filled(area, radius::CARD, theme.preview_background);
-            let whole = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
             egui::Image::new(picture)
-                .uv(whole)
+                .uv(visible_part(picture.resolution_vec2()))
                 .corner_radius(radius::CARD)
                 .paint_at(ui, area);
         }
@@ -62,7 +87,8 @@ pub fn card(ui: &mut Ui, theme: &Theme, width: f32, card: &Card) -> (Response, R
             );
         }
     }
-    let (thickness, color) = match (card.selected, response.hovered()) {
+    let is_hovered = ui.rect_contains_pointer(rect);
+    let (thickness, color) = match (card.selected, is_hovered) {
         (true, _) => (2.0, theme.accent_line),
         (false, true) => (1.0, theme.border_strong),
         // A light picture is hard to see on a light page.
@@ -72,13 +98,121 @@ pub fn card(ui: &mut Ui, theme: &Theme, width: f32, card: &Card) -> (Response, R
     ui.painter()
         .rect_stroke(area, radius::CARD, outline, StrokeKind::Inside);
     paint::focus_ring(ui, theme, area, &response);
-    let mut text = name;
-    if card.is_starred {
-        draw_icon(ui, name, Icon::Star, theme.accent_line);
-        text.max.x -= fonts::size::ICON + space::XS;
+    let half = vec2(fonts::size::ICON / 2.0, 0.0);
+    let left = line.left_center() + half;
+    paint::icon(ui, left, card.icon, fonts::size::ICON, theme.text_muted);
+    let star_clicked = card.star.is_some_and(|is_starred| {
+        let center = line.right_center() - half;
+        star(ui, theme, center, &response, is_starred, is_hovered)
+    });
+    let font = fonts::semibold(fonts::size::BODY);
+    draw_with_font(ui, name, card.name, font, theme.text_primary);
+    let top = name.left_bottom() + vec2(0.0, space::XXS);
+    let detail = Rect::from_min_size(top, vec2(line.right() - top.x, DETAIL_HEIGHT));
+    let font = fonts::regular(fonts::size::LABEL);
+    draw_with_font(ui, detail, card.detail, font, theme.text_muted);
+    CardResponse {
+        response,
+        star_clicked,
+        name,
     }
-    draw_text_in(ui, text, card.name, theme.text_primary);
-    let detail = name.translate(vec2(0.0, name.height() - space::XXS));
-    draw_text_in(ui, detail, card.detail, theme.text_muted);
-    (response, name)
+}
+
+/// The part of a picture that fits on a card. The rest at the edges is cut off.
+fn visible_part(size: Vec2) -> Rect {
+    let height = (size.x * PICTURE / size.y).min(1.0);
+    let width = (size.y / PICTURE / size.x).min(1.0);
+    Rect::from_center_size(pos2(0.5, 0.5), vec2(width, height))
+}
+
+/// An empty star only appears below the pointer. Returns whether it was clicked.
+fn star(
+    ui: &Ui,
+    theme: &Theme,
+    center: Pos2,
+    card: &Response,
+    is_starred: bool,
+    is_hovered: bool,
+) -> bool {
+    if !is_starred && !is_hovered {
+        return false;
+    }
+    // Larger than the icon, so it is easy to hit.
+    let area = Rect::from_center_size(center, Vec2::splat(fonts::size::ICON + space::S));
+    // Without focus: the menu of the card does the same.
+    let response = ui.interact(area, card.id.with("star"), Sense::CLICK);
+    response.widget_info(|| WidgetInfo::selected(Role::Button, true, is_starred, "Star"));
+    let color = match response.hovered() {
+        true => theme.text_primary,
+        false => theme.text_muted,
+    };
+    if is_starred {
+        fill_star(ui, center, color);
+    }
+    paint::icon(ui, center, Icon::Star, fonts::size::ICON, color);
+    let hint = match is_starred {
+        true => "Remove star",
+        false => "Add star",
+    };
+    response.on_hover_text(hint).clicked()
+}
+
+/// The icons only have outlines. This fills the one of the star.
+fn fill_star(ui: &Ui, center: Pos2, color: Color32) {
+    const CORNERS: u32 = 10;
+    let mut mesh = Mesh::default();
+    mesh.colored_vertex(center, color);
+    for corner in 0..CORNERS {
+        // The points and the corners between them, starting at the top.
+        let radius = if corner % 2 == 0 { 6.0 } else { 3.0 };
+        let angle = corner as f32 / CORNERS as f32 * std::f32::consts::TAU;
+        mesh.colored_vertex(center + radius * vec2(angle.sin(), -angle.cos()), color);
+        mesh.add_triangle(0, corner + 1, (corner + 1) % CORNERS + 1);
+    }
+    ui.painter().add(Shape::mesh(mesh));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::Screen;
+    use crate::tokens::DARK;
+
+    #[test]
+    fn a_click_on_the_star_is_not_a_click_on_the_card() {
+        for star in [Some(false), Some(true), None] {
+            let mut clicks = (0, 0);
+            let mut place = Rect::NOTHING;
+            let mut show = |ui: &mut Ui| {
+                let content = Card {
+                    name: "Marlow",
+                    detail: "2 hours ago",
+                    picture: None,
+                    icon: Icon::File,
+                    selected: false,
+                    star,
+                };
+                let result = card(ui, &DARK, 200.0, &content);
+                clicks.0 += u32::from(result.response.clicked());
+                clicks.1 += u32::from(result.star_clicked);
+                place = result.response.rect;
+            };
+            let mut screen = Screen::new();
+            screen.frame(vec![], &mut show);
+            // The place of the star, seen from the lower right corner of the card.
+            let rect = Rect::from_min_size(pos2(8.0, 8.0), vec2(200.0, card_height(200.0)));
+            screen.click(rect.right_bottom() - vec2(12.0, 24.0), &mut show);
+            assert_eq!(place, rect);
+            let expected = if star.is_some() { (0, 1) } else { (1, 0) };
+            assert_eq!(clicks, expected, "{star:?}");
+        }
+    }
+
+    #[test]
+    fn pictures_are_cut_and_not_stretched() {
+        let old = visible_part(vec2(400.0, 300.0));
+        assert!((old.height() - 0.8).abs() < 0.001 && old.width() == 1.0);
+        let wide = visible_part(vec2(400.0, 100.0));
+        assert!(wide.width() < 0.5 && wide.height() == 1.0);
+    }
 }

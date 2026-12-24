@@ -8,11 +8,11 @@ use draftnook_doc::DocumentKind;
 use draftnook_library::{Entry, Listing, Trashed, matches, name};
 use draftnook_ui::tokens::{height, space};
 use draftnook_ui::{
-    ButtonKind, Card, Icon, Theme, button, card, card_height, dropdown, fonts, icon_button,
-    icon_segments, large_button, table_row,
+    ButtonKind, Card, CardResponse, Icon, Theme, button, card, card_height, dropdown, fonts,
+    icon_button, icon_segments, large_button, table_row,
 };
 use eframe::egui::{
-    Align, Key, Label, Layout, Rect, Response, RichText, ScrollArea, Sense, Ui, vec2,
+    Align, Key, Label, Layout, Rect, Response, RichText, ScrollArea, Sense, Ui, Vec2, vec2,
 };
 
 use super::{Action, LibraryScreen, Place, Request, Scanned};
@@ -22,7 +22,9 @@ use crate::ago::ago;
 const DATE_WIDTH: f32 = 160.0;
 const SIZE_WIDTH: f32 = 80.0;
 /// Cards are at least this wide.
-const CARD_WIDTH: f32 = 200.0;
+const CARD_WIDTH: f32 = 216.0;
+/// The space between cards.
+const CARD_GAPS: Vec2 = vec2(20.0, 28.0);
 const ORDER_WIDTH: f32 = 88.0;
 /// "Open other file…" with its text, and the button on its left.
 const OPEN_WITH_TEXT: f32 = 184.0;
@@ -89,7 +91,7 @@ impl LibraryScreen {
             let (title, hint) = match &self.place {
                 _ if !self.search.is_empty() => ("Nothing found", ""),
                 Place::Recent => ("Nothing opened yet", ""),
-                Place::Starred => ("No stars yet", "The menu of a design adds one."),
+                Place::Starred => ("No stars yet", "A click on the star of a design adds one."),
                 _ => ("No designs yet", "“New design” creates one here."),
             };
             ui.label(title);
@@ -312,17 +314,20 @@ impl LibraryScreen {
         root: &Path,
         items: &[Item],
     ) -> Option<Action> {
+        let available = ui.available_width();
         let columns = match self.look {
-            Look::Grid => (ui.available_width() / (CARD_WIDTH + space::L)).max(1.0) as usize,
+            Look::Grid => {
+                ((available + CARD_GAPS.x) / (CARD_WIDTH + CARD_GAPS.x)).max(1.0) as usize
+            }
             Look::List => 1,
         };
-        let gaps = (columns - 1) as f32 * space::L;
-        let width = (ui.available_width() - gaps) / columns as f32;
+        let gaps = (columns - 1) as f32 * CARD_GAPS.x;
+        let width = (available - gaps) / columns as f32;
         let (row_height, gap) = match self.look {
-            Look::Grid => (card_height(width), space::L),
+            Look::Grid => (card_height(width), CARD_GAPS.y),
             Look::List => (height::CONTROL, 0.0),
         };
-        ui.spacing_mut().item_spacing = vec2(space::L, gap);
+        ui.spacing_mut().item_spacing = vec2(CARD_GAPS.x, gap);
         let area = ScrollArea::vertical().auto_shrink(false);
         let rows = items.len().div_ceil(columns);
         let mut action = None;
@@ -348,12 +353,20 @@ impl LibraryScreen {
         item: &Item,
         width: f32,
     ) -> Option<Action> {
-        let (response, name_area) = self.draw(ui, theme, root, item, width);
+        let CardResponse {
+            response,
+            star_clicked,
+            name: name_area,
+        } = self.draw(ui, theme, root, item, width);
         if self.is_renaming(item.path) {
             // The lines of a card are lower than a field.
             let size = vec2(name_area.width(), height::CONTROL);
             let area = Rect::from_center_size(name_area.center(), size);
             return self.rename_field(ui, theme, area);
+        }
+        if star_clicked {
+            let is_starred = self.index.is_starred(root, item.path);
+            return Some(Action::Star(item.path.to_owned(), !is_starred));
         }
         if response.clicked() || response.gained_focus() {
             self.selected = Some(item.path.to_owned());
@@ -380,7 +393,6 @@ impl LibraryScreen {
         })
     }
 
-    /// Returns the place of the name as well.
     fn draw(
         &mut self,
         ui: &mut Ui,
@@ -388,7 +400,7 @@ impl LibraryScreen {
         root: &Path,
         item: &Item,
         width: f32,
-    ) -> (Response, Rect) {
+    ) -> CardResponse {
         let name = name(item.path);
         let selected = self.selected.as_deref() == Some(item.path);
         let date = item
@@ -400,11 +412,15 @@ impl LibraryScreen {
                 let folder = item.path.parent().filter(|folder| *folder != root);
                 let detail = match folder {
                     Some(folder) if self.place != Place::Folder(folder.to_owned()) => {
-                        format!("{} · {date}", draftnook_library::name(folder))
+                        let folder = draftnook_library::name(folder);
+                        match date.is_empty() {
+                            true => format!("In {folder}"),
+                            false => format!("{date} in {folder}"),
+                        }
                     }
                     _ => date,
                 };
-                let is_starred = self.index.is_starred(root, item.path);
+                let star = item.entry.map(|_| self.index.is_starred(root, item.path));
                 let picture = item
                     .entry
                     .and_then(|entry| self.thumbnails.get(ui.ctx(), entry));
@@ -414,7 +430,7 @@ impl LibraryScreen {
                     picture,
                     icon: item.entry.map_or(Icon::Folder, |_| Icon::File),
                     selected,
-                    is_starred,
+                    star,
                 };
                 card(ui, theme, width, &content)
             }
@@ -423,7 +439,12 @@ impl LibraryScreen {
                     .entry
                     .map_or("Folder".to_owned(), |entry| size_text(entry.size));
                 let columns = [(date.as_str(), DATE_WIDTH), (size.as_str(), SIZE_WIDTH)];
-                table_row(ui, theme, &name, &columns, selected)
+                let (response, name) = table_row(ui, theme, &name, &columns, selected);
+                CardResponse {
+                    response,
+                    star_clicked: false,
+                    name,
+                }
             }
         }
     }
