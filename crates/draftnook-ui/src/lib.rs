@@ -59,6 +59,7 @@ pub use menu::{
 };
 pub use nine_places::nine_places;
 pub use number_field::{NumberChange, NumberEdit, number_field};
+pub use paint::focus_ring;
 pub use palette::{PaletteResult, palette};
 pub use pins::pins;
 pub use search_dropdown::search_dropdown;

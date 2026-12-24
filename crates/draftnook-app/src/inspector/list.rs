@@ -116,6 +116,7 @@ pub fn grip(ui: &mut Ui, theme: &Theme) -> Response {
     let (rect, response) = ui.allocate_exact_size(size, Sense::click_and_drag());
     let name = "Drag, or use the arrow keys to reorder";
     response.widget_info(|| WidgetInfo::labeled(egui::Role::Button, true, name));
+    draftnook_ui::focus_ring(ui, theme, rect, &response);
     let color = if response.hovered() || response.has_focus() {
         theme.text_primary
     } else {
