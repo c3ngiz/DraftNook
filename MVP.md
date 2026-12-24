@@ -445,7 +445,7 @@ IDs are stable. Milestones and commit messages refer to them.
 |---|---|
 | FIL-1 | New, open, save, save as, autosave, unsaved marker |
 | FIL-2 | Recovery after a crash |
-| FIL-3 | Library in a folder you choose: projects, nested folders, recents, starred, search, grid and list |
+| FIL-3 | Library in a folder you choose: projects, nested folders, recents, starred, search, grid and list. Cards show if a file is a design, a board or a deck |
 | FIL-4 | Thumbnails, rename, move, duplicate, trash with restore |
 | FIL-5 | One file per window, several windows at once. The same file cannot be opened for editing twice |
 | FIL-6 | Publish components, styles and variables of a file as a shared local library |

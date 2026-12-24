@@ -1,6 +1,6 @@
 # Update 2: a new design with a dark and a light theme
 
-**Status:** package A is built, with the recommendations for its two decisions. Packages B to E are a plan, with four decisions for you  
+**Status:** all five packages are built, with the recommendations for the decisions  
 **Based on:** the design "DraftNook redesign", read through the MCP server on 2026-12-24, and the code of commit `6776def`  
 **Changes in** [MVP.md](../../MVP.md): section 5 (interface design system), and "Interface look" in the table of decisions  
 **Builds on:** [update 1](update_01_mcp_server.md) and [test 2](test_02_mcp_redesign.md), in which the design was made
@@ -28,7 +28,7 @@ The main finding from the code: **the colors are the easy part.** All of them ar
 ![Library, dark](images/redesign_library_dark.png)
 ![Library, light](images/redesign_library_light.png)
 
-For comparison, [the editor today](../editor.png).
+For comparison, [the editor before the update](images/editor_before.png).
 
 ## What is in the design
 
@@ -572,7 +572,7 @@ What differs from the points above:
 
 **Not seen yet:** a problem with the connection, more than five names, more than 20 marks, marks on a board or a deck, and that opening another file empties the list.
 
-### Package E: library
+### Package E: library (built)
 
 | # | Commit | Points |
 |---|---|---|
@@ -581,6 +581,24 @@ What differs from the points above:
 | 3 | `library: the kind of a file` | 17 |
 
 With the first commit of each package, the tables in MVP.md, section 5, change too. After the last one, `docs/editor.png` needs a new picture.
+
+What differs from the points above:
+
+- The line above the files counts folders apart: "1 folder, 2 designs". Boards and decks count as designs.
+- "Read the folders again" is also there in an empty place and in the trash.
+- An empty star appears below the pointer and also on the selected card. Otherwise, touch screens could not reach it. Folders have no star, like before.
+- The kind is the first field of the document. So the library reads only its first 64 bytes, and a large file is not slower than a small one.
+- Cards are at least 220 wide. That makes four columns at 1440, as in the design, and two at 960. Before, there were three at 960.
+- Saved pictures are cut at the top and bottom, as recommended. New files still get 400 × 300, because older versions of the app would stretch another size.
+- The icons of the places start 8 further right than in the design, because they share their row with the layer tree. The page has a margin of 24 and not 26, and the search field is 28 high and not 32.
+- Times are like before: "less than a minute ago" and "1 day ago", not "Just now" and "Yesterday".
+- The list has no icons and no stars. The design does not show the list.
+
+![The library in both themes](images/package_e_library.png)
+
+**Checked in the running app, in both themes:** all designs at 1440, 1280 and 960, a project with a folder, Recent as a list, Starred, the empty trash, a click on a star, a selected card and the row for the theme. Tests cover the star, the cut of the pictures, the count and the kind of each file.
+
+**Not seen yet:** the empty star below a real pointer, renaming and dragging on the new cards, a trash with files, many projects in a small window, files that are only in the cloud, and a scale of 150%. The time to open a library with many files was not measured.
 
 ## Decisions for you
 
@@ -614,7 +632,7 @@ With the first commit of each package, the tables in MVP.md, section 5, change t
 
 - The design was read through the MCP server in the running app, a release build of `6776def`: all variables, text styles and components, and the pictures of all six screens and of the page Components.
 - The layers of the dark screens were read in detail. The light ones are copies in another mode, so only their pictures and `check_design` were used.
-- The colors, sizes and functions of today come from the code. The new design was not compared with the running app, but with its code and `docs/editor.png`.
+- The colors, sizes and functions of today come from the code. The new design was not compared with the running app, but with its code and the old picture of the editor.
 - All contrast values were calculated with the formula of WCAG 2. The existing test in `tokens.rs` uses the same one.
 - **Not checked:** how the light theme looks in egui, whether the list of pages works in a popup, and how fast reading the kind of a file is.
 - The sizes S, M and L are estimates from reading the code.
