@@ -455,9 +455,21 @@ impl Editor {
         self.scene = self.build_scene(&self.document);
         // Undo, for example, can remove a selected layer.
         self.selection
-            .retain(|id| self.document.node(*id).is_some());
+            .retain(|id| is_reachable(&self.document, *id));
         self.leave_missing_text();
     }
+}
+
+/// Whether the layer exists on a page that people can open. Deleted components that
+/// instances still use lie on another one.
+pub(crate) fn is_reachable(document: &Document, mut id: NodeId) -> bool {
+    while let Some(node) = document.node(id) {
+        match node.parent {
+            Parent::Node(parent) => id = parent,
+            Parent::Page(page) => return page != PageId::REMOVED,
+        }
+    }
+    false
 }
 
 /// The value, if all have the same one.
