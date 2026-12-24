@@ -142,7 +142,7 @@ fn name(prop: &Prop) -> &'static str {
         Prop::Interactions(_) => "interactions",
         Prop::Scroll(_) | Prop::WhenScrolled(_) => "scrolling",
         Prop::Ready(_) => "status",
-        Prop::Layout(_) => "auto layout",
+        Prop::Layout(_) => "gap and padding",
         Prop::Sizing(_) => "resizing",
         Prop::Guides(_) => "layout guides",
         Prop::RulerLines(_) => "ruler lines",

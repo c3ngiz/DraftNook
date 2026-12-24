@@ -191,9 +191,12 @@ fn an_instance_names_what_its_component_decides() {
             client.call("update_layers", json!({ "updates": updates }))
         };
         for (id, props, field) in [
-            (root, json!({ "padding": [9, 9, 9, 9] }), "padding"),
-            (label, json!({ "width": 150 }), "width"),
-            (label, json!({ "width_mode": "fill" }), "width_mode"),
+            (
+                root,
+                json!({ "padding": [9, 9, 9, 9], "align_x": "end" }),
+                "align_x",
+            ),
+            (root, json!({ "layout": "row" }), "layout"),
             (label, json!({ "name": "Other" }), "name"),
             // The color alone would work, but the position would get lost.
             (label, json!({ "x": 40, "fill": "#FF0000" }), "x, y"),
@@ -210,10 +213,30 @@ fn an_instance_names_what_its_component_decides() {
         ] });
         let gap = client.call("set_variables", gap).unwrap()[0]["id"].clone();
         let bind = json!({ "id": root, "property": "gap", "variable": gap });
-        let error = client.call("bind_variable", bind).unwrap_err();
-        assert!(error.contains("Card"), "{error}");
-        update(root, json!({ "width": 400, "x": 500 })).unwrap();
-        update(label, json!({ "text": "Mine", "fill": "#FF0000" })).unwrap();
+        client.call("bind_variable", bind).unwrap();
+        let read = |id: &Value| {
+            let read = client.call("get_layers", json!({ "id": id })).unwrap();
+            read["props"].clone()
+        };
+        assert_eq!(read(root)["gap"], 8.0);
+        update(
+            root,
+            json!({ "width": 400, "x": 500, "padding": [9, 20, 9, 20] }),
+        )
+        .unwrap();
+        update(
+            label,
+            json!({ "text": "Mine", "fill": "#FF0000", "width": 150 }),
+        )
+        .unwrap();
+        assert_eq!(read(label)["width"], 150.0);
+        update(label, json!({ "width_mode": "fill" })).unwrap();
+        assert_eq!(read(label)["width"], 360.0);
+        // Everything else still follows the component.
+        update(&card, json!({ "fill": "#00FF00", "padding": [1, 1, 1, 1] })).unwrap();
+        let read = read(root);
+        assert_eq!(read["fill"], "#00FF00FF");
+        assert_eq!(read["padding"], json!([9.0, 20.0, 9.0, 20.0]));
     });
     assert_ne!(after, undone);
 }

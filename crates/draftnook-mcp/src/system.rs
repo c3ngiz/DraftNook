@@ -2,7 +2,6 @@
 
 use std::collections::BTreeMap;
 
-use draftnook_doc::kurbo::Point;
 use draftnook_doc::{
     BindTarget, Collection, Component, Mode, Op, PageProp, Prop, Sizing, Variable, VariableId,
     VariableKind, VariableValue, sizing_of,
@@ -16,7 +15,7 @@ use crate::ids;
 use crate::props::read_color;
 use crate::queue::Design;
 use crate::read::{find, find_page, outcome, page, start};
-use crate::write::{check_instance, commit, find_holder, index_in};
+use crate::write::{check_instance, commit};
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -48,79 +47,7 @@ pub(crate) fn create_component(
     let prop = Prop::Component(Some(component));
     let ops = vec![Op::Set { node: id, prop }];
     commit(design, ops, "Created a component".to_owned(), &[id])?;
-    Ok(outcome(design, &[id], false))
-}
-
-#[derive(Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-#[schemars(crate = "schemars")]
-pub(crate) struct CreateInstance {
-    /// The ID of the component. See list_components.
-    component: String,
-    /// The page or the layer that gets it. Without it, this is the page that is shown.
-    parent: Option<String>,
-    /// After how many children of `parent` it goes. Without it, it comes last.
-    index: Option<usize>,
-    #[serde(default)]
-    x: f64,
-    #[serde(default)]
-    y: f64,
-}
-
-pub(crate) fn create_instance(design: &mut Design, new: &CreateInstance) -> Result<Value, String> {
-    let component = find(design, &new.component)?;
-    let node = design.editor.document().node(component);
-    if node.is_none_or(|node| node.component.is_none()) {
-        return Err("component: this layer is none. Use list_components.".to_owned());
-    }
-    let parent = find_holder(design, new.parent.as_deref())?;
-    let index = index_in(design, parent, new.index)?;
-    let copy = design.editor.copy_of(component);
-    let mut subtree = copy.ok_or("component: it cannot be shown")?;
-    let root = subtree.root;
-    if let Some(node) = subtree.nodes.get_mut(&root) {
-        node.transform.position = Point::new(new.x, new.y);
-    }
-    let op = Op::Insert {
-        subtree,
-        parent,
-        index,
-    };
-    commit(design, vec![op], "Added an instance".to_owned(), &[root])?;
-    Ok(outcome(design, &[root], true))
-}
-
-#[derive(Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-#[schemars(crate = "schemars")]
-pub(crate) struct SetVariant {
-    /// An instance.
-    id: String,
-    /// The new values, such as `{"State": "Hover"}`. The others stay, if there is a variant
-    /// like that.
-    values: BTreeMap<String, String>,
-}
-
-pub(crate) fn set_variant(design: &mut Design, new: &SetVariant) -> Result<Value, String> {
-    let id = find(design, &new.id)?;
-    let document = design.editor.document();
-    let instance = document
-        .instance(id)
-        .ok_or("id: this layer is no instance")?;
-    let mut component = instance.component;
-    for (name, value) in &new.values {
-        let next = document.variant_with(component, name, value);
-        component = next.ok_or_else(|| {
-            let set = document.set_of(component);
-            let options = set.map_or(vec![], |set| document.variant_options(set));
-            let options: BTreeMap<_, _> = options.into_iter().collect();
-            let wanted = format!("{}={}", start(name), start(value));
-            format!("values: there is no variant with {wanted}, but these: {options:?}")
-        })?;
-    }
-    let ops = design.editor.swap_ops(&[id], component);
-    commit(design, ops, "Chose a variant".to_owned(), &[id])?;
-    Ok(outcome(design, &[id], true))
+    Ok(outcome(design, &[id], 0))
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -421,7 +348,7 @@ pub(crate) fn bind_variable(design: &mut Design, new: &BindVariable) -> Result<V
         None => "Separated a variable",
     };
     commit(design, ops, text.to_owned(), &[id])?;
-    Ok(outcome(design, &[id], false))
+    Ok(outcome(design, &[id], 0))
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -478,5 +405,5 @@ pub(crate) fn set_mode(design: &mut Design, new: &SetMode) -> Result<Value, Stri
     }
     let prop = Prop::Mode(collection, mode);
     commit(design, vec![Op::Set { node: id, prop }], text, &[id])?;
-    Ok(outcome(design, &[id], false))
+    Ok(outcome(design, &[id], 0))
 }

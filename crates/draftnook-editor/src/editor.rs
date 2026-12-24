@@ -89,6 +89,11 @@ impl Editor {
         Self::with_fonts(document, Arc::default())
     }
 
+    /// The same document again, to try something out before it really happens.
+    pub fn draft(&self) -> Self {
+        Self::with_fonts(self.source.clone(), Arc::clone(&self.fonts))
+    }
+
     /// Shows the first page. A document without pages gets one.
     pub fn with_fonts(mut document: Document, fonts: Arc<Fonts>) -> Self {
         let first = document.pages().first().map(|page| page.id);

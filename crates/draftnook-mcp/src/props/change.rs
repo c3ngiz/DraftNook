@@ -214,7 +214,13 @@ impl Props {
             return Err("gap, spread, padding, align_x and align_y: need a layout".to_owned());
         }
         if layout != old {
-            changes.set("layout, gap or padding", Prop::Layout(layout))?;
+            // An instance can only have its own distances.
+            let is_arranged = old.zip(layout.as_ref());
+            let field = match is_arranged {
+                Some((old, new)) if old.with_distances(new) == *new => "gap or padding",
+                _ => "layout, align_x or align_y",
+            };
+            changes.set(field, Prop::Layout(layout))?;
         }
         Ok(())
     }
