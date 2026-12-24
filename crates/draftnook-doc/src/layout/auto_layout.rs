@@ -97,6 +97,25 @@ impl Gap {
 }
 
 impl AutoLayout {
+    /// The same arrangement with the distances of another one.
+    #[must_use]
+    pub fn with_distances(&self, other: &Self) -> Self {
+        let grid = self.grid.clone().map(|grid| Grid {
+            row_gap: other
+                .grid
+                .as_ref()
+                .map_or(grid.row_gap, |other| other.row_gap),
+            ..grid
+        });
+        Self {
+            gap: other.gap,
+            padding: other.padding,
+            wrap: self.wrap.map(|gap| other.wrap.unwrap_or(gap)),
+            grid,
+            ..self.clone()
+        }
+    }
+
     pub const fn new(direction: Direction) -> Self {
         Self {
             direction,

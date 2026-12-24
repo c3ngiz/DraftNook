@@ -2,15 +2,17 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use draftnook_doc::kurbo::Size;
 use draftnook_doc::{
-    BindTarget, Component, Document, Node, NodeId, NodeKind, Op, Origin, Override, Page, PageId,
-    Parent, Prop, Property, PropertyValue, Sizing, Subtree, TextContent,
+    BindTarget, Component, Constraint, Document, Node, NodeId, NodeKind, Op, Origin, Override,
+    Page, PageId, Parent, Prop, Property, PropertyValue, Sizing, Subtree, TextContent,
 };
 
 use crate::Editor;
 use crate::components::properties::set_default;
 use crate::design_system::deletion::hide_linked_colors;
 use crate::editor::common;
+use crate::text::resized;
 
 impl Editor {
     /// Frames become components. Everything else gets a frame first.
@@ -329,7 +331,7 @@ impl Editor {
         let origin = self.document.origin(id)?;
         let shown = self.document.node(id)?;
         let is_root = origin.path.is_empty();
-        if (is_root && prop.is_own()) || !split(shown, prop.clone(), is_root).is_empty() {
+        if (is_root && prop.is_own()) || !split(shown, shown, prop.clone(), true).is_empty() {
             return None;
         }
         // The nearest instance around the layer shows it.
@@ -369,7 +371,10 @@ impl Editor {
         let shown = self.document.node(id)?;
         let old = document.node(origin.instance)?;
         let mut new = old.clone();
-        for prop in split(shown, prop, origin.path.is_empty()) {
+        let current = document.shown_in(old, &origin.path);
+        let current = current.unwrap_or_else(|| shown.clone());
+        let is_direct = origin.path.is_empty() || self.document.layout_around(shown).is_some();
+        for prop in split(shown, &current, prop, is_direct) {
             let (path, prop) = document.as_value(&origin.path, prop);
             new.change(&path, prop.clone());
             forget_same(document, &mut new, &path, &prop);
@@ -465,8 +470,9 @@ fn removal(document: &Document, node: NodeId) -> Vec<Op> {
     ops
 }
 
-/// The changes that an instance can store. `is_root` is true for the instance itself.
-fn split(shown: &Node, prop: Prop, is_root: bool) -> Vec<Prop> {
+/// The changes that an instance can store. `shown` is the layer on the screen, and
+/// `current` is what the instance has stored so far. See `stored_size` for `is_direct`.
+fn split(shown: &Node, current: &Node, prop: Prop, is_direct: bool) -> Vec<Prop> {
     match prop {
         // The text and its look are separate, so that a label of its own still gets the
         // new font of the component.
@@ -482,23 +488,59 @@ fn split(shown: &Node, prop: Prop, is_root: bool) -> Vec<Prop> {
             let look = (look(&new) != look(old)).then(|| Prop::Kind(NodeKind::Text(look(&new))));
             text.into_iter().chain(look).collect()
         }
-        Prop::Size(new) if is_root && new != shown.size => {
-            let mut sizing = shown.sizing;
-            if new.width != shown.size.width {
-                sizing[0] = Sizing::Fixed;
-            }
-            if new.height != shown.size.height {
-                sizing[1] = Sizing::Fixed;
-            }
-            vec![Prop::Size(new), Prop::Sizing(sizing)]
+        // A group is as large as its layers, whose places belong to the component.
+        Prop::Size(_) if shown.kind.is_group() => vec![],
+        Prop::Size(new) if new == shown.size => {
+            // It comes from a variable, and should stay without it.
+            let is_size = |target| matches!(target, &BindTarget::Width | &BindTarget::Height);
+            let is_bound = shown.bindings.keys().any(is_size);
+            Vec::from_iter(is_bound.then_some(prop))
         }
-        Prop::Size(_) => vec![],
-        Prop::Sizing(_) | Prop::Limits(_) if is_root => vec![prop],
-        Prop::Binding(target, _) => {
-            let is_size = matches!(target, BindTarget::Width | BindTarget::Height);
-            let is_layout = target == BindTarget::Gap || BindTarget::PADDING.contains(&target);
-            let is_allowed = !is_layout && (is_root || !is_size);
-            Vec::from_iter(is_allowed.then_some(prop))
+        Prop::Size(new) => {
+            let is_new = [
+                new.width != shown.size.width,
+                new.height != shown.size.height,
+            ];
+            let size = stored_size(shown, current, new, is_direct);
+            let mut sizing = shown.sizing;
+            for axis in [0, 1] {
+                if is_new[axis] {
+                    sizing[axis] = Sizing::Fixed;
+                }
+            }
+            let mut props = vec![Prop::Size(size), Prop::Sizing(sizing)];
+            if let NodeKind::Text(content) = &current.kind {
+                let sizing = resized(content.sizing, is_new[1]);
+                let content = TextContent {
+                    text: String::new(),
+                    sizing,
+                    ..content.clone()
+                };
+                props.push(Prop::Kind(NodeKind::Text(content)));
+            }
+            props
+        }
+        Prop::Sizing(new) => {
+            // Where the size is fixed from now on, it stays as it is on the screen.
+            let stays =
+                |axis: usize| new[axis] == Sizing::Fixed && current.sizing[axis] != Sizing::Fixed;
+            let kept = stored_size(shown, current, shown.size, is_direct);
+            let mut size = current.size;
+            if stays(0) {
+                size.width = kept.width;
+            }
+            if stays(1) {
+                size.height = kept.height;
+            }
+            let size = (size != current.size).then_some(Prop::Size(size));
+            size.into_iter().chain([prop]).collect()
+        }
+        Prop::Layout(Some(new)) => {
+            let is_allowed = shown
+                .layout
+                .as_ref()
+                .is_some_and(|old| old.with_distances(&new) == new);
+            Vec::from_iter(is_allowed.then_some(Prop::Layout(Some(new))))
         }
         // The place and the name of a layer belong to the component.
         Prop::Transform(_)
@@ -514,9 +556,7 @@ fn split(shown: &Node, prop: Prop, is_root: bool) -> Vec<Prop> {
         | Prop::Scroll(_)
         | Prop::WhenScrolled(_)
         | Prop::Ready(_)
-        | Prop::Layout(_)
-        | Prop::Sizing(_)
-        | Prop::Limits(_)
+        | Prop::Layout(None)
         | Prop::Component(_)
         | Prop::ComponentSet(_)
         | Prop::Link(..) => vec![],
@@ -524,11 +564,34 @@ fn split(shown: &Node, prop: Prop, is_root: bool) -> Vec<Prop> {
     }
 }
 
+/// Which size an instance has to store, so that a layer inside gets this one on the screen.
+/// Without an auto layout around it, a layer also follows its frame, and the difference
+/// comes on top of the stored size. `is_direct` is true if that cannot happen.
+fn stored_size(shown: &Node, current: &Node, new: Size, is_direct: bool) -> Size {
+    let along = |axis: usize, shown_length: f64, current_length: f64, new: f64| {
+        // shortcut: a frame that hugs its content and is attached to both sides of the frame
+        // around it gets the difference on top, until someone needs that.
+        if is_direct || shown.sizing[axis] == Sizing::Hug {
+            return new;
+        }
+        let length = match shown.constraints[axis] {
+            Constraint::Scale if shown_length > 0.0 => new * current_length / shown_length,
+            _ => new + current_length - shown_length,
+        };
+        length.max(0.0)
+    };
+    let (from, to) = (shown.size, current.size);
+    Size::new(
+        along(0, from.width, to.width, new.width),
+        along(1, from.height, to.height, new.height),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::Command;
-    use draftnook_doc::kurbo::{Rect, Size};
+    use draftnook_doc::kurbo::Rect;
     use draftnook_doc::{AutoLayout, Color, Direction, Fill};
 
     /// A button with a label, and two instances of it.
@@ -650,6 +713,132 @@ mod tests {
         editor.selection.clear();
         editor.paste(&text, crate::PastePlace::Center);
         assert_eq!(size(&editor), (true, Size::new(500.0, 48.0)));
+    }
+
+    /// What a layer has and how large it is on the screen.
+    fn shown(editor: &Editor, id: NodeId) -> (Size, [Sizing; 2]) {
+        let node = editor.document.node(id).unwrap();
+        (node.size, node.sizing)
+    }
+
+    #[test]
+    fn an_instance_has_its_own_padding_and_gap() {
+        let (mut editor, button, label, [first, second]) = example();
+        let before = editor.source.clone();
+        let width = |editor: &Editor, id| shown(editor, id).0.width;
+        let old = width(&editor, first);
+        let mut layout = editor.document.node(first).unwrap().layout.clone().unwrap();
+        layout.padding = [10.0, 30.0, 10.0, 30.0];
+        set(&mut editor, first, Prop::Layout(Some(layout.clone())));
+        assert_eq!(width(&editor, first), old + 40.0);
+        assert_eq!(width(&editor, second), old);
+        assert_eq!(editor.changes(first).len(), 1);
+
+        // How the layers are arranged still comes from the component.
+        let refused = AutoLayout {
+            direction: Direction::Column,
+            ..layout
+        };
+        let unchanged = editor.source.clone();
+        assert!(
+            editor
+                .decided_by(first, &Prop::Layout(Some(refused.clone())))
+                .is_some()
+        );
+        set(&mut editor, first, Prop::Layout(Some(refused.clone())));
+        set(&mut editor, first, Prop::Layout(None));
+        assert_eq!(editor.source, unchanged);
+        let red = vec![Fill::solid(Color::hex(0xFF0000))];
+        set(&mut editor, button, Prop::Fills(red.clone()));
+        set(
+            &mut editor,
+            button,
+            Prop::Layout(Some(AutoLayout {
+                padding: [2.0; 4],
+                ..refused
+            })),
+        );
+        let node = editor.document.node(first).unwrap();
+        let layout = node.layout.as_ref().unwrap();
+        assert_eq!(node.fills, red);
+        assert_eq!(layout.direction, Direction::Column);
+        assert_eq!(layout.padding, [10.0, 30.0, 10.0, 30.0]);
+        editor.run(Command::Undo);
+        editor.run(Command::Undo);
+
+        let change = editor.changes(first)[0].clone();
+        editor.select(first);
+        editor.reset_change(&change);
+        assert_eq!(editor.source, before);
+        // A text that breaks its lines.
+        let inner = editor.document.id_inside(first, &[label]);
+        let size = shown(&editor, inner).0;
+        set(&mut editor, inner, Prop::Size(Size::new(20.0, size.height)));
+        assert_eq!(shown(&editor, inner).0.width, 20.0);
+        assert_eq!(
+            editor.text(inner).unwrap().sizing,
+            draftnook_doc::TextSizing::AutoHeight
+        );
+        assert_eq!(width(&editor, first), 40.0);
+        editor.select(inner);
+        editor.run(Command::ResetInstance);
+        assert_eq!(editor.source, before);
+    }
+
+    /// A row with a bar that fills it, and an instance that is 100 wider.
+    fn wide_instance(layout: Option<AutoLayout>) -> (Editor, NodeId, NodeId) {
+        let mut document = Document::new();
+        let page = Parent::Page(document.add_page("Page 1"));
+        let mut row = Node::frame(page, "Row", Rect::new(0.0, 0.0, 200.0, 40.0));
+        row.component = Some(Component::default());
+        row.layout = layout;
+        let row = document.add_node(row).unwrap();
+        let rect = Rect::new(0.0, 0.0, 150.0, 20.0);
+        let mut bar = Node::rectangle(Parent::Node(row), "Bar", rect, Color::hex(0));
+        bar.sizing = [Sizing::Fill, Sizing::Fixed];
+        bar.constraints = [Constraint::Both, Constraint::Start];
+        let bar = document.add_node(bar).unwrap();
+        let mut editor = Editor::new(document);
+        editor.place_component(row, None);
+        let instance = editor.selection[0];
+        set(&mut editor, instance, Prop::Size(Size::new(300.0, 40.0)));
+        let bar = editor.document.id_inside(instance, &[bar]);
+        (editor, instance, bar)
+    }
+
+    #[test]
+    fn a_layer_inside_gets_exactly_the_size_that_was_wanted() {
+        // In a layout, the bar fills everything. Without one, it follows the frame.
+        for (layout, old) in [
+            (Some(AutoLayout::new(Direction::Row)), 300.0),
+            (None, 250.0),
+        ] {
+            let is_arranged = layout.is_some();
+            let (mut editor, instance, bar) = wide_instance(layout);
+            assert_eq!(shown(&editor, bar).0, Size::new(old, 20.0));
+            let before = editor.source.clone();
+            // Fixing keeps the size on the screen.
+            set(&mut editor, bar, Prop::Sizing([Sizing::Fixed; 2]));
+            assert_eq!(
+                shown(&editor, bar),
+                (Size::new(old, 20.0), [Sizing::Fixed; 2])
+            );
+            for width in [120.0, 180.0] {
+                set(&mut editor, bar, Prop::Size(Size::new(width, 20.0)));
+                assert_eq!(
+                    shown(&editor, bar),
+                    (Size::new(width, 20.0), [Sizing::Fixed; 2])
+                );
+            }
+            // It still follows the frame, from its own size on.
+            set(&mut editor, instance, Prop::Size(Size::new(310.0, 40.0)));
+            let expected = if is_arranged { 180.0 } else { 190.0 };
+            assert_eq!(shown(&editor, bar).0.width, expected);
+            for _ in 0..4 {
+                editor.run(Command::Undo);
+            }
+            assert_eq!(editor.source, before);
+        }
     }
 
     #[test]

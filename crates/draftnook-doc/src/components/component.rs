@@ -120,6 +120,12 @@ impl Node {
                 new.text = mem::take(&mut old.text);
                 *old = new;
             }
+            // Only the distances. How the layers are arranged is up to the component.
+            _ if let Prop::Layout(new) = &prop => {
+                if let (Some(old), Some(new)) = (&mut self.layout, new) {
+                    *old = old.with_distances(new);
+                }
+            }
             // After swapping the component, a layer can be of another kind.
             kind if let Prop::Kind(new) = &prop
                 && mem::discriminant(kind) != mem::discriminant(new) => {}

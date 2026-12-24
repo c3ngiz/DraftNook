@@ -173,6 +173,15 @@ fn fixed(old: &Node, node: &Node) -> Option<Prop> {
     (sizing != node.sizing).then_some(Prop::Sizing(sizing))
 }
 
+/// How a text follows its content after someone gave it another width or height.
+pub(crate) fn resized(old: TextSizing, is_new_height: bool) -> TextSizing {
+    match old {
+        _ if is_new_height => TextSizing::Fixed,
+        TextSizing::AutoWidth => TextSizing::AutoHeight,
+        old => old,
+    }
+}
+
 /// What must change so that the layer fits its text again. `old` is the layer before
 /// someone gave it another size.
 fn fit(fonts: &Fonts, old: Option<&Node>, node: &Node) -> Vec<Prop> {
@@ -200,11 +209,7 @@ fn fit(fonts: &Fonts, old: Option<&Node>, node: &Node) -> Vec<Prop> {
         && old.size != node.size
     {
         // Someone else than the text has changed the size, so it no longer follows there.
-        content.sizing = match content.sizing {
-            _ if old.size.height != node.size.height => TextSizing::Fixed,
-            TextSizing::AutoWidth => TextSizing::AutoHeight,
-            sizing => sizing,
-        };
+        content.sizing = resized(content.sizing, old.size.height != node.size.height);
         if content.sizing != old_content.sizing {
             props.push(Prop::Kind(NodeKind::Text(content.clone())));
         }
