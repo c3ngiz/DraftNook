@@ -158,11 +158,7 @@ pub(crate) fn ends(gradient: &Gradient, size: Size) -> [Point; 2] {
 pub(crate) fn stops(gradient: &Gradient, fill: &Fill) -> Vec<(f64, Color)> {
     let stops = gradient.stops.iter().map(|stop| {
         let alpha = stop.color.alpha * fill.opacity as f32;
-        let color = Color {
-            alpha,
-            ..stop.color
-        };
-        (stop.offset, color)
+        (stop.offset, stop.color.with_alpha(alpha))
     });
     stops.collect()
 }

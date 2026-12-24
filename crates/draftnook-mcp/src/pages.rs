@@ -8,7 +8,7 @@ use serde_json::Value;
 use crate::props::read_color;
 use crate::queue::Design;
 use crate::read::{find_page, page, pages};
-use crate::system::is_name;
+use crate::system::check_name;
 use crate::write::{check_has_pages, commit};
 
 #[derive(Deserialize, JsonSchema)]
@@ -93,11 +93,4 @@ pub(crate) fn delete(design: &mut Design, old: &DeletePage) -> Result<Value, Str
     ops.push(Op::RemovePage { page: id });
     commit(design, ops, "Deleted a page".to_owned(), &[])?;
     Ok(pages(design))
-}
-
-fn check_name(name: &str) -> Result<(), String> {
-    match is_name(name) {
-        true => Ok(()),
-        false => Err("name: needs 1 to 200 letters".to_owned()),
-    }
 }

@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 
 use crate::queue::Design;
 use crate::read::outcome;
-use crate::system::is_name;
+use crate::system::check_name;
 use crate::write::{check_count, commit, find_holder, index_in};
 
 #[derive(Deserialize, JsonSchema)]
@@ -37,9 +37,7 @@ pub(crate) struct ImportSvg {
 impl ImportSvg {
     /// Can take a while, so it happens before the app has to do anything.
     pub fn read(&self) -> Result<Import, String> {
-        if !is_name(&self.name) {
-            return Err("name: needs 1 to 200 letters".to_owned());
-        }
+        check_name(&self.name)?;
         if !self.svg.trim_start().starts_with('<') {
             return Err("svg: this is no SVG. It has to start with <svg".to_owned());
         }
@@ -86,9 +84,7 @@ pub(crate) struct AddImage {
 
 impl AddImage {
     pub fn read(&self) -> Result<Import, String> {
-        if !is_name(&self.name) {
-            return Err("name: needs 1 to 200 letters".to_owned());
-        }
+        check_name(&self.name)?;
         let data = match self.data.split_once(";base64,") {
             Some((_, data)) => data,
             None => &self.data,

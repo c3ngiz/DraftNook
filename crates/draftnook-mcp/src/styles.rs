@@ -10,7 +10,7 @@ use crate::ids;
 use crate::props::{Props, extras, style_kind};
 use crate::queue::Design;
 use crate::read::{font_warning, paged, start};
-use crate::system::is_name;
+use crate::system::check_name;
 use crate::write::{commit, plain_text};
 
 #[derive(Deserialize, JsonSchema)]
@@ -62,9 +62,7 @@ fn set_one(
     all: &mut Vec<Style>,
     new: &NewTextStyle,
 ) -> Result<String, String> {
-    if !is_name(&new.name) {
-        return Err("name: needs 1 to 200 letters".to_owned());
-    }
+    check_name(&new.name)?;
     // Styles of libraries can have the same name, but nobody can change them here.
     let is_wanted = |style: &Style| {
         style.name == new.name && style.value.kind() == StyleKind::Text && !style.id.is_shared()

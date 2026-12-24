@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use crate::ids;
 use crate::queue::Design;
 use crate::read::start;
-use crate::system::{find_collection, is_name};
+use crate::system::{check_name, find_collection};
 use crate::write::commit;
 
 /// Each one looks through the whole design.
@@ -27,9 +27,7 @@ pub(crate) struct RenameToken {
 
 pub(crate) fn rename(design: &mut Design, new: &RenameToken) -> Result<Value, String> {
     let name = new.name.trim();
-    if !is_name(name) {
-        return Err("name: needs 1 to 200 letters".to_owned());
-    }
+    check_name(name)?;
     let taken = || Err(format!("name: \"{}\" already exists", start(name)));
     let document = design.editor.document();
     let op = match find(design, &new.id)? {
