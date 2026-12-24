@@ -1097,6 +1097,7 @@ dependencies = [
  "draftnook-editor",
  "draftnook-export",
  "draftnook-file",
+ "draftnook-import",
  "draftnook-scene",
  "getrandom",
  "rmcp",
