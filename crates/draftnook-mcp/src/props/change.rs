@@ -2,16 +2,17 @@
 
 use draftnook_doc::kurbo::Point;
 use draftnook_doc::{
-    Align, AutoLayout, Color, Constraint, Dashes, Direction, Document, Fill, Gap, Grid,
-    GridPlacement, Limits, Modes, Node, NodeKind, Prop, Sizing, Stroke, StrokePosition, StyleKind,
-    TextAlign, TextContent, TextSizing, VariableValue,
+    Align, AutoLayout, BlendMode, Color, Constraint, Dashes, Direction, Document, Fill, Gap, Grid,
+    GridPlacement, Limits, MaskMode, Modes, Node, NodeKind, Prop, Scroll, Sizing, Stroke,
+    StrokePosition, StyleKind, TextAlign, TextCase, TextContent, TextList, TextSizing,
+    VariableValue, WhenScrolled,
 };
 use serde_json::{Map, Value};
 
 use super::effects;
 use super::{
-    AlignMode, AlignYMode, LayoutMode, OneOrFour, PinMode, PositionMode, Props, SizeMode,
-    TextAlignMode,
+    AlignMode, AlignYMode, CaseMode, LayoutMode, ListMode, MaskWord, OneOrFour, PinMode,
+    PositionMode, Props, ScrollMode, ScrolledMode, SizeMode, TextAlignMode, blend_word,
 };
 use crate::ids;
 use crate::read::start;
@@ -37,6 +38,8 @@ impl Props {
         new.change_box(&mut changes, shown)?;
         new.change_place(&mut changes)?;
         new.change_look(&mut changes, document)?;
+        new.change_mixing(&mut changes)?;
+        new.change_scrolling(&mut changes)?;
         new.change_layout(&mut changes)?;
         new.change_text(&mut changes, document)?;
         Ok(changes.props)
@@ -194,6 +197,9 @@ impl Props {
     }
 
     fn change_look(&self, changes: &mut Changes, document: &Document) -> Result<(), String> {
+        if changes.node.kind == NodeKind::Group && (self.fill.is_some() || self.stroke.is_some()) {
+            return Err("fill and stroke: a group has none. Use a frame.".to_owned());
+        }
         if let Some(fill) = &self.fill {
             let fill = fill.read(document, changes.node.size)?;
             changes.set("fill", Prop::Fills(fill.into_iter().collect()))?;
@@ -215,6 +221,66 @@ impl Props {
             if let Some(prop) = prop {
                 changes.set(field, prop)?;
             }
+        }
+        Ok(())
+    }
+
+    fn change_mixing(&self, changes: &mut Changes) -> Result<(), String> {
+        if let Some(word) = &self.blend {
+            let mut all = BlendMode::ALL.iter();
+            let blend = match all.find(|(_, label)| blend_word(label) == *word) {
+                Some((blend, _)) => Some(*blend),
+                None if word == "none" => None,
+                None => {
+                    let words = BlendMode::ALL.map(|(_, label)| blend_word(label));
+                    return Err(format!("blend: must be none, {}", words.join(", ")));
+                }
+            };
+            changes.set("blend", Prop::Blend(blend))?;
+        }
+        if let Some(mask) = self.mask {
+            let mask = match mask {
+                MaskWord::None => None,
+                MaskWord::Alpha => Some(MaskMode::Alpha),
+                MaskWord::Outline => Some(MaskMode::Outline),
+                MaskWord::Brightness => Some(MaskMode::Brightness),
+            };
+            changes.set("mask", Prop::Mask(mask))?;
+        }
+        if let Some(new) = self.points {
+            if !NodeKind::POINTS.contains(&new) {
+                return Err("points: must be from 3 to 60".to_owned());
+            }
+            let mut kind = changes.node.kind.clone();
+            match &mut kind {
+                NodeKind::Polygon { points } | NodeKind::Star { points, .. } => *points = new,
+                _ => return Err("points: only polygons and stars have them".to_owned()),
+            }
+            changes.set("points", Prop::Kind(kind))?;
+        }
+        Ok(())
+    }
+
+    fn change_scrolling(&self, changes: &mut Changes) -> Result<(), String> {
+        if let Some(scroll) = self.scroll {
+            if !changes.node.is_frame() {
+                return Err("scroll: only frames can be scrolled".to_owned());
+            }
+            let scroll = match scroll {
+                ScrollMode::None => Scroll::None,
+                ScrollMode::Vertical => Scroll::Vertical,
+                ScrollMode::Horizontal => Scroll::Horizontal,
+                ScrollMode::Both => Scroll::Both,
+            };
+            changes.set("scroll", Prop::Scroll(scroll))?;
+        }
+        if let Some(when) = self.when_scrolled {
+            let when = match when {
+                ScrolledMode::Moves => WhenScrolled::Moves,
+                ScrolledMode::Fixed => WhenScrolled::Fixed,
+                ScrolledMode::Sticks => WhenScrolled::Sticks,
+            };
+            changes.set("when_scrolled", Prop::WhenScrolled(when))?;
         }
         Ok(())
     }
@@ -441,6 +507,10 @@ impl Props {
                 || self.letter_spacing.is_some()
                 || self.tabular_numbers.is_some()
                 || self.max_lines.is_some()
+                || self.underline.is_some()
+                || self.text_case.is_some()
+                || self.list.is_some()
+                || self.paragraph_spacing.is_some()
                 || style.is_some();
             return match is_used {
                 true => Err("text, font and everything after it: only for texts".to_owned()),
@@ -490,6 +560,21 @@ impl Props {
             Some(0) => None,
             lines => lines,
         };
+        content.underline = self.underline.unwrap_or(content.underline);
+        content.case = match self.text_case {
+            None => content.case,
+            Some(CaseMode::Original) => TextCase::Original,
+            Some(CaseMode::Upper) => TextCase::Upper,
+            Some(CaseMode::Lower) => TextCase::Lower,
+            Some(CaseMode::Title) => TextCase::Title,
+        };
+        content.list = match self.list {
+            None => content.list,
+            Some(ListMode::None) => TextList::None,
+            Some(ListMode::Bullets) => TextList::Bullets,
+            Some(ListMode::Numbers) => TextList::Numbers,
+        };
+        content.paragraph_spacing = self.paragraph_spacing.unwrap_or(content.paragraph_spacing);
         if let Some(Some(style)) = style {
             let styled = StyleKind::Text.value(&changes.node);
             let wanted = changes
@@ -540,7 +625,7 @@ impl Changes {
         if kind == self.node.kind {
             return Ok(());
         }
-        let field = "font_size, font_weight, line_height or letter_spacing";
+        let field = "font_size, font_weight, line_height, letter_spacing or paragraph_spacing";
         self.set(field, Prop::Kind(kind))
     }
 }

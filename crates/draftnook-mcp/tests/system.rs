@@ -731,3 +731,202 @@ fn layers_name_the_variables_they_follow() {
         assert_eq!(bind("radius", &Value::Null), Value::Null);
     });
 }
+
+/// A button with an icon and a label, two icons, and the IDs of the layers inside.
+fn button(client: &Client) -> [Value; 5] {
+    let [star, heart] = ["Star", "Heart"].map(|name| {
+        let id = frame(client, name);
+        let component = json!({ "id": id });
+        client.call("create_component", component).unwrap()[0]["id"].clone()
+    });
+    let button = frame(client, "Button");
+    let icon = json!({ "component": star, "parent": button });
+    let icon = client.call("create_instance", icon).unwrap()[0]["id"].clone();
+    let button = client.call("create_component", json!({ "id": button }));
+    let button = button.unwrap()[0]["id"].clone();
+    let read = client.call("get_layers", json!({ "id": button })).unwrap();
+    let label = read["children"][0]["id"].clone();
+    [button, label, icon, star, heart]
+}
+
+#[test]
+fn an_instance_gets_another_label_and_icon() {
+    let mut editor = with_server(Editor::new(Document::new()), |client| {
+        let [button, label, icon, star, heart] = button(client);
+        let property = |layer: &Value, kind: &str, name: &str| {
+            let new = json!({ "layer": layer, "kind": kind, "name": name });
+            client.call("create_property", new)
+        };
+        for (layer, kind, name) in [
+            (&label, "text", "Label"),
+            (&icon, "component", "Icon"),
+            (&icon, "visible", "Show icon"),
+        ] {
+            property(layer, kind, name).unwrap();
+        }
+        for (layer, kind, name, reason) in [
+            (&icon, "text", "Other", "text layer"),
+            (&label, "component", "Other", "instance"),
+            (&label, "visible", "Label", "another kind"),
+            (&button, "visible", "Other", "inside of a component"),
+        ] {
+            let error = property(layer, kind, name).unwrap_err();
+            assert!(error.contains(reason), "{error}");
+        }
+
+        let values = json!({ "Label": "Like", "Icon": heart });
+        let new = json!({ "component": button, "values": values });
+        let made = client.call("create_instance", new).unwrap()[0]["id"].clone();
+        let read = || client.call("get_layers", json!({ "id": made })).unwrap();
+        let shown = read();
+        let all = json!({ "Label": "Like", "Icon": heart, "Show icon": true });
+        assert_eq!(shown["values"], all);
+        assert_eq!(shown["children"][0]["props"]["text"], "Like");
+        assert_eq!(shown["children"][1]["component"], heart);
+
+        let change =
+            |values: Value| client.call("set_variant", json!({ "id": made, "values": values }));
+        change(json!({ "Show icon": false, "Icon": star, "Label": "Star" })).unwrap();
+        let all = json!({ "Label": "Star", "Icon": star, "Show icon": false });
+        assert_eq!(read()["values"], all);
+        client.call("undo", json!({})).unwrap();
+        assert_eq!(read(), shown);
+        for (wrong, reason) in [
+            (json!({ "Label": true }), "must be a text"),
+            (json!({ "Show icon": "yes" }), "true or false"),
+            (json!({ "Icon": label }), "no component"),
+            (json!({ "Size": "Large" }), "The properties are"),
+        ] {
+            let error = change(wrong).unwrap_err();
+            assert!(error.contains(reason), "{error}");
+        }
+        assert_eq!(read(), shown);
+    });
+    assert!(editor.selection().is_empty());
+    editor.run(Command::Undo);
+}
+
+#[test]
+fn variants_share_a_property() {
+    with_server(Editor::new(Document::new()), |client| {
+        let components = two_components(client);
+        let variants: Vec<_> = components
+            .iter()
+            .zip(["Off", "On"])
+            .map(|(id, state)| json!({ "id": id, "values": { "State": state } }))
+            .collect();
+        let set = json!({ "name": "Toggle", "variants": variants });
+        client.call("create_variants", set).unwrap();
+        for id in &components {
+            let read = client.call("get_layers", json!({ "id": id })).unwrap();
+            let layer = &read["children"][0]["id"];
+            let new = json!({ "layer": layer, "kind": "text", "name": "Label" });
+            client.call("create_property", new).unwrap();
+            let new = json!({ "layer": layer, "kind": "text", "name": "State" });
+            let error = client.call("create_property", new).unwrap_err();
+            assert!(error.contains("variants already use it"), "{error}");
+        }
+        let new = json!({ "component": components[0], "values": { "Label": "Wifi" } });
+        let made = client.call("create_instance", new).unwrap()[0]["id"].clone();
+        let read = || client.call("get_layers", json!({ "id": made })).unwrap();
+        let change = json!({ "id": made, "values": { "State": "On" } });
+        client.call("set_variant", change).unwrap();
+        assert_eq!(read()["component"], components[1]);
+        assert_eq!(read()["children"][0]["props"]["text"], "Wifi");
+        // Both in one request.
+        let change = json!({ "id": made, "values": { "State": "Off", "Label": "Sound" } });
+        client.call("set_variant", change).unwrap();
+        assert_eq!(read()["component"], components[0]);
+        assert_eq!(read()["children"][0]["props"]["text"], "Sound");
+    });
+}
+
+#[test]
+fn variables_styles_and_pages_are_renamed_and_deleted() {
+    with_server(Editor::new(Document::new()), |client| {
+        let colors = json!({ "collection": "Colors", "variables": [
+            { "name": "card", "kind": "color", "values": { "Mode 1": "#FF0000" } },
+            { "name": "line", "kind": "color", "values": { "Mode 1": "#00FF00" } },
+        ] });
+        let colors = client.call("set_variables", colors).unwrap();
+        let card = &colors[0]["id"];
+        let styles = json!({ "styles": [{ "name": "title", "font_size": 30 }] });
+        let style = client.call("set_text_styles", styles).unwrap()[0]["id"].clone();
+        let text = json!({ "kind": "text", "props": { "fill": card, "text_style": style } });
+        let text = client.call("create_layers", json!({ "layers": [text] }));
+        let text = text.unwrap()[0]["id"].clone();
+        let props = || client.call("get_layers", json!({ "id": text })).unwrap()["props"].clone();
+
+        let rename =
+            |id: &Value, name: &str| client.call("rename_token", json!({ "id": id, "name": name }));
+        rename(card, "surface/card").unwrap();
+        rename(&style, "headline").unwrap();
+        assert!(rename(card, "line").unwrap_err().contains("already exists"));
+        assert!(
+            rename(&json!("v99"), "a")
+                .unwrap_err()
+                .contains("no variable")
+        );
+        let names = client.call("list_variables", json!({})).unwrap();
+        assert!(names.to_string().contains("surface/card"));
+        assert_eq!(props()["fill"], *card);
+
+        let gone = client.call("delete_tokens", json!({ "ids": [card, style] }));
+        assert_eq!(gone.unwrap()[0]["layers_that_used_it"], 1);
+        assert_eq!(props()["fill"], "#FF0000FF");
+        assert_eq!(props()["font_size"], 30.0);
+        assert!(props().get("text_style").is_none());
+        client.call("undo", json!({})).unwrap();
+        assert_eq!(props()["fill"], *card);
+        assert_eq!(props()["text_style"], style);
+        client
+            .call("delete_tokens", json!({ "collections": ["Colors"] }))
+            .unwrap();
+        let rest = client.call("list_variables", json!({})).unwrap();
+        assert_eq!(rest["items"], json!([]));
+        assert!(client.call("delete_tokens", json!({})).is_err());
+
+        let last = client.call("delete_page", json!({ "id": "p0" }));
+        assert!(last.unwrap_err().contains("last page"));
+        let page = client
+            .call("create_page", json!({ "name": "Trial" }))
+            .unwrap();
+        let first = client.call("list_pages", json!({})).unwrap()[0]["id"].clone();
+        // The user sees the first one.
+        let rest = client.call("delete_page", json!({ "id": first })).unwrap();
+        assert_eq!(rest[0]["id"], page["id"]);
+        assert_eq!(rest[0]["is_shown"], true);
+        client.call("undo", json!({})).unwrap();
+        assert_eq!(props()["font_size"], 30.0);
+    });
+}
+
+#[test]
+fn layers_are_found_by_what_they_are() {
+    with_server(Editor::new(Document::new()), |client| {
+        let [button, label, _, star, _] = button(client);
+        let made = json!({ "component": button, "inside": [{ "id": label, "props": { "text": "Pay now" } }] });
+        let made = client.call("create_instance", made).unwrap()[0]["id"].clone();
+        let find = |wanted: Value| {
+            let found = client.call("find_layers", wanted).unwrap();
+            found["items"].as_array().unwrap().clone()
+        };
+        let by_name = find(json!({ "name": "butt" }));
+        assert_eq!(by_name.len(), 2);
+        assert_eq!(by_name[1]["kind"], "instance");
+        let by_text = find(json!({ "text": "pay" }));
+        assert_eq!(by_text.len(), 1);
+        assert_eq!(by_text[0]["parent"], made);
+        assert_eq!(find(json!({ "component": button }))[0]["id"], made);
+        assert_eq!(find(json!({ "component": star })).len(), 1);
+
+        let space = json!({ "collection": "Sizes", "variables": [
+            { "name": "gap", "kind": "number", "values": { "Mode 1": 12 } } ] });
+        let space = client.call("set_variables", space).unwrap()[0]["id"].clone();
+        assert!(find(json!({ "variable": space })).is_empty());
+        let bind = json!({ "id": button, "property": "gap", "variable": space });
+        client.call("bind_variable", bind).unwrap();
+        assert_eq!(find(json!({ "variable": space }))[0]["id"], button);
+        assert!(client.call("find_layers", json!({})).is_err());
+    });
+}

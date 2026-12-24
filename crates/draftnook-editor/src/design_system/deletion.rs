@@ -124,6 +124,11 @@ impl Editor {
         }
     }
 
+    /// The same for an agent.
+    pub fn delete_for_agent(&mut self, deletions: &[Deletion]) {
+        self.as_agent(&[], |editor| editor.delete_all(deletions));
+    }
+
     fn deletion(&self, deletion: Deletion) -> Vec<Op> {
         let dead = self.dead_variables(deletion);
         let mut ops = vec![Op::SetCollections(

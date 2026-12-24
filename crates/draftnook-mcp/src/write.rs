@@ -1,19 +1,20 @@
 //! Changes of the design. Each request is one undo step, or nothing at all.
 
 use std::collections::BTreeMap;
+use std::iter;
 
 use draftnook_doc::kurbo::{Rect, Vec2};
 use draftnook_doc::{
     Color, Constraint, Document, DocumentKind, LineEnd, Node, NodeId, NodeKind, Op, OpError,
     Parent, Prop, Subtree, TextContent,
 };
-use draftnook_editor::{NEW_FILL, name_of_text};
+use draftnook_editor::{NEW_FILL, SECTION_FILL, name_of_text};
 use rmcp::schemars::{self, JsonSchema};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
 use crate::ids;
-use crate::props::{LayoutMode, Props, SizeMode, keep_angle};
+use crate::props::{LayoutMode, Props, SizeMode, keep_angle, short_schema};
 use crate::queue::{Change, Design};
 use crate::read::{self, find, find_page, find_parent, outcome, start};
 
@@ -31,7 +32,7 @@ pub(crate) struct NewLayer {
     /// where it has no size. Other shapes are 100 x 100.
     #[serde(default)]
     props: Props,
-    /// Only for frames. From back to front, or in the order of the layout.
+    /// Only for frames, groups and sections. From back to front, or in the order of the layout.
     #[serde(default)]
     children: Vec<NewLayer>,
 }
@@ -46,6 +47,13 @@ pub(crate) enum NewKind {
     /// Runs along its width. `rotation` gives it another direction.
     Line,
     Text,
+    /// Triangles, hexagons and so on. Its first point is at the top.
+    Polygon,
+    /// Holds its children together. It has no look and no size of its own.
+    Group,
+    /// A named area of the canvas for several screens. Only directly on a page or in
+    /// another section.
+    Section,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -53,6 +61,7 @@ pub(crate) enum NewKind {
 #[schemars(crate = "schemars")]
 pub(crate) struct Update {
     pub id: String,
+    #[schemars(schema_with = "short_schema")]
     pub props: Props,
 }
 
@@ -173,9 +182,13 @@ fn build(
     for (_, prop) in changes.map_err(|error| (name.clone(), error))? {
         node = node.with(prop);
     }
-    if !new.children.is_empty() && !node.is_frame() {
-        let reason = "children: only frames can have some".to_owned();
+    if !new.children.is_empty() && !can_hold(&node) {
+        let reason = "children: only frames, groups and sections can have some".to_owned();
         return Err((name, reason));
+    }
+    // The app removes empty groups.
+    if new.children.is_empty() && node.kind == NodeKind::Group {
+        return Err((name, "children: a group needs at least one".to_owned()));
     }
     let id = design.editor.reserve_id();
     for child in &new.children {
@@ -212,6 +225,12 @@ pub(crate) fn plain(kind: NewKind, parent: Parent) -> Node {
             let kind = NodeKind::Text(TextContent::new("Text"));
             Node::shape(parent, "Text", Rect::ZERO, TEXT_COLOR, kind)
         }
+        NewKind::Polygon => {
+            let kind = NodeKind::Polygon { points: 3 };
+            Node::shape(parent, "Polygon", rect, NEW_FILL, kind)
+        }
+        NewKind::Group => Node::new(parent, "Group", Rect::ZERO, NodeKind::Group),
+        NewKind::Section => Node::shape(parent, "Section", rect, SECTION_FILL, NodeKind::Section),
     }
 }
 
@@ -488,6 +507,10 @@ fn find_all(design: &Design, ids: &[String]) -> Result<Vec<NodeId>, String> {
     Ok(layers)
 }
 
+fn can_hold(node: &Node) -> bool {
+    node.is_frame() || node.kind.is_group() || node.kind == NodeKind::Section
+}
+
 /// A page or a layer that can get new children.
 pub(crate) fn find_holder(design: &Design, id: Option<&str>) -> Result<Parent, String> {
     let parent = find_parent(design, id)?;
@@ -496,10 +519,7 @@ pub(crate) fn find_holder(design: &Design, id: Option<&str>) -> Result<Parent, S
         if document.origin(id).is_some() {
             return Err(STRUCTURE.to_owned());
         }
-        let can_hold = document.node(id).is_some_and(|node| {
-            node.is_frame() || node.kind.is_group() || node.kind == NodeKind::Section
-        });
-        if !can_hold {
+        if !document.node(id).is_some_and(can_hold) {
             return Err("parent: only frames, groups and sections can hold layers".to_owned());
         }
     }
@@ -519,6 +539,27 @@ pub(crate) fn index_in(
     }
 }
 
+/// A lock is how the user says that something is finished.
+pub(crate) fn check_locks(
+    document: &Document,
+    layers: impl IntoIterator<Item = NodeId>,
+) -> Result<(), String> {
+    let around = |id: &NodeId| document.node(*id)?.parent.node();
+    for id in layers {
+        let locked = iter::successors(Some(id), around)
+            .find_map(|id| Some((id, document.node(id).filter(|node| node.locked)?)));
+        if let Some((id, node)) = locked {
+            return Err(format!(
+                "Nothing was changed. Layer {} \"{}\" is locked. If the user wants this change, \
+                 unlock it with locked: false.",
+                ids::layer(id),
+                start(&node.name)
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// The same door as for every change with the mouse.
 /// `text` is for the user, who sees what agents do. If everything is like this already,
 /// the request has succeeded, and there is no undo step.
@@ -528,6 +569,25 @@ pub(crate) fn commit(
     text: String,
     layers: &[NodeId],
 ) -> Result<(), String> {
+    let unlocked: Vec<_> = ops
+        .iter()
+        .filter_map(|op| match op {
+            Op::Set {
+                node,
+                prop: Prop::Locked(false),
+            } => Some(*node),
+            _ => None,
+        })
+        .collect();
+    let targets = ops.iter().flat_map(|op| match op {
+        Op::Set { node, .. } | Op::Remove { node } => [Some(*node), None],
+        Op::Move { node, parent, .. } => [Some(*node), parent.node()],
+        Op::Insert { parent, .. } => [parent.node(), None],
+        _ => [None, None],
+    });
+    let document = design.editor.document();
+    let targets = targets.flatten().filter(|id| !unlocked.contains(id));
+    check_locks(document, targets)?;
     // The user can have left a text without finishing it. That is a step of its own.
     design.editor.finish_typing();
     if design.editor.commit_for_agent(ops).map_err(refused)? {

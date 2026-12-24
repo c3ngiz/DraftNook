@@ -851,3 +851,109 @@ fn a_missing_font_gets_a_warning() {
         assert!(styles[0].get("warning").is_some() && styles[1].get("warning").is_none());
     });
 }
+
+#[test]
+fn texts_scrolling_and_colors_have_more_words() {
+    with_server(Editor::new(Document::new()), |client| {
+        let list = json!({
+            "text": "One\nTwo", "underline": true, "text_case": "upper", "list": "bullets",
+            "paragraph_spacing": 8.0,
+        });
+        let text = read_back(client, "text", list);
+        let plain = json!({ "underline": false, "text_case": "original", "list": "none",
+            "paragraph_spacing": 0 });
+        let props = set(client, &text, plain).unwrap();
+        for name in ["underline", "text_case", "list", "paragraph_spacing"] {
+            assert!(props.get(name).is_none(), "{props}");
+        }
+        read_back(
+            client,
+            "frame",
+            json!({ "scroll": "vertical", "blend": "soft_light" }),
+        );
+        read_back(client, "polygon", json!({ "points": 6, "mask": "outline" }));
+        let shape = read_back(client, "ellipse", json!({ "when_scrolled": "sticks" }));
+        let props = set(
+            client,
+            &shape,
+            json!({ "when_scrolled": "moves", "mask": "none" }),
+        );
+        assert!(props.unwrap().get("when_scrolled").is_none());
+        for (wrong, reason) in [
+            (json!({ "scroll": "both" }), "only frames"),
+            (json!({ "points": 5 }), "only polygons"),
+            (json!({ "blend": "shiny" }), "soft_light"),
+            (json!({ "list": "numbers" }), "only for texts"),
+        ] {
+            let error = set(client, &shape, wrong).unwrap_err();
+            assert!(error.contains(reason), "{error}");
+        }
+    });
+}
+
+#[test]
+fn groups_and_sections_hold_layers() {
+    with_server(Editor::new(Document::new()), |client| {
+        let shape = json!({ "kind": "polygon", "props": { "x": 0, "y": 0 } });
+        let group = json!({ "kind": "group", "props": { "x": 20, "y": 30 }, "children": [shape] });
+        let section = json!({ "kind": "section",
+            "props": { "name": "Icons", "width": 400, "height": 300 }, "children": [group] });
+        let made = client.call("create_layers", json!({ "layers": [section] }));
+        let made = made.unwrap()[0].clone();
+        let group_made = &made["children"][0];
+        assert_eq!(group_made["box"], json!([20.0, 30.0, 100.0, 100.0]));
+        let read = client
+            .call("get_layers", json!({ "id": made["id"] }))
+            .unwrap();
+        assert_eq!(read["kind"], "section");
+        assert_eq!(read["children"][0]["kind"], "group");
+
+        let error = set(client, &group_made["id"], json!({ "fill": "#FF0000" })).unwrap_err();
+        assert!(error.contains("a group has none"), "{error}");
+        let frame = json!({ "kind": "frame", "children": [{ "kind": "section" }] });
+        for wrong in [json!({ "kind": "group" }), frame] {
+            let made = client.call("create_layers", json!({ "layers": [wrong] }));
+            made.unwrap_err();
+        }
+    });
+}
+
+#[test]
+fn the_long_list_of_properties_is_sent_once() {
+    with_server(Editor::new(Document::new()), |client| {
+        let body = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" }).to_string();
+        let answer = client.post(&client.headers(), body.as_bytes()).body;
+        assert_eq!(answer.matches("The name of a font family").count(), 1);
+        println!("{} KB of descriptions", answer.len() / 1000);
+    });
+}
+
+#[test]
+fn locked_layers_are_protected() {
+    with_server(Editor::new(Document::new()), |client| {
+        let made = client.call("create_layers", json!({ "layers": [row()] }));
+        let made = made.unwrap()[0].clone();
+        let (id, inside) = (&made["id"], &made["children"][1]["id"]);
+        set(client, id, json!({ "locked": true })).unwrap();
+        let shape = json!([{ "kind": "ellipse" }]);
+        for (tool, arguments) in [
+            (
+                "update_layers",
+                json!({ "updates": [{ "id": inside, "props": { "text": "A" } }] }),
+            ),
+            ("delete_layers", json!({ "ids": [id] })),
+            ("move_layers", json!({ "ids": [inside], "parent": "p0" })),
+            ("create_layers", json!({ "parent": id, "layers": shape })),
+            ("create_component", json!({ "id": id })),
+        ] {
+            let error = client.call(tool, arguments).unwrap_err();
+            assert!(error.contains("\"Row\" is locked"), "{tool}: {error}");
+        }
+        // A copy is no change of the original.
+        client
+            .call("duplicate_layers", json!({ "ids": [id] }))
+            .unwrap();
+        set(client, id, json!({ "locked": false, "gap": 20 })).unwrap();
+        set(client, inside, json!({ "text": "A" })).unwrap();
+    });
+}

@@ -187,19 +187,20 @@ impl Reader<'_> {
             return answer;
         };
         answer.insert("id".into(), ids::layer(id).into());
-        // The document that is shown contains the layers of instances. So an instance looks
-        // like a frame here.
-        let instance = self.document.instance(id);
-        let kind = match instance {
-            Some(_) => "instance",
-            None if node.component_set.is_some() => "component_set",
-            None if node.component.is_some() => "component",
-            None => kind(&node.kind),
-        };
-        answer.insert("kind".into(), kind.into());
-        if let Some(instance) = instance {
+        answer.insert("kind".into(), kind_of(self.document, id).into());
+        if let Some(instance) = self.document.instance(id) {
             let component = ids::layer(instance.component);
             answer.insert("component".into(), component.into());
+            let properties = self.document.properties(instance.component).iter();
+            let values: Map<_, _> = properties
+                .map(|property| {
+                    let value = instance.value(property).unwrap_or(&property.default);
+                    (property.name.clone(), property_value(value, is_complete))
+                })
+                .collect();
+            if !values.is_empty() {
+                answer.insert("values".into(), values.into());
+            }
         }
         let props = serde_json::to_value(Props::of(&node, is_complete));
         answer.insert("props".into(), props.unwrap_or_default());
@@ -211,7 +212,7 @@ impl Reader<'_> {
             answer.insert("modes".into(), modes(self.document, &node.modes));
         }
         let mut extras = extras(&node);
-        match prototype::describe(&node.interactions) {
+        match prototype::describe(self.document, &node.interactions) {
             Ok(all) if all.is_empty() => {}
             Ok(all) => {
                 let all = serde_json::to_value(all).unwrap_or_default();
@@ -262,6 +263,18 @@ impl Reader<'_> {
     }
 }
 
+/// The document that is shown contains the layers of instances. So an instance looks like a
+/// frame there.
+pub(crate) fn kind_of(document: &Document, id: NodeId) -> &'static str {
+    match document.node(id) {
+        _ if document.instance(id).is_some() => "instance",
+        Some(node) if node.component_set.is_some() => "component_set",
+        Some(node) if node.component.is_some() => "component",
+        Some(node) => kind(&node.kind),
+        None => "none",
+    }
+}
+
 fn kind(kind: &NodeKind) -> &'static str {
     match kind {
         NodeKind::Frame { .. } => "frame",
@@ -305,11 +318,12 @@ pub(crate) fn components(design: &Design, skip: usize) -> Value {
         let owner = document.property_owner(id);
         let of_owner = document.node(owner).and_then(|node| node.as_component());
         let properties = document.properties(id).iter().map(|property| {
-            let (kind, default) = match &property.default {
-                PropertyValue::Visible(visible) => ("visible", json!(visible)),
-                PropertyValue::Text(text) => ("text", json!(start(text))),
-                PropertyValue::Component(id) => ("component", json!(ids::layer(*id))),
+            let kind = match property.default {
+                PropertyValue::Visible(_) => "visible",
+                PropertyValue::Text(_) => "text",
+                PropertyValue::Component(_) => "component",
             };
+            let default = property_value(&property.default, false);
             json!({ "name": property.name, "kind": kind, "default": default })
         });
         let mut answer = json!({
@@ -327,6 +341,15 @@ pub(crate) fn components(design: &Design, skip: usize) -> Value {
         Some(answer)
     });
     paged(components.collect(), skip)
+}
+
+fn property_value(value: &PropertyValue, is_complete: bool) -> Value {
+    match value {
+        PropertyValue::Visible(visible) => (*visible).into(),
+        PropertyValue::Text(text) if is_complete => text.as_str().into(),
+        PropertyValue::Text(text) => start(text).into(),
+        PropertyValue::Component(id) => ids::layer(*id).into(),
+    }
 }
 
 pub(crate) fn variables(design: &Design, skip: usize) -> Value {

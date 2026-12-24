@@ -57,6 +57,7 @@ pub const NEW_FILL: Color = Color::hex(0xBDB8AE);
 /// For new text and lines.
 pub(crate) const INK: Color = Color::hex(0x1B1A18);
 pub const NEW_STROKE: Stroke = Stroke::border(INK, 1.0);
+pub const SECTION_FILL: Color = Color::hex(0xF1EFEA);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Tool {

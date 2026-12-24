@@ -1,8 +1,9 @@
 //! The properties of a layer, as agents read and write them.
 
 use draftnook_doc::{
-    Align, Color, Constraint, Direction, Fill, Gap, Node, NodeKind, Paint, Sizing, StrokePosition,
-    StyleKind, TextAlign, Track, sizing_of,
+    Align, BlendMode, Color, Constraint, Direction, Fill, Gap, MaskMode, Node, NodeKind, Paint,
+    Scroll, Sizing, StrokePosition, StyleKind, TextAlign, TextCase, TextList, Track, WhenScrolled,
+    sizing_of,
 };
 use rmcp::schemars::{self, JsonSchema};
 use serde::{Deserialize, Serialize};
@@ -89,10 +90,21 @@ pub(crate) struct Props {
     /// From 0 to 1.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub opacity: Option<f64>,
+    /// How the colors mix with what is behind the layer: `normal`, `multiply`, `screen`,
+    /// `overlay`, `soft_light` and the others from CSS. `none` leaves it to the layers inside.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub blend: Option<String>,
+    /// Makes the layer a mask for all layers after it in the same parent.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mask: Option<MaskWord>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub visible: Option<bool>,
+    /// Protects a layer and everything inside it. To change it, unlock it in the same update.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub locked: Option<bool>,
+    /// Only for polygons and stars: how many points they have, from 3 to 60.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub points: Option<u32>,
     /// Only for frames: how they arrange their children, like flexbox in CSS.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub layout: Option<LayoutMode>,
@@ -132,6 +144,12 @@ pub(crate) struct Props {
     /// Only for frames: whether they hide what sticks out. New ones do.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub clip: Option<bool>,
+    /// Only for frames: in which direction somebody can scroll them in the prototype.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub scroll: Option<ScrollMode>,
+    /// What the layer does when the frame around it is scrolled.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub when_scrolled: Option<ScrolledMode>,
     /// Only for texts, like all of the following.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub text: Option<String>,
@@ -163,6 +181,26 @@ pub(crate) struct Props {
     /// Longer texts end with "…". 0 shows all lines. Needs a `width`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub max_lines: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub underline: Option<bool>,
+    /// Only changes how the text looks.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub text_case: Option<CaseMode>,
+    /// What stands in front of each paragraph. A line break starts a new one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub list: Option<ListMode>,
+    /// Between two paragraphs, in addition to the line height.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub paragraph_spacing: Option<f64>,
+}
+
+/// The full list is long, and agents pay for each word. So only `create_layers` has it.
+/// Wrong names still get an error that lists the right ones.
+pub(crate) fn short_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
+    schemars::json_schema!({
+        "type": "object",
+        "description": "The same properties as in create_layers.",
+    })
 }
 
 /// Four sides or corners, or the same number for all of them.
@@ -315,6 +353,66 @@ pub(crate) enum TextAlignMode {
     Justified,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+#[schemars(crate = "schemars")]
+pub(crate) enum MaskWord {
+    /// It is a normal layer.
+    None,
+    /// How opaque it is decides what is visible.
+    Alpha,
+    /// Only its shape counts.
+    Outline,
+    /// White shows, and black hides.
+    Brightness,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+#[schemars(crate = "schemars")]
+pub(crate) enum ScrollMode {
+    None,
+    Vertical,
+    Horizontal,
+    Both,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+#[schemars(crate = "schemars")]
+pub(crate) enum ScrolledMode {
+    Moves,
+    /// Stays where it is.
+    Fixed,
+    /// Moves until it touches the top, and stays there. For the header of a table.
+    Sticks,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+#[schemars(crate = "schemars")]
+pub(crate) enum CaseMode {
+    Original,
+    Upper,
+    Lower,
+    /// Each word starts with a capital letter.
+    Title,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+#[schemars(crate = "schemars")]
+pub(crate) enum ListMode {
+    None,
+    Bullets,
+    Numbers,
+}
+
+/// "Soft light" is `soft_light` for agents.
+pub(crate) fn blend_word(label: &str) -> String {
+    label.to_lowercase().replace(' ', "_")
+}
+
 impl Props {
     /// What is special about this layer. What everybody would expect is left out, because
     /// every word costs the agent time.
@@ -359,6 +457,30 @@ impl Props {
                 .map(|cell| vec![cell.column, cell.row, cell.column_span, cell.row_span]),
             effects: effects::describe(&node.effects).filter(|effects| !effects.is_empty()),
             opacity: (node.opacity < 1.0).then_some(node.opacity),
+            blend: node.blend.and_then(|blend| {
+                let (_, label) = BlendMode::ALL.iter().find(|(mode, _)| *mode == blend)?;
+                Some(blend_word(label))
+            }),
+            mask: node.mask.map(|mask| match mask {
+                MaskMode::Alpha => MaskWord::Alpha,
+                MaskMode::Outline => MaskWord::Outline,
+                MaskMode::Brightness => MaskWord::Brightness,
+            }),
+            points: match node.kind {
+                NodeKind::Polygon { points } | NodeKind::Star { points, .. } => Some(points),
+                _ => None,
+            },
+            scroll: match node.scroll {
+                Scroll::None => None,
+                Scroll::Vertical => Some(ScrollMode::Vertical),
+                Scroll::Horizontal => Some(ScrollMode::Horizontal),
+                Scroll::Both => Some(ScrollMode::Both),
+            },
+            when_scrolled: match node.when_scrolled {
+                WhenScrolled::Moves => None,
+                WhenScrolled::Fixed => Some(ScrolledMode::Fixed),
+                WhenScrolled::Sticks => Some(ScrolledMode::Sticks),
+            },
             visible: (!node.visible).then_some(false),
             locked: node.locked.then_some(true),
             ..Self::default()
@@ -434,6 +556,20 @@ impl Props {
             props.letter_spacing = (spacing != 0.0).then_some(spacing);
             props.tabular_numbers = content.tabular_numbers.then_some(true);
             props.max_lines = content.max_lines;
+            props.underline = content.underline.then_some(true);
+            props.text_case = match content.case {
+                TextCase::Original => None,
+                TextCase::Upper => Some(CaseMode::Upper),
+                TextCase::Lower => Some(CaseMode::Lower),
+                TextCase::Title => Some(CaseMode::Title),
+            };
+            props.list = match content.list {
+                TextList::None => None,
+                TextList::Bullets => Some(ListMode::Bullets),
+                TextList::Numbers => Some(ListMode::Numbers),
+            };
+            let spacing = content.paragraph_spacing;
+            props.paragraph_spacing = (spacing != 0.0).then_some(spacing);
         }
         props
     }
@@ -487,9 +623,6 @@ pub(crate) fn extras(node: &Node) -> Vec<String> {
     extras.extend(paints("stroke", strokes.collect()));
     if effects::describe(&node.effects).is_none() {
         extras.push(format!("effects: {}", effects::names(&node.effects)));
-    }
-    if node.mask.is_some() {
-        extras.push("mask".to_owned());
     }
     extras.extend(node.styles.iter().filter_map(|(kind, style)| {
         let kind = match kind {

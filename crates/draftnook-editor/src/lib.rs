@@ -44,8 +44,8 @@ pub use edit::{Edit, Layers};
 pub use editor::Editor;
 pub use gesture::{
     Connection, Crop, Dot, DraggedConnection, Drawing, GradientHandles, INK_COLORS, Ink, Modifiers,
-    NEW_FILL, NEW_STROKE, PointIndex, SelectedPoints, SelectionBox, ShownPath, Stamp, StopPlace,
-    Tool,
+    NEW_FILL, NEW_STROKE, PointIndex, SECTION_FILL, SelectedPoints, SelectionBox, ShownPath, Stamp,
+    StopPlace, Tool,
 };
 pub use handoff::ReadyFrame;
 pub use layout::grid::{Axis, SelectedGrid, TrackEdit};
