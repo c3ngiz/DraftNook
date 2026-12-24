@@ -2,12 +2,12 @@
 
 use draftnook_doc::kurbo::Point;
 use draftnook_doc::{
-    Align, AutoLayout, Color, Direction, Document, Fill, Gap, Modes, Node, NodeKind, Prop, Sizing,
-    Stroke, TextAlign, TextContent, TextSizing, VariableValue,
+    Align, AutoLayout, Color, Dashes, Direction, Document, Fill, Gap, Modes, Node, NodeKind, Prop,
+    Sizing, Stroke, StrokePosition, TextAlign, TextContent, TextSizing, VariableValue,
 };
 use serde_json::{Map, Value};
 
-use super::{AlignMode, LayoutMode, Props, SizeMode, TextAlignMode};
+use super::{AlignMode, LayoutMode, OneOrFour, PositionMode, Props, SizeMode, TextAlignMode};
 use crate::ids;
 
 const MAX_NAME: usize = 500;
@@ -126,28 +126,12 @@ impl Props {
             let fills = color.map(Fill::solid).into_iter().collect();
             changes.set("fill", Prop::Fills(fills))?;
         }
-        if self.stroke.is_some() || self.stroke_width.is_some() {
-            let old = changes.node.strokes.first();
-            let mut stroke = old.cloned();
-            if let Some(color) = &self.stroke {
-                stroke = read_color(document, "stroke", color)?.map(|color| {
-                    let width = old.map_or(DEFAULT_STROKE_WIDTH, |old| old.width);
-                    Stroke::border(color, width)
-                });
-            }
-            if let Some(width) = self.stroke_width {
-                let stroke = stroke.as_mut();
-                let stroke = stroke.ok_or("stroke_width: this layer has no stroke")?;
-                stroke.width = width;
-                stroke.sides = None;
-            }
-            changes.set("stroke_width", Prop::Strokes(stroke.into_iter().collect()))?;
-        }
+        self.change_stroke(changes, document)?;
         if let Some(radius) = self.radius {
             if !changes.node.has_corners() {
                 return Err("radius: only frames and rectangles have corners".to_owned());
             }
-            changes.set("radius", Prop::CornerRadii([radius; 4]))?;
+            changes.set("radius", Prop::CornerRadii(radius.all()))?;
         }
         let set = [
             ("opacity", self.opacity.map(Prop::Opacity)),
@@ -160,6 +144,62 @@ impl Props {
             }
         }
         Ok(())
+    }
+
+    /// What is not named stays, also if the color changes.
+    fn change_stroke(&self, changes: &mut Changes, document: &Document) -> Result<(), String> {
+        let mut stroke = changes.node.strokes.first().cloned();
+        let has_details = self.stroke_width.is_some()
+            || self.stroke_position.is_some()
+            || self.stroke_dashes.is_some();
+        if self.stroke.is_none() && !has_details {
+            return Ok(());
+        }
+        if let Some(color) = &self.stroke {
+            stroke = read_color(document, "stroke", color)?.map(|color| match stroke {
+                Some(old) => Stroke {
+                    fill: Fill::solid(color),
+                    ..old
+                },
+                None => Stroke::border(color, DEFAULT_STROKE_WIDTH),
+            });
+        }
+        if has_details {
+            let stroke = stroke.as_mut();
+            let stroke = stroke.ok_or("stroke_width: this layer has no stroke")?;
+            match self.stroke_width {
+                Some(OneOrFour::Four(sides)) => {
+                    let has_sides = matches!(
+                        changes.node.kind,
+                        NodeKind::Frame { .. } | NodeKind::Rectangle
+                    );
+                    if !has_sides {
+                        let error = "stroke_width: only frames and rectangles have four sides";
+                        return Err(error.to_owned());
+                    }
+                    stroke.sides = Some(sides);
+                }
+                Some(OneOrFour::One(width)) => {
+                    stroke.width = width;
+                    stroke.sides = None;
+                }
+                None => {}
+            }
+            stroke.position = match self.stroke_position {
+                None => stroke.position,
+                Some(PositionMode::Inside) => StrokePosition::Inside,
+                Some(PositionMode::Center) => StrokePosition::Center,
+                Some(PositionMode::Outside) => StrokePosition::Outside,
+            };
+            stroke.dashes = match self.stroke_dashes.as_deref() {
+                None => stroke.dashes,
+                Some([]) => None,
+                Some(&[length, gap]) => Some(Dashes { length, gap }),
+                Some(_) => return Err("stroke_dashes: needs two numbers or none".to_owned()),
+            };
+        }
+        let strokes = stroke.into_iter().collect();
+        changes.set("stroke_width or stroke_dashes", Prop::Strokes(strokes))
     }
 
     fn change_layout(&self, changes: &mut Changes) -> Result<(), String> {
