@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 
 use crate::queue::{Design, Queue};
 use crate::system::{
-    self, BindVariable, CreateComponent, CreateInstance, SetVariables, SetVariant,
+    self, BindVariable, CreateComponent, CreateInstance, SetMode, SetVariables, SetVariant,
 };
 use crate::write::{self, NewLayer, Update};
 use crate::{read, screenshot};
@@ -226,6 +226,16 @@ impl Tools {
     )]
     async fn bind_variable(&self, Parameters(new): Parameters<BindVariable>) -> CallToolResult {
         self.answer(move |design| system::bind_variable(design, &new))
+            .await
+    }
+
+    #[tool(
+        description = "Shows a frame, an instance or a page with everything inside in \
+        another mode of the variables, such as Dark. For a dark version of a screen, use \
+        this on a copy instead of creating other variables or components."
+    )]
+    async fn set_mode(&self, Parameters(new): Parameters<SetMode>) -> CallToolResult {
+        self.answer(move |design| system::set_mode(design, &new))
             .await
     }
 

@@ -140,3 +140,47 @@ fn layers_follow_variables() {
         }
     });
 }
+
+#[test]
+fn frames_and_pages_get_another_mode() {
+    with_server(marlow(), |client| {
+        let set = |id: &Value, mode: Value| {
+            let new = json!({ "id": id, "collection": "Theme", "mode": mode });
+            client.call("set_mode", new)
+        };
+        let page = || client.call("get_layers", json!({ "depth": 1 })).unwrap();
+        let find = |name: &str| {
+            let page = page();
+            let layers = page["children"].as_array().unwrap();
+            let found = layers.iter().find(|layer| layer["props"]["name"] == name);
+            found.unwrap().clone()
+        };
+        let screen = find("Home")["id"].clone();
+        let picture = || {
+            client
+                .call("get_screenshot", json!({ "id": screen }))
+                .unwrap()
+        };
+        // The first change of this older file also measures its texts again.
+        set(&screen, json!("Light")).unwrap();
+        let light = picture();
+        set(&screen, json!("Dark")).unwrap();
+        assert_eq!(find("Home")["modes"], json!({ "Theme": "Dark" }));
+        assert!(picture() != light);
+        set(&screen, Value::Null).unwrap();
+        assert_eq!(find("Home").get("modes"), None);
+        assert!(picture() == light);
+
+        let id = page()["id"].clone();
+        set(&id, json!("Dark")).unwrap();
+        let pages = client.call("list_pages", json!({})).unwrap();
+        assert_eq!(pages[0]["modes"], json!({ "Theme": "Dark" }));
+        assert!(picture() != light);
+
+        let error = set(&screen, json!("dark")).unwrap_err();
+        assert!(error.contains("Light") && error.contains("Dark"), "{error}");
+        let wrong = json!({ "id": screen, "collection": "Themes" });
+        let error = client.call("set_mode", wrong).unwrap_err();
+        assert!(error.contains("Theme"), "{error}");
+    });
+}
