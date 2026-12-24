@@ -541,6 +541,19 @@ fn prices_with_tabular_numbers_have_the_same_width() {
 }
 
 #[test]
+fn a_text_is_named_after_its_first_line() {
+    with_server(Editor::new(Document::new()), |client| {
+        for (text, name) in [("\n  1,111.11 \n8,888.88", "1,111.11"), (" \n ", "Text")] {
+            let text = json!([{ "kind": "text", "props": { "text": text } }]);
+            let made = client
+                .call("create_layers", json!({ "layers": text }))
+                .unwrap();
+            assert_eq!(made[0]["name"], name, "{made}");
+        }
+    });
+}
+
+#[test]
 fn a_badge_stays_in_the_corner_of_its_card() {
     with_server(Editor::new(Document::new()), |client| {
         // The card gets its width from the text and its limit.
