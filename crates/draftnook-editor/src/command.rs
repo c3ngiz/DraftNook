@@ -10,6 +10,9 @@ use crate::editor::is_reachable;
 use crate::layout::arrange::{Order, in_page_order};
 use crate::{Editor, Tool};
 
+/// How much one press of a key zooms.
+const ZOOM_STEP: f64 = 2.0;
+
 /// Everything that can be started with a shortcut or from a menu.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Command {
@@ -96,6 +99,8 @@ pub enum Command {
     ToggleVisible,
     ToggleLocked,
     SelectAll,
+    SelectNext,
+    SelectPrevious,
     SelectChildren,
     JoinPoints,
     SelectParent,
@@ -105,6 +110,8 @@ pub enum Command {
     SelectSameStroke,
     SelectSameStyle,
     SelectSameComponent,
+    ZoomIn,
+    ZoomOut,
     ZoomActual,
     ZoomFit,
     ZoomSelection,
@@ -295,6 +302,12 @@ pub const COMMANDS: &[CommandInfo] = &[
     info(Command::ToggleVisible, "Show or hide", &["Ctrl+Shift+H"]),
     info(Command::ToggleLocked, "Lock or unlock", &["Ctrl+Shift+L"]),
     info(Command::SelectAll, "Select all", &["Ctrl+A"]),
+    info(Command::SelectNext, "Select next layer", &["N"]),
+    info(
+        Command::SelectPrevious,
+        "Select previous layer",
+        &["Shift+N"],
+    ),
     info(Command::SelectChildren, "Select children", &["Enter"]),
     info(Command::JoinPoints, "Join points", &["Ctrl+J"]),
     info(Command::SelectParent, "Select parent", &["Shift+Enter"]),
@@ -318,6 +331,9 @@ pub const COMMANDS: &[CommandInfo] = &[
         "Select layers of the same component",
         &[],
     ),
+    // On some keyboards, + needs Shift, but = lies on the same key.
+    info(Command::ZoomIn, "Zoom in", &["Ctrl+Plus", "Ctrl+Equals"]),
+    info(Command::ZoomOut, "Zoom out", &["Ctrl+Minus"]),
     info(Command::ZoomActual, "Zoom to 100%", &["Ctrl+0"]),
     info(Command::ZoomFit, "Fit all", &["Shift+1"]),
     info(Command::ZoomSelection, "Zoom to selection", &["Shift+2"]),
@@ -565,6 +581,8 @@ impl Editor {
             | Command::AddSlide
             | Command::DuplicatePage
             | Command::RenamePage
+            | Command::ZoomIn
+            | Command::ZoomOut
             | Command::ZoomActual
             | Command::ZoomFit
             | Command::ToggleGuides
@@ -597,8 +615,10 @@ impl Editor {
             | Command::TableTool
             | Command::CodeTool
             | Command::StarTool => true,
-            // While someone edits a path, "all" would mean its points.
-            Command::SelectAll => self.path_edit.is_none() && !self.selectable().is_empty(),
+            // While someone edits a path, these would mean its points.
+            Command::SelectAll | Command::SelectNext | Command::SelectPrevious => {
+                self.path_edit.is_none() && !self.selectable().is_empty()
+            }
             Command::SelectChildren if self.pen.is_some() => true,
             Command::SelectChildren if self.dev_mode => !self.selected_children().is_empty(),
             Command::SelectChildren => {
@@ -704,7 +724,9 @@ impl Editor {
             Command::Undo | Command::Delete => self.undo_pen(),
             Command::SelectChildren => self.finish_pen(false),
             Command::Redo | Command::PenTool => {}
-            Command::ZoomActual
+            Command::ZoomIn
+            | Command::ZoomOut
+            | Command::ZoomActual
             | Command::ZoomFit
             | Command::ZoomSelection
             | Command::ToggleGuides
@@ -852,6 +874,8 @@ impl Editor {
             }
             Command::JoinPoints => self.join_points(),
             Command::SelectAll => self.selection = self.selectable(),
+            Command::SelectNext => self.select_beside(false),
+            Command::SelectPrevious => self.select_beside(true),
             Command::SelectChildren if self.dev_mode => self.selection = self.selected_children(),
             Command::SelectChildren => match self.selection[..] {
                 _ if self.cropping.is_some() => self.stop_crop(),
@@ -871,10 +895,9 @@ impl Editor {
             | Command::SelectSameStroke
             | Command::SelectSameStyle
             | Command::SelectSameComponent => self.selection = self.similar(command),
-            Command::ZoomActual => {
-                let center = self.canvas_size().to_rect().center();
-                self.view = self.view.zoom_at(center, 1.0 / self.view.zoom());
-            }
+            Command::ZoomIn => self.zoom_by(ZOOM_STEP),
+            Command::ZoomOut => self.zoom_by(1.0 / ZOOM_STEP),
+            Command::ZoomActual => self.zoom_by(1.0 / self.view.zoom()),
             Command::ZoomFit => self.zoom_to_fit(),
             Command::ZoomSelection => self.zoom_to_selection(),
             Command::ToggleGuides => self.hides_guides = !self.hides_guides,
@@ -941,18 +964,43 @@ impl Editor {
     /// The layers beside the selected ones. Without a selection, or with layers from several
     /// places, those of the page. Hidden and locked ones cannot be clicked either.
     fn selectable(&self) -> Vec<NodeId> {
+        let mut nodes = self.siblings();
+        nodes.retain(|id| self.is_selectable(*id));
+        nodes
+    }
+
+    fn is_selectable(&self, id: NodeId) -> bool {
+        let node = self.document.node(id);
+        node.is_some_and(|node| node.visible && !node.locked)
+    }
+
+    /// Selects the layer after the selected ones, in the order from back to front. After the
+    /// last one comes the first again.
+    fn select_beside(&mut self, is_backwards: bool) {
+        let mut siblings = self.siblings();
+        if is_backwards {
+            siblings.reverse();
+        }
+        let selected = siblings.iter().rposition(|id| self.selection.contains(id));
+        siblings.rotate_left(selected.map_or(0, |last| last + 1));
+        let next = siblings.into_iter().find(|id| self.is_selectable(*id));
+        self.selection = Vec::from_iter(next);
+    }
+
+    fn zoom_by(&mut self, factor: f64) {
+        let center = self.canvas_size().to_rect().center();
+        self.view = self.view.zoom_at(center, factor);
+    }
+
+    /// Everything in the parent that `selectable` means.
+    fn siblings(&self) -> Vec<NodeId> {
         let mut parents = self.selected_nodes().map(|node| node.parent);
         let parent = match parents.next() {
             Some(first) if parents.all(|parent| parent == first) => first,
             None if let Some(slide) = self.current_slide() => Parent::Node(slide),
             _ => Parent::Page(self.page),
         };
-        let mut nodes = self.document.children(parent).unwrap_or_default().to_vec();
-        nodes.retain(|id| {
-            let node = self.document.node(*id);
-            node.is_some_and(|node| node.visible && !node.locked)
-        });
-        nodes
+        self.document.children(parent).unwrap_or_default().to_vec()
     }
 
     fn selected_children(&self) -> Vec<NodeId> {
@@ -978,6 +1026,48 @@ impl Editor {
 mod tests {
     use super::*;
     use draftnook_doc::{Color, kurbo};
+
+    #[test]
+    fn next_and_previous_go_around_and_skip_locked_layers() {
+        let mut document = Document::new();
+        let page = Parent::Page(document.add_page("Page 1"));
+        let ids = [(); 4].map(|()| {
+            let rect = kurbo::Rect::new(0.0, 0.0, 10.0, 10.0);
+            let node = Node::rectangle(page, "Layer", rect, Color::hex(0));
+            document.add_node(node).unwrap()
+        });
+        let mut editor = Editor::new(document);
+        editor.selection = vec![ids[2]];
+        editor.run(Command::ToggleLocked);
+        // Also from a locked layer, it goes on from its place.
+        editor.run(Command::SelectNext);
+        assert_eq!(editor.selection, [ids[3]]);
+        editor.selection.clear();
+        for id in [ids[0], ids[1], ids[3], ids[0]] {
+            editor.run(Command::SelectNext);
+            assert_eq!(editor.selection, [id]);
+        }
+        for id in [ids[3], ids[1], ids[0]] {
+            editor.run(Command::SelectPrevious);
+            assert_eq!(editor.selection, [id]);
+        }
+        editor.selection = vec![ids[1], ids[0]];
+        editor.run(Command::SelectNext);
+        assert_eq!(editor.selection, [ids[3]]);
+    }
+
+    #[test]
+    fn zooming_with_keys_keeps_the_center() {
+        let mut editor = Editor::new(Document::new());
+        editor.set_canvas_size((800.0, 600.0).into());
+        let center = kurbo::Point::new(400.0, 300.0);
+        let (zoom, before) = (editor.view.zoom(), editor.view.to_page(center));
+        editor.run(Command::ZoomIn);
+        assert_eq!(editor.view.zoom(), zoom * 2.0);
+        assert!(editor.view.to_page(center).distance(before) < 1e-9);
+        editor.run(Command::ZoomOut);
+        assert_eq!(editor.view.zoom(), zoom);
+    }
 
     #[test]
     fn every_command_is_in_the_table_once() {
@@ -1068,6 +1158,7 @@ mod tests {
         editor.run(Command::Duplicate);
         editor.selection = component.clone();
         editor.run(Command::Delete);
+        assert!(editor.selection.is_empty());
         editor.run(Command::Undo);
         assert_eq!(editor.selection, component);
     }
@@ -1098,4 +1189,3 @@ mod tests {
         }
     }
 }
-        assert!(editor.selection.is_empty());

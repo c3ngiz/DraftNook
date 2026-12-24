@@ -33,12 +33,16 @@ impl Command {
                 | Self::CopyAsCss
                 | Self::GoToComponent
                 | Self::SelectAll
+                | Self::SelectNext
+                | Self::SelectPrevious
                 | Self::SelectChildren
                 | Self::SelectParent
                 | Self::SelectSameFill
                 | Self::SelectSameStroke
                 | Self::SelectSameStyle
                 | Self::SelectSameComponent
+                | Self::ZoomIn
+                | Self::ZoomOut
                 | Self::ZoomActual
                 | Self::ZoomFit
                 | Self::ZoomSelection
