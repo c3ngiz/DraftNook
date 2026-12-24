@@ -100,6 +100,8 @@ pub struct EditorApp {
     /// Where copies of unsaved work go. Tests and tools run without one.
     recovery: Option<Recovery>,
     settings: Settings,
+    /// As this window has read or written them the last time.
+    saved_settings: Settings,
     agents: Agents,
     present: Option<Present>,
     slideshow: Option<Slideshow>,
@@ -177,6 +179,7 @@ impl EditorApp {
             fonts,
             recovery: None,
             settings: Settings::default(),
+            saved_settings: Settings::default(),
             agents: Agents::default(),
             present: None,
             slideshow: None,

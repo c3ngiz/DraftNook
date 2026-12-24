@@ -19,6 +19,7 @@ impl EditorApp {
     pub fn start_library(&mut self, ctx: &Context, settings_path: PathBuf) {
         match Settings::load(&settings_path) {
             Ok(settings) => {
+                self.saved_settings = settings.clone();
                 self.settings = settings;
                 self.settings_path = Some(settings_path);
             }
@@ -122,11 +123,12 @@ impl EditorApp {
     }
 
     pub(super) fn save_settings(&mut self) {
-        if let Some(path) = &self.settings_path
-            && let Err(error) = self.settings.save(path)
-        {
-            let text = format!("The settings could not be saved. {error}");
-            self.tell(text);
+        let Some(path) = &self.settings_path else {
+            return;
+        };
+        match self.settings.save(&self.saved_settings, path) {
+            Ok(()) => self.saved_settings = self.settings.clone(),
+            Err(error) => self.tell(format!("The settings could not be saved. {error}")),
         }
     }
 
