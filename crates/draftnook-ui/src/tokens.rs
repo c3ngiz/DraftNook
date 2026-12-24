@@ -3,7 +3,7 @@
 //! Primitive tokens name raw values and are private to this file. Semantic tokens name
 //! a purpose. Widgets can only reach the semantic ones, so a new theme is one more table.
 
-use egui::Color32;
+use egui::{Color32, Rgba};
 
 mod primitive {
     use egui::Color32;
@@ -18,6 +18,7 @@ mod primitive {
     pub const STONE_600: Color32 = Color32::from_rgb(0x62, 0x5C, 0x53);
     pub const STONE_700: Color32 = Color32::from_rgb(0x4F, 0x4A, 0x43);
     pub const STONE_900: Color32 = Color32::from_rgb(0x1F, 0x1D, 0x1A);
+    pub const GRAPHITE_950: Color32 = Color32::from_rgb(0x15, 0x14, 0x12);
     pub const GRAPHITE_900: Color32 = Color32::from_rgb(0x1B, 0x1A, 0x18);
     pub const GRAPHITE_800: Color32 = Color32::from_rgb(0x24, 0x23, 0x21);
     pub const GRAPHITE_700: Color32 = Color32::from_rgb(0x30, 0x2E, 0x2B);
@@ -30,7 +31,10 @@ mod primitive {
     pub const AMBER_300: Color32 = Color32::from_rgb(0xFF, 0xBD, 0x66);
     pub const AMBER_400: Color32 = Color32::from_rgb(0xF2, 0xA3, 0x3A);
     pub const AMBER_700: Color32 = Color32::from_rgb(0xAD, 0x4F, 0x08);
+    pub const TEAL_300: Color32 = Color32::from_rgb(0x4D, 0xB6, 0xA6);
     pub const TEAL_700: Color32 = Color32::from_rgb(0x0B, 0x66, 0x5F);
+    pub const TEAL_950: Color32 = Color32::from_rgb(0x10, 0x20, 0x1D);
+    pub const VIOLET_300: Color32 = Color32::from_rgb(0xB7, 0x94, 0xF6);
     pub const VIOLET_700: Color32 = Color32::from_rgb(0x6D, 0x28, 0xD9);
     pub const PINK_700: Color32 = Color32::from_rgb(0xBE, 0x18, 0x5D);
     pub const RED_400: Color32 = Color32::from_rgb(0xF4, 0x7C, 0x6C);
@@ -109,12 +113,12 @@ pub const DARK: Theme = Theme {
     accent_hover: primitive::AMBER_300,
     accent_line: primitive::AMBER_400,
     text_on_accent: primitive::GRAPHITE_900,
-    canvas_background: primitive::SAND_200,
-    canvas_selection: primitive::AMBER_700,
-    canvas_on_selection: primitive::SAND_50,
+    canvas_background: primitive::GRAPHITE_950,
+    canvas_selection: primitive::TEAL_300,
+    canvas_on_selection: primitive::TEAL_950,
     canvas_handle: primitive::WHITE,
-    canvas_text: primitive::GRAPHITE_600,
-    canvas_component: primitive::VIOLET_700,
+    canvas_text: primitive::SAND_400,
+    canvas_component: primitive::VIOLET_300,
     canvas_guide: primitive::PINK_700,
     preview_background: primitive::SAND_200,
     shadow_float: primitive::BLACK_40,
@@ -149,6 +153,36 @@ pub const LIGHT: Theme = Theme {
     status_success: primitive::GREEN_700,
 };
 
+/// Contrast ratio as defined by WCAG 2: from 1 (equal) to 21 (black on white).
+fn contrast(a: Color32, b: Color32) -> f32 {
+    let luminance = |color: Color32| {
+        let [red, green, blue, _] = Rgba::from(color).to_array();
+        0.2126 * red + 0.7152 * green + 0.0722 * blue
+    };
+    let (a, b) = (luminance(a), luminance(b));
+    (a.max(b) + 0.05) / (a.min(b) + 0.05)
+}
+
+/// The theme whose marks are visible best on this color. A page keeps its color in both
+/// themes, so the marks follow the page and not the theme of the window.
+pub fn for_canvas(color: Color32) -> &'static Theme {
+    let weakest = |theme: &Theme| {
+        let marks = [
+            theme.canvas_selection,
+            theme.canvas_component,
+            theme.canvas_text,
+        ];
+        marks
+            .into_iter()
+            .map(|mark| contrast(mark, color))
+            .fold(f32::INFINITY, f32::min)
+    };
+    match weakest(&DARK) > weakest(&LIGHT) {
+        true => &DARK,
+        false => &LIGHT,
+    }
+}
+
 /// Distances between and inside controls, in points.
 pub mod space {
     pub const XXS: f32 = 2.0;
@@ -176,16 +210,6 @@ pub mod height {
 mod tests {
     use super::*;
 
-    /// Contrast ratio as defined by WCAG 2: from 1 (equal) to 21 (black on white).
-    fn contrast(a: Color32, b: Color32) -> f32 {
-        let luminance = |color: Color32| {
-            let [red, green, blue, _] = egui::Rgba::from(color).to_array();
-            0.2126 * red + 0.7152 * green + 0.0722 * blue
-        };
-        let (a, b) = (luminance(a), luminance(b));
-        (a.max(b) + 0.05) / (a.min(b) + 0.05)
-    }
-
     #[test]
     fn contrast_of_black_and_white_is_21() {
         assert!((contrast(Color32::BLACK, Color32::WHITE) - 21.0).abs() < 0.01);
@@ -194,6 +218,19 @@ mod tests {
     /// The accent is transparent there, see `list.rs`.
     fn selected_row(theme: &Theme) -> Color32 {
         theme.surface_panel.blend(theme.accent.gamma_multiply(0.25))
+    }
+
+    #[test]
+    fn marks_fit_the_page() {
+        let pages = [
+            (Color32::WHITE, false),
+            (primitive::SAND_200, false),
+            (primitive::GRAPHITE_950, true),
+            (Color32::BLACK, true),
+        ];
+        for (page, is_dark) in pages {
+            assert_eq!(for_canvas(page).is_dark, is_dark, "{page:?}");
+        }
     }
 
     #[test]
