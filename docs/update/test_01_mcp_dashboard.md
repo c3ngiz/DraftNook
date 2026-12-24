@@ -142,7 +142,7 @@ After `bind_variable`, `get_layers` shows the number, not the variable: `width: 
 - **Playing the prototype.** The user clicked through it in the window, and it works. On a copy of the dashboard, the toggle became a set that switches off and on, in light and dark.
 
 - **By automatic tests:** `get_selection` with a selection, `undo` after a change by the user, JPG and WebP, lists with more than 150 items, exports above 200 KB, decks, boards, and components from a library.
-- **Very large designs.** With 86,000 layers, reading and searching took at most a quarter of a second, but `check_design` have stopped the window for more than 10 seconds. So it now takes at most 2000 layers at a time.
+- **Very large designs.** With 86,000 layers, reading and searching took at most a quarter of a second, but `check_design` would have stopped the window for more than 10 seconds. So it now takes at most 2000 layers at a time.
 
 ## Limits that stay
 
