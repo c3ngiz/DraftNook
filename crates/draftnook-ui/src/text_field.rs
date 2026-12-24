@@ -139,6 +139,8 @@ pub fn rename_field(
     if step == 1 {
         ui.data_mut(|data| data.insert_temp(is_open, 2_u8));
         ui.memory_mut(|memory| memory.request_focus(id));
+        // Nobody should type into a field below the edge of a list.
+        ui.scroll_to_rect(rect, None);
     }
     text_input(ui, theme, id, name, value, rect);
     let done = !ui.memory(|memory| memory.has_focus(id));
