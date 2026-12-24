@@ -12,6 +12,7 @@ base64.workspace = true
 draftnook-doc.workspace = true
 draftnook-editor.workspace = true
 draftnook-export.workspace = true
+draftnook-import.workspace = true
 draftnook-scene.workspace = true
 getrandom.workspace = true
 rmcp.workspace = true
@@ -24,3 +25,4 @@ workspace = true
 
 [dev-dependencies]
 draftnook-file.workspace = true
+image.workspace = true
