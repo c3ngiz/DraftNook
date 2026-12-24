@@ -758,3 +758,75 @@ fn gradients_keep_their_angle() {
         }
     });
 }
+
+#[test]
+fn a_number_and_its_unit_stand_on_one_line() {
+    with_server(Editor::new(Document::new()), |client| {
+        let text = |text: &str, size: f64, height: f64| {
+            json!({ "kind": "text",
+                "props": { "text": text, "font_size": size, "line_height": height } })
+        };
+        let value = json!({
+            "kind": "frame", "props": { "layout": "row", "align_y": "baseline" },
+            "children": [text("21.6", 34.0, 40.0), text("MW", 14.0, 20.0)],
+        });
+        let made = client.call("create_layers", json!({ "layers": [value] }));
+        let id = made.unwrap()[0]["id"].clone();
+        let read = || client.call("get_layers", json!({ "id": id })).unwrap();
+        let unit = || read()["children"][1]["props"]["y"].as_f64().unwrap();
+        // Lower than in the middle, but higher than at the bottom.
+        assert!((10.5..19.5).contains(&unit()), "{}", unit());
+
+        let same = json!({ "id": id, "props": read()["props"] });
+        client
+            .call("update_layers", json!({ "updates": [same] }))
+            .unwrap();
+        assert_eq!(read()["props"]["align_y"], "baseline");
+        set(client, &id, json!({ "align_y": "end" })).unwrap();
+        assert_eq!(unit(), 20.0);
+        for layout in ["column", "grid"] {
+            let wrong = json!({ "layout": layout, "align_y": "baseline" });
+            let error = set(client, &id, wrong).unwrap_err();
+            assert!(error.contains("needs the layout"), "{error}");
+        }
+    });
+}
+
+#[test]
+fn tags_continue_in_another_row() {
+    with_server(Editor::new(Document::new()), |client| {
+        let tag = json!({ "kind": "rectangle", "props": { "width": 40, "height": 20 } });
+        let tags = json!({
+            "kind": "frame",
+            "props": { "layout": "row", "gap": 10, "wrap": true, "width": 100 },
+            "children": [tag, tag, tag],
+        });
+        let made = client.call("create_layers", json!({ "layers": [tags] }));
+        let id = made.unwrap()[0]["id"].clone();
+        let read = || client.call("get_layers", json!({ "id": id })).unwrap();
+        let last = || ["x", "y"].map(|name| read()["children"][2]["props"][name].clone());
+        assert_eq!(last(), [0.0, 30.0]);
+        let props = set(client, &id, json!({ "row_gap": 4 })).unwrap();
+        assert_eq!([&props["gap"], &props["row_gap"]], [10.0, 4.0]);
+        assert_eq!(last(), [0.0, 24.0]);
+        assert_eq!(read()["props"]["height"], 44.0);
+
+        let before = read();
+        let same = json!({ "id": id, "props": before["props"] });
+        client
+            .call("update_layers", json!({ "updates": [same] }))
+            .unwrap();
+        assert_eq!(read(), before);
+        let props = set(client, &id, json!({ "wrap": false })).unwrap();
+        assert!(props.get("wrap").is_none() && props.get("row_gap").is_none());
+        assert_eq!(last(), [100.0, 0.0]);
+        for wrong in [
+            json!({ "row_gap": 4 }),
+            json!({ "layout": "column", "wrap": true }),
+            json!({ "layout": "none", "wrap": true }),
+        ] {
+            let error = set(client, &id, wrong).unwrap_err();
+            assert!(error.contains("layout"), "{error}");
+        }
+    });
+}
