@@ -1,3 +1,5 @@
+//! The outline of a stroke: inside, outside or in the middle of the shape.
+
 use std::borrow::Cow;
 
 use draftnook_doc::kurbo::{BezPath, Ellipse, Rect, RoundedRectRadii, Shape, Size};
@@ -5,9 +7,9 @@ use draftnook_doc::{
     BoardLayer, BooleanOperation, FillRule, LineCap, LineJoin, Node, NodeKind, Stroke,
     StrokePosition, kurbo,
 };
-use draftnook_vector::{combine, smooth_corners};
+use draftnook_vector::{closed, combine, smooth_corners};
 
-use crate::{SceneItem, TOLERANCE, closed};
+use crate::{SceneItem, TOLERANCE};
 
 /// What matters for the strokes of a layer.
 #[derive(Debug, Clone, Copy, PartialEq)]
