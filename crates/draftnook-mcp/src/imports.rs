@@ -5,7 +5,7 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use draftnook_doc::kurbo::{Point, Size};
 use draftnook_doc::{NodeId, Op};
-use draftnook_import::Import;
+use draftnook_import::{Import, ImportError};
 use rmcp::schemars::{self, JsonSchema};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -98,7 +98,13 @@ impl AddImage {
         if bytes.trim_ascii_start().starts_with(b"<") {
             return Err("data: use import_svg for an SVG".to_owned());
         }
-        draftnook_import::read(&self.name, bytes).map_err(|error| format!("data: {error}"))
+        draftnook_import::read(&self.name, bytes).map_err(|error| match error {
+            // The app can say SVG here, because it has one way to import for all files.
+            ImportError::Unsupported => {
+                "data: this kind of file is not supported. Use PNG, JPG or WebP.".to_owned()
+            }
+            error => format!("data: {error}"),
+        })
     }
 }
 
