@@ -5,7 +5,7 @@ use std::cmp::Ordering;
 use draftnook_doc::kurbo::{Line, Point, Rect, Vec2};
 use draftnook_doc::{AutoLayout, Direction, Op, Parent};
 
-use super::{Action, Gesture, Moving};
+use super::{Gesture, Moving};
 use crate::Editor;
 
 /// How far the line is from the first or last layer.
@@ -25,10 +25,7 @@ pub(super) struct Insertion {
 impl Editor {
     /// The line that shows where in an auto layout the dragged layers will be.
     pub fn insertion_line(&self) -> Option<Line> {
-        let gesture = self.gesture.as_ref().filter(|gesture| gesture.moved)?;
-        let Action::Move(moving) = &gesture.action else {
-            return None;
-        };
+        let (gesture, moving, _) = self.dragged()?;
         self.insertion(gesture, moving)?.line
     }
 
@@ -78,20 +75,16 @@ impl Editor {
     /// Over an auto layout, the others stay where they are until the end. Only layers from
     /// outside follow the pointer.
     pub(super) fn preview_insertion(&self) -> Option<Vec<Op>> {
-        let gesture = self.gesture.as_ref()?;
-        let Action::Move(moving) = &gesture.action else {
-            return None;
-        };
+        let (gesture, moving, copies) = self.dragged()?;
         self.insertion(gesture, moving)?;
         let distance = self.distance(gesture);
-        Some(match gesture.copies() {
-            Some(true) => {
+        Some(match copies {
+            true => {
                 let page = Parent::Page(self.page);
                 let target = Some((page, self.front_of(page)));
                 self.insert_copies(&moving.copies, target, distance)
             }
-            Some(false) => self.move_layers_by(&moving.layers, distance),
-            None => vec![],
+            false => self.move_layers_by(&moving.layers, distance),
         })
     }
 

@@ -4,7 +4,7 @@ use draftnook_doc::kurbo::{Affine, Rect, Vec2};
 use draftnook_doc::{GridPlacement, MAX_TRACKS, NodeId, Op, Parent, Prop, Sizing};
 use draftnook_scene::GridPlaces;
 
-use super::{Action, Gesture, Moving};
+use super::{Gesture, Moving};
 use crate::Editor;
 use crate::layout::resize::Handle;
 
@@ -29,10 +29,7 @@ impl Editor {
 
     /// The cells under the dragged layers. The matrix leads from the grid to the page.
     pub fn drop_cells(&self) -> Vec<(Affine, Rect)> {
-        let gesture = self.gesture.as_ref().filter(|gesture| gesture.moved);
-        let Some((gesture, Action::Move(moving))) =
-            gesture.map(|gesture| (gesture, &gesture.action))
-        else {
+        let Some((gesture, moving, _)) = self.dragged() else {
             return vec![];
         };
         let Some((grid, cells)) = self.new_cells(gesture, moving) else {
