@@ -20,6 +20,9 @@ const MAX_BYTES: usize = 200_000;
 pub(crate) struct ExportLayer {
     id: String,
     format: Format,
+    /// With false, an SVG has no content of photos and complex gradients. `left_out` is their
+    /// number. The default is true.
+    pictures: Option<bool>,
 }
 
 #[derive(Clone, Copy, Deserialize, JsonSchema)]
@@ -37,7 +40,7 @@ pub(crate) fn layer(design: &Design, wanted: &ExportLayer) -> Result<Value, Stri
     let document = design.editor.document();
     let fonts = design.editor.fonts();
     let empty = || "id: there is nothing to see. The layer is hidden or empty.".to_owned();
-    let (content, about) = match wanted.format {
+    let (mut content, about) = match wanted.format {
         Format::Svg => {
             let scene = build_layers(document, &[id], fonts);
             let file = svg(&scene, 1.0, true).map_err(|error| error.to_string())?;
@@ -55,17 +58,38 @@ pub(crate) fn layer(design: &Design, wanted: &ExportLayer) -> Result<Value, Stri
             (code.text, pictures)
         }
     };
+    let mut left_out = 0;
+    if wanted.pictures == Some(false) {
+        (content, left_out) = without_pictures(&content);
+    }
     if content.len() > MAX_BYTES {
         return Err(format!(
             "id: the result has {} KB, and {} KB is the limit. Export the layers inside of it \
-             one by one, or leave out photos.",
+             one by one, or use pictures: false.",
             content.len() / 1000,
             MAX_BYTES / 1000,
         ));
     }
     let mut answer = json!({ "content": content });
+    if left_out > 0 {
+        answer["left_out"] = left_out.into();
+    }
     if let Some((name, value)) = about {
         answer[name] = value;
     }
     Ok(answer)
+}
+
+/// Texts cannot contain this, because their quotes are written as `&quot;`.
+fn without_pictures(svg: &str) -> (String, usize) {
+    let mut parts = svg.split("href=\"data:image/");
+    let mut short = parts.next().unwrap_or_default().to_owned();
+    let mut count = 0;
+    for part in parts {
+        let rest = part.split_once('"').map_or("", |(_, rest)| rest);
+        short += "href=\"\"";
+        short += rest;
+        count += 1;
+    }
+    (short, count)
 }
