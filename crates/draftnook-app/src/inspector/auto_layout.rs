@@ -59,9 +59,12 @@ fn settings(ui: &mut Ui, theme: &Theme, layers: &Layers, is_own: bool) -> Option
         |ui| gap(ui, theme, layers),
     );
     let padding = padding(ui, theme, layers, separate);
-    let tracks = |ui: &mut Ui| tracks(ui, theme, layers);
-    let tracks = ui.add_enabled_ui(is_own, tracks).inner;
-    direction.or(align).or(gap).or(padding).or(tracks)
+    // Without a grid, not even an empty place.
+    let tracks = all(layers, |layout| layout.grid.is_some()).then(|| {
+        let tracks = |ui: &mut Ui| tracks(ui, theme, layers);
+        ui.add_enabled_ui(is_own, tracks).inner
+    });
+    direction.or(align).or(gap).or(padding).or(tracks.flatten())
 }
 
 fn directions(
@@ -203,9 +206,6 @@ fn fixed_gap(ui: &mut Ui, theme: &Theme, layers: &Layers) -> Option<Edit> {
 
 /// The columns and rows in the words of CSS, such as `120 1fr auto`.
 fn tracks(ui: &mut Ui, theme: &Theme, layers: &Layers) -> Option<Edit> {
-    if !all(layers, |layout| layout.grid.is_some()) {
-        return None;
-    }
     let field = |ui: &mut Ui, name, part: fn(&mut Grid) -> &mut Vec<Track>| {
         let shown = layers.common(|node| {
             let mut grid = node.layout.as_ref()?.grid.clone()?;

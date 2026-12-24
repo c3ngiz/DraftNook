@@ -4,11 +4,11 @@
 
 use draftnook_ui::tokens::{self, space};
 use draftnook_ui::{
-    ButtonKind, Card, ColorStop, Icon, MenuItem, MessageKind, MessageResult, PaletteResult, Rgba,
-    Theme, ValueRow, button, card, checkbox, chip, color_button, color_swatches, dialog, dropdown,
-    fonts, gradient_bar, icon_button, large_button, live_field, menu_button, message, nine_places,
-    number_field, palette, pins, search_dropdown, segmented_control, table_row, tabs, text_area,
-    text_field, toggle, value_row,
+    ButtonKind, Card, ChipKind, ColorStop, Icon, MenuItem, MessageKind, MessageResult,
+    PaletteResult, Rgba, Theme, ValueRow, button, card, checkbox, chip, color_button,
+    color_swatches, dialog, dropdown, fonts, gradient_bar, icon_button, large_button, live_field,
+    menu_button, message, nine_places, number_field, palette, pins, search_dropdown,
+    segmented_control, table_row, tabs, text_area, text_field, toggle, value_row,
 };
 use eframe::egui::{self, RichText, ScrollArea, Ui, vec2};
 
@@ -245,7 +245,7 @@ impl GalleryApp {
             };
             value_row(ui, &self.theme, &row);
         }
-        chip(ui, &self.theme, "Gap", "space/medium", "Detach");
+        chip(ui, &self.theme, "Gap", "space/medium", ChipKind::Variable);
     }
 
     fn menu(&mut self, ui: &mut Ui) {

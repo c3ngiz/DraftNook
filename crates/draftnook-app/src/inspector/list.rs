@@ -3,7 +3,7 @@
 use draftnook_doc::{Node, Prop};
 use draftnook_editor::{Edit, Layers};
 use draftnook_ui::tokens::{height, space};
-use draftnook_ui::{Icon, Theme, arrow_keys, fonts, icon_button, section_with};
+use draftnook_ui::{Icon, Theme, arrow_keys, empty_section, fonts, icon_button, section_with};
 use eframe::egui::{self, Align, CursorIcon, Layout, Response, Sense, Ui, WidgetInfo, vec2};
 
 const GRIP_WIDTH: f32 = 14.0;
@@ -68,6 +68,9 @@ pub fn list<T: Clone>(
         more(ui);
         add
     };
+    if entries.is_some_and(<[T]>::is_empty) {
+        return empty_section(ui, title, buttons).then_some((Change::Add, true));
+    }
     let (add, change) = section_with(ui, title, buttons, |ui| {
         let Some(entries) = entries else {
             ui.weak("Mixed. Add one to replace them.");

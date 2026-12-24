@@ -263,6 +263,7 @@ mod tests {
                 ("primary on field", theme.text_primary, theme.surface_field),
                 ("primary pressed", theme.text_primary, theme.border_subtle),
                 ("chosen", theme.text_primary, theme.surface_selected),
+                ("variable", theme.canvas_selection, theme.surface_field),
                 ("muted in a menu", theme.text_muted, theme.border_subtle),
                 ("muted on app", theme.text_muted, theme.surface_app),
                 ("muted on panel", theme.text_muted, theme.surface_panel),

@@ -44,6 +44,18 @@ pub fn section_with<A, T>(
     (row.inner, content)
 }
 
+/// The one line of a section without content: a weak title and its buttons. Several of
+/// them stand together, so they have no line between them.
+pub fn empty_section<A>(ui: &mut Ui, title: &str, actions: impl FnOnce(&mut Ui) -> A) -> A {
+    let row = ui.horizontal(|ui| {
+        ui.set_min_height(height::CONTROL);
+        ui.weak(title);
+        ui.with_layout(Layout::right_to_left(Align::Center), actions)
+            .inner
+    });
+    row.inner
+}
+
 /// Two controls next to each other.
 pub fn pair<A, B>(
     ui: &mut Ui,

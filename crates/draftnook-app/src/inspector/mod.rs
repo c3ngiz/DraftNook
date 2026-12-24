@@ -28,7 +28,7 @@ mod variants;
 
 use std::ops::RangeInclusive;
 
-use draftnook_doc::{Color, DocumentKind, Node, NodeKind, Prop};
+use draftnook_doc::{Color, DocumentKind, Node, NodeKind, Prop, StyleKind};
 use draftnook_editor::{Command, Edit, Editor, Ink, Layers, Stamp, StopPlace, Tool};
 use draftnook_ui::tokens::{height, space};
 use draftnook_ui::{Icon, Theme, fonts, number_field, pair, section, segmented_control};
@@ -134,26 +134,42 @@ pub fn show(ui: &mut Ui, theme: &Theme, editor: &Editor, previews: &mut Previews
             let appearance = appearance::show(ui, theme, &layers);
             let typography = typography::show(ui, &mut look, &layers);
             let mut edit = position.or(layout).or(appearance).or(typography);
-            if layers.all(|node| node.kind != NodeKind::Group) {
-                let fills = paints::fills(ui, &mut look, &layers);
-                let strokes = paints::strokes(ui, &mut look, &layers);
-                edit = edit.or(fills).or(strokes);
+            let mut show = |ui: &mut Ui, list| match list {
+                List::Fill => paints::fills(ui, &mut look, &layers),
+                List::Stroke => paints::strokes(ui, &mut look, &layers),
+                List::Effect => effects::show(ui, &mut look, &layers),
+                List::Guides => guides::show(ui, &mut look, &layers),
+                List::Export => {
+                    let (edit, files) = export::show(ui, theme, editor, &layers);
+                    export = files;
+                    edit
+                }
+            };
+            let lists = List::ALL
+                .into_iter()
+                .filter(|list| list.fits(editor, &layers));
+            // The empty ones stand together below the others.
+            let (empty, full): (Vec<_>, Vec<_>) = lists.partition(|list| list.is_empty(&layers));
+            for list in full {
+                edit = edit.or(show(ui, list));
             }
-            let effects = effects::show(ui, &mut look, &layers);
-            let guides = guides::show(ui, &mut look, &layers);
-            edit = edit.or(effects).or(guides);
-            // For a single layer, the lists above already show all of them.
+            if !empty.is_empty() {
+                ui.separator();
+                ui.scope(|ui| {
+                    ui.spacing_mut().item_spacing.y = 0.0;
+                    for list in empty {
+                        edit = edit.take().or(show(ui, list));
+                    }
+                });
+            }
+            // At the end, because there can be many. For a single layer, the lists above
+            // already show all of them.
             if layers.count() > 1 || !layers.all(|node| node.children.is_empty()) {
                 let (colors, chosen) = colors::selection_colors(ui, &look);
                 color = chosen;
                 edit = edit.or(colors);
             }
-            if editor.is_structure_fixed() {
-                return edit;
-            }
-            let (exports, files) = export::show(ui, theme, editor, &layers);
-            export = files;
-            edit.or(exports)
+            edit
         })
         .inner;
     let (stop, style) = (look.stop, look.request);
@@ -167,6 +183,51 @@ pub fn show(ui: &mut Ui, theme: &Theme, editor: &Editor, previews: &mut Previews
         instance,
         style,
         ..Requests::default()
+    }
+}
+
+/// The sections with a list, in their order.
+#[derive(Clone, Copy)]
+enum List {
+    Fill,
+    Stroke,
+    Effect,
+    Guides,
+    Export,
+}
+
+impl List {
+    const ALL: [Self; 5] = [
+        Self::Fill,
+        Self::Stroke,
+        Self::Effect,
+        Self::Guides,
+        Self::Export,
+    ];
+
+    /// Whether these layers can have it.
+    fn fits(self, editor: &Editor, layers: &Layers) -> bool {
+        match self {
+            Self::Fill | Self::Stroke => layers.all(|node| node.kind != NodeKind::Group),
+            Self::Guides => layers.all(Node::is_frame),
+            Self::Export => !editor.is_structure_fixed(),
+            Self::Effect => true,
+        }
+    }
+
+    fn is_empty(self, layers: &Layers) -> bool {
+        let has_none = |kind| layers.all(|node| !node.styles.contains_key(&kind));
+        match self {
+            Self::Fill => layers.all(|node| node.fills.is_empty()) && has_none(StyleKind::Fills),
+            Self::Stroke => layers.all(|node| node.strokes.is_empty()),
+            Self::Effect => {
+                layers.all(|node| node.effects.is_empty()) && has_none(StyleKind::Effects)
+            }
+            Self::Guides => {
+                layers.all(|node| node.guides.is_empty()) && has_none(StyleKind::Guides)
+            }
+            Self::Export => layers.all(|node| node.exports.is_empty()),
+        }
     }
 }
 
