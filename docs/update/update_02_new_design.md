@@ -503,7 +503,7 @@ This found four mistakes, which are fixed:
 - The corners of the pictures of slides stuck out of their round frames.
 - An instance without auto layout showed the title "Auto layout" with nothing below it.
 
-**Known:** Tab also stops at the inner edges of the two side panels, and nothing shows it. These edges come from egui and do not react to keys. In a few rows of the inspector and the library, Tab goes from right to left.
+**The order of Tab, fixed after that:** Tab goes from left to right in every row of the inspector, the panels and the library, and Shift+Tab goes back the same way. It does not stop at the edges of the side panels anymore. `right_end` and `with_button` in `row.rs` do this. New rows with several controls on the right should use them, not a layout from right to left.
 
 ### Package B: controls (built)
 
