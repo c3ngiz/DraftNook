@@ -5,6 +5,7 @@ use std::collections::HashSet;
 use draftnook_doc::{
     BooleanOperation, Document, DocumentKind, History, Node, NodeId, NodeKind, Op, Parent,
 };
+use draftnook_scene::SceneItem;
 
 use crate::editor::is_reachable;
 use crate::layout::arrange::{Order, in_page_order};
@@ -983,8 +984,20 @@ impl Editor {
         }
         let selected = siblings.iter().rposition(|id| self.selection.contains(id));
         siblings.rotate_left(selected.map_or(0, |last| last + 1));
-        let next = siblings.into_iter().find(|id| self.is_selectable(*id));
-        self.selection = Vec::from_iter(next);
+        let Some(next) = siblings.into_iter().find(|id| self.is_selectable(*id)) else {
+            return;
+        };
+        if self.document.slides().contains(&next) {
+            return self.show_slide(next);
+        }
+        self.selection = vec![next];
+        // Nobody would see what is selected now.
+        let bounds = self.scene().item(next).map(SceneItem::bounds);
+        if let Some(bounds) = bounds.filter(|bounds| !bounds.overlaps(self.visible_area())) {
+            let center = self.canvas_size().to_rect().center();
+            let distance = center - self.view.to_screen(bounds.center());
+            self.view = self.view.pan_by(distance);
+        }
     }
 
     fn zoom_by(&mut self, factor: f64) {
@@ -1054,6 +1067,37 @@ mod tests {
         editor.selection = vec![ids[1], ids[0]];
         editor.run(Command::SelectNext);
         assert_eq!(editor.selection, [ids[3]]);
+    }
+
+    #[test]
+    fn the_next_layer_is_always_visible() {
+        let mut document = Document::new();
+        let page = Parent::Page(document.add_page("Page 1"));
+        for x in [0.0, 50.0, 5000.0] {
+            let rect = kurbo::Rect::new(x, 0.0, x + 10.0, 10.0);
+            let node = Node::rectangle(page, "Layer", rect, Color::hex(0));
+            document.add_node(node).unwrap();
+        }
+        let mut editor = Editor::new(document);
+        editor.set_canvas_size((800.0, 600.0).into());
+        editor.view = crate::View::default();
+        editor.run(Command::SelectNext);
+        editor.run(Command::SelectNext);
+        assert_eq!(editor.view, crate::View::default());
+        editor.run(Command::SelectNext);
+        let center = editor.view.to_screen((5005.0, 5.0).into());
+        assert_eq!(center, kurbo::Point::new(400.0, 300.0));
+
+        let mut deck = Editor::new(Document::of_kind(DocumentKind::Deck));
+        deck.set_canvas_size((800.0, 600.0).into());
+        deck.run(Command::AddSlide);
+        deck.selection = deck.document.slides()[..1].to_vec();
+        deck.run(Command::SelectNext);
+        let slide = deck.selection[0];
+        assert_eq!(slide, deck.document.slides()[1]);
+        let bounds = deck.scene().item(slide).unwrap().bounds();
+        let shown = deck.view.to_affine().transform_rect_bbox(bounds);
+        assert!(shown.x0 >= 0.0 && shown.x1 <= 800.0);
     }
 
     #[test]
