@@ -192,30 +192,30 @@ my-app.dnk (zip)
 
 ```text
 ┌────┬───────────────┬──────────────────────────────────────┬───────────────┐
-│ ◆  │ File name  ⌄  │                                      │        ▷  ⌄   │
-│    ├───────────────┤                                      │ Design  Proto │
-│File│ Pages    🔍 + │                                      ├───────────────┤
-│    │  Mobile       │                                      │ Layer name    │
-│Ast │  Web          │               canvas                 │ Position      │
-│    ├───────────────┤                                      │ Auto layout   │
-│Tool│ Layers     🔍 │                                      │ Appearance    │
-│    │  # Settings   │                                      │ Fill          │
-│Vars│  # Home       │                                      │ Stroke        │
-│    │               │                                      │ Effects       │
-│    │               │  ┌────────────────────────────────┐  │ Layout guide  │
-│ ?  │               │  │ ▸ # □ ✎ T ✦ │ draw design dev │  │ Export        │
+│ ◆  │ File name  ⌄  │                                      │Design Pro ▷ ⌄ │
+│    │ Mobile 1/2 ⌄  │                                      │ Layer name    │
+│File│ Layers     🔍 │                                      ├───────────────┤
+│    │  # Settings   │                                      │ Position      │
+│Ast │  # Home       │               canvas                 │ Auto layout   │
+│    │  # Welcome    │                                      │ Appearance    │
+│Tool│               │                                      │ Fill          │
+│    │               │                                      │ Stroke      + │
+│Vars│               │                                      │ Effect      + │
+│ AI │               │                                      │ Layout guide +│
+│ ☾  │               │  ┌────────────────────────────────┐  │ Export      + │
+│ ?  │               │  │ ▸ # □ ✎ T ✦ │ draw design dev │  │               │
 └────┴───────────────┴──└────────────────────────────────┘──┴───────────────┘
 ```
 
 | Area | Content |
 |---|---|
-| Left rail | File, Assets, Tools, Variables, theme, Help |
-| Left panel, File | File menu, page list, layer tree, search in both |
+| Left rail | At the top File, Assets, Tools and Variables. At the bottom agents, theme and Help |
+| Left panel, File | File menu, a field that opens the list of pages, layer tree with a search |
 | Left panel, Assets | Components in this file and enabled libraries, search, drag onto the canvas |
 | Left panel, Tools | Find and replace, rename layers, unused styles, missing fonts, contrast check |
 | Canvas | Frames with names above them, selection, handles, size label, guides |
 | Toolbar | Move, frame, shapes, pen, text, actions. Mode switch: draw, design, dev |
-| Inspector, Design | The sections shown above, only those that apply to the selection, plus selection colors |
+| Inspector, Design | The sections shown above, only those that apply to the selection, plus selection colors. A section without content is one line below the others |
 | Inspector, Prototype | Flows, interactions, preview device |
 | Top right | Present button, zoom menu |
 

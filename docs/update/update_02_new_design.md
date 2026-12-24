@@ -485,7 +485,6 @@ Each package can be used on its own. Inside a package, each line is one commit.
 What differs from the points above:
 
 - In the library, the switch is a button beside Settings, because the settings are still in the header. It moves with them in package E.
-- In the rail, the sign for agents stays below Help until package C. The switch is above Help.
 - The part of the rulers that shows the selection is filled with 30% of the selection color. Otherwise, its numbers would be hard to read.
 - `surface_selected` and `shadow_float` are in the tables, but only package B uses them.
 
@@ -522,13 +521,31 @@ What differs from the points above:
 
 **Not seen yet:** the gallery, Variables, Tools and Assets with the new shapes, a menu row below the pointer, a quiet button below the pointer, and dragging layers. The rows are still 28 high, so the calculation for dragging did not change. In the smallest window, the toolbar of a board is wider than the canvas between both panels, as before.
 
-### Package C: editor
+### Package C: editor (built)
 
 | # | Commit | Points |
 |---|---|---|
 | 1 | `app: two groups in the rail` | 9 |
 | 2 | `app: a field to switch pages` | 10 |
 | 3 | `app: a shorter inspector` | 11 |
+
+What differs from the points above:
+
+- The list of pages opens inside the panel and pushes the layers down. egui only shows one popup at a time, so the menu of a page would close the list.
+- Empty sections stand together below the full ones, and that includes Fill. With its first entry, a section moves up to its place.
+- The colors of a selection come last, below Export. There can be many of them, and they would push everything else out of the window.
+- Blend mode and smoothing share a row, and so do "Clip content" and the button for the visibility. That button now says "Visibility…", with the full text in its tip.
+- While the connection is off, the button for agents leads to the settings. The switch itself stays there until package D.
+- A style in a field is teal like a variable, but with the icon for styles.
+- In a panel narrower than 264, play and zoom keep their own line.
+
+![The editor in both themes](images/package_c_editor.png)
+
+The first layer starts 88 higher than before, which is room for three more rows. A frame on the page fits into a height of 900, down to Export. A frame **inside an auto layout** does not: it also has the limits for its size and "Ignore auto layout", and needs about 110 more.
+
+**Checked in the running app, in both themes:** the editor at 1280 × 800, 1280 × 900 and in the smallest window, the list of pages, the search for layers, adding a stroke, the button for agents, dev mode, a board and a deck. Tests press the keys and click for the list of pages (open, choose, menu, rename) and for the button that detaches a variable.
+
+**Not seen yet:** the icon that turns into "Detach" below the pointer, dragging pages, several selected layers, and the prototype tab with the new line at the top.
 
 ### Package D: agents
 
