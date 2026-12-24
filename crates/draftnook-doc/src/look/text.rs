@@ -23,6 +23,10 @@ pub struct TextContent {
     /// Room between two letters, in percent of the size.
     #[serde(default)]
     pub letter_spacing: f64,
+    /// All digits have the same width, so that numbers in a table stand below each other.
+    /// Fonts without such digits ignore this.
+    #[serde(default)]
+    pub tabular_numbers: bool,
     /// Room between two paragraphs, in addition to the line height.
     #[serde(default)]
     pub paragraph_spacing: f64,
@@ -112,6 +116,7 @@ impl TextContent {
             italic: false,
             line_height: None,
             letter_spacing: 0.0,
+            tabular_numbers: false,
             paragraph_spacing: 0.0,
             align: TextAlign::Left,
             vertical: VerticalAlign::Top,
