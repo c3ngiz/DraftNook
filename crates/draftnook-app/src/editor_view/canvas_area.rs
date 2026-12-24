@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use draftnook_doc::kurbo::{Point, Size, Vec2};
 use draftnook_doc::{DocumentKind, NodeId};
-use draftnook_editor::{Command, Tool};
+use draftnook_editor::{Command, PastePlace, Tool};
 use draftnook_scene::Scene;
 use draftnook_ui::tokens::{self, height, space};
 use draftnook_ui::{Theme, context_menu, fonts, rename_field};
@@ -136,7 +136,11 @@ impl EditorApp {
                 Event::Cut => self.run(ui.ctx(), Command::Cut),
                 Event::PasteImage(image) => self.importer.read_pixels(ui.ctx(), &image),
                 Event::Paste(text) => {
-                    let place = std::mem::take(&mut self.paste_place);
+                    // No text arrives if the clipboard is empty or has an image. Then the
+                    // place must not count for a later one.
+                    let (place, asked) = std::mem::take(&mut self.paste_place);
+                    let is_answer = ui.ctx().cumulative_frame_nr() <= asked + 1;
+                    let place = if is_answer { place } else { PastePlace::Center };
                     self.editor.paste(&text, place);
                 }
                 _ => {}

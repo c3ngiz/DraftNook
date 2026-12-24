@@ -145,6 +145,13 @@ impl EditorApp {
             }
             Command::Settings => self.settings_dialog = Some(SettingsDialog::new(&self.settings)),
             Command::PickColor => draftnook_ui::eyedropper::start(ctx),
+            // During a drag with Alt, the selected copies do not exist yet.
+            Command::Copy
+            | Command::Cut
+            | Command::CopyAsPng
+            | Command::CopyAsSvg
+            | Command::CopyAsCss
+                if self.editor.is_dragging() => {}
             Command::Copy | Command::Cut => {
                 if let Some(text) = self.editor.copy() {
                     ctx.copy_text(text);
@@ -180,11 +187,12 @@ impl EditorApp {
                 ctx.copy_text(texts.join("\n"));
             }
             Command::Paste | Command::PasteInPlace | Command::PasteOver => {
-                self.paste_place = match command {
+                let place = match command {
                     Command::PasteInPlace => PastePlace::Same,
                     Command::PasteOver => PastePlace::OverSelection,
                     _ => PastePlace::Center,
                 };
+                self.paste_place = (place, ctx.cumulative_frame_nr());
                 // The text arrives as an event in the next frame.
                 ctx.send_viewport_cmd(ViewportCommand::RequestPaste);
             }

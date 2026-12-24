@@ -115,8 +115,8 @@ pub struct EditorApp {
     /// The title that the window has now.
     title: String,
     quitting: bool,
-    /// Where the text goes that was requested from the clipboard.
-    paste_place: PastePlace,
+    /// Where the text goes that was requested from the clipboard, and in which frame.
+    paste_place: (PastePlace, u64),
     show_palette: bool,
     /// What was chosen in the palette, the last one first.
     recent: Vec<Command>,
@@ -190,7 +190,7 @@ impl EditorApp {
             in_library: false,
             title: String::new(),
             quitting: false,
-            paste_place: PastePlace::default(),
+            paste_place: Default::default(),
             show_palette: false,
             recent: vec![],
             chosen: None,
