@@ -23,13 +23,12 @@ impl Editor {
 
     /// Fonts of the document that are not installed, with the names of the layers.
     pub fn missing_fonts(&self) -> BTreeMap<String, Vec<String>> {
-        let families = self.fonts.families();
         let mut missing: BTreeMap<_, Vec<_>> = BTreeMap::new();
         let layers = self.text_layers().into_iter();
         for node in layers.filter_map(|id| self.document.node(id)) {
             let used: BTreeSet<_> = node.kind.texts().iter().map(|text| &text.family).collect();
             for family in used {
-                if !families.iter().any(|installed| installed.name == *family) {
+                if !self.fonts.has_family(family) {
                     let layers = missing.entry(family.clone()).or_default();
                     layers.push(node.name.clone());
                 }

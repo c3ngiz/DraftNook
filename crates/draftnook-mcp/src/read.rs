@@ -125,11 +125,24 @@ pub(crate) fn selection(design: &Design) -> Value {
     paged(layers.collect(), 0)
 }
 
+/// `None` if the font is installed.
+/// shortcut: the app loads the fonts in its first seconds, and until then all but Inter seem
+/// to be missing. Ask the loader if that ever confuses an agent.
+pub(crate) fn font_warning(design: &Design, family: &str) -> Option<String> {
+    let is_missing = !design.editor.fonts().has_family(family);
+    is_missing.then(|| {
+        format!(
+            "The font \"{}\" is not installed. The text is shown in Inter.",
+            start(family)
+        )
+    })
+}
+
 /// The result of a change: the IDs, and the sizes that follow from it. `depth` is how many
 /// levels of layers inside are shown.
 pub(crate) fn outcome(design: &Design, layers: &[NodeId], depth: u32) -> Value {
-    let document = design.editor.document();
-    fn describe(document: &Document, id: NodeId, depth: u32) -> Value {
+    fn describe(design: &Design, id: NodeId, depth: u32) -> Value {
+        let document = design.editor.document();
         let Some(node) = document.measured(id) else {
             return Value::Null;
         };
@@ -140,9 +153,13 @@ pub(crate) fn outcome(design: &Design, layers: &[NodeId], depth: u32) -> Value {
             "name": node.name,
             "box": area,
         });
+        let mut texts = node.kind.texts().iter();
+        if let Some(warning) = texts.find_map(|text| font_warning(design, &text.family)) {
+            answer["warning"] = warning.into();
+        }
         if depth > 0 && !node.children.is_empty() {
             let children = node.children.iter();
-            let children = children.map(|child| describe(document, *child, depth - 1));
+            let children = children.map(|child| describe(design, *child, depth - 1));
             answer["children"] = children.collect();
         } else if !node.children.is_empty() {
             answer["child_count"] = node.children.len().into();
@@ -151,7 +168,7 @@ pub(crate) fn outcome(design: &Design, layers: &[NodeId], depth: u32) -> Value {
     }
     let layers = layers.iter().map(|id| match is_gone(design, *id) {
         true => json!({ "id": ids::layer(*id), "is_deleted": true }),
-        false => describe(document, *id, depth),
+        false => describe(design, *id, depth),
     });
     layers.collect()
 }
