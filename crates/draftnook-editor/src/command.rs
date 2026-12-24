@@ -6,6 +6,7 @@ use draftnook_doc::{
     BooleanOperation, Document, DocumentKind, History, Node, NodeId, NodeKind, Op, Parent,
 };
 
+use crate::editor::is_reachable;
 use crate::layout::arrange::{Order, in_page_order};
 use crate::{Editor, Tool};
 
@@ -910,7 +911,10 @@ impl Editor {
     /// Layers that come back are selected, so that work goes on where it was. If the step
     /// takes away everything that was selected, `old` is selected.
     fn go_through_history(&mut self, step: fn(&mut History, &mut Document), old: Vec<NodeId>) {
-        let before: HashSet<_> = self.source.nodes().map(|(id, _)| id).collect();
+        let before = self.source.nodes().map(|(id, _)| id);
+        let before: HashSet<_> = before
+            .filter(|id| is_reachable(&self.source, *id))
+            .collect();
         let had_selection = !self.selection.is_empty();
         step(&mut self.history, &mut self.source);
         self.refresh();
@@ -1094,3 +1098,4 @@ mod tests {
         }
     }
 }
+        assert!(editor.selection.is_empty());
