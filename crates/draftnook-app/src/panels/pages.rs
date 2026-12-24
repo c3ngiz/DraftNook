@@ -266,6 +266,28 @@ mod tests {
     }
 
     #[test]
+    fn a_page_can_be_dragged() {
+        let mut test = Test::new();
+        test.click(FIELD, PointerButton::Primary);
+        let button = |pos, pressed| Event::PointerButton {
+            pos,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        };
+        // Above the first page.
+        let top = pos2(100.0, 52.0);
+        test.frame(vec![Event::PointerMoved(SECOND)]);
+        test.frame(vec![button(SECOND, true)]);
+        for pos in [SECOND.lerp(top, 0.5), top] {
+            test.frame(vec![Event::PointerMoved(pos)]);
+        }
+        test.frame(vec![button(top, false)]);
+        let pages = test.editor.document().pages();
+        assert_eq!(pages[0].name, "Components");
+    }
+
+    #[test]
     fn renaming_opens_the_list() {
         let mut test = Test::new();
         test.list.rename_current(&test.editor);

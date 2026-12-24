@@ -12,7 +12,7 @@ use draftnook_ui::{
     icon_button, icon_segments, large_button, table_row,
 };
 use eframe::egui::{
-    Align, Key, Label, Layout, Rect, Response, RichText, ScrollArea, Sense, Ui, Vec2, vec2,
+    Align, Key, Label, Layout, Response, RichText, ScrollArea, Sense, Ui, Vec2, vec2,
 };
 
 use super::{Action, LibraryScreen, Place, Request, Scanned};
@@ -28,6 +28,8 @@ const CARD_GAPS: Vec2 = vec2(20.0, 28.0);
 const ORDER_WIDTH: f32 = 88.0;
 /// "Open other file…" with its text, and the button on its left.
 const OPEN_WITH_TEXT: f32 = 184.0;
+/// Below this width, the title has its own line, and only the main button has a text.
+const WIDE_HEADER: f32 = 560.0;
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Look {
@@ -116,34 +118,31 @@ impl LibraryScreen {
     /// The path to this place, and buttons that are always possible.
     fn header(&mut self, ui: &mut Ui, theme: &Theme, root: &Path) -> Option<Action> {
         let mut action = None;
+        let is_narrow = ui.available_width() < WIDE_HEADER;
+        if is_narrow {
+            action = ui.horizontal(|ui| self.path(ui, theme, root)).inner;
+        }
         ui.horizontal(|ui| {
-            action = self.path(ui, theme, root);
+            if !is_narrow {
+                action = self.path(ui, theme, root);
+            }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if large_button(ui, theme, Icon::Plus, "New design", ButtonKind::Primary).clicked()
                 {
                     action = Some(Action::Ask(Request::New(DocumentKind::Design)));
                 }
-                if large_button(
-                    ui,
-                    theme,
-                    kind_icon(DocumentKind::Board),
-                    "New board",
-                    ButtonKind::Secondary,
-                )
-                .clicked()
-                {
-                    action = Some(Action::Ask(Request::New(DocumentKind::Board)));
-                }
-                if large_button(
-                    ui,
-                    theme,
-                    kind_icon(DocumentKind::Deck),
-                    "New deck",
-                    ButtonKind::Secondary,
-                )
-                .clicked()
-                {
-                    action = Some(Action::Ask(Request::New(DocumentKind::Deck)));
+                for (kind, name) in [
+                    (DocumentKind::Board, "New board"),
+                    (DocumentKind::Deck, "New deck"),
+                ] {
+                    let icon = kind_icon(kind);
+                    let new = match is_narrow {
+                        true => icon_button(ui, theme, icon, name, None, false),
+                        false => large_button(ui, theme, icon, name, ButtonKind::Secondary),
+                    };
+                    if new.clicked() {
+                        action = Some(Action::Ask(Request::New(kind)));
+                    }
                 }
                 let (icon, name) = (Icon::Folder, "Open other file…");
                 // In a small window, the title needs the room of the text.
@@ -359,10 +358,7 @@ impl LibraryScreen {
             name: name_area,
         } = self.draw(ui, theme, root, item, width);
         if self.is_renaming(item.path) {
-            // The lines of a card are lower than a field.
-            let size = vec2(name_area.width(), height::CONTROL);
-            let area = Rect::from_center_size(name_area.center(), size);
-            return self.rename_field(ui, theme, area);
+            return self.rename_field(ui, theme, name_area);
         }
         if star_clicked {
             let is_starred = self.index.is_starred(root, item.path);

@@ -33,7 +33,7 @@ pub struct CardResponse {
     pub response: Response,
     /// Whether the star was clicked. The caller changes it.
     pub star_clicked: bool,
-    /// The place of the name, for a field to change it.
+    /// The place of both texts, for a field to change the name.
     pub name: Rect,
 }
 
@@ -59,11 +59,12 @@ pub fn card(ui: &mut Ui, theme: &Theme, width: f32, card: &Card) -> CardResponse
     if card.star.is_some() {
         name.max.x -= side;
     }
+    let texts = name.with_max_y(rect.bottom());
     if !ui.is_rect_visible(rect) {
         return CardResponse {
             response,
             star_clicked: false,
-            name,
+            name: texts,
         };
     }
     ui.painter()
@@ -115,7 +116,7 @@ pub fn card(ui: &mut Ui, theme: &Theme, width: f32, card: &Card) -> CardResponse
     CardResponse {
         response,
         star_clicked,
-        name,
+        name: texts,
     }
 }
 
