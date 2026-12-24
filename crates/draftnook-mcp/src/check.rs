@@ -16,6 +16,8 @@ use crate::ids;
 use crate::queue::Design;
 use crate::read::{find_parent, paged};
 
+/// The window stands still meanwhile. This many take about half a second.
+const MAX_LAYERS: usize = 2000;
 /// How many layers are named for one color.
 const EXAMPLES: usize = 10;
 /// Rounding and soft edges are no mistake.
@@ -42,6 +44,13 @@ pub(crate) fn check(design: &Design, wanted: &CheckDesign) -> Result<Value, Stri
         ),
         Parent::Node(id) => (vec![id], page_of(document, id)),
     };
+    let count = document.with_all_descendants(&layers).len();
+    if count > MAX_LAYERS {
+        return Err(format!(
+            "id: {count} layers are too many. The limit is {MAX_LAYERS}. Check one screen after \
+             the other."
+        ));
+    }
     let mut checker = Checker {
         design,
         page,
