@@ -83,7 +83,9 @@ impl EditorApp {
         let Some(dialog) = &mut self.settings_dialog else {
             return;
         };
-        match dialog.ask(ctx, &self.theme, &mut self.settings, &mut self.agents) {
+        let answer = dialog.ask(ctx, &self.theme, &mut self.settings, &mut self.agents);
+        let is_closed = std::mem::take(&mut self.closes_settings);
+        match answer.or(is_closed.then_some(settings::Answer::Close)) {
             Some(settings::Answer::ChooseLibrary) => self.choose_library(ctx, frame),
             Some(settings::Answer::Close) => {
                 self.settings_dialog = None;

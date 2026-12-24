@@ -106,6 +106,8 @@ pub struct EditorApp {
     present: Option<Present>,
     slideshow: Option<Slideshow>,
     settings_dialog: Option<SettingsDialog>,
+    /// Whether their key was pressed again.
+    closes_settings: bool,
     /// Tests and tools run without one, so they do not change the real settings.
     settings_path: Option<PathBuf>,
     library: Option<LibraryScreen>,
@@ -184,6 +186,7 @@ impl EditorApp {
             present: None,
             slideshow: None,
             settings_dialog: None,
+            closes_settings: false,
             settings_path: None,
             library: None,
             library_request: None,
