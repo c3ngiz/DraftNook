@@ -9,6 +9,7 @@ use rmcp::{ServerHandler, tool, tool_handler, tool_router};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use crate::export::{self, ExportLayer};
 use crate::imports::{self, AddImage, ImportSvg};
 use crate::instances::{self, CreateInstances, NewInstance, SetVariant};
 use crate::pages::{self, CreatePage, UpdatePage};
@@ -277,6 +278,15 @@ impl Tools {
     )]
     async fn undo(&self) -> CallToolResult {
         self.answer(write::undo).await
+    }
+
+    #[tool(
+        description = "Returns a layer with everything inside of it as SVG or CSS, for the code \
+        of the user. `pictures` are files that the CSS needs: export those layers as SVG."
+    )]
+    async fn export_layer(&self, Parameters(wanted): Parameters<ExportLayer>) -> CallToolResult {
+        self.answer(move |design| export::layer(design, &wanted))
+            .await
     }
 
     #[tool(

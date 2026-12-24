@@ -25,3 +25,4 @@ workspace = true
 
 [dev-dependencies]
 draftnook-file.workspace = true
+image.workspace = true

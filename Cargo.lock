@@ -1100,6 +1100,7 @@ dependencies = [
  "draftnook-import",
  "draftnook-scene",
  "getrandom",
+ "image",
  "rmcp",
  "serde",
  "serde_json",
