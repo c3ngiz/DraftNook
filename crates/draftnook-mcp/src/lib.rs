@@ -4,9 +4,10 @@
 //! a queue, and the app does it between two frames.
 //!
 //! `server` checks who gets in, `tools` lists what agents can call, and `queue` brings the
-//! work to the app. `read`, `write`, `system`, `styles`, `instances`, `imports`,
-//! `export`, `prototype`, `pages` and `screenshot` do it, in the words of `props` and `ids`.
+//! work to the app. All others do it, each for a few tools, in the words of `props` and `ids`.
 
+mod charts;
+mod check;
 mod export;
 mod ids;
 mod imports;

@@ -9,6 +9,8 @@ use rmcp::{ServerHandler, tool, tool_handler, tool_router};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use crate::charts::{self, CreateChart};
+use crate::check::{self, CheckDesign};
 use crate::export::{self, ExportLayer};
 use crate::imports::{self, AddImage, ImportSvg};
 use crate::instances::{self, CreateInstances, NewInstance, SetVariant};
@@ -219,6 +221,25 @@ impl Tools {
             )
         })
         .await
+    }
+
+    #[tool(
+        description = "Draws numbers as a line, an area or bars, as one undo step. The chart \
+        has no axes or labels: add them as texts. For other kinds, use import_svg."
+    )]
+    async fn create_chart(&self, Parameters(new): Parameters<CreateChart>) -> CallToolResult {
+        self.answer(move |design| charts::create(design, &new))
+            .await
+    }
+
+    #[tool(
+        description = "Looks for mistakes: texts with a low contrast (WCAG) or cut off, colors \
+        that follow no variable, and links of the prototype without a target. Use it when you \
+        have finished a screen."
+    )]
+    async fn check_design(&self, Parameters(wanted): Parameters<CheckDesign>) -> CallToolResult {
+        self.answer(move |design| check::check(design, &wanted))
+            .await
     }
 
     #[tool(

@@ -1098,6 +1098,7 @@ dependencies = [
  "draftnook-export",
  "draftnook-file",
  "draftnook-import",
+ "draftnook-render",
  "draftnook-scene",
  "getrandom",
  "image",
