@@ -68,7 +68,8 @@ impl Editor {
         let mut distance = self.distance(gesture);
         let layers: HashSet<_> = moving.layers.iter().collect();
         let items = gesture.before.items.iter();
-        let items = items.filter(|item| layers.contains(&item.node));
+        // The cells of a table, for example, are items of the same layer.
+        let items = items.filter(|item| item.part.is_none() && layers.contains(&item.node));
         let bounds = items.map(SceneItem::bounds);
         let Some(bounds) = bounds.reduce(|all, item| all.union(item)) else {
             return Snap {

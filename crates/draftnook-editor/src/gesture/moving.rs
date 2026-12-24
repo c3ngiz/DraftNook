@@ -181,7 +181,7 @@ mod tests {
     use crate::gesture::tests::{ALT, NONE, SHIFT, bounds, drag, one_layer};
     use crate::{Command, Modifiers};
     use draftnook_doc::kurbo::Rect;
-    use draftnook_doc::{Color, Document, Node};
+    use draftnook_doc::{Anchor, BoardLayer, Color, Connector, Document, DocumentKind, Node};
 
     #[test]
     fn a_drag_moves_by_the_same_distance_on_the_screen() {
@@ -285,6 +285,32 @@ mod tests {
         let mut editor = one_layer(32.0);
         drag(&mut editor, (20.0, 20.0), (29.0, 20.0), ALT);
         assert_eq!(bounds(&editor).len(), 1);
+    }
+
+    #[test]
+    fn the_text_of_a_connector_does_not_snap() {
+        let mut document = Document::of_kind(DocumentKind::Board);
+        let page = Parent::Page(document.add_page("Page 1"));
+        let ends = [(0.0, 0.0), (200.0, 0.0)].map(|end| Anchor::Point(end.into()));
+        let rect = Rect::new(100.0, 200.0, 300.0, 200.0);
+        let mut line = Node::rectangle(page, "Line", rect, Color::hex(0));
+        line.kind = NodeKind::Board(BoardLayer::Connector(Connector::new(ends)));
+        let shape = |rect| Node::rectangle(page, "Shape", rect, Color::hex(0));
+        let nodes = [
+            line,
+            shape(Rect::new(140.0, 195.0, 170.0, 205.0)),
+            shape(Rect::new(500.0, 230.0, 600.0, 330.0)),
+        ];
+        let ids = nodes.map(|node| document.add_node(node).unwrap());
+        let mut editor = Editor::new(document);
+        editor.set_canvas_size((1000.0, 1000.0).into());
+        editor.view = crate::View::default();
+        editor.toggle(ids[0]);
+        editor.toggle(ids[1]);
+        editor.pointer_down((150.0, 200.0).into(), NONE);
+        editor.pointer_move((150.0, 223.0).into(), NONE);
+        // The lower edge of the shape reaches the upper edge of the other one.
+        assert_eq!(editor.guides().offset.y, 25.0);
     }
 
     #[test]
