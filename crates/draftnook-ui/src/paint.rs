@@ -29,7 +29,7 @@ pub(crate) fn frame(ui: &Ui, rect: Rect, fill: Color32, outline: Color32) {
 
 /// Shows that a control has the keyboard focus, and scrolls to it if it was reached
 /// with the keyboard outside the visible area.
-pub(crate) fn focus_ring(ui: &Ui, theme: &Theme, rect: Rect, response: &Response) {
+pub fn focus_ring(ui: &Ui, theme: &Theme, rect: Rect, response: &Response) {
     if response.gained_focus() {
         ui.scroll_to_rect(rect.expand(space::S), None);
     }

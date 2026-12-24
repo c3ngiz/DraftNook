@@ -44,6 +44,8 @@ pub fn dialog_with<T: Copy>(
         ui.add_space(space::S);
         ui.label(text);
         ui.add_space(space::L);
+        // Room for the focus ring of the first and last row, which a list would cut off.
+        ui.spacing_mut().scroll.content_margin = Margin::symmetric(0, 3);
         content(ui);
         let mut chosen = None;
         ui.horizontal(|ui| {
