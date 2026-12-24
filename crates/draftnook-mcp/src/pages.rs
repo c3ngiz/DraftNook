@@ -5,11 +5,10 @@ use rmcp::schemars::{self, JsonSchema};
 use serde::Deserialize;
 use serde_json::Value;
 
+use crate::commit::{check_has_pages, check_name, commit};
 use crate::props::read_color;
 use crate::queue::Design;
 use crate::read::{find_page, page, pages};
-use crate::system::check_name;
-use crate::write::{check_has_pages, commit};
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]

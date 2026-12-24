@@ -6,11 +6,11 @@ use rmcp::schemars::{self, JsonSchema};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use crate::commit::{check_name, commit};
 use crate::ids;
 use crate::queue::Design;
 use crate::read::start;
-use crate::system::{check_name, find_collection};
-use crate::write::commit;
+use crate::variables::find_collection;
 
 /// Each one looks through the whole design.
 const MAX_DELETIONS: usize = 100;

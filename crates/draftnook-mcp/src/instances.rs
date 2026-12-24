@@ -9,13 +9,12 @@ use rmcp::schemars::{self, JsonSchema};
 use serde::Deserialize;
 use serde_json::Value;
 
+use crate::commit::{check_count, check_once, commit, find_holder, index_in, layers_text, refused};
 use crate::ids;
 use crate::props::{Props, short_schema};
 use crate::queue::Design;
 use crate::read::{find, outcome, start};
-use crate::write::{
-    Update, check_count, check_once, commit, find_holder, index_in, layers_text, prop_ops, refused,
-};
+use crate::write::{Update, prop_ops};
 
 /// How many levels of an instance an answer shows. An agent knows the component already.
 const DEPTH: u32 = 1;
