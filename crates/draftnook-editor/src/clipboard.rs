@@ -1,6 +1,6 @@
 //! Copying layers as text, so that they can be pasted into another window, too.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::hash::{DefaultHasher, Hash, Hasher};
 
 use base64::Engine;
@@ -400,11 +400,13 @@ impl Editor {
                 Some((parent, index + 1))
             }
         };
-        let ops = copies.iter().enumerate().filter_map(|(number, copy)| {
+        let mut counts: HashMap<Parent, usize> = HashMap::new();
+        let ops = copies.iter().filter_map(|copy| {
             let (parent, index) = place_of(copy)?;
             // Every copy before this one in the same parent has moved it by one place.
-            let earlier = copies[..number].iter().filter_map(place_of);
-            let index = index + earlier.filter(|place| place.0 == parent).count();
+            let earlier = counts.entry(parent).or_default();
+            let index = index + *earlier;
+            *earlier += 1;
             let mut subtree = copy.1.subtree.clone();
             if let Some(node) = subtree.nodes.get_mut(&subtree.root) {
                 node.transform.position += distance;
