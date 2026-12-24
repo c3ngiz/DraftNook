@@ -37,38 +37,26 @@ pub fn search_dropdown(
     let label = (label, theme.text_primary);
     let response = list::closed(ui, theme, Role::ComboBox, width, name, label);
 
-    let was_open = Popup::is_id_open(ui.ctx(), Popup::default_response_id(&response));
     let id = response.id.with("search");
     let popup = Popup::menu(&response)
         .width(WIDTH)
-        .gap(space::XS)
         .close_behavior(PopupCloseBehavior::CloseOnClickOutside);
-    let shown = popup.show(|ui| {
+    list::below_button(ui, &response, popup, |ui, is_new| {
         let list = SearchList {
             id,
             hint: "Search",
             empty: "Nothing found",
             options,
             current,
-            is_new: !was_open,
+            is_new,
         };
         let matches = |query: &str| {
             let query = query.to_lowercase();
             let is_match = |index: &usize| options[*index].to_lowercase().contains(&query);
             (0..options.len()).filter(is_match).collect()
         };
-        let chosen = list.show(ui, theme, matches, &mut draw);
-        if chosen.is_some() {
-            ui.close();
-        }
-        chosen
-    });
-    let chosen = shown.and_then(|shown| shown.inner);
-    let escaped = was_open && ui.input(|input| input.key_pressed(Key::Escape));
-    if chosen.is_some() || escaped {
-        response.request_focus();
-    }
-    chosen
+        list.show(ui, theme, matches, &mut draw)
+    })
 }
 
 /// A field, and below it the options that match what is typed there.

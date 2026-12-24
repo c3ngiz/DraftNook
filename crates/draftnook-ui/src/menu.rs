@@ -2,8 +2,8 @@
 
 use egui::containers::menu::SubMenu;
 use egui::{
-    Align2, Color32, Key, Popup, Response, Role, Sense, Separator, SetOpenCommand, Ui, Vec2,
-    WidgetInfo, vec2,
+    Align2, Color32, Popup, Response, Role, Sense, Separator, SetOpenCommand, Ui, Vec2, WidgetInfo,
+    vec2,
 };
 
 use crate::fonts::{self, Icon};
@@ -107,8 +107,10 @@ pub fn context_menu<T: Copy>(
     let command = is_clicked.then_some(SetOpenCommand::Bool(true));
     let menu = Popup::menu(response)
         .open_memory(command)
-        .at_pointer_fixed();
-    popup(ui, response, menu, |ui, is_new| {
+        .at_pointer_fixed()
+        .width(MENU_WIDTH);
+    list::open(ui, response, menu, |ui, is_new| {
+        ui.spacing_mut().item_spacing.y = 0.0;
         all_sections(ui, theme, sections, is_new)
     })
 }
@@ -140,39 +142,17 @@ pub fn main_menu<T: Copy>(
     })
 }
 
-/// Shows a menu and closes it once something was chosen. `content` gets whether the menu
-/// is new in this frame.
-fn popup<T>(
-    ui: &Ui,
-    button: &Response,
-    popup: Popup,
-    content: impl FnOnce(&mut Ui, bool) -> Option<T>,
-) -> Option<T> {
-    let was_open = Popup::is_id_open(ui.ctx(), Popup::default_response_id(button));
-    let shown = popup.width(MENU_WIDTH).gap(space::XS).show(|ui| {
-        ui.spacing_mut().item_spacing.y = 0.0;
-        let chosen = content(ui, !was_open);
-        if chosen.is_some() {
-            ui.close();
-        }
-        chosen
-    });
-    shown.and_then(|shown| shown.inner)
-}
-
 /// Gives the focus back to the button when the menu closes.
 fn below_button<T>(
     ui: &Ui,
     button: &Response,
     content: impl FnOnce(&mut Ui, bool) -> Option<T>,
 ) -> Option<T> {
-    let was_open = Popup::is_id_open(ui.ctx(), Popup::default_response_id(button));
-    let chosen = popup(ui, button, Popup::menu(button), content);
-    let escaped = was_open && ui.input(|input| input.key_pressed(Key::Escape));
-    if chosen.is_some() || escaped {
-        button.request_focus();
-    }
-    chosen
+    let menu = Popup::menu(button).width(MENU_WIDTH);
+    list::below_button(ui, button, menu, |ui, is_new| {
+        ui.spacing_mut().item_spacing.y = 0.0;
+        content(ui, is_new)
+    })
 }
 
 fn all_sections<T: Copy>(
