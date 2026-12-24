@@ -17,9 +17,11 @@ mod prototype;
 mod queue;
 mod read;
 mod screenshot;
+mod search;
 mod server;
 mod styles;
 mod system;
+mod tokens;
 mod tools;
 mod write;
 
