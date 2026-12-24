@@ -56,17 +56,23 @@ impl Agents {
             self.stop();
             return;
         }
-        let waits = |(_, since): &(String, Instant)| since.elapsed() < PAUSE;
-        if self.server.is_some() || self.problem.as_ref().is_some_and(waits) {
+        if self.server.is_some() {
             return;
         }
-        let ctx = ctx.clone();
+        if let Some((_, since)) = &self.problem
+            && let Some(rest) = PAUSE.checked_sub(since.elapsed())
+        {
+            // The other window can close while nobody touches this one.
+            ctx.request_repaint_after(rest);
+            return;
+        }
+        let window = ctx.clone();
         let token = match &settings.token {
             Some(token) => Ok(token.clone()),
             None => new_token(),
         };
         let server = token.and_then(|token| {
-            let server = Server::start(PORT, &token, move || ctx.request_repaint())?;
+            let server = Server::start(PORT, &token, move || window.request_repaint())?;
             settings.token = Some(token);
             Ok(server)
         });
@@ -83,6 +89,7 @@ impl Agents {
                     _ => format!("The connection does not work. {error}"),
                 };
                 self.problem = Some((text, Instant::now()));
+                ctx.request_repaint_after(PAUSE);
             }
         }
     }
