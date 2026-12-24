@@ -17,7 +17,7 @@ mod selecting;
 mod snapping;
 mod wiring;
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use draftnook_doc::kurbo::Point;
@@ -537,15 +537,6 @@ impl Editor {
             Action::Points { pressed } => self.drag_points(gesture, *pressed).unwrap_or_default(),
             Action::Crop { corner } => self.drag_crop(gesture, *corner).unwrap_or_default(),
         }
-    }
-
-    /// The selection without layers whose parent is selected too, because everything
-    /// that happens to the parent already includes them.
-    pub(crate) fn top_selection(&self) -> Vec<NodeId> {
-        let selected: HashSet<_> = self.selection.iter().copied().collect();
-        let ids = self.selection.iter().copied();
-        ids.filter(|id| !self.has_around(*id, |parent| selected.contains(&parent)))
-            .collect()
     }
 
     /// Whole numbers, because edges between two pixels look blurred.

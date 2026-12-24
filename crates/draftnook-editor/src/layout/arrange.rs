@@ -32,11 +32,6 @@ impl Editor {
         self.commit(ops.collect());
     }
 
-    /// The selection from back to front, without layers inside of other selected ones.
-    pub(crate) fn ordered_selection(&self) -> Vec<NodeId> {
-        in_page_order(&self.document, self.page, &self.top_selection())
-    }
-
     /// The index in front of everything in this parent.
     pub(crate) fn front_of(&self, parent: Parent) -> usize {
         self.document.children(parent).map_or(0, <[_]>::len)

@@ -1,15 +1,13 @@
 //! Writing directly on the canvas: the caret, the selected part and the keys.
 
 use std::ops::Range;
-use std::sync::Arc;
 
 use draftnook_doc::kurbo::{Affine, Point, Rect, Vec2};
-use draftnook_doc::{Document, DocumentKind, NodeId, NodeKind, Op, Prop, TextContent};
-use draftnook_scene::{Scene, SceneItem};
+use draftnook_doc::{NodeId, NodeKind, Op, Prop, TextContent};
+use draftnook_scene::SceneItem;
 use draftnook_text::{TextLayout, caret};
 
 use crate::Editor;
-use crate::gesture::add_hidden_part;
 
 /// How long the name of a layer gets that is taken from its text.
 const NAME_LENGTH: usize = 40;
@@ -125,33 +123,8 @@ impl Editor {
         }
     }
 
-    fn is_truncated(&self, node: NodeId) -> bool {
+    pub(crate) fn is_truncated(&self, node: NodeId) -> bool {
         self.text(node).is_some_and(|text| text.max_lines.is_some())
-    }
-
-    /// A text that is being edited is shown completely, even if it is too long otherwise.
-    pub(crate) fn build_scene(&self, document: &Document) -> Arc<Scene> {
-        let node = self.typing_node().filter(|node| self.is_truncated(*node));
-        let full = node.and_then(|id| {
-            let mut kind = document.node(id)?.kind.clone();
-            if let NodeKind::Text(content) = &mut kind {
-                content.max_lines = None;
-            }
-            let mut document = document.clone();
-            let prop = Prop::Kind(kind);
-            document.apply(Op::Set { node: id, prop }).ok()?;
-            Some(document)
-        });
-        let document = full.as_ref().unwrap_or(document);
-        let mut scene = draftnook_scene::build(document, self.page, &self.fonts);
-        if document.kind() == DocumentKind::Board {
-            // The app draws it, together with dots that the picture must not cover.
-            scene.background = None;
-        }
-        if let Some(id) = self.cropping {
-            add_hidden_part(document, &mut scene, id);
-        }
-        Arc::new(scene)
     }
 
     /// A text layer that stays empty disappears.

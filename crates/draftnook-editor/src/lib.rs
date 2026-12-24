@@ -24,6 +24,8 @@ mod placing;
 mod player;
 mod prototype;
 mod renaming;
+mod selection;
+mod settle;
 mod similar;
 mod text;
 mod view;

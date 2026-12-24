@@ -5,15 +5,15 @@ use std::sync::Arc;
 
 use draftnook_doc::kurbo::{Point, Rect, Size};
 use draftnook_doc::{
-    CollectionId, Color, Document, FileId, History, ModeId, Node, NodeId, Op, OpError, PageId,
-    Prop, Stroke, StyleId, VariableId,
+    CollectionId, Color, Document, DocumentKind, FileId, History, ModeId, Node, NodeId, NodeKind,
+    Op, OpError, PageId, Prop, Stroke, StyleId, VariableId,
 };
 use draftnook_scene::{Scene, SceneItem};
 use draftnook_text::Fonts;
 
 use crate::clipboard::Duplicated;
 use crate::components::libraries::LoadedLibrary;
-use crate::gesture::{Gesture, Inks, PathEdit, Pen, Stamp, Tool};
+use crate::gesture::{Gesture, Inks, PathEdit, Pen, Stamp, Tool, add_hidden_part};
 use crate::handoff::ReadyFrame;
 use crate::layout::arrange::in_page_order;
 use crate::pages::OtherPages;
@@ -163,45 +163,6 @@ impl Editor {
 
     pub fn page(&self) -> PageId {
         self.page
-    }
-
-    pub fn selection(&self) -> &[NodeId] {
-        &self.selection
-    }
-
-    pub fn select(&mut self, node: NodeId) {
-        self.finish_typing();
-        self.selection = vec![node];
-    }
-
-    /// Adds a layer to the selection, or removes it. A layer and its parent are never
-    /// selected together, because everything that happens to the parent includes it.
-    pub fn toggle(&mut self, node: NodeId) {
-        self.finish_typing();
-        if let Some(index) = self.selection.iter().position(|id| *id == node) {
-            self.selection.remove(index);
-        } else {
-            self.add_to_selection(node);
-        }
-    }
-
-    pub(crate) fn add_to_selection(&mut self, node: NodeId) {
-        let mut selection = std::mem::take(&mut self.selection);
-        selection.retain(|id| {
-            *id != node && !self.is_inside(*id, &[node]) && !self.is_inside(node, &[*id])
-        });
-        selection.push(node);
-        self.selection = selection;
-    }
-
-    /// Whether one of the layers around this one is in `parents`.
-    pub(crate) fn is_inside(&self, node: NodeId, parents: &[NodeId]) -> bool {
-        self.has_around(node, |parent| parents.contains(&parent))
-    }
-
-    pub(crate) fn has_around(&self, node: NodeId, is_wanted: impl Fn(NodeId) -> bool) -> bool {
-        let mut parents = self.document.with_parents(node).skip(1);
-        parents.any(is_wanted)
     }
 
     /// An empty name changes nothing.
@@ -453,6 +414,31 @@ impl Editor {
         self.selection
             .retain(|id| is_reachable(&self.document, *id));
         self.leave_missing_text();
+    }
+
+    /// A text that is being edited is shown completely, even if it is too long otherwise.
+    fn build_scene(&self, document: &Document) -> Arc<Scene> {
+        let node = self.typing_node().filter(|node| self.is_truncated(*node));
+        let full = node.and_then(|id| {
+            let mut kind = document.node(id)?.kind.clone();
+            if let NodeKind::Text(content) = &mut kind {
+                content.max_lines = None;
+            }
+            let mut document = document.clone();
+            let prop = Prop::Kind(kind);
+            document.apply(Op::Set { node: id, prop }).ok()?;
+            Some(document)
+        });
+        let document = full.as_ref().unwrap_or(document);
+        let mut scene = draftnook_scene::build(document, self.page, &self.fonts);
+        if document.kind() == DocumentKind::Board {
+            // The app draws it, together with dots that the picture must not cover.
+            scene.background = None;
+        }
+        if let Some(id) = self.cropping {
+            add_hidden_part(document, &mut scene, id);
+        }
+        Arc::new(scene)
     }
 }
 

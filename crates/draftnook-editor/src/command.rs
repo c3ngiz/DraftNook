@@ -5,7 +5,6 @@ use std::collections::HashSet;
 use draftnook_doc::{
     BooleanOperation, Document, DocumentKind, History, Node, NodeId, NodeKind, Op, Parent,
 };
-use draftnook_scene::SceneItem;
 
 use crate::editor::is_reachable;
 use crate::layout::arrange::{Order, in_page_order};
@@ -956,82 +955,9 @@ impl Editor {
         }
     }
 
-    pub(crate) fn selected_nodes(&self) -> impl Iterator<Item = &Node> {
-        self.selection
-            .iter()
-            .filter_map(|id| self.document.node(*id))
-    }
-
-    /// The layers beside the selected ones. Without a selection, or with layers from several
-    /// places, those of the page. Hidden and locked ones cannot be clicked either.
-    fn selectable(&self) -> Vec<NodeId> {
-        let mut nodes = self.siblings();
-        nodes.retain(|id| self.is_selectable(*id));
-        nodes
-    }
-
-    fn is_selectable(&self, id: NodeId) -> bool {
-        let node = self.document.node(id);
-        node.is_some_and(|node| node.visible && !node.locked)
-    }
-
-    /// Selects the layer after the selected ones, in the order from back to front. After the
-    /// last one comes the first again.
-    fn select_beside(&mut self, is_backwards: bool) {
-        let mut siblings = self.siblings();
-        if is_backwards {
-            siblings.reverse();
-        }
-        let selected = siblings.iter().rposition(|id| self.selection.contains(id));
-        siblings.rotate_left(selected.map_or(0, |last| last + 1));
-        let Some(next) = siblings.into_iter().find(|id| self.is_selectable(*id)) else {
-            return;
-        };
-        if self.document.slides().contains(&next) {
-            return self.show_slide(next);
-        }
-        self.selection = vec![next];
-        // Nobody would see what is selected now.
-        let bounds = self.scene().item(next).map(SceneItem::bounds);
-        if let Some(bounds) = bounds.filter(|bounds| !bounds.overlaps(self.visible_area())) {
-            let center = self.canvas_size().to_rect().center();
-            let distance = center - self.view.to_screen(bounds.center());
-            self.view = self.view.pan_by(distance);
-        }
-    }
-
     fn zoom_by(&mut self, factor: f64) {
         let center = self.canvas_size().to_rect().center();
         self.view = self.view.zoom_at(center, factor);
-    }
-
-    /// Everything in the parent that `selectable` means.
-    fn siblings(&self) -> Vec<NodeId> {
-        let mut parents = self.selected_nodes().map(|node| node.parent);
-        let parent = match parents.next() {
-            Some(first) if parents.all(|parent| parent == first) => first,
-            None if let Some(slide) = self.current_slide() => Parent::Node(slide),
-            _ => Parent::Page(self.page),
-        };
-        self.document.children(parent).unwrap_or_default().to_vec()
-    }
-
-    fn selected_children(&self) -> Vec<NodeId> {
-        self.selected_nodes()
-            .flat_map(|node| node.children.clone())
-            .collect()
-    }
-
-    fn selected_parents(&self) -> Vec<NodeId> {
-        let mut parents = vec![];
-        for node in self.selected_nodes() {
-            if let Parent::Node(parent) = node.parent
-                && !parents.contains(&parent)
-            {
-                parents.push(parent);
-            }
-        }
-        parents
     }
 }
 
