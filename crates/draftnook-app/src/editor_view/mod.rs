@@ -24,7 +24,8 @@ use draftnook_text::Fonts;
 use draftnook_ui::Theme;
 use draftnook_ui::tokens::{radius, space};
 use eframe::egui::{
-    CentralPanel, Context, Frame, Key, Margin, Panel, Popup, Pos2, Rect, Stroke, StrokeKind, Ui,
+    CentralPanel, Color32, Context, Frame, Key, Margin, Panel, Popup, Pos2, Rect, Stroke,
+    StrokeKind, Ui,
 };
 use files::{CurrentFile, Message, Question};
 use side_panels::LeftPanel;
@@ -254,6 +255,17 @@ impl EditorApp {
         self.editor.document().kind() == kind
     }
 
+    /// What is visible behind the layers. The outline view ignores the color of the page.
+    fn canvas_color(&self) -> Color32 {
+        let color = self.theme.canvas_background;
+        match self.editor.shown().page(self.editor.page()) {
+            Some(page) if !self.editor.shows_outlines() => {
+                color.blend(overlay::color32(page.background))
+            }
+            _ => color,
+        }
+    }
+
     fn floating(&self, ui: &Ui, rect: Rect) {
         ui.painter().rect(
             rect,
@@ -383,15 +395,8 @@ impl eframe::App for EditorApp {
                 .frame(panel)
                 .show(ui, |ui| slides::notes(ui, &self.theme, &mut self.editor));
         }
-        let page = self.editor.shown().page(self.editor.page());
-        let mut background = self.theme.canvas_background;
-        if let Some(page) = page
-            && !self.editor.shows_outlines()
-        {
-            background = background.blend(overlay::color32(page.background));
-        }
         CentralPanel::no_frame()
-            .frame(Frame::new().fill(background))
+            .frame(Frame::new().fill(self.canvas_color()))
             .show(ui, |ui| self.canvas(ui, keys_are_taken, escape_is_taken));
         self.palette(ui.ctx());
         self.handle_files(ui.ctx(), frame);
