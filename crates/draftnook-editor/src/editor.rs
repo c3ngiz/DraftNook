@@ -324,16 +324,44 @@ impl Editor {
         result
     }
 
+    /// How a step can be taken back. `step` is the position after it.
+    pub fn way_back(&self, step: u64) -> WayBack {
+        let mut is_safe = true;
+        for (index, other) in self.history.steps().enumerate() {
+            is_safe &= self.agent_steps.contains(&other);
+            if other == step {
+                return match is_safe {
+                    true => WayBack::Steps(index + 1),
+                    false => WayBack::Blocked,
+                };
+            }
+        }
+        WayBack::Gone
+    }
+
+    /// Takes back this step and all after it, but only if agents have made them all.
+    /// Returns false if nothing was done.
+    pub fn undo_agents_to(&mut self, step: u64) -> bool {
+        // A text that the user is still typing is a step of the user.
+        self.finish_typing();
+        let WayBack::Steps(count) = self.way_back(step) else {
+            return false;
+        };
+        if self.is_dragging() {
+            return false;
+        }
+        for _ in 0..count {
+            self.history.undo(&mut self.source);
+        }
+        self.refresh();
+        true
+    }
+
     /// Takes back the last step, but only if an agent has made it. Returns false if the
     /// user has changed something since, or if there is no such step.
     pub fn undo_for_agent(&mut self) -> bool {
         self.finish_typing();
-        if self.is_dragging() || !self.agent_steps.contains(&self.position()) {
-            return false;
-        }
-        self.history.undo(&mut self.source);
-        self.refresh();
-        true
+        self.undo_agents_to(self.position())
     }
 
     /// See `Document::file_id`.
@@ -432,11 +460,22 @@ pub(crate) fn free_name(name: &str, is_free: impl Fn(&str) -> bool) -> String {
     names.find(|name| is_free(name)).unwrap_or_default()
 }
 
+/// See `Editor::way_back`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WayBack {
+    /// With this many steps, all of them from agents.
+    Steps(usize),
+    /// The user has changed something since, and that must not get lost.
+    Blocked,
+    /// It was taken back already.
+    Gone,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::{Command, Modifiers};
-    use draftnook_doc::{AutoLayout, Color, Direction, DocumentKind, Gap, sample};
+    use draftnook_doc::{AutoLayout, Color, Direction, DocumentKind, Gap, Subtree, sample};
 
     const NONE: Modifiers = Modifiers::NONE;
 
@@ -466,6 +505,50 @@ mod tests {
         editor.run(Command::Undo);
         assert_eq!(left(&editor), 25.0);
         assert_eq!(editor.source.pages(), document.pages());
+    }
+
+    #[test]
+    fn steps_of_agents_go_back_together_but_never_those_of_the_user() {
+        let mut document = Document::new();
+        let page = Parent::Page(document.add_page("Page 1"));
+        let mut editor = Editor::new(document);
+        let add = |editor: &mut Editor| {
+            let node = Node::frame(page, "Frame", Rect::new(0.0, 0.0, 10.0, 10.0));
+            let id = editor.reserve_id();
+
+            let subtree = Subtree::single(id, node);
+            let op = Op::Insert {
+                subtree,
+                parent: page,
+                index: 0,
+            };
+            assert_eq!(editor.commit_for_agent(vec![op]), Ok(true));
+            editor.position()
+        };
+        let steps = [add(&mut editor), add(&mut editor), add(&mut editor)];
+        assert_eq!(
+            steps.map(|step| editor.way_back(step)),
+            [3, 2, 1].map(WayBack::Steps)
+        );
+        assert!(editor.undo_agents_to(steps[1]));
+        assert_eq!(editor.document().nodes().count(), 1);
+        assert_eq!(editor.way_back(steps[2]), WayBack::Gone);
+        assert!(!editor.undo_agents_to(steps[2]));
+
+        // Redo brings the same steps back.
+        editor.run(Command::Redo);
+        editor.run(Command::Redo);
+        assert_eq!(editor.way_back(steps[0]), WayBack::Steps(3));
+
+        let layer = editor.document().pages()[0].children[0];
+        editor.select(layer);
+        editor.run(Command::Duplicate);
+        let last = add(&mut editor);
+        assert_eq!(editor.way_back(steps[0]), WayBack::Blocked);
+        assert!(!editor.undo_agents_to(steps[0]));
+        assert_eq!(editor.document().nodes().count(), 5);
+        assert!(editor.undo_agents_to(last));
+        assert_eq!(editor.document().nodes().count(), 4);
     }
 
     #[test]
