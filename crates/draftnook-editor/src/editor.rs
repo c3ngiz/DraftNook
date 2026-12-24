@@ -326,17 +326,15 @@ impl Editor {
 
     /// How a step can be taken back. `step` is the position after it.
     pub fn way_back(&self, step: u64) -> WayBack {
-        let mut is_safe = true;
-        for (index, other) in self.history.steps().enumerate() {
-            is_safe &= self.agent_steps.contains(&other);
-            if other == step {
-                return match is_safe {
-                    true => WayBack::Steps(index + 1),
-                    false => WayBack::Blocked,
-                };
-            }
+        // The panel asks for many steps in every frame, and the history can be long.
+        let Some(count) = self.history.undos_to(step) else {
+            return WayBack::Gone;
+        };
+        let mut steps = self.history.steps().take(count);
+        match steps.all(|step| self.agent_steps.contains(&step)) {
+            true => WayBack::Steps(count),
+            false => WayBack::Blocked,
         }
-        WayBack::Gone
     }
 
     /// Takes back this step and all after it, but only if agents have made them all.

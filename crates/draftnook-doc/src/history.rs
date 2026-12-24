@@ -41,6 +41,13 @@ impl History {
         self.done.last().map_or(0, |step| step.number)
     }
 
+    /// How many undos take back the step with this number and all after it.
+    pub fn undos_to(&self, number: u64) -> Option<usize> {
+        // New steps always get a higher number, so they are in order.
+        let index = self.done.binary_search_by_key(&number, |step| step.number);
+        index.ok().map(|index| self.done.len() - index)
+    }
+
     /// The positions that undo leads through. The last step comes first.
     pub fn steps(&self) -> impl Iterator<Item = u64> {
         self.done.iter().rev().map(|step| step.number)
