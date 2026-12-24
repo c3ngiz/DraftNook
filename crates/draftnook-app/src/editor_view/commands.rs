@@ -8,16 +8,16 @@ use draftnook_export::Language;
 use draftnook_ui::{PaletteResult, palette};
 use eframe::egui::{Context, ViewportCommand};
 
+use super::EditorApp;
+use super::side_panels::LeftPanel;
 use crate::dialogs::renaming::RenamingDialog;
 use crate::dialogs::settings::SettingsDialog;
 use crate::dialogs::shortcuts::ShortcutsDialog;
 use crate::dialogs::simplify::SimplifyDialog;
-use crate::editor_view::side_panels::LeftPanel;
-use crate::exporter::{self};
 use crate::screens::present::Present;
 use crate::screens::slideshow::Slideshow;
 use crate::screens::variables::VariablesScreen;
-use crate::{EditorApp, menus};
+use crate::{exporter, menus};
 
 /// Copied pictures stay sharp on screens with a high resolution.
 const COPIED_SCALE: f64 = 2.0;

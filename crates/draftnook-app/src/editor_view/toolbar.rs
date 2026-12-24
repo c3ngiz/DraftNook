@@ -6,8 +6,9 @@ use draftnook_ui::tokens::{height, space};
 use draftnook_ui::{ARROW_WIDTH, Icon, MenuItem, icon_menu, tool_button};
 use eframe::egui::{Align, Layout, Rect, Sense, Ui, UiBuilder, vec2};
 
+use super::EditorApp;
 use crate::canvas::board;
-use crate::{EditorApp, menus};
+use crate::menus;
 
 /// The shapes share one place in the toolbar, which shows the one that was used last.
 pub(super) const SHAPES: [(Command, Tool, Icon); 6] = [

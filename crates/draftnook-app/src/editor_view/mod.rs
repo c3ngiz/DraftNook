@@ -13,6 +13,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::thread::{self, JoinHandle};
 
+use canvas_area::Renaming;
+use commands::WITHOUT_CANVAS;
 use draftnook_doc::{Document, DocumentKind, NodeId};
 use draftnook_editor::{Command, Edit, Editor, PastePlace};
 use draftnook_file::Recovery;
@@ -25,6 +27,7 @@ use eframe::egui::{
     CentralPanel, Context, Frame, Key, Margin, Panel, Popup, Pos2, Rect, Stroke, StrokeKind, Ui,
 };
 use files::{CurrentFile, Message, Question};
+use side_panels::LeftPanel;
 
 use crate::agents::Agents;
 use crate::canvas::{Canvas, board, overlay};
@@ -38,9 +41,6 @@ use crate::dialogs::shortcuts::ShortcutsDialog;
 use crate::dialogs::simplify::SimplifyDialog;
 use crate::dialogs::tokens::TokensDialog;
 use crate::dialogs::updates::UpdatesDialog;
-use crate::editor_view::canvas_area::Renaming;
-use crate::editor_view::commands::WITHOUT_CANVAS;
-use crate::editor_view::side_panels::LeftPanel;
 use crate::exporter::Exporter;
 use crate::importer::Importer;
 use crate::panels::assets;

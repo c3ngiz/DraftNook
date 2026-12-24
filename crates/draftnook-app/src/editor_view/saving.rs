@@ -7,9 +7,9 @@ use draftnook_file::{InUse, Leftover, Lock, Recovery, stamp};
 use eframe::egui::Context;
 
 use super::EditorApp;
+use super::files::file_dialog;
+use super::{CurrentFile, Message, Question};
 use crate::ago::ago;
-use crate::editor_view::files::file_dialog;
-use crate::editor_view::{CurrentFile, Message, Question};
 use crate::saver::{Saved, Target};
 
 pub(super) fn recovery_text(leftover: &Leftover, now: SystemTime) -> String {

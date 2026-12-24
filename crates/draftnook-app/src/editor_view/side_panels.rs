@@ -9,10 +9,11 @@ use draftnook_ui::{
 };
 use eframe::egui::{Align, Layout, Ui};
 
+use super::EditorApp;
 use crate::dialogs::deleting::Deleting;
 use crate::inspector::{instance, styles};
 use crate::panels::assets;
-use crate::{EditorApp, inspector, menus};
+use crate::{inspector, menus};
 
 const FRAME_PRESETS: [(&str, f64, f64); 3] = [
     ("Phone", 390.0, 844.0),
