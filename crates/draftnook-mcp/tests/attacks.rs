@@ -77,6 +77,10 @@ fn broken_and_huge_requests_do_no_harm() {
         let send = |body: &[u8]| client.post(&client.headers(), body).status;
         let huge = vec![b' '; 50 * 1024 * 1024];
         assert!([0, 413].contains(&send(&huge)));
+        // A picture of 10 MB fits, but this is none.
+        let picture = json!({ "name": "Huge", "data": "AAAA".repeat(10 * 1024 * 1024 / 3) });
+        let error = client.call("add_image", picture).unwrap_err();
+        assert!(error.contains("not supported"), "{error}");
         for wrong in [
             &b""[..],
             b"{",

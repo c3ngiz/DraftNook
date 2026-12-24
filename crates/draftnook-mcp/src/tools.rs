@@ -9,8 +9,11 @@ use rmcp::{ServerHandler, tool, tool_handler, tool_router};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use crate::export::{self, ExportLayer};
+use crate::imports::{self, AddImage, ImportSvg};
 use crate::instances::{self, CreateInstances, NewInstance, SetVariant};
 use crate::pages::{self, CreatePage, UpdatePage};
+use crate::prototype::{self, SetFlow, SetInteractions};
 use crate::queue::{Design, Queue};
 use crate::styles::{self, SetTextStyles};
 use crate::system::{self, BindVariable, CreateComponent, SetMode, SetVariables};
@@ -200,6 +203,37 @@ impl Tools {
     }
 
     #[tool(
+        description = "Turns an SVG into a frame with paths, as one undo step. Best for icons, \
+        logos and charts. Afterwards, the paths can get other colors, also variables, with \
+        update_layers. `missing` names parts that DraftNook cannot show."
+    )]
+    async fn import_svg(&self, Parameters(new): Parameters<ImportSvg>) -> CallToolResult {
+        let read = in_background(move || new.read().map(|import| (new, import)));
+        match read.await {
+            Ok((new, import)) => {
+                self.answer(move |design| imports::svg(design, &new, &import))
+                    .await
+            }
+            Err(reason) => result(Err(reason)),
+        }
+    }
+
+    #[tool(
+        description = "Adds a picture as a rectangle, as one undo step. The content of the file \
+        is a part of the request. Paths and web addresses do not work."
+    )]
+    async fn add_image(&self, Parameters(new): Parameters<AddImage>) -> CallToolResult {
+        let read = in_background(move || new.read().map(|import| (new, import)));
+        match read.await {
+            Ok((new, import)) => {
+                self.answer(move |design| imports::image(design, &new, &import))
+                    .await
+            }
+            Err(reason) => result(Err(reason)),
+        }
+    }
+
+    #[tool(
         description = "Changes properties of layers, also the text, as one undo step. \
         Everything that is not named stays. If one part is not possible, nothing changes, \
         unless you set `skip_failed`."
@@ -244,6 +278,36 @@ impl Tools {
     )]
     async fn undo(&self) -> CallToolResult {
         self.answer(write::undo).await
+    }
+
+    #[tool(
+        description = "Returns a layer with everything inside of it as SVG or CSS, for the code \
+        of the user. `pictures` are files that the CSS needs: export those layers as SVG."
+    )]
+    async fn export_layer(&self, Parameters(wanted): Parameters<ExportLayer>) -> CallToolResult {
+        self.answer(move |design| export::layer(design, &wanted))
+            .await
+    }
+
+    #[tool(
+        description = "Sets what happens in the prototype when somebody clicks a layer, or does \
+        something else with it. get_layers shows the interactions of a layer."
+    )]
+    async fn set_interactions(
+        &self,
+        Parameters(new): Parameters<SetInteractions>,
+    ) -> CallToolResult {
+        self.answer(move |design| prototype::set_interactions(design, &new))
+            .await
+    }
+
+    #[tool(
+        description = "Makes a screen a start of the prototype, with a name. list_pages shows \
+        them as `flows`."
+    )]
+    async fn set_flow(&self, Parameters(new): Parameters<SetFlow>) -> CallToolResult {
+        self.answer(move |design| prototype::set_flow(design, &new))
+            .await
     }
 
     #[tool(description = "Turns a frame into a component, so that instances can show it.")]
@@ -354,6 +418,14 @@ impl Tools {
     ) -> CallToolResult {
         result(self.queue.ask(work).await)
     }
+}
+
+/// Reading a large file must not stop the other requests, and not the window either.
+async fn in_background<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    let done = tokio::task::spawn_blocking(work).await;
+    done.unwrap_or_else(|_| Err("The file could not be read.".to_owned()))
 }
 
 /// An error is an answer as well, so that the agent can read it and try something else.

@@ -1,6 +1,6 @@
 # Update 1: a more capable MCP server
 
-**Status:** package A is done, merged on 2026-12-24. Package B is done, merged on 2026-12-24. Package C is done, merged on 2026-12-24. Package D is done, merged on 2026-12-24. Packages E and F are planned  
+**Status:** package A is done, merged on 2026-12-24. Package B is done, merged on 2026-12-24. Package C is done, merged on 2026-12-24. Package D is done, merged on 2026-12-24. Package E is done, merged on 2026-12-24. Package F is planned  
 **Based on:** 22 points from the first real design job done by an agent through MCP  
 **Features:** MCP-1, MCP-2, MCP-4 in [MVP.md](../../MVP.md), section 6  
 **Builds on:** [milestone 23](../milestones/milestone_23.md)
@@ -115,6 +115,36 @@ All 3 commits exist.
 - An automatic line height cannot be restored after another one was set.
 
 **Not checked:** a connection from Claude Code itself, and styles of a library.
+
+## Result of package E
+
+All 4 commits exist, and one more that was not planned.
+
+- **SVG (11):** the tool `import_svg` turns the text of an SVG into a frame with paths. Their colors can be changed, also to variables. `missing` names what DraftNook cannot show.
+- **Images (11):** the tool `add_image` takes a PNG, JPG or WebP as Base64, up to 10 MB. A request can have 14 MB now instead of 4 MB.
+- **Prototype links (3):** the tools `set_interactions` and `set_flow`. `get_layers` shows the interactions, and `list_pages` the starts.
+- **Export (22):** the tool `export_layer` answers with SVG or CSS. For CSS, `pictures` names the layers that have to be exported as SVG as well.
+- **Not planned:** the tests showed that a small SVG file with very deep groups could end the whole program. Files are now read with a larger stack, which also protects the import in the app.
+
+The MCP crate uses the import crate now, so the table in MVP.md has changed.
+
+**Checked:** all 627 tests pass, 10 of them new. They cover broken, huge and deeply nested SVG files, links to files of the user, wrong Base64 and addresses that are not web pages. A chart, an icon with the color of a variable, a picture and three connected screens were created through the server and looked at in the real editor. The clicks from screen to screen were checked by a test with the real player, not by hand.
+
+**Different from the plan**
+
+- An interaction has a list `actions` instead of one action, because the document stores a list too. `transition` is an object with `kind`, `from`, `easing` and `duration`.
+- Actions without a target, which the user has not finished yet, are named like conditions, and are not overwritten either.
+- Every target must be possible: a screen on the same page, or a variant. A link that leads nowhere is an error.
+
+**Limits**
+
+- An SVG can have 1000 layers in one request, like `create_layers`.
+- An export above 200 KB is refused. Usually, that is an SVG with a photo inside.
+- In an exported SVG, texts stay texts and need their font.
+- Paths with single points cannot be read or changed by agents.
+- Changes of variables, modes and conditions in a prototype are up to the user.
+
+**Not checked:** a connection from Claude Code itself. Whether an agent can send a large picture depends on the agent, because it has to write the Base64 by itself.
 
 ## Overview
 
@@ -628,7 +658,7 @@ Solves 1, 2, 4, 18, 19, 20, 21 and undo from 22. The greatest benefit for the le
 | 2 | `mcp: gradients` | 15 |
 | 3 | `mcp: text styles` | 5 |
 
-### Package E: larger tools
+### Package E: larger tools (done)
 
 | # | Commit | Points |
 |---|---|---|

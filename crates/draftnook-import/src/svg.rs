@@ -2,6 +2,8 @@
 //! and turns circles, rectangles and so on into paths.
 
 use std::collections::BTreeSet;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::thread;
 
 use draftnook_doc::kurbo::{Affine, BezPath, Point, Rect, Shape, Size};
 use draftnook_doc::{
@@ -24,10 +26,34 @@ pub fn is_svg(bytes: &[u8]) -> bool {
     bytes.trim_ascii_start().starts_with(b"<")
 }
 
+/// How many SVG files can lie in each other as pictures. In each of them, usvg allows about
+/// a thousand levels.
+const MAX_FILES: usize = 3;
+
+/// Every level needs a part of the stack, and without enough of it, the program would end.
+/// A usual thread has 2 MB. Memory that is not needed is only reserved.
+const STACK_BYTES: usize = 128 * 1024 * 1024;
+
 pub fn read(name: &str, bytes: &[u8]) -> Result<Import, ImportError> {
+    thread::scope(|scope| {
+        let thread = thread::Builder::new().stack_size(STACK_BYTES);
+        let thread = thread.spawn_scoped(scope, || convert(name, bytes))?;
+        let broken = |_| Err(ImportError::Damaged("it could not be read".to_owned()));
+        thread.join().unwrap_or_else(broken)
+    })
+}
+
+fn convert(name: &str, bytes: &[u8]) -> Result<Import, ImportError> {
+    let inside = ImageHrefResolver::default_data_resolver();
+    let files = AtomicUsize::new(1);
     let resolvers = Resolvers {
         image_href: ImageHrefResolver {
-            resolve_data: ImageHrefResolver::default_data_resolver(),
+            resolve_data: Box::new(move |kind, data, options, resolvers| {
+                let is_allowed = files.fetch_add(1, Ordering::Relaxed) < MAX_FILES;
+                let found = is_allowed.then(|| inside(kind, data, options, resolvers));
+                files.fetch_sub(1, Ordering::Relaxed);
+                found.flatten()
+            }),
             // A link to another file. Following it could tell a stranger's file what is
             // on this computer.
             resolve_string: Box::new(|_, _, _| None),
@@ -513,6 +539,28 @@ mod tests {
     fn import(content: &str) -> Import {
         let start = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24">"#;
         read("Icon", format!("{start}{content}</svg>").as_bytes()).unwrap()
+    }
+
+    /// This would end the test program, and not only fail.
+    #[test]
+    fn deeply_nested_files_do_not_use_up_the_stack() {
+        let file = |levels: usize, inside: &str| {
+            let (open, close) = ("<g opacity='0.5'>".repeat(levels), "</g>".repeat(levels));
+            let head = "<svg xmlns='http://www.w3.org/2000/svg' width='9' height='9'>";
+            format!("{head}{open}<path d='M0 0h1v1z'/>{inside}{close}</svg>")
+        };
+        assert!(read("Deep", file(100_000, "").as_bytes()).is_err());
+        let mut nested = file(1000, "");
+        for _ in 0..4 {
+            let bytes = nested.bytes().map(|byte| format!("%{byte:02X}"));
+            let link = format!("data:image/svg+xml,{}", bytes.collect::<String>());
+            nested = file(
+                1000,
+                &format!("<image width='9' height='9' href='{link}'/>"),
+            );
+        }
+        let document = read("Deep", nested.as_bytes()).unwrap().document;
+        assert_eq!(document.pages()[0].children.len(), 1);
     }
 
     #[test]
