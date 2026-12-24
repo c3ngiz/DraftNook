@@ -1,3 +1,5 @@
+//! Shadows, blurs, glass, noise and texture.
+
 use kurbo::{Point, Vec2};
 use serde::{Deserialize, Serialize};
 

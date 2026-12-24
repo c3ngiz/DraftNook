@@ -1,3 +1,5 @@
+//! Operations: the only way to change a document. Each one returns its opposite.
+
 use std::collections::BTreeMap;
 use std::fmt;
 use std::mem;

@@ -1,3 +1,5 @@
+//! Auto layout: a frame that arranges what is inside of it.
+
 use serde::{Deserialize, Serialize};
 
 use crate::node::is_length;

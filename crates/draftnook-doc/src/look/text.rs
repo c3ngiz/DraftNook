@@ -1,3 +1,5 @@
+//! The content of a text layer and its one style.
+
 use std::ops::RangeInclusive;
 
 use serde::{Deserialize, Serialize};

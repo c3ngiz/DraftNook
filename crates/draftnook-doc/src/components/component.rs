@@ -386,8 +386,7 @@ impl Document {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::Page;
-    use crate::Parent;
+    use crate::{Page, Parent};
     use kurbo::Rect;
 
     fn frame(document: &mut Document, parent: Parent) -> NodeId {

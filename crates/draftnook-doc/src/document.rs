@@ -1,3 +1,5 @@
+//! The document: all pages and layers, and how to find one of them.
+
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
 use std::slice;

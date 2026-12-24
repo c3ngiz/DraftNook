@@ -1,3 +1,5 @@
+//! A layer: its place, its kind, its fills and strokes.
+
 use std::collections::BTreeMap;
 use std::ops::RangeInclusive;
 

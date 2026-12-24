@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 
 use kurbo::{Affine, Rect, Size};
 
-use crate::connector::route;
+use crate::boards::connector::route;
 use crate::{Document, Node, NodeId, Subtree};
 
 impl Document {

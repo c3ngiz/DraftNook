@@ -1,5 +1,7 @@
 //! Pages with made-up content for the app, tests and the benchmark.
 
+pub(crate) mod home_screen;
+
 use kurbo::{Point, Rect, Size};
 
 use crate::{Color, Document, Node, Parent};
