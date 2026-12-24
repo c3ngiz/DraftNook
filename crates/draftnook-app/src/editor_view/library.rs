@@ -75,6 +75,7 @@ impl EditorApp {
             Some(Request::UseFolder(folder)) => self.use_library(ctx, folder),
             Some(Request::ChooseFolder) => self.choose_library(ctx, frame),
             Some(Request::Settings) => self.run(ctx, Command::Settings),
+            Some(Request::ToggleTheme) => self.run(ctx, Command::ToggleTheme),
             Some(Request::Tell(text)) => self.tell(text),
             None => {}
         }

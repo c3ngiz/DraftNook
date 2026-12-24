@@ -69,6 +69,10 @@ impl EditorApp {
             {
                 self.run(ui.ctx(), Command::Variables);
             }
+            let (icon, name) = menus::theme_button(&self.theme);
+            if icon_button(ui, &self.theme, icon, name, None, false).clicked() {
+                self.run(ui.ctx(), Command::ToggleTheme);
+            }
             let keys = Command::Shortcuts.info().shortcut();
             let icon = Icon::CircleQuestionMark;
             if icon_button(ui, &self.theme, icon, "Help", Some(keys), false).clicked() {

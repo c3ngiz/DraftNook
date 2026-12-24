@@ -36,6 +36,7 @@ pub enum Request {
     OpenInNewWindow(PathBuf),
     New(DocumentKind),
     Settings,
+    ToggleTheme,
     /// Asks for a file that can be anywhere.
     OpenOther,
     /// Asks for another folder.

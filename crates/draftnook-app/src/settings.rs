@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 
 use draftnook_doc::Color;
 use draftnook_file::FileError;
+use draftnook_ui::{Theme, tokens};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
@@ -14,11 +15,39 @@ use serde_json::{Map, Value};
 pub const STEPS: RangeInclusive<f64> = 0.01..=1000.0;
 pub const SCALES: [f32; 6] = [0.8, 0.9, 1.0, 1.25, 1.5, 2.0];
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ThemeChoice {
+    Light,
+    /// Also for a name that only a newer version knows.
+    #[default]
+    #[serde(other)]
+    Dark,
+}
+
+impl ThemeChoice {
+    pub fn colors(self) -> &'static Theme {
+        match self {
+            Self::Light => &tokens::LIGHT,
+            Self::Dark => &tokens::DARK,
+        }
+    }
+
+    pub fn other(self) -> Self {
+        match self {
+            Self::Light => Self::Dark,
+            Self::Dark => Self::Light,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
     /// Unknown until the first start is finished.
     pub library: Option<PathBuf>,
+    /// The colors of the interface. Designs keep their own.
+    pub theme: ThemeChoice,
     /// How far the arrow keys move a layer.
     pub step: f64,
     /// The same with Shift.
@@ -41,6 +70,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             library: None,
+            theme: ThemeChoice::default(),
             step: 1.0,
             large_step: 10.0,
             canvas: Color::hex(0xE4E2DD),
@@ -95,6 +125,20 @@ pub fn suggested_library() -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_unknown_theme_is_dark() {
+        let theme = |json| serde_json::from_str::<Settings>(json).unwrap().theme;
+        assert_eq!(theme("{}"), ThemeChoice::Dark);
+        assert_eq!(theme(r#"{"theme": "sepia"}"#), ThemeChoice::Dark);
+        assert_eq!(theme(r#"{"theme": "light"}"#), ThemeChoice::Light);
+        let settings = Settings {
+            theme: ThemeChoice::Light,
+            ..Settings::default()
+        };
+        let json = serde_json::to_string(&settings).unwrap();
+        assert_eq!(theme(&json), ThemeChoice::Light);
+    }
 
     #[test]
     fn unknown_entries_stay_and_damaged_files_are_noticed() {

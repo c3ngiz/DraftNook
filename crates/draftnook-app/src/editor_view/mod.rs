@@ -302,6 +302,12 @@ fn leave_text_field(ui: &Ui) {
 impl eframe::App for EditorApp {
     // Before each frame, and also while the window is minimized.
     fn logic(&mut self, ctx: &Context, _: &mut eframe::Frame) {
+        // Before the frame, so that it never mixes two themes.
+        if self.theme != *self.settings.theme.colors() {
+            self.theme = self.settings.theme.colors().clone();
+            draftnook_ui::apply_theme(ctx, &self.theme);
+            self.outlines = None;
+        }
         self.agents.update(ctx, &mut self.settings);
         let editor = &self.editor;
         self.present.take_if(|present| !present.show(ctx, editor));
