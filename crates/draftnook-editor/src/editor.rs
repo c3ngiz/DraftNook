@@ -477,8 +477,7 @@ pub enum WayBack {
 mod tests {
     use super::*;
     use crate::{Command, Modifiers};
-    use draftnook_doc::Parent;
-    use draftnook_doc::{AutoLayout, Color, Direction, DocumentKind, Gap, Subtree, sample};
+    use draftnook_doc::{AutoLayout, Color, Direction, DocumentKind, Gap, Parent, Subtree, sample};
 
     const NONE: Modifiers = Modifiers::NONE;
 

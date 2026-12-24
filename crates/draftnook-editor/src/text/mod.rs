@@ -134,8 +134,7 @@ pub(crate) fn fit(fonts: &Fonts, old: Option<&Node>, node: &Node) -> Vec<Prop> {
 mod tests {
     use super::*;
     use draftnook_doc::kurbo::{Rect, Size};
-    use draftnook_doc::{AutoLayout, Direction, Parent, TextAlign};
-    use draftnook_doc::{Document, Sizing};
+    use draftnook_doc::{AutoLayout, Direction, Document, Parent, Sizing, TextAlign};
 
     fn editor(content: TextContent) -> (Editor, NodeId) {
         let mut editor = Editor::new(Document::new());
