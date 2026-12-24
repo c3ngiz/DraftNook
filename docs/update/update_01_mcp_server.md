@@ -1,6 +1,6 @@
 # Update 1: a more capable MCP server
 
-**Status:** package A is done, merged on 2026-12-24. Package B is done, merged on 2026-12-24. Package C is done, merged on 2026-12-24. Package D is done, merged on 2026-12-24. Package E is done, merged on 2026-12-24. Package F is planned  
+**Status:** package A is done, merged on 2026-12-24. Package B is done, merged on 2026-12-24. Package C is done, merged on 2026-12-24. Package D is done, merged on 2026-12-24. Package E is done, merged on 2026-12-24. Package F is built on the branch `update-01-package-f`  
 **Based on:** 22 points from the first real design job done by an agent through MCP  
 **Features:** MCP-1, MCP-2, MCP-4 in [MVP.md](../../MVP.md), section 6  
 **Builds on:** [milestone 23](../milestones/milestone_23.md)
@@ -145,6 +145,24 @@ The MCP crate uses the import crate now, so the table in MVP.md has changed.
 - Changes of variables, modes and conditions in a prototype are up to the user.
 
 **Not checked:** a connection from Claude Code itself. Whether an agent can send a large picture depends on the agent, because it has to write the Base64 by itself.
+
+## Result of package F
+
+All 4 commits exist. The app calls the feature "Tabular numbers".
+
+- **Document and text:** `TextContent` has the optional field `tabular_numbers`, which turns on the font feature `tnum`. cosmic-text supports font features, and the built-in Inter has these digits. Old files open as before.
+- **Inspector:** a button next to the lists in "Typography", and a line in dev mode.
+- **Exports:** PDF, and SVG with outlines, use the glyphs of the canvas. SVG with real text and all ten code languages ask for the digits, for example with `tabular-nums` in CSS.
+- **Agents:** the property `tabular_numbers`.
+
+**Checked:** all 631 tests pass, 4 of them new. `111` and `888` have the same width, and so has every other digit. PDF and SVG files were compared with the canvas, and two columns of prices were looked at in the real editor.
+
+**Limits**
+
+- A font without such digits ignores the setting, and the app does not say so.
+- It belongs to the text and not to a text style, like italic.
+
+**Not checked:** the code for SwiftUI, Compose and Flutter in a real project, and an SVG with real text in a browser.
 
 ## Overview
 
@@ -667,7 +685,7 @@ Solves 1, 2, 4, 18, 19, 20, 21 and undo from 22. The greatest benefit for the le
 | 3 | `mcp: prototype links` | 3 |
 | 4 | `mcp: export layers` | 22 |
 
-### Package F: tabular figures
+### Package F: tabular figures (done)
 
 The second step of 13. It touches the document, the text engine, the inspector and three exports, so it is a small project of its own.
 
