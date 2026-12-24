@@ -193,9 +193,13 @@ impl Editor {
 
     /// Whether one of the layers around this one is in `parents`.
     pub(crate) fn is_inside(&self, node: NodeId, parents: &[NodeId]) -> bool {
+        self.has_around(node, |parent| parents.contains(&parent))
+    }
+
+    pub(crate) fn has_around(&self, node: NodeId, is_wanted: impl Fn(NodeId) -> bool) -> bool {
         let mut node = self.document.node(node);
         while let Some(Parent::Node(parent)) = node.map(|node| node.parent) {
-            if parents.contains(&parent) {
+            if is_wanted(parent) {
                 return true;
             }
             node = self.document.node(parent);

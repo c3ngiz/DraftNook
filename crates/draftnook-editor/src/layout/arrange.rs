@@ -1,5 +1,7 @@
 //! Changing where layers are in the tree.
 
+use std::collections::HashSet;
+
 use draftnook_doc::kurbo::{Affine, Vec2};
 use draftnook_doc::{Document, NodeId, Op, PageId, Parent, Prop};
 
@@ -179,6 +181,7 @@ fn reordered(children: &[NodeId], selected: &[NodeId], order: Order) -> Vec<Node
 
 /// Sorts layers from back to front, because a selection has the order of the clicks.
 pub(crate) fn in_page_order(document: &Document, page: PageId, nodes: &[NodeId]) -> Vec<NodeId> {
+    let nodes: HashSet<_> = nodes.iter().collect();
     let mut waiting = vec![Parent::Page(page)];
     let mut found = vec![];
     while let Some(parent) = waiting.pop() {
