@@ -53,5 +53,5 @@ pub use paths::flatten::Simplified;
 pub use player::{Player, PlayerEvent, Reaction, Shown};
 pub use renaming::Renaming;
 pub use text::replace::{Match, Place, Search};
-pub use text::typing::{Motion, TextCursor};
+pub use text::typing::{Motion, TextCursor, name_of_text};
 pub use view::View;
