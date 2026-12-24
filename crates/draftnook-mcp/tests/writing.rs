@@ -249,3 +249,83 @@ fn repeating_a_request_makes_no_undo_step() {
     });
     assert_eq!(editor.position(), 1);
 }
+
+#[test]
+fn a_screen_is_duplicated_and_undone_in_one_step() {
+    let [before, after, undone] = undone(marlow(), |client| {
+        let page = client.call("get_layers", json!({ "depth": 1 })).unwrap();
+        let children = page["children"].as_array().unwrap();
+        let home = children
+            .iter()
+            .find(|layer| layer["props"]["name"] == "Home")
+            .unwrap();
+        let new = json!({ "ids": [home["id"]], "x": 1200, "y": 50 });
+        let copy = client.call("duplicate_layers", new).unwrap()[0].clone();
+        assert_eq!(copy["from"], home["id"]);
+        assert_eq!(
+            copy["box"][0],
+            home["props"]["x"].as_f64().unwrap() + 1200.0
+        );
+        assert_eq!(copy["box"][1], home["props"]["y"].as_f64().unwrap() + 50.0);
+        // The IDs lead to the same layers.
+        let inside = copy["inside"].as_object().unwrap();
+        assert!(inside.len() > 5);
+        for (from, to) in inside {
+            let read = |id: &str| {
+                let arguments = json!({ "id": id, "depth": 0 });
+                client.call("get_layers", arguments).unwrap()
+            };
+            let [mut from, mut to] = [read(from), read(to.as_str().unwrap())];
+            for layer in [&mut from, &mut to] {
+                layer.as_object_mut().unwrap().remove("id");
+            }
+            assert_eq!(from["props"], to["props"]);
+        }
+        let picture = |id: &Value| client.call("get_screenshot", json!({ "id": id })).unwrap();
+        assert!(picture(&home["id"]) == picture(&copy["id"]));
+    });
+    assert!(!same_layers(&before, &after));
+    assert!(same_layers(&before, &undone));
+}
+
+#[test]
+fn copies_go_to_other_parents_and_pages() {
+    let editor = with_server(Editor::new(Document::new()), |client| {
+        let made = client.call("create_layers", json!({ "layers": [row(), row()] }));
+        let made = made.unwrap();
+        let [first, second] = [0, 1].map(|index| made[index]["id"].clone());
+        let inner = &made[0]["children"][0]["id"];
+        // The circle inside goes with its row.
+        let new = json!({ "ids": [first, inner], "parent": second });
+        let copy = client.call("duplicate_layers", new).unwrap();
+        assert_eq!(copy.as_array().unwrap().len(), 1);
+        let read = client.call("get_layers", json!({ "id": second })).unwrap();
+        assert_eq!(read["children"][2]["id"], copy[0]["id"]);
+
+        client
+            .call("create_component", json!({ "id": first }))
+            .unwrap();
+        let copy = client.call("duplicate_layers", json!({ "ids": [first] }));
+        let copy = copy.unwrap();
+        assert_eq!(copy[0]["inside"], json!({}));
+        let read = client.call("get_layers", json!({ "id": copy[0]["id"] }));
+        assert_eq!(read.unwrap()["component"], first);
+
+        let page = client.call("list_pages", json!({})).unwrap()[0].clone();
+        let copy = client.call("duplicate_layers", json!({ "ids": [page["id"]] }));
+        let copy = copy.unwrap()[0].clone();
+        assert_eq!(
+            copy["name"],
+            format!("{} copy", page["name"].as_str().unwrap())
+        );
+        assert_eq!(copy["layers"], page["layers"]);
+        // The user stays where they are.
+        assert_eq!(copy["is_shown"], false);
+        let wrong = json!({ "ids": [page["id"]], "x": 10 });
+        let error = client.call("duplicate_layers", wrong).unwrap_err();
+        assert!(error.contains("not for a page"), "{error}");
+        let far = json!({ "ids": [first], "x": 1e300 });
+        assert!(client.call("duplicate_layers", far).is_err());
+    });
+    assert_eq!(editor.document().pages().len(), 2);
+}

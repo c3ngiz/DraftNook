@@ -13,7 +13,7 @@ use crate::queue::{Design, Queue};
 use crate::system::{
     self, BindVariable, CreateComponent, CreateInstance, SetMode, SetVariables, SetVariant,
 };
-use crate::write::{self, NewLayer, Update};
+use crate::write::{self, DuplicateLayers, NewLayer, Update};
 use crate::{read, screenshot};
 
 const INSTRUCTIONS: &str = "Works on the design that is open in DraftNook, a design tool. \
@@ -178,6 +178,20 @@ impl Tools {
     )]
     async fn move_layers(&self, Parameters(new): Parameters<MoveLayers>) -> CallToolResult {
         self.answer(move |design| write::move_layers(design, &new.ids, &new.parent, new.index))
+            .await
+    }
+
+    #[tool(
+        description = "Copies layers with everything inside them, or a page, as one undo \
+        step. Links between the layers lead to the copies. The copy of a component is an \
+        instance of it. Answers with the new IDs. `inside` has the old and the new ID of \
+        each layer."
+    )]
+    async fn duplicate_layers(
+        &self,
+        Parameters(new): Parameters<DuplicateLayers>,
+    ) -> CallToolResult {
+        self.answer(move |design| write::duplicate(design, &new))
             .await
     }
 
