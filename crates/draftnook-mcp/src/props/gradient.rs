@@ -111,10 +111,7 @@ impl FillProps {
             (_, Some(_)) => return Err("fill: only linear gradients have an angle".to_owned()),
             (_, None) => {}
         }
-        Ok(Some(Fill {
-            paint: Paint::Gradient(gradient),
-            ..Fill::solid(draftnook_doc::Color::hex(0))
-        }))
+        Ok(Some(Fill::new(Paint::Gradient(gradient))))
     }
 }
 

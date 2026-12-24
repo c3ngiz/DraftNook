@@ -406,14 +406,11 @@ mod tests {
     }
 
     fn pattern(source: NodeId) -> Vec<Fill> {
-        vec![Fill {
-            paint: draftnook_doc::Paint::Pattern {
-                source,
-                spacing: 0.0,
-                scale: 1.0,
-            },
-            ..Fill::solid(Color::hex(0))
-        }]
+        vec![Fill::new(draftnook_doc::Paint::Pattern {
+            source,
+            spacing: 0.0,
+            scale: 1.0,
+        })]
     }
 
     #[test]

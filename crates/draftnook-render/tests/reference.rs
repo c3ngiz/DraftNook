@@ -881,14 +881,11 @@ fn gradient(kind: GradientKind, colors: &[Color], transform: Affine) -> Fill {
         color: *color,
     };
     let stops = colors.iter().enumerate().map(stop).collect();
-    Fill {
-        paint: Paint::Gradient(Gradient {
-            kind,
-            stops,
-            transform,
-        }),
-        ..Fill::solid(Color::hex(0))
-    }
+    Fill::new(Paint::Gradient(Gradient {
+        kind,
+        stops,
+        transform,
+    }))
 }
 
 #[test]
@@ -949,14 +946,11 @@ fn patterns() {
     ];
     for (rect, spacing, scale) in rects {
         let mut node = Node::rectangle(page, "Rectangle", rect, Color::hex(0xF2A33A));
-        node.fills.push(Fill {
-            paint: Paint::Pattern {
-                source,
-                spacing,
-                scale,
-            },
-            ..Fill::solid(Color::hex(0))
-        });
+        node.fills.push(Fill::new(Paint::Pattern {
+            source,
+            spacing,
+            scale,
+        }));
         node.corner_radii = [8.0; 4];
         node.transform.rotation = if spacing == 2.0 { 10.0 } else { 0.0 };
         document.add_node(node).unwrap();

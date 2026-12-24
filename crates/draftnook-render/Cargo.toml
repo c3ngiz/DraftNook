@@ -9,12 +9,12 @@ publish.workspace = true
 [dependencies]
 draftnook-doc.workspace = true
 draftnook-scene.workspace = true
-draftnook-text.workspace = true
 image.workspace = true
 tiny-skia.workspace = true
 
 [dev-dependencies]
 draftnook-file.workspace = true
+draftnook-text.workspace = true
 
 [lints]
 workspace = true

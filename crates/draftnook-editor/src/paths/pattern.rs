@@ -1,6 +1,6 @@
 //! Filling one layer with repetitions of another one.
 
-use draftnook_doc::{Color, Fill, NodeId, NodeKind, Op, Paint, Prop};
+use draftnook_doc::{Fill, NodeId, NodeKind, Op, Paint, Prop};
 
 use crate::Editor;
 
@@ -24,14 +24,11 @@ impl Editor {
         let Some(mut fills) = self.document.node(node).map(|node| node.fills.clone()) else {
             return;
         };
-        fills.push(Fill {
-            paint: Paint::Pattern {
-                source,
-                spacing: 0.0,
-                scale: 1.0,
-            },
-            ..Fill::solid(Color::hex(0))
-        });
+        fills.push(Fill::new(Paint::Pattern {
+            source,
+            spacing: 0.0,
+            scale: 1.0,
+        }));
         let prop = Prop::Fills(fills);
         self.commit(vec![Op::Set { node, prop }]);
         self.selection = vec![node];

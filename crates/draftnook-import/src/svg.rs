@@ -387,9 +387,8 @@ impl Converter {
             }
         };
         Some(Fill {
-            paint,
             opacity: f64::from(opacity.get()),
-            ..Fill::solid(Color::hex(0))
+            ..Fill::new(paint)
         })
     }
 
