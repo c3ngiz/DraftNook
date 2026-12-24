@@ -139,15 +139,12 @@ After `bind_variable`, `get_layers` shows the number, not the variable: `width: 
 
 ## Proposed order
 
-1. G2, so that agents can check their own work.
-2. G1, then test `set_variant` and `change_to` for real.
-3. A1, A2, I1 and I2, which are small.
-4. The rest when a design needs it.
+1. A1, A2, I1 and I2, which are small.
+2. The rest when a design needs it.
 
 ## Not tested
 
-- **Playing the prototype.** Links and flows are stored and read back correctly, but nobody clicked through them.
-- `set_variant` and `change_to` with real variants, see G1.
+- **Playing the prototype in the window.** On a copy of the dashboard, the toggle became a set. In the code of the player, two clicks switched it off and on again, in light and dark. Links and overlays were not clicked.
 - `get_selection` with a selection, and `undo` after a change by the user.
 - JPG and WebP, very large files, answers with more than 150 items, and exports above 200 KB.
 - Decks, boards and libraries.
