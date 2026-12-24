@@ -5,8 +5,9 @@
 //!
 //! `server` checks who gets in, `tools` lists what agents can call, and `queue` brings the
 //! work to the app. `read`, `write`, `system`, `styles`, `instances`, `imports`,
-//! `prototype`, `pages` and `screenshot` do it, in the words of `props` and `ids`.
+//! `export`, `prototype`, `pages` and `screenshot` do it, in the words of `props` and `ids`.
 
+mod export;
 mod ids;
 mod imports;
 mod instances;

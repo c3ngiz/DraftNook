@@ -1,4 +1,4 @@
-//! SVG files and pictures from agents.
+//! SVG files and pictures from agents, and the way back.
 #![allow(clippy::unwrap_used)]
 
 mod common;
@@ -176,4 +176,78 @@ fn a_picture_keeps_its_proportions() {
     assert_eq!(*asset.bytes, file);
     editor.run(Command::Undo);
     assert_eq!(editor.source().nodes().count(), 4);
+}
+
+fn export(client: &Client, id: &Value, format: &str) -> Result<Value, String> {
+    client.call("export_layer", json!({ "id": id, "format": format }))
+}
+
+#[test]
+fn a_layer_becomes_svg_and_css() {
+    with_server(Editor::new(Document::new()), |client| {
+        let made = svg(client, CHART).unwrap();
+        let chart = &made["layers"][0]["id"];
+        let first = export(client, chart, "svg").unwrap();
+        let content = first["content"].as_str().unwrap();
+        assert!(
+            content.starts_with("<svg") && content.contains("#7C3AED"),
+            "{content}"
+        );
+        // The same shapes after another round, with one more frame around them.
+        let again = svg(client, content).unwrap();
+        let again = export(client, &again["layers"][0]["id"], "svg").unwrap();
+        let paths = |svg: &Value| {
+            let lines = svg["content"].as_str().unwrap().lines().map(str::trim);
+            let paths = lines.filter(|line| line.starts_with("<path"));
+            paths.map(str::to_owned).collect::<Vec<_>>()
+        };
+        assert_eq!(paths(&first).len(), 2);
+        assert_eq!(paths(&again), paths(&first));
+
+        let css = export(client, chart, "css").unwrap();
+        assert!(
+            css["content"].as_str().unwrap().contains("width: 200px"),
+            "{css}"
+        );
+        for picture in css["pictures"].as_array().unwrap() {
+            export(client, &picture["id"], "svg").unwrap();
+        }
+        let theme = json!({ "collection": "Theme", "variables": [
+            { "name": "accent", "kind": "color", "values": { "Mode 1": "#4F46E5" } },
+        ] });
+        let color = client.call("set_variables", theme).unwrap()[0]["id"].clone();
+        let card = json!([{ "kind": "frame", "props": { "fill": color } }]);
+        let card = client
+            .call("create_layers", json!({ "layers": card }))
+            .unwrap();
+        let css = export(client, &card[0]["id"], "css").unwrap();
+        assert!(css["content"].as_str().unwrap().contains("var(--"), "{css}");
+        assert!(
+            export(client, &json!("99"), "svg")
+                .unwrap_err()
+                .contains("99")
+        );
+        let error = export(client, chart, "exe").unwrap_err();
+        assert!(error.contains("svg") && error.contains("css"), "{error}");
+    });
+}
+
+#[test]
+fn a_photo_does_not_flood_the_answer() {
+    // Noise cannot be compressed.
+    let mut value = 1_u32;
+    let noise = image::RgbImage::from_fn(300, 300, |_, _| {
+        image::Rgb([0; 3].map(|_: u8| {
+            value = value.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (value >> 24) as u8
+        }))
+    });
+    let mut file = std::io::Cursor::new(vec![]);
+    noise.write_to(&mut file, image::ImageFormat::Png).unwrap();
+    let data = STANDARD.encode(file.into_inner());
+    with_server(Editor::new(Document::new()), |client| {
+        let photo = client.call("add_image", json!({ "name": "Noise", "data": data }));
+        let error = export(client, &photo.unwrap()[0]["id"], "svg").unwrap_err();
+        assert!(error.contains("200 KB is the limit"), "{error}");
+    });
 }
