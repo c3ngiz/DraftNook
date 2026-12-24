@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-24
 **Tested:** DraftNook 0.1.0, all 29 tools of the MCP server, on the open design "Untitled 2"
-**Status:** B1 to B5 are fixed, each with a test. G1, G2, I1, I2, A1 and A2 are done. The other points are open  
+**Status:** B1 to B5 are fixed, each with a test. All other points are done as well  
 **Builds on:** [update 1](update_01_mcp_server.md)
 
 ## Summary
@@ -110,11 +110,11 @@ After `bind_variable`, `get_layers` shows the number, not the variable: `width: 
 | --- | --- | --- |
 | I1 (done) | The first mode of a new collection is called "Mode 1", and only the error tells it. The guess "Default" failed | Name it in the description of `set_variables` |
 | I2 (done, a warning) | An unknown font is accepted and replaced without a word | A warning in the answer, or a `list_fonts` tool |
-| I3 | The description of the properties is sent with four tools and costs an agent a lot of context | Shorter texts, or fewer tools with the full list |
-| I4 | SVG exports with angular or diamond gradients or inner shadows contain whole pictures as Base64. A row of 7 shapes gave a very long answer | An option to leave the pictures out |
-| I5 | Locked layers can be changed without a hint | Decide if that is wanted, then say it in the description |
-| I6 | Every KPI needs its unit on the line of the number, which took an extra frame with padding | See A1 |
-| I7 | An instance cannot get another icon, so the navigation could not be a component | Instance swap, see A3 |
+| I3 (done, only `create_layers` has the full list) | The description of the properties is sent with four tools and costs an agent a lot of context | Shorter texts, or fewer tools with the full list |
+| I4 (done, `pictures: false`) | SVG exports with angular or diamond gradients or inner shadows contain whole pictures as Base64. A row of 7 shapes gave a very long answer | An option to leave the pictures out |
+| I5 (done, locked layers are refused until they are unlocked) | Locked layers can be changed without a hint | Decide if that is wanted, then say it in the description |
+| I6 (done, see A1) | Every KPI needs its unit on the line of the number, which took an extra frame with padding | See A1 |
+| I7 (done, see A3) | An instance cannot get another icon, so the navigation could not be a component | Instance swap, see A3 |
 
 ## What could be added
 
@@ -124,29 +124,28 @@ After `bind_variable`, `get_layers` shows the number, not the variable: `width: 
 | --- | --- | --- |
 | A1 (done, `align_y: "baseline"`) | Baseline alignment in rows | Number and unit, price and currency |
 | A2 (done, `wrap`) | Rows that wrap | Tags, chips |
-| A3 | Component properties: text, visible, swap | Clean instances without IDs of inner layers |
-| A4 | Underline, upper case, lists, space between paragraphs | Links, longer texts |
-| A5 | Scrolling frames, and layers that stay in place | Long tables, fixed headers |
-| A6 | Setting a variable or a mode in a prototype | A real switch between light and dark |
-| A7 | Groups, sections, polygons, masks, blend modes | Order on the canvas, illustrations |
+| A3 (done, `create_property`, and `values` of an instance) | Component properties: text, visible, swap | Clean instances without IDs of inner layers |
+| A4 (done, `underline`, `text_case`, `list`, `paragraph_spacing`) | Underline, upper case, lists, space between paragraphs | Links, longer texts |
+| A5 (done, `scroll`, `when_scrolled`) | Scrolling frames, and layers that stay in place | Long tables, fixed headers |
+| A6 (done, `set_variable` and `set_mode` as actions) | Setting a variable or a mode in a prototype | A real switch between light and dark |
+| A7 (done, new kinds, `mask`, `blend`) | Groups, sections, polygons, masks, blend modes | Order on the canvas, illustrations |
 
 **New ideas:**
 
-- **A8. Find layers** by name, text, component or variable. Now an agent has to read everything.
-- **A9. A design check:** low contrast, cut off texts, colors without a variable, links without a target.
-- **A10. Charts from numbers.** The tide curve had to be calculated outside and sent as an SVG path.
-- **A11. Rename and delete** variables, styles and pages. An agent cannot clean up what it made, except with `undo`.
-
-## Proposed order
-
-The rest when a design needs it.
+- **A8 (done, `find_layers`). Find layers** by name, text, component or variable. Now an agent has to read everything.
+- **A9 (done, `check_design`). A design check:** low contrast, cut off texts, colors without a variable, links without a target.
+- **A10 (done, `create_chart`). Charts from numbers.** The tide curve had to be calculated outside and sent as an SVG path.
+- **A11 (done, `rename_token`, `delete_tokens`, `delete_page`). Rename and delete** variables, styles and pages. An agent cannot clean up what it made, except with `undo`.
 
 ## Tested later
 
 - **Playing the prototype.** The user clicked through it in the window, and it works. On a copy of the dashboard, the toggle became a set that switches off and on, in light and dark.
 
-## Not tested
+- **By automatic tests:** `get_selection` with a selection, `undo` after a change by the user, JPG and WebP, lists with more than 150 items, exports above 200 KB, decks, boards, and components from a library.
+- **Very large designs.** With 86,000 layers, reading and searching took at most a quarter of a second, but `check_design` have stopped the window for more than 10 seconds. So it now takes at most 2000 layers at a time.
 
-- `get_selection` with a selection, and `undo` after a change by the user.
-- JPG and WebP, very large files, answers with more than 150 items, and exports above 200 KB.
-- Decks, boards and libraries.
+## Limits that stay
+
+- An agent can use library components that are already in the design, but it does not see the others.
+- Prototypes with conditions ("if") are shown to agents by name only.
+- Layers of a board, such as notes, can be read and moved, but not created.
