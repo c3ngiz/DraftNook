@@ -1,8 +1,8 @@
 //! Answers about the design. Each one stays small, because an agent has to read it all.
 
 use draftnook_doc::{
-    BoardLayer, Document, NodeId, NodeKind, PageId, Parent, PropertyValue, Variable, VariableKind,
-    VariableValue,
+    BoardLayer, Document, Modes, NodeId, NodeKind, PageId, Parent, PropertyValue, Variable,
+    VariableKind, VariableValue,
 };
 use serde_json::{Map, Value, json};
 
@@ -14,16 +14,35 @@ use crate::queue::Design;
 const PAGE: usize = 150;
 
 pub(crate) fn pages(design: &Design) -> Value {
-    let current = design.editor.page();
-    let pages = design.editor.document().pages().iter().map(|page| {
-        json!({
-            "id": ids::page(page.id),
-            "name": page.name,
-            "layers": page.children.len(),
-            "is_shown": page.id == current,
-        })
+    let pages = design.editor.document().pages().iter();
+    pages.map(|other| page(design, other.id)).collect()
+}
+
+pub(crate) fn page(design: &Design, id: PageId) -> Value {
+    let document = design.editor.document();
+    let Some(page) = document.page(id) else {
+        return Value::Null;
+    };
+    let mut answer = json!({
+        "id": ids::page(id),
+        "name": page.name,
+        "layers": page.children.len(),
+        "is_shown": id == design.editor.page(),
     });
-    pages.collect()
+    if !page.modes.is_empty() {
+        answer["modes"] = modes(document, &page.modes);
+    }
+    answer
+}
+
+/// The chosen mode of each collection, by name.
+fn modes(document: &Document, modes: &Modes) -> Value {
+    let named = document.collections().iter().filter_map(|collection| {
+        let chosen = modes.get(&collection.id)?;
+        let mode = collection.modes.iter().find(|mode| mode.id == *chosen)?;
+        Some((collection.name.clone(), Value::from(mode.name.as_str())))
+    });
+    Value::Object(named.collect())
 }
 
 /// A layer that an agent has named.
@@ -140,6 +159,9 @@ impl Reader<'_> {
         }
         let props = serde_json::to_value(Props::of(&node, is_complete));
         answer.insert("props".into(), props.unwrap_or_default());
+        if !node.modes.is_empty() {
+            answer.insert("modes".into(), modes(self.document, &node.modes));
+        }
         let extras = extras(&node);
         if !extras.is_empty() {
             answer.insert("also".into(), extras.into());
