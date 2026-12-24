@@ -1,8 +1,12 @@
 //! All commands with their names and shortcuts, when they are possible, and what they do.
 
-use draftnook_doc::{BooleanOperation, DocumentKind, Node, NodeId, NodeKind, Op, Parent};
+use std::collections::HashSet;
 
-use crate::layout::arrange::Order;
+use draftnook_doc::{
+    BooleanOperation, Document, DocumentKind, History, Node, NodeId, NodeKind, Op, Parent,
+};
+
+use crate::layout::arrange::{Order, in_page_order};
 use crate::{Editor, Tool};
 
 /// Everything that can be started with a shortcut or from a menu.
@@ -732,14 +736,8 @@ impl Editor {
             _ => self.finish_typing(),
         }
         match command {
-            Command::Undo => {
-                self.history.undo(&mut self.source);
-                self.refresh();
-            }
-            Command::Redo => {
-                self.history.redo(&mut self.source);
-                self.refresh();
-            }
+            Command::Undo => self.go_through_history(History::undo),
+            Command::Redo => self.go_through_history(History::redo),
             Command::DevMode => self.toggle_dev_mode(),
             Command::Duplicate => self.duplicate(),
             Command::CopyProperties => self.copy_properties(),
@@ -901,6 +899,22 @@ impl Editor {
         }
     }
 
+    /// Layers that come back are selected, so that work goes on where it was.
+    fn go_through_history(&mut self, step: fn(&mut History, &mut Document)) {
+        let before: HashSet<_> = self.source.nodes().map(|(id, _)| id).collect();
+        step(&mut self.history, &mut self.source);
+        self.refresh();
+        let is_back = |parent: Parent| parent.node().is_some_and(|id| !before.contains(&id));
+        let nodes = self.source.nodes();
+        let back = nodes.filter(|(id, node)| !before.contains(id) && !is_back(node.parent));
+        let back: Vec<_> = back.map(|(id, _)| id).collect();
+        // Nothing of another page.
+        let back = in_page_order(&self.document, self.page, &back);
+        if !back.is_empty() {
+            self.selection = back;
+        }
+    }
+
     pub(crate) fn selected_nodes(&self) -> impl Iterator<Item = &Node> {
         self.selection
             .iter()
@@ -929,7 +943,6 @@ impl Editor {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::collections::HashSet;
 
     #[test]
     fn every_command_is_in_the_table_once() {
@@ -938,6 +951,23 @@ mod tests {
         for info in COMMANDS {
             assert_eq!(info.command.info().name, info.name);
         }
+    }
+
+    #[test]
+    fn layers_that_come_back_are_selected() {
+        let mut editor = Editor::new(draftnook_doc::sample::cards(2));
+        let ids = editor.document().pages()[0].children.clone();
+        editor.selection = ids.clone();
+        editor.run(Command::Delete);
+        assert!(editor.selection.is_empty());
+        editor.run(Command::Undo);
+        assert_eq!(editor.selection, ids);
+
+        // Another selection stays if nothing comes back.
+        editor.run(Command::ToggleLocked);
+        editor.selection = ids[..1].to_vec();
+        editor.run(Command::Undo);
+        assert_eq!(editor.selection, ids[..1]);
     }
 
     #[test]
