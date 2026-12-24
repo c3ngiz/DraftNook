@@ -62,16 +62,13 @@ impl Editor {
         let Some(instances) = instances.collect::<Option<Vec<_>>>() else {
             return vec![];
         };
-        let mut owners = instances
+        let owners = instances
             .iter()
-            .map(|shown| self.source.property_owner(shown.component));
-        let Some(first) = owners.next() else {
+            .map(|shown| Some(self.source.property_owner(shown.component)));
+        let Some(owner) = common(owners) else {
             return vec![];
         };
-        if owners.any(|owner| owner != first) {
-            return vec![];
-        }
-        let choices = self.source.properties(first).iter().map(|property| {
+        let choices = self.source.properties(owner).iter().map(|property| {
             let value =
                 |shown: &&Instance| shown.value(property).unwrap_or(&property.default).clone();
             let mut values = instances.iter().map(value);
@@ -140,7 +137,10 @@ impl Editor {
                 let ops = self.link(kind, id, default.as_ref());
                 self.commit(ops);
             }
-            PropertyEdit::Create(kind) => self.create_property(kind, None),
+            PropertyEdit::Create(kind) => {
+                let ops = self.new_property_ops(kind, None);
+                self.commit_links(ops);
+            }
         }
     }
 
@@ -232,11 +232,6 @@ impl Editor {
             let ops = self.changes_as_values();
             self.change(ops, true);
         }
-    }
-
-    fn create_property(&mut self, kind: PropertyKind, name: Option<&str>) {
-        let ops = self.new_property_ops(kind, name);
-        self.commit_links(ops);
     }
 
     /// Without a name, it is called like the layer.

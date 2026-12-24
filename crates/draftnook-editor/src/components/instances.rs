@@ -64,21 +64,18 @@ impl Editor {
 
     /// The components that the selected instances can show without containing themselves.
     pub fn swap_options(&self) -> Vec<NodeId> {
-        let origins = self
-            .selection
-            .iter()
-            .filter_map(|id| self.document.origin(*id));
-        let instances = origins.map(|origin| origin.instance).collect();
-        self.offered(self.selected_component(), &instances)
+        self.offered(self.selected_component(), &self.selected_instances())
+    }
+
+    fn selected_instances(&self) -> BTreeSet<NodeId> {
+        let ids = self.selection.iter();
+        ids.filter_map(|id| Some(self.document.origin(*id)?.instance))
+            .collect()
     }
 
     /// The components to choose from for a property, the preferred ones first.
     pub fn property_options(&self, property: &Property, current: Option<NodeId>) -> Vec<NodeId> {
-        let mut places: BTreeSet<_> = self
-            .selection
-            .iter()
-            .filter_map(|id| Some(self.document.origin(*id)?.instance))
-            .collect();
+        let mut places = self.selected_instances();
         if let Some(owner) = self.selected_owner() {
             places.extend(self.source.layers_with(owner, property.id));
         }

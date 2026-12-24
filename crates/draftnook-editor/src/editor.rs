@@ -278,7 +278,12 @@ impl Editor {
     /// The same for changes that come from outside. They can be impossible in any way.
     pub fn try_commit(&mut self, ops: Vec<Op>) -> Result<(), OpError> {
         let (settled, ops) = self.settle(ops)?;
-        self.source.reserve_ids_of(&settled);
+        self.record(&settled, ops)
+    }
+
+    /// Makes one undo step of what `settle` returned.
+    pub(crate) fn record(&mut self, settled: &Document, ops: Vec<Op>) -> Result<(), OpError> {
+        self.source.reserve_ids_of(settled);
         let result = self.history.commit(&mut self.source, ops);
         self.refresh();
         result
@@ -295,10 +300,7 @@ impl Editor {
         if settled == self.source {
             return Ok(false);
         }
-        self.source.reserve_ids_of(&settled);
-        let result = self.history.commit(&mut self.source, ops);
-        self.refresh();
-        result?;
+        self.record(&settled, ops)?;
         self.agent_steps.insert(self.position());
         Ok(true)
     }

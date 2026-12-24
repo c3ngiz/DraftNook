@@ -45,11 +45,9 @@ impl Editor {
     /// Moves the selected layers in front of their siblings or behind them.
     pub(crate) fn reorder(&mut self, order: Order) {
         let mut parents = vec![];
-        for id in &self.selection {
-            if let Some((parent, _)) = self.document.place(*id)
-                && !parents.contains(&parent)
-            {
-                parents.push(parent);
+        for node in self.selected_nodes() {
+            if !parents.contains(&node.parent) {
+                parents.push(node.parent);
             }
         }
         let mut ops = vec![];
@@ -98,8 +96,9 @@ impl Editor {
         let Some(children) = document.children(parent) else {
             return vec![];
         };
-        let into_itself = |id: &NodeId| matches!(parent, Parent::Node(parent) if document.with_descendants(*id).contains(&parent));
-        if nodes.iter().any(into_itself) {
+        if let Parent::Node(id) = parent
+            && (nodes.contains(&id) || self.is_inside(id, nodes))
+        {
             return vec![];
         }
 
@@ -109,7 +108,7 @@ impl Editor {
         let mut previous = before.copied().find(|id| !nodes.contains(id));
         let mut ops = vec![];
         for &id in nodes {
-            let (Some(node), Some(old)) = (document.node(id), document.place(id)) else {
+            let Some(node) = document.node(id) else {
                 continue;
             };
             let old_index = children.iter().position(|child| *child == id);
@@ -119,14 +118,14 @@ impl Editor {
                 .map_or(0, |position| position + 1);
             children.insert(index, id);
             previous = Some(id);
-            if old.0 != parent || old_index != Some(index) {
+            if node.parent != parent || old_index != Some(index) {
                 ops.push(Op::Move {
                     node: id,
                     parent,
                     index,
                 });
             }
-            if old.0 == parent && distance == Vec2::ZERO {
+            if node.parent == parent && distance == Vec2::ZERO {
                 continue;
             }
             // The same place on the page has other coordinates in the new parent.

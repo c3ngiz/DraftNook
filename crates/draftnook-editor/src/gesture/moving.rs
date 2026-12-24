@@ -47,16 +47,21 @@ impl Editor {
             return;
         };
         let copies = self.makes_copies(gesture, moving) == Some(true);
-        let mut moving = moving.clone();
-        if copies && moving.copies.is_empty() {
-            moving.copies = self.copy_layers(&moving.layers);
+        if !copies {
+            self.selection = moving.layers.clone();
+            return;
         }
-        self.selection = match copies {
-            true => copied_ids(&moving.copies),
-            false => moving.layers.clone(),
-        };
-        if let Some(gesture) = &mut self.gesture {
-            gesture.action = Action::Move(moving);
+        if !moving.copies.is_empty() {
+            self.selection = copied_ids(&moving.copies);
+            return;
+        }
+        let layers = moving.layers.clone();
+        let copies = self.copy_layers(&layers);
+        self.selection = copied_ids(&copies);
+        if let Some(gesture) = &mut self.gesture
+            && let Action::Move(moving) = &mut gesture.action
+        {
+            moving.copies = copies;
         }
     }
 

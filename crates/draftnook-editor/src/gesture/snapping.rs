@@ -92,16 +92,16 @@ impl Editor {
                 false => dragged.x.clear(),
             }
         }
-        let parent = moving
-            .layers
-            .first()
-            .and_then(|id| self.document.place(*id));
         let parent = self
             .new_container(gesture, moving)
-            .or(parent.map(|(parent, _)| parent));
+            .or(self.parent_of_first(&moving.layers));
         let mut snap = self.snap(gesture, &dragged, parent, &moving.layers);
         snap.offset += distance;
         snap
+    }
+
+    fn parent_of_first(&self, layers: &[NodeId]) -> Option<Parent> {
+        Some(self.document.node(*layers.first()?)?.parent)
     }
 
     /// Like `move_snap`, for the corner or side that is being dragged.
@@ -136,11 +136,7 @@ impl Editor {
             dragged.x.retain(|_| direction.x.abs() > 1e-6);
             dragged.y.retain(|_| direction.y.abs() > 1e-6);
         }
-        let parent = self
-            .selection
-            .first()
-            .and_then(|id| self.document.place(*id));
-        let parent = parent.map(|(parent, _)| parent);
+        let parent = self.parent_of_first(&self.selection);
         let mut snap = self.snap(gesture, &dragged, parent, &self.selection);
         snap.offset += distance;
         snap

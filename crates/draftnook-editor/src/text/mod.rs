@@ -126,7 +126,7 @@ impl Editor {
             ops.extend(steps.iter().cloned());
             for op in &steps {
                 if let Op::Remove { node } | Op::Move { node, .. } = op
-                    && let Some((Parent::Node(parent), _)) = document.place(*node)
+                    && let Some(Parent::Node(parent)) = document.node(*node).map(|node| node.parent)
                 {
                     parents.insert(parent);
                 }

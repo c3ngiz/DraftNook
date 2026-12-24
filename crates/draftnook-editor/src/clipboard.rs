@@ -295,7 +295,7 @@ impl Editor {
         let allowed = self.allowed_parent(parent, has_section);
         match allowed == parent {
             true => Some((parent, index)),
-            false => Some((allowed, self.document.children(allowed)?.len())),
+            false => Some((allowed, self.front_of(allowed))),
         }
     }
 
@@ -319,13 +319,13 @@ impl Editor {
                 let (parent, index) = self.document.place(front)?;
                 let index = match place {
                     PastePlace::OverSelection => index + 1,
-                    _ => self.document.children(parent)?.len(),
+                    _ => self.front_of(parent),
                 };
                 Some((parent, index))
             }
             None => {
                 let page = Parent::Page(self.page);
-                Some((page, self.document.children(page)?.len()))
+                Some((page, self.front_of(page)))
             }
         }
     }
