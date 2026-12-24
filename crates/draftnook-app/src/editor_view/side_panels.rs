@@ -3,7 +3,7 @@
 use draftnook_doc::DocumentKind;
 use draftnook_doc::kurbo::Size;
 use draftnook_editor::{Command, Deletion, Tool};
-use draftnook_ui::tokens::space;
+use draftnook_ui::tokens::{height, space};
 use draftnook_ui::{
     ButtonKind, Icon, button, large_icon_button, main_menu, menu_button, segmented_control,
 };
@@ -20,6 +20,9 @@ const FRAME_PRESETS: [(&str, f64, f64); 3] = [
     ("Tablet", 768.0, 1024.0),
     ("Desktop", 1440.0, 1024.0),
 ];
+
+/// Agents, theme and help.
+const BOTTOM_BUTTONS: f32 = 3.0;
 
 /// What the rail opens.
 #[derive(Clone, Copy, PartialEq)]
@@ -69,6 +72,13 @@ impl EditorApp {
             {
                 self.run(ui.ctx(), Command::Variables);
             }
+            // The buttons below stand at the bottom of the rail.
+            let group =
+                BOTTOM_BUTTONS * height::TOOLBAR_CONTROL + (BOTTOM_BUTTONS - 1.0) * space::S;
+            ui.add_space((ui.available_height() - group).max(0.0));
+            if self.agents.sign(ui, &self.theme) {
+                self.run(ui.ctx(), Command::Settings);
+            }
             let (icon, name) = menus::theme_button(&self.theme);
             if large_icon_button(ui, &self.theme, icon, name, None, false).clicked() {
                 self.run(ui.ctx(), Command::ToggleTheme);
@@ -78,7 +88,6 @@ impl EditorApp {
             if large_icon_button(ui, &self.theme, icon, "Help", Some(keys), false).clicked() {
                 self.run(ui.ctx(), Command::Shortcuts);
             }
-            self.agents.sign(ui, &self.theme);
         });
     }
 

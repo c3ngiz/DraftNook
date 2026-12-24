@@ -6,7 +6,7 @@ use std::time::{Duration, Instant, SystemTime};
 use draftnook_doc::NodeId;
 use draftnook_mcp::{Change, Design, Server, new_token};
 use draftnook_ui::tokens::space;
-use draftnook_ui::{Icon, Theme, large_icon_button};
+use draftnook_ui::{ButtonKind, Icon, Theme, large_icon_button};
 use eframe::egui::{Context, Popup, Ui};
 
 use crate::ago::ago;
@@ -111,11 +111,10 @@ impl Agents {
         }
     }
 
-    /// The sign in the rail. A click shows what agents have done.
-    pub fn sign(&self, ui: &mut Ui, theme: &Theme) {
-        if self.server.is_none() && self.problem.is_none() {
-            return;
-        }
+    /// The sign in the rail. A click shows what agents have done. Returns whether the
+    /// settings should open, to switch the connection on.
+    pub fn sign(&self, ui: &mut Ui, theme: &Theme) -> bool {
+        let is_off = self.server.is_none() && self.problem.is_none();
         let rest = self
             .last_request
             .and_then(|last| PRESENCE.checked_sub(last.elapsed()));
@@ -127,8 +126,13 @@ impl Agents {
             None => "Agents",
         };
         let button = large_icon_button(ui, theme, Icon::Bot, name, None, rest.is_some());
-        Popup::menu(&button).gap(space::XS).show(|ui| {
+        let shown = Popup::menu(&button).gap(space::XS).show(|ui| {
             ui.label(name);
+            if is_off {
+                ui.weak("AI agents can work on the open design with you.");
+                return draftnook_ui::button(ui, theme, "Settings…", ButtonKind::Secondary)
+                    .clicked();
+            }
             ui.weak(self.status());
             if !self.changes.is_empty() {
                 ui.separator();
@@ -140,7 +144,9 @@ impl Agents {
                     ui.weak(ago(*time, now));
                 });
             }
+            false
         });
+        shown.is_some_and(|shown| shown.inner)
     }
 
     /// For the settings.
