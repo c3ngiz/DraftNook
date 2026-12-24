@@ -73,10 +73,7 @@ pub fn fill(asset: AssetId) -> Fill {
         asset,
         mode: ImageMode::Fill,
     };
-    Fill {
-        paint,
-        ..Fill::solid(Color::hex(0))
-    }
+    Fill::new(paint)
 }
 
 fn document(name: &str, asset: Asset) -> Document {

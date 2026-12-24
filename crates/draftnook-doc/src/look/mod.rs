@@ -6,4 +6,5 @@ pub mod color;
 pub mod effect;
 pub mod gradient;
 pub mod outline;
+pub mod paint;
 pub mod text;

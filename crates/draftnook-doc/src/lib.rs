@@ -27,10 +27,7 @@ pub use export::{ExportFormat, ExportScale, ExportSetting, InvalidScale};
 pub use handoff::{Annotation, Ready, Topic};
 pub use history::History;
 pub use id::FileId;
-pub use node::{
-    BooleanOperation, Dashes, Fill, LineCap, LineEnd, LineJoin, MAX_LENGTH, MaskMode, Node,
-    NodeKind, Paint, Parent, Stroke, StrokePosition, Transform,
-};
+pub use node::{BooleanOperation, LineEnd, MAX_LENGTH, MaskMode, Node, NodeKind, Parent};
 pub use op::{Op, OpError, PageProp, Prop, Subtree};
 pub use prototype::{
     Action, Branch, Device, Easing, Flow, Interaction, MAX_CONDITIONS, Overlay, OverlayPlace,
@@ -45,6 +42,7 @@ pub use look::color::{Color, InvalidColor};
 pub use look::effect::{Blur, Effect, EffectKind, Glass, Noise, Progress, Shadow, Texture};
 pub use look::gradient::{Gradient, GradientKind, GradientStop};
 pub use look::outline::{FillRule, Outline};
+pub use look::paint::{Dashes, Fill, LineCap, LineJoin, Paint, Stroke, StrokePosition};
 pub use look::text::{TextAlign, TextCase, TextContent, TextList, TextSizing, VerticalAlign};
 
 pub use layout::auto_layout::{
@@ -54,6 +52,7 @@ pub use layout::constraints::Constraint;
 pub use layout::grid::{Grid, GridPlacement, InvalidTrack, MAX_TRACKS, Track};
 pub use layout::guide::{GuideKind, GuideTracks, LayoutGuide, MAX_GUIDE_TRACKS};
 pub use layout::scale::Unscaled;
+pub use layout::transform::Transform;
 
 pub use components::component::{Component, Instance, Override, web_link};
 pub use components::property::{Property, PropertyId, PropertyKind, PropertyValue};
