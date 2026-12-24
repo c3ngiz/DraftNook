@@ -217,8 +217,8 @@ impl LayerTree {
             editor.select(row.node);
             self.last_selection = editor.selection().to_vec();
         }
-        let sections = menus::sections(editor, menus::LAYERS);
-        context_menu(ui, theme, &result.response, is_clicked, &sections)
+        let sections = || menus::sections(editor, menus::LAYERS);
+        context_menu(ui, theme, &result.response, is_clicked, sections)
     }
 
     /// Shows where the dragged layer would go, and puts it there when it is released.

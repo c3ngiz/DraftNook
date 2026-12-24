@@ -143,7 +143,7 @@ impl Assets {
             item(Command::GoToComponent.info().name, false),
         ];
         let is_clicked = response.secondary_clicked();
-        let chosen = context_menu(ui, theme, &response, is_clicked, &[items]);
+        let chosen = context_menu(ui, theme, &response, is_clicked, || vec![items]);
         let is_entered = response.has_focus() && ui.input(|input| input.key_pressed(Key::Enter));
         response.on_hover_text("Drag it onto the canvas");
         match chosen {

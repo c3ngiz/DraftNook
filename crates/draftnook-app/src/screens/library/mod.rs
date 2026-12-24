@@ -358,7 +358,7 @@ impl LibraryScreen {
         let is_clicked = response.secondary_clicked();
         let path = path.to_owned();
         Some(
-            match context_menu(ui, theme, response, is_clicked, &[items])? {
+            match context_menu(ui, theme, response, is_clicked, || vec![items])? {
                 Choice::Open if is_file => Action::Ask(Request::Open(path)),
                 Choice::Open => Action::Show(Place::Folder(path)),
                 Choice::OpenInNewWindow => Action::Ask(Request::OpenInNewWindow(path)),
