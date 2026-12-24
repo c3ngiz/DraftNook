@@ -214,8 +214,10 @@ fn plain(kind: NewKind, parent: Parent) -> Node {
 /// Nobody says that a button is as large as its label, but everybody expects it.
 fn with_defaults(new: &NewLayer) -> Props {
     let mut props = new.props.clone();
-    let has_layout = matches!(props.layout, Some(LayoutMode::Row | LayoutMode::Column));
-    if has_layout {
+    if props
+        .layout
+        .is_some_and(|layout| layout != LayoutMode::None)
+    {
         if props.width.is_none() {
             props.width_mode = props.width_mode.or(Some(SizeMode::Hug));
         }

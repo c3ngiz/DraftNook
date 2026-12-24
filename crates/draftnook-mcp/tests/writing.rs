@@ -549,3 +549,76 @@ fn a_badge_stays_in_the_corner_of_its_card() {
         assert_eq!(read["x"], 0.0, "{read}");
     });
 }
+
+#[test]
+fn a_gallery_has_columns_and_a_wide_picture() {
+    with_server(Editor::new(Document::new()), |client| {
+        let picture = |props: Value| {
+            let mut all = json!({ "width_mode": "fill", "height": 80 });
+            let new = props.as_object().unwrap().clone();
+            all.as_object_mut().unwrap().extend(new);
+            json!({ "kind": "rectangle", "props": all })
+        };
+        let gallery = json!({
+            "kind": "frame",
+            "props": { "layout": "grid", "columns": 3, "gap": 10, "width": 320 },
+            "children": [
+                picture(json!({ "cell": [1, 0, 2, 1] })), picture(json!({})), picture(json!({})),
+            ],
+        });
+        let made = client.call("create_layers", json!({ "layers": [gallery] }));
+        let id = made.unwrap()[0]["id"].clone();
+        let read = || client.call("get_layers", json!({ "id": id })).unwrap();
+        let all = read();
+        let places: Vec<_> = (0..3)
+            .map(|child| {
+                let props = &all["children"][child]["props"];
+                ["x", "y", "width"].map(|name| props[name].as_f64().unwrap())
+            })
+            .collect();
+        let wanted = [[110.0, 0.0, 210.0], [0.0, 0.0, 100.0], [0.0, 90.0, 100.0]];
+        assert_eq!(places, wanted, "{all}");
+        assert_eq!(all["props"]["columns"], json!(["1fr", "1fr", "1fr"]));
+        assert_eq!(all["props"]["height"], 170.0);
+
+        // Everything that was read is accepted again.
+        let same = json!({ "id": id, "props": all["props"] });
+        let child = &all["children"][0];
+        let same = [same, json!({ "id": child["id"], "props": child["props"] })];
+        client
+            .call("update_layers", json!({ "updates": same }))
+            .unwrap();
+        assert_eq!(read(), all);
+
+        let mixed = json!({ "columns": ["2fr", 50.0, "hug"], "rows": [40.0], "row_gap": 4 });
+        let props = set(client, &id, mixed).unwrap();
+        assert_eq!(props["columns"], json!(["2fr", 50.0, "hug"]));
+        assert_eq!(
+            [&props["rows"][0], &props["row_gap"], &props["gap"]],
+            [40.0, 4.0, 10.0]
+        );
+        let free = set(client, &child["id"], json!({ "cell": [] })).unwrap();
+        assert!(free.get("cell").is_none());
+
+        for (props, reason) in [
+            (json!({ "columns": [] }), "columns"),
+            (json!({ "columns": 0 }), "columns"),
+            (json!({ "columns": 60000 }), "columns"),
+            (json!({ "columns": ["wide"] }), "hug"),
+            (json!({ "rows": [-1] }), "rows"),
+            (json!({ "columns": "three" }), "a list such as"),
+            (json!({ "spread": true }), "spread"),
+            (json!({ "layout": "row", "columns": 2 }), "need the layout"),
+            (json!({ "cell": [1, 2] }), "four numbers"),
+            (json!({ "cell": [0, 0, 0, 1] }), "cell"),
+        ] {
+            let error = set(client, &id, props).unwrap_err();
+            assert!(error.contains(reason), "{reason}: {error}");
+        }
+        // A grid becomes a row and a grid again.
+        let row = set(client, &id, json!({ "layout": "row", "gap": 6 })).unwrap();
+        assert!(row.get("columns").is_none());
+        let grid = set(client, &id, json!({ "layout": "grid" })).unwrap();
+        assert_eq!([&grid["gap"], &grid["row_gap"]], [6.0, 6.0]);
+    });
+}
