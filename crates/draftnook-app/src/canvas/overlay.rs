@@ -3,7 +3,7 @@
 use draftnook_doc::kurbo::{
     self, Affine, BezPath, Line, PathEl, Point, Rect as PageRect, Shape as _, Size,
 };
-use draftnook_doc::{Color, GuideKind, NodeId};
+use draftnook_doc::{Color, GuideKind};
 use draftnook_editor::{Editor, GradientHandles, Modifiers, SelectionBox, ShownPath};
 use draftnook_ui::tokens::{Theme, radius, space};
 use draftnook_ui::{Icon, fonts};
@@ -331,13 +331,6 @@ fn selected(ui: &Ui, theme: &Theme, editor: &Editor) {
         } else {
             outline(ui, theme, editor, item.transform, item.size, 1.0);
         }
-    }
-}
-
-/// Layers that an agent has just changed.
-pub fn highlight(ui: &Ui, theme: &Theme, editor: &Editor, layers: &[NodeId]) {
-    for item in layers.iter().filter_map(|id| editor.scene().item(*id)) {
-        outline(ui, theme, editor, item.transform, item.size, 3.0);
     }
 }
 

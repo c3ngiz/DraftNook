@@ -1,5 +1,6 @@
 //! Shows a scene in the window. The other files here draw and handle what is on top of it.
 
+pub mod agent_marks;
 pub mod board;
 pub mod eyedropper;
 pub mod frame_names;
