@@ -6,9 +6,9 @@ use std::collections::BTreeMap;
 use kurbo::{Affine, Point, Rect, Vec2};
 use serde::{Deserialize, Serialize};
 
+use crate::boards::route::{self, End};
 use crate::document::to_page;
 use crate::node::is_length;
-use crate::route::{self, End};
 use crate::{
     BoardLayer, BoardShape, Document, LineEnd, Node, NodeId, NodeKind, Side, TextAlign,
     TextContent, TextSizing,

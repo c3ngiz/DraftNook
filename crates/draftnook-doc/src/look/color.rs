@@ -1,3 +1,5 @@
+//! A color, maybe from a variable, and its text in a file.
+
 use std::fmt;
 use std::str::FromStr;
 

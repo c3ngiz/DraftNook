@@ -1,3 +1,5 @@
+//! The curves of a path, and their text in a file.
+
 use kurbo::{Affine, BezPath, PathEl, Size};
 use serde::{Deserialize, Serialize};
 

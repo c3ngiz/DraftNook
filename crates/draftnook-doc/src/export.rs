@@ -1,3 +1,5 @@
+//! How a layer is exported: the format, the size and the quality.
+
 use std::fmt;
 use std::str::FromStr;
 

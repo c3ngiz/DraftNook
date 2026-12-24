@@ -94,8 +94,7 @@ fn place(node: &Node, offset: Vec2, [old, new]: [Size; 2]) -> (Transform, Size) 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::NodeKind;
-    use crate::{Color, Parent};
+    use crate::{Color, NodeKind, Parent};
     use kurbo::{Point, Rect};
 
     #[test]

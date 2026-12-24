@@ -1,3 +1,5 @@
+//! Checks a document that comes from a file, before anything else relies on it.
+
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::{Document, Node, NodeId, NodeKind, OpError, PageId, Parent};

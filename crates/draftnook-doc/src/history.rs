@@ -1,3 +1,5 @@
+//! Undo and redo. For every step, the operations that take it back are kept.
+
 use std::mem::discriminant;
 
 use crate::{Document, Op, OpError};

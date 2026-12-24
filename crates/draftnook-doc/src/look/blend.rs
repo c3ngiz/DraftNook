@@ -1,3 +1,5 @@
+//! How the colors of a layer mix with what is behind it.
+
 use serde::{Deserialize, Serialize};
 
 /// How the colors of a layer or a fill are calculated together with those behind it.

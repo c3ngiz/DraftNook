@@ -11,7 +11,7 @@ use std::mem;
 
 use serde::{Deserialize, Serialize};
 
-use crate::expression::replace_names;
+use crate::variables::expression::replace_names;
 use crate::{
     Action, CollectionId, Color, Document, Effect, Fill, Interaction, ItemId, Modes, Node, NodeId,
     NodeKind, Paint, Parent, Prop, Property, PropertyValue, Style, StyleId, StyleValue,

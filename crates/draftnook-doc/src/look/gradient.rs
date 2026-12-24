@@ -1,3 +1,5 @@
+//! Colors that change along a line, around a point or in a circle.
+
 use kurbo::{Affine, Size};
 use serde::{Deserialize, Serialize};
 
