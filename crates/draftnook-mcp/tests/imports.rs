@@ -3,6 +3,8 @@
 
 mod common;
 
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
 use common::{Client, with_server};
 use draftnook_doc::{Document, NodeKind};
 use draftnook_editor::{Command, Editor};
@@ -109,4 +111,69 @@ fn a_broken_or_strange_svg_does_no_harm() {
             .all(|(_, node)| node.kind != NodeKind::Rectangle)
     );
     assert_eq!(editor.source().used_assets().len(), 0);
+}
+
+/// 30 x 20 pixels.
+fn picture() -> Vec<u8> {
+    let page =
+        json!({ "layers": [{ "kind": "rectangle", "props": { "width": 30, "height": 20 } }] });
+    let mut png = String::new();
+    with_server(Editor::new(Document::new()), |client| {
+        let made = client.call("create_layers", page).unwrap();
+        let shot = client
+            .call("get_screenshot", json!({ "id": made[0]["id"] }))
+            .unwrap();
+        png = shot["data"].as_str().unwrap().to_owned();
+    });
+    STANDARD.decode(png).unwrap()
+}
+
+#[test]
+fn a_picture_keeps_its_proportions() {
+    let file = picture();
+    let data = STANDARD.encode(&file);
+    let mut editor = with_server(Editor::new(Document::new()), |client| {
+        let add = |more: Value| {
+            let mut new = json!({ "name": "Photo", "data": data, "x": 5, "y": 6 });
+            new.as_object_mut()
+                .unwrap()
+                .extend(more.as_object().unwrap().clone());
+            client.call("add_image", new)
+        };
+        for (more, size) in [
+            (json!({}), [30.0, 20.0]),
+            (json!({ "width": 300 }), [300.0, 200.0]),
+            (json!({ "height": 10 }), [15.0, 10.0]),
+            (json!({ "width": 50, "height": 50 }), [50.0, 50.0]),
+            (
+                json!({ "data": format!("data:image/png;base64,{data}") }),
+                [30.0, 20.0],
+            ),
+        ] {
+            let made = add(more).unwrap();
+            assert_eq!(made[0]["box"], json!([5.0, 6.0, size[0], size[1]]));
+        }
+        let half = STANDARD.encode(&file[..file.len() / 2]);
+        for (more, reason) in [
+            (json!({ "data": "C:/Users/photo.png" }), "no Base64"),
+            (json!({ "data": "https://example.com/a.png" }), "no Base64"),
+            (json!({ "data": "" }), "data"),
+            (json!({ "data": half }), "damaged"),
+            (json!({ "data": STANDARD.encode(CHART) }), "import_svg"),
+            (json!({ "width": 0 }), "larger than 0"),
+            (json!({ "width": -5, "height": 5 }), "larger than 0"),
+            (json!({ "parent": "99" }), "99"),
+        ] {
+            let error = add(more).unwrap_err();
+            assert!(error.contains(reason), "{reason}: {error}");
+        }
+    });
+    let document = editor.source();
+    assert_eq!(document.nodes().count(), 5);
+    let assets = document.used_assets();
+    assert_eq!(assets.len(), 1);
+    let asset = document.asset(*assets.first().unwrap()).unwrap();
+    assert_eq!(*asset.bytes, file);
+    editor.run(Command::Undo);
+    assert_eq!(editor.source().nodes().count(), 4);
 }

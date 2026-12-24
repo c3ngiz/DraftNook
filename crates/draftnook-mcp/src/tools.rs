@@ -9,7 +9,7 @@ use rmcp::{ServerHandler, tool, tool_handler, tool_router};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::imports::{self, ImportSvg};
+use crate::imports::{self, AddImage, ImportSvg};
 use crate::instances::{self, CreateInstances, NewInstance, SetVariant};
 use crate::pages::{self, CreatePage, UpdatePage};
 use crate::queue::{Design, Queue};
@@ -210,6 +210,21 @@ impl Tools {
         match read.await {
             Ok((new, import)) => {
                 self.answer(move |design| imports::svg(design, &new, &import))
+                    .await
+            }
+            Err(reason) => result(Err(reason)),
+        }
+    }
+
+    #[tool(
+        description = "Adds a picture as a rectangle, as one undo step. The content of the file \
+        is a part of the request. Paths and web addresses do not work."
+    )]
+    async fn add_image(&self, Parameters(new): Parameters<AddImage>) -> CallToolResult {
+        let read = in_background(move || new.read().map(|import| (new, import)));
+        match read.await {
+            Ok((new, import)) => {
+                self.answer(move |design| imports::image(design, &new, &import))
                     .await
             }
             Err(reason) => result(Err(reason)),
