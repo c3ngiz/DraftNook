@@ -237,3 +237,24 @@ fn a_deck_has_one_page() {
         assert!(error.unwrap_err().contains("only one page"));
     });
 }
+
+#[test]
+fn an_instance_of_a_filling_component_is_as_wide_as_the_component() {
+    with_server(Editor::new(Document::new()), |client| {
+        let bar = json!({ "kind": "frame", "props": { "width_mode": "fill", "height": 48 } });
+        let column = json!({
+            "kind": "frame", "props": { "layout": "column", "width": 340 }, "children": [bar],
+        });
+        let made = client.call("create_layers", json!({ "layers": [column] }));
+        let column = made.unwrap()[0].clone();
+        let bar = &column["children"][0]["id"];
+        client
+            .call("create_component", json!({ "id": bar }))
+            .unwrap();
+        for parent in [Value::Null, column["id"].clone()] {
+            let new = json!({ "component": bar, "parent": parent });
+            let instance = client.call("create_instance", new).unwrap();
+            assert_eq!(instance[0]["box"][2], 340.0);
+        }
+    });
+}

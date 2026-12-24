@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use draftnook_doc::{
     BindTarget, Component, Document, Node, NodeId, NodeKind, Op, Origin, Override, Page, PageId,
-    Parent, Prop, Property, PropertyValue, Sizing, TextContent,
+    Parent, Prop, Property, PropertyValue, Sizing, Subtree, TextContent,
 };
 
 use crate::Editor;
@@ -342,6 +342,28 @@ impl Editor {
         }
     }
 
+    /// A component that fills the layout around it can have another size than the saved
+    /// one. Where no layout stretches its instance, that starts with the size on the screen.
+    pub fn keep_shown_size(&self, subtree: &mut Subtree, parent: Parent) {
+        let Some(node) = subtree.nodes.get_mut(&subtree.root) else {
+            return;
+        };
+        let Some(component) = node.instance().map(|instance| instance.component) else {
+            return;
+        };
+        let is_arranged = parent.node().and_then(|id| self.document.node(id));
+        if is_arranged.is_some_and(|frame| frame.auto_layout().is_some()) {
+            return;
+        }
+        let document = self.source_with(component);
+        let shown = document.shown_in(node, &[]);
+        if shown.is_some_and(|shown| shown.sizing.contains(&Sizing::Fill)) {
+            let prop = Prop::Size(node.size);
+            node.change(&[], prop.clone());
+            forget_same(&document, node, &[], &prop);
+        }
+    }
+
     fn overridden(&self, document: &Document, id: NodeId, prop: Prop) -> Option<Op> {
         let origin = self.document.origin(id)?;
         let shown = self.document.node(id)?;
@@ -590,6 +612,44 @@ mod tests {
         editor.run(Command::Undo);
         assert_eq!(editor.source.node(icon), before.node(icon));
         assert_eq!(editor.source.pages(), before.pages());
+    }
+
+    #[test]
+    fn a_filling_component_keeps_its_size_on_a_page() {
+        let mut document = Document::new();
+        let page = Parent::Page(document.add_page("Page 1"));
+        let mut column = Node::frame(page, "Column", Rect::new(0.0, 0.0, 340.0, 400.0));
+        column.layout = Some(AutoLayout::new(Direction::Column));
+        let column = document.add_node(column).unwrap();
+        let mut bar = Node::frame(
+            Parent::Node(column),
+            "Bar",
+            Rect::new(0.0, 0.0, 100.0, 48.0),
+        );
+        bar.sizing = [Sizing::Fill, Sizing::Fixed];
+        bar.component = Some(Component::default());
+        let bar = document.add_node(bar).unwrap();
+        let mut editor = Editor::new(document);
+        let size = |editor: &Editor| {
+            let node = editor.document.node(editor.selection[0]).unwrap();
+            (node.parent == page, node.size)
+        };
+        // From the list of components, next to the original, and from the clipboard.
+        editor.place_component(bar, None);
+        assert_eq!(size(&editor), (true, Size::new(340.0, 48.0)));
+        let instance = editor.selection[0];
+        editor.move_layers(&[instance], Parent::Node(column), 0);
+        set(&mut editor, column, Prop::Size(Size::new(500.0, 400.0)));
+        editor.select(instance);
+        assert_eq!(size(&editor), (false, Size::new(500.0, 48.0)));
+        editor.select(bar);
+        let text = editor.copy().unwrap();
+        editor.run(Command::Duplicate);
+        assert_eq!(size(&editor), (false, Size::new(500.0, 48.0)));
+        assert!(editor.changes(editor.selection[0]).is_empty());
+        editor.selection.clear();
+        editor.paste(&text, crate::PastePlace::Center);
+        assert_eq!(size(&editor), (true, Size::new(500.0, 48.0)));
     }
 
     #[test]
