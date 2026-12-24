@@ -48,7 +48,8 @@ pub fn value_row(ui: &mut Ui, theme: &Theme, row: &ValueRow) -> Response {
         );
         area.max.x = (value.left() - space::S).max(area.left());
     }
-    list::draw_text_in(ui, area, row.name, theme.text_primary);
+    let font = fonts::row(row.selected);
+    list::draw_with_font(ui, area, row.name, font, theme.text_primary);
     response
 }
 

@@ -125,7 +125,7 @@ pub fn tree_row(ui: &mut Ui, theme: &Theme, row: &TreeRow) -> TreeRowResponse {
             Align2::LEFT_CENTER,
             // A name can come from a file or an agent, and there is only room for one line.
             row.name.replace('\n', " "),
-            fonts::regular(fonts::size::BODY),
+            fonts::row(row.selected),
             if row.muted && !row.selected {
                 theme.text_muted
             } else {

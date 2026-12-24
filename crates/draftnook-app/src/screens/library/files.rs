@@ -148,7 +148,7 @@ impl LibraryScreen {
     /// The folders around this one. A click leads back to them.
     fn path(&self, ui: &mut Ui, theme: &Theme, root: &Path) -> Option<Action> {
         let title =
-            |text: String| RichText::new(text).font(fonts::semibold(fonts::size::DIALOG_TITLE));
+            |text: String| RichText::new(text).font(fonts::semibold(fonts::size::SCREEN_TITLE));
         let folder = match &self.place {
             Place::Folder(folder) if self.search.is_empty() => folder,
             place => {

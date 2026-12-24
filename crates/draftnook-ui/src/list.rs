@@ -1,6 +1,8 @@
 //! The list that dropdowns and menus open.
 
-use egui::{Align2, Color32, Key, Popup, Rect, Response, Role, Sense, Ui, WidgetInfo, vec2};
+use egui::{
+    Align2, Color32, FontId, Key, Popup, Rect, Response, Role, Sense, Ui, WidgetInfo, vec2,
+};
 
 use crate::fonts::{self, Icon};
 use crate::paint;
@@ -104,7 +106,7 @@ pub fn table_row(
         draw_text_in(ui, area.with_min_x(left), text, color);
         area.max.x = left - space::S;
     }
-    draw_text_in(ui, area, name, theme.text_primary);
+    draw_with_font(ui, area, name, fonts::row(selected), theme.text_primary);
     (response, area)
 }
 
@@ -134,7 +136,10 @@ pub(crate) fn draw_text(ui: &Ui, area: Rect, text: &str, color: Color32) {
 
 /// Draws a label on the left and cuts it off at the end of the area.
 pub(crate) fn draw_text_in(ui: &Ui, area: Rect, text: &str, color: Color32) {
-    let font = fonts::regular(fonts::size::BODY);
+    draw_with_font(ui, area, text, fonts::regular(fonts::size::BODY), color);
+}
+
+pub(crate) fn draw_with_font(ui: &Ui, area: Rect, text: &str, font: FontId, color: Color32) {
     ui.painter()
         .with_clip_rect(area.intersect(ui.clip_rect()))
         .text(area.left_center(), Align2::LEFT_CENTER, text, font, color);
