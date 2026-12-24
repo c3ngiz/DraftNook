@@ -29,10 +29,11 @@ pub fn show(
     layers: &Layers,
     is_own: bool,
 ) -> (Option<Edit>, Option<Command>) {
-    if !layers.all(Node::is_frame) {
+    let is_on = layers.all(|node| node.layout.is_some());
+    // An instance cannot get one, so the section would be empty.
+    if !layers.all(Node::is_frame) || !(is_on || is_own) {
         return (None, None);
     }
-    let is_on = layers.all(|node| node.layout.is_some());
     let (icon, command) = match is_on {
         true => (Icon::Minus, Command::RemoveAutoLayout),
         false => (Icon::Plus, Command::AddAutoLayout),
