@@ -55,10 +55,32 @@ pub fn icon_button(
     shortcut: Option<&str>,
     selected: bool,
 ) -> Response {
-    square_button(ui, theme, icon, name, shortcut, selected, height::CONTROL)
+    let look = selected.then(|| chosen(theme));
+    square_button(ui, theme, icon, name, shortcut, look, height::CONTROL)
 }
 
 /// Like `icon_button`, in the larger size of the toolbar.
+pub fn large_icon_button(
+    ui: &mut Ui,
+    theme: &Theme,
+    icon: Icon,
+    name: &str,
+    shortcut: Option<&str>,
+    selected: bool,
+) -> Response {
+    let look = selected.then(|| chosen(theme));
+    square_button(
+        ui,
+        theme,
+        icon,
+        name,
+        shortcut,
+        look,
+        height::TOOLBAR_CONTROL,
+    )
+}
+
+/// A tool in the toolbar. Only the one in use has the accent color.
 pub fn tool_button(
     ui: &mut Ui,
     theme: &Theme,
@@ -67,34 +89,67 @@ pub fn tool_button(
     shortcut: Option<&str>,
     selected: bool,
 ) -> Response {
-    let side = height::TOOLBAR_CONTROL;
-    square_button(ui, theme, icon, name, shortcut, selected, side)
+    let look = selected.then_some(Look {
+        fill: theme.accent,
+        outline: Color32::TRANSPARENT,
+        icon: theme.text_on_accent,
+    });
+    square_button(
+        ui,
+        theme,
+        icon,
+        name,
+        shortcut,
+        look,
+        height::TOOLBAR_CONTROL,
+    )
 }
 
+/// The colors of a square button.
+struct Look {
+    fill: Color32,
+    outline: Color32,
+    icon: Color32,
+}
+
+/// The areas differ only a little, so the outline shows what is chosen.
+fn chosen(theme: &Theme) -> Look {
+    Look {
+        fill: theme.surface_selected,
+        outline: theme.border_strong,
+        icon: theme.text_primary,
+    }
+}
+
+/// `chosen` has the colors of a selected button.
 fn square_button(
     ui: &mut Ui,
     theme: &Theme,
     icon: Icon,
     name: &str,
     shortcut: Option<&str>,
-    selected: bool,
+    chosen: Option<Look>,
     side: f32,
 ) -> Response {
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(side), Sense::click());
     let enabled = ui.is_enabled();
-    response.widget_info(|| WidgetInfo::selected(Role::Button, enabled, selected, name));
+    response.widget_info(|| WidgetInfo::selected(Role::Button, enabled, chosen.is_some(), name));
 
-    let (fill, icon_color) = if selected {
-        (theme.accent, theme.text_on_accent)
-    } else if response.is_pointer_button_down_on() {
+    let (fill, icon_color) = if response.is_pointer_button_down_on() {
         (theme.border_subtle, theme.text_primary)
     } else if response.hovered() {
         (theme.surface_field, theme.text_primary)
     } else {
         (Color32::TRANSPARENT, theme.text_muted)
     };
-    paint::control(ui, theme, &response, fill);
-    paint::icon(ui, rect.center(), icon, fonts::size::ICON, icon_color);
+    let look = chosen.unwrap_or(Look {
+        fill,
+        outline: paint::hover_outline(theme, response.hovered()),
+        icon: icon_color,
+    });
+    paint::frame(ui, rect, look.fill, look.outline);
+    paint::focus_ring(ui, theme, rect, &response);
+    paint::icon(ui, rect.center(), icon, fonts::size::ICON, look.icon);
 
     response.on_hover_ui(|ui| {
         ui.horizontal(|ui| {

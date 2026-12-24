@@ -72,7 +72,7 @@ pub(crate) fn row(
     let size = vec2(ui.available_width(), height::CONTROL);
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
     response.widget_info(|| WidgetInfo::selected(role, true, selected, label));
-    background(ui, theme, rect, response.hovered());
+    marked(ui, theme, rect, response.hovered());
     paint::ring(ui, theme, rect.shrink(3.0), response.has_focus());
     let area = rect.shrink2(vec2(space::S, 0.0));
     draw_text(ui, area, label, theme.text_primary);
@@ -91,16 +91,7 @@ pub fn table_row(
     let size = vec2(ui.available_width(), height::CONTROL);
     let (rect, response) = ui.allocate_exact_size(size, Sense::click_and_drag());
     response.widget_info(|| WidgetInfo::selected(Role::ListBoxOption, true, selected, name));
-    if selected {
-        paint::frame(
-            ui,
-            rect,
-            theme.accent.gamma_multiply(0.25),
-            Color32::TRANSPARENT,
-        );
-    } else {
-        background(ui, theme, rect, response.hovered());
-    }
+    background(ui, theme, rect, response.hovered(), selected);
     paint::ring(ui, theme, rect.shrink(3.0), response.has_focus());
     let mut area = rect.shrink2(vec2(space::S, 0.0));
     // Muted text would be too weak on the color of a selected row.
@@ -117,9 +108,20 @@ pub fn table_row(
     (response, area)
 }
 
-pub(crate) fn background(ui: &Ui, theme: &Theme, rect: Rect, is_marked: bool) {
-    if is_marked {
+/// The background of a row in a panel.
+pub(crate) fn background(ui: &Ui, theme: &Theme, rect: Rect, hovered: bool, selected: bool) {
+    if selected {
+        paint::frame(ui, rect, theme.surface_selected, Color32::TRANSPARENT);
+    } else if hovered {
         paint::frame(ui, rect, theme.surface_field, Color32::TRANSPARENT);
+    }
+}
+
+/// The background of the row below the pointer in a list that floats. It is a little weaker
+/// than a selected row, so that muted text is readable on it.
+pub(crate) fn marked(ui: &Ui, theme: &Theme, rect: Rect, is_marked: bool) {
+    if is_marked {
+        paint::frame(ui, rect, theme.border_subtle, Color32::TRANSPARENT);
     }
 }
 

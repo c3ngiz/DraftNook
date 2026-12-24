@@ -82,7 +82,7 @@ fn segment(ui: &mut Ui, theme: &Theme, label: &str, selected: bool) -> Response 
     );
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
     let fill = if selected {
-        theme.surface_panel
+        theme.surface_selected
     } else {
         Color32::TRANSPARENT
     };

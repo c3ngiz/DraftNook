@@ -215,11 +215,6 @@ mod tests {
         assert!((contrast(Color32::BLACK, Color32::WHITE) - 21.0).abs() < 0.01);
     }
 
-    /// The accent is transparent there, see `list.rs`.
-    fn selected_row(theme: &Theme) -> Color32 {
-        theme.surface_panel.blend(theme.accent.gamma_multiply(0.25))
-    }
-
     #[test]
     fn marks_fit_the_page() {
         let pages = [
@@ -236,14 +231,14 @@ mod tests {
     #[test]
     fn text_is_readable() {
         for theme in [DARK, LIGHT] {
-            // Like the accent in a row, see `style.rs`.
+            // The accent is transparent there, see `style.rs`.
             let selected_text = theme.surface_field.blend(theme.accent.gamma_multiply(0.35));
-            let row = selected_row(&theme);
             let pairs = [
                 ("primary on panel", theme.text_primary, theme.surface_panel),
                 ("primary on field", theme.text_primary, theme.surface_field),
                 ("primary pressed", theme.text_primary, theme.border_subtle),
                 ("chosen", theme.text_primary, theme.surface_selected),
+                ("muted in a menu", theme.text_muted, theme.border_subtle),
                 ("muted on app", theme.text_muted, theme.surface_app),
                 ("muted on panel", theme.text_muted, theme.surface_panel),
                 ("muted on field", theme.text_muted, theme.surface_field),
@@ -266,7 +261,6 @@ mod tests {
                 ("danger on field", theme.status_danger, theme.surface_field),
                 ("danger pressed", theme.status_danger, theme.border_subtle),
                 ("success", theme.status_success, theme.surface_panel),
-                ("primary on selected row", theme.text_primary, row),
                 ("selected text", theme.text_primary, selected_text),
                 ("distance", theme.canvas_handle, theme.canvas_guide),
             ];
@@ -283,7 +277,6 @@ mod tests {
     #[test]
     fn outlines_are_visible() {
         for theme in [DARK, LIGHT] {
-            let row = selected_row(&theme);
             let pairs = [
                 ("control", theme.border_strong, theme.surface_panel),
                 ("control on field", theme.border_strong, theme.surface_field),
@@ -291,12 +284,10 @@ mod tests {
                 ("line on panel", theme.accent_line, theme.surface_panel),
                 ("line on field", theme.accent_line, theme.surface_field),
                 ("line on chosen", theme.accent_line, theme.surface_selected),
-                ("line on selected row", theme.accent_line, row),
+                ("icon on chosen", theme.text_muted, theme.surface_selected),
                 ("selection", theme.canvas_selection, theme.canvas_background),
                 ("component", theme.canvas_component, theme.canvas_background),
                 ("guide", theme.canvas_guide, theme.canvas_background),
-                ("icon on selected row", theme.text_muted, row),
-                ("chosen icon", theme.text_muted, theme.surface_selected),
             ];
             for (name, line, background) in pairs {
                 let (ratio, is_dark) = (contrast(line, background), theme.is_dark);

@@ -35,7 +35,7 @@ mod text_field;
 pub mod tokens;
 mod tree;
 
-pub use button::{ButtonKind, button, icon_button, tool_button};
+pub use button::{ButtonKind, button, icon_button, large_icon_button, tool_button};
 pub use card::{Card, card, card_height};
 pub use check::{checkbox, toggle};
 pub use chip::{ChipResponse, ValueRow, chip, field_button, value_row};

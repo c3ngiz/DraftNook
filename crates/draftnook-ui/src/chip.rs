@@ -25,7 +25,7 @@ pub fn value_row(ui: &mut Ui, theme: &Theme, row: &ValueRow) -> Response {
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
     response
         .widget_info(|| WidgetInfo::selected(Role::ListBoxOption, true, row.selected, row.name));
-    list::background(ui, theme, rect, response.hovered() || row.selected);
+    list::background(ui, theme, rect, response.hovered(), row.selected);
     paint::ring(ui, theme, rect.shrink(3.0), response.has_focus());
     let mut area = rect.shrink2(vec2(space::S, 0.0));
     if let Some(color) = row.color {
@@ -40,7 +40,11 @@ pub fn value_row(ui: &mut Ui, theme: &Theme, row: &ValueRow) -> Response {
             Align2::RIGHT_CENTER,
             row.value,
             fonts::regular(fonts::size::LABEL),
-            theme.text_muted,
+            // Muted text would be too weak on the color of a selected row.
+            match row.selected {
+                true => theme.text_primary,
+                false => theme.text_muted,
+            },
         );
         area.max.x = (value.left() - space::S).max(area.left());
     }
