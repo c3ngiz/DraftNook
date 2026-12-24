@@ -2,12 +2,15 @@
 
 use draftnook_doc::kurbo::Point;
 use draftnook_doc::{
-    Align, AutoLayout, Color, Direction, Document, Fill, Gap, Modes, Node, NodeKind, Prop, Sizing,
-    Stroke, TextAlign, TextContent, TextSizing, VariableValue,
+    Align, AutoLayout, Color, Constraint, Dashes, Direction, Document, Fill, Gap, Grid,
+    GridPlacement, Limits, Modes, Node, NodeKind, Prop, Sizing, Stroke, StrokePosition, TextAlign,
+    TextContent, TextSizing, VariableValue,
 };
 use serde_json::{Map, Value};
 
-use super::{AlignMode, LayoutMode, Props, SizeMode, TextAlignMode};
+use super::{
+    AlignMode, LayoutMode, OneOrFour, PinMode, PositionMode, Props, SizeMode, TextAlignMode,
+};
 use crate::ids;
 
 const MAX_NAME: usize = 500;
@@ -29,6 +32,7 @@ impl Props {
         };
         let new = self.without_same(&Self::of(shown, true));
         new.change_box(&mut changes, shown)?;
+        new.change_place(&mut changes)?;
         new.change_look(&mut changes, document)?;
         new.change_layout(&mut changes)?;
         new.change_text(&mut changes)?;
@@ -60,6 +64,7 @@ impl Props {
             .is_some_and(|value| !is_same("layout", value))
         {
             together.extend(["gap", "spread", "padding", "align_x", "align_y"]);
+            together.extend(["columns", "rows", "row_gap"]);
         }
         new.retain(|name, value| together.contains(&name.as_str()) || !is_same(name, value));
         serde_json::from_value(Value::Object(new)).unwrap_or_else(|_| self.clone())
@@ -120,34 +125,71 @@ impl Props {
         Ok(())
     }
 
+    /// The limits of the size, and what decides about the place besides `x` and `y`.
+    fn change_place(&self, changes: &mut Changes) -> Result<(), String> {
+        let limit = |new: Option<f64>, old| match new {
+            None => old,
+            Some(0.0) => None,
+            new => new,
+        };
+        let [x, y] = changes.node.limits;
+        let limits = [
+            Limits {
+                min: limit(self.min_width, x.min),
+                max: limit(self.max_width, x.max),
+            },
+            Limits {
+                min: limit(self.min_height, y.min),
+                max: limit(self.max_height, y.max),
+            },
+        ];
+        if limits != changes.node.limits {
+            changes.set("min_width to max_height", Prop::Limits(limits))?;
+        }
+        if let Some(absolute) = self.absolute {
+            changes.set("absolute", Prop::Absolute(absolute))?;
+        }
+        if let Some(cell) = &self.cell {
+            let place = match cell[..] {
+                [] => None,
+                [column, row, column_span, row_span] => Some(GridPlacement {
+                    column,
+                    row,
+                    column_span,
+                    row_span,
+                }),
+                _ => return Err("cell: needs four numbers or none".to_owned()),
+            };
+            changes.set("cell", Prop::Grid(place))?;
+        }
+        let pin = |new: Option<PinMode>, old| match new {
+            None => old,
+            Some(PinMode::Start) => Constraint::Start,
+            Some(PinMode::End) => Constraint::End,
+            Some(PinMode::Both) => Constraint::Both,
+            Some(PinMode::Center) => Constraint::Center,
+            Some(PinMode::Scale) => Constraint::Scale,
+        };
+        let [x, y] = changes.node.constraints;
+        let pins = [pin(self.pin_x, x), pin(self.pin_y, y)];
+        if pins != changes.node.constraints {
+            changes.set("pin_x or pin_y", Prop::Constraints(pins))?;
+        }
+        Ok(())
+    }
+
     fn change_look(&self, changes: &mut Changes, document: &Document) -> Result<(), String> {
         if let Some(fill) = &self.fill {
             let color = read_color(document, "fill", fill)?;
             let fills = color.map(Fill::solid).into_iter().collect();
             changes.set("fill", Prop::Fills(fills))?;
         }
-        if self.stroke.is_some() || self.stroke_width.is_some() {
-            let old = changes.node.strokes.first();
-            let mut stroke = old.cloned();
-            if let Some(color) = &self.stroke {
-                stroke = read_color(document, "stroke", color)?.map(|color| {
-                    let width = old.map_or(DEFAULT_STROKE_WIDTH, |old| old.width);
-                    Stroke::border(color, width)
-                });
-            }
-            if let Some(width) = self.stroke_width {
-                let stroke = stroke.as_mut();
-                let stroke = stroke.ok_or("stroke_width: this layer has no stroke")?;
-                stroke.width = width;
-                stroke.sides = None;
-            }
-            changes.set("stroke_width", Prop::Strokes(stroke.into_iter().collect()))?;
-        }
+        self.change_stroke(changes, document)?;
         if let Some(radius) = self.radius {
             if !changes.node.has_corners() {
                 return Err("radius: only frames and rectangles have corners".to_owned());
             }
-            changes.set("radius", Prop::CornerRadii([radius; 4]))?;
+            changes.set("radius", Prop::CornerRadii(radius.all()))?;
         }
         let set = [
             ("opacity", self.opacity.map(Prop::Opacity)),
@@ -160,6 +202,62 @@ impl Props {
             }
         }
         Ok(())
+    }
+
+    /// What is not named stays, also if the color changes.
+    fn change_stroke(&self, changes: &mut Changes, document: &Document) -> Result<(), String> {
+        let mut stroke = changes.node.strokes.first().cloned();
+        let has_details = self.stroke_width.is_some()
+            || self.stroke_position.is_some()
+            || self.stroke_dashes.is_some();
+        if self.stroke.is_none() && !has_details {
+            return Ok(());
+        }
+        if let Some(color) = &self.stroke {
+            stroke = read_color(document, "stroke", color)?.map(|color| match stroke {
+                Some(old) => Stroke {
+                    fill: Fill::solid(color),
+                    ..old
+                },
+                None => Stroke::border(color, DEFAULT_STROKE_WIDTH),
+            });
+        }
+        if has_details {
+            let stroke = stroke.as_mut();
+            let stroke = stroke.ok_or("stroke_width: this layer has no stroke")?;
+            match self.stroke_width {
+                Some(OneOrFour::Four(sides)) => {
+                    let has_sides = matches!(
+                        changes.node.kind,
+                        NodeKind::Frame { .. } | NodeKind::Rectangle
+                    );
+                    if !has_sides {
+                        let error = "stroke_width: only frames and rectangles have four sides";
+                        return Err(error.to_owned());
+                    }
+                    stroke.sides = Some(sides);
+                }
+                Some(OneOrFour::One(width)) => {
+                    stroke.width = width;
+                    stroke.sides = None;
+                }
+                None => {}
+            }
+            stroke.position = match self.stroke_position {
+                None => stroke.position,
+                Some(PositionMode::Inside) => StrokePosition::Inside,
+                Some(PositionMode::Center) => StrokePosition::Center,
+                Some(PositionMode::Outside) => StrokePosition::Outside,
+            };
+            stroke.dashes = match self.stroke_dashes.as_deref() {
+                None => stroke.dashes,
+                Some([]) => None,
+                Some(&[length, gap]) => Some(Dashes { length, gap }),
+                Some(_) => return Err("stroke_dashes: needs two numbers or none".to_owned()),
+            };
+        }
+        let strokes = stroke.into_iter().collect();
+        changes.set("stroke_width or stroke_dashes", Prop::Strokes(strokes))
     }
 
     fn change_layout(&self, changes: &mut Changes) -> Result<(), String> {
@@ -185,7 +283,14 @@ impl Props {
             Some(LayoutMode::Row) => Some(new(Direction::Row)),
             Some(LayoutMode::Column) => Some(new(Direction::Column)),
             Some(LayoutMode::Grid) if !has_grid => {
-                return Err("layout: a grid can only be created in the app".to_owned());
+                let mut layout = new(Direction::Row);
+                let gap = self.gap.unwrap_or(layout.gap.length());
+                layout.gap = Gap::Fixed(gap);
+                layout.grid = Some(Grid {
+                    row_gap: gap,
+                    ..Grid::new()
+                });
+                Some(layout)
             }
             Some(LayoutMode::Grid) | None => old.clone(),
         };
@@ -213,15 +318,37 @@ impl Props {
         {
             return Err("gap, spread, padding, align_x and align_y: need a layout".to_owned());
         }
+        self.change_grid(layout.as_mut())?;
         if layout != old {
             // An instance can only have its own distances.
             let is_arranged = old.zip(layout.as_ref());
             let field = match is_arranged {
                 Some((old, new)) if old.with_distances(new) == *new => "gap or padding",
-                _ => "layout, align_x or align_y",
+                _ => "layout, columns, rows, align_x or align_y",
             };
             changes.set(field, Prop::Layout(layout))?;
         }
+        Ok(())
+    }
+
+    fn change_grid(&self, layout: Option<&mut AutoLayout>) -> Result<(), String> {
+        let Some(grid) = layout.and_then(|layout| layout.grid.as_mut()) else {
+            let is_used = self.columns.is_some() || self.rows.is_some() || self.row_gap.is_some();
+            return match is_used {
+                true => Err("columns, rows and row_gap: need the layout \"grid\"".to_owned()),
+                false => Ok(()),
+            };
+        };
+        if self.spread == Some(true) {
+            return Err("spread: a grid has none. Use columns such as \"1fr\".".to_owned());
+        }
+        if let Some(columns) = &self.columns {
+            grid.columns = columns.read("columns")?;
+        }
+        if let Some(rows) = &self.rows {
+            grid.rows = rows.read("rows")?;
+        }
+        grid.row_gap = self.row_gap.unwrap_or(grid.row_gap);
         Ok(())
     }
 
@@ -232,9 +359,12 @@ impl Props {
                 || self.font_size.is_some()
                 || self.font_weight.is_some()
                 || self.line_height.is_some()
-                || self.text_align.is_some();
+                || self.text_align.is_some()
+                || self.italic.is_some()
+                || self.letter_spacing.is_some()
+                || self.max_lines.is_some();
             return match is_used {
-                true => Err("text, font, line_height and text_align: only for texts".to_owned()),
+                true => Err("text, font and everything after it: only for texts".to_owned()),
                 false => Ok(()),
             };
         };
@@ -254,6 +384,13 @@ impl Props {
             Some(TextAlignMode::Center) => TextAlign::Center,
             Some(TextAlignMode::Right) => TextAlign::Right,
             Some(TextAlignMode::Justified) => TextAlign::Justified,
+        };
+        content.italic = self.italic.unwrap_or(content.italic);
+        content.letter_spacing = self.letter_spacing.unwrap_or(content.letter_spacing);
+        content.max_lines = match self.max_lines {
+            None => content.max_lines,
+            Some(0) => None,
+            lines => lines,
         };
         changes.set_text(content)?;
         if let Some(text) = &self.text {
@@ -290,7 +427,8 @@ impl Changes {
         if kind == self.node.kind {
             return Ok(());
         }
-        self.set("font_size, font_weight or line_height", Prop::Kind(kind))
+        let field = "font_size, font_weight, line_height or letter_spacing";
+        self.set(field, Prop::Kind(kind))
     }
 }
 

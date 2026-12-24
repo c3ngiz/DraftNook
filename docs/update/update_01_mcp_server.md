@@ -1,6 +1,6 @@
 # Update 1: a more capable MCP server
 
-**Status:** package A is done, merged on 2026-12-24. Package B is done, merged on 2026-12-24. Packages C to F are planned  
+**Status:** package A is done, merged on 2026-12-24. Package B is done, merged on 2026-12-24. Package C is done, merged on 2026-12-24. Packages D to F are planned  
 **Based on:** 22 points from the first real design job done by an agent through MCP  
 **Features:** MCP-1, MCP-2, MCP-4 in [MVP.md](../../MVP.md), section 6  
 **Builds on:** [milestone 23](../milestones/milestone_23.md)
@@ -61,6 +61,35 @@ All 4 commits exist. `create_instance` accepts `props`, `values`, `inside` and `
 - Without an auto layout around it, a frame that hugs its content and is attached to both sides can get another size than the wanted one.
 
 **Not checked:** a connection from Claude Code itself, and components of a library.
+
+## Result of package C
+
+All 4 commits exist. There is no new tool, only new properties for `create_layers`, `update_layers` and the instances. What `get_layers` returns contains them too.
+
+| Point | Properties |
+|---|---|
+| 12 | `radius` with one or four numbers |
+| 13, first step | `italic`, `letter_spacing`, `max_lines` |
+| 14 | `stroke_width` with one or four numbers, `stroke_position`, `stroke_dashes` |
+| 16 | `min_width`, `max_width`, `min_height`, `max_height`, `absolute`, `pin_x`, `pin_y` |
+| 17 | `layout: "grid"`, `columns`, `rows`, `row_gap`, `cell` |
+
+**Checked:** all 611 tests pass, 4 of them new. A gallery, a card with a badge and a bottom sheet were created through the server and looked at in the real editor.
+
+**Different from the plan**
+
+- An empty `cell` puts a layer into the next free cell again.
+- A pinned layer in a new frame that hugs its content was in the wrong place at first, because its place belongs to the saved size of the frame. Now the real size is found out in a draft and saved.
+
+**Limits**
+
+- Dashes have no effect together with four stroke widths. That is the same in the app.
+- If a layer has several strokes, a change keeps only the first one, like before.
+- Limits only work for sizes that hug or fill, like in the app.
+- New frames hide what sticks out, so a badge over the edge of its card needs `clip: false`.
+- `bind_variable` sets all four corners or sides, not a single one.
+
+**Not checked:** a connection from Claude Code itself.
 
 ## Overview
 
@@ -557,7 +586,7 @@ Solves 1, 2, 4, 18, 19, 20, 21 and undo from 22. The greatest benefit for the le
 | 3 | `editor: sizes and padding inside instances` | part 2 of 7, after your decision |
 | 4 | `app: show and reset them in the inspector` | 7 |
 
-### Package C: simple properties
+### Package C: simple properties (done)
 
 | # | Commit | Points |
 |---|---|---|

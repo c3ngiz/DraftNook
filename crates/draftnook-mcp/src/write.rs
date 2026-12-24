@@ -4,8 +4,8 @@ use std::collections::BTreeMap;
 
 use draftnook_doc::kurbo::{Rect, Vec2};
 use draftnook_doc::{
-    Color, Document, DocumentKind, LineEnd, Node, NodeId, NodeKind, Op, OpError, Parent, Prop,
-    Subtree, TextContent,
+    Color, Constraint, Document, DocumentKind, LineEnd, Node, NodeId, NodeKind, Op, OpError,
+    Parent, Prop, Subtree, TextContent,
 };
 use draftnook_editor::NEW_FILL;
 use rmcp::schemars::{self, JsonSchema};
@@ -96,9 +96,48 @@ pub(crate) fn create(
             index: end + number,
         });
     }
+    settle_pinned(design, &mut ops)?;
     let text = format!("Created {}", layers_text(count(layers)));
     commit(design, ops, text, &created)?;
     Ok(outcome(design, &created, depth.unwrap_or(u32::MAX)))
+}
+
+/// The place of a pinned layer belongs to the saved size of its frame. A frame that hugs or
+/// fills only gets its real size in the document. So this size is found out in a draft
+/// without pins, and saved.
+fn settle_pinned(design: &Design, ops: &mut [Op]) -> Result<(), String> {
+    let is_pinned = |op: &Op| match op {
+        Op::Insert { subtree, .. } => {
+            let mut nodes = subtree.nodes.values();
+            nodes.any(|node| node.constraints != <[Constraint; 2]>::default())
+        }
+        _ => false,
+    };
+    if !ops.iter().any(is_pinned) {
+        return Ok(());
+    }
+    let mut unpinned = ops.to_vec();
+    for op in &mut unpinned {
+        if let Op::Insert { subtree, .. } = op {
+            for node in subtree.nodes.values_mut() {
+                node.constraints = Default::default();
+            }
+        }
+    }
+    let mut draft = design.editor.draft();
+    draft.try_commit(unpinned).map_err(refused)?;
+    for op in ops {
+        if let Op::Insert { subtree, .. } = op {
+            for (id, node) in &mut subtree.nodes {
+                if node.is_frame()
+                    && let Some(shown) = draft.document().node(*id)
+                {
+                    node.size = shown.size;
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 fn count(layers: &[NewLayer]) -> usize {
@@ -175,8 +214,10 @@ fn plain(kind: NewKind, parent: Parent) -> Node {
 /// Nobody says that a button is as large as its label, but everybody expects it.
 fn with_defaults(new: &NewLayer) -> Props {
     let mut props = new.props.clone();
-    let has_layout = matches!(props.layout, Some(LayoutMode::Row | LayoutMode::Column));
-    if has_layout {
+    if props
+        .layout
+        .is_some_and(|layout| layout != LayoutMode::None)
+    {
         if props.width.is_none() {
             props.width_mode = props.width_mode.or(Some(SizeMode::Hug));
         }

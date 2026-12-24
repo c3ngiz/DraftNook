@@ -1,8 +1,8 @@
 //! The properties of a layer, as agents read and write them.
 
 use draftnook_doc::{
-    Align, Direction, Fill, Gap, Node, NodeKind, Paint, Sizing, StrokePosition, TextAlign,
-    sizing_of,
+    Align, Constraint, Direction, Fill, Gap, Node, NodeKind, Paint, Sizing, StrokePosition,
+    TextAlign, Track, sizing_of,
 };
 use rmcp::schemars::{self, JsonSchema};
 use serde::{Deserialize, Serialize};
@@ -25,7 +25,7 @@ pub(crate) struct Props {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
     /// The left side, from that of the parent. Has no effect inside of a parent with a
-    /// layout.
+    /// layout, except with `absolute`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub x: Option<f64>,
     /// The upper side, like `x`.
@@ -39,6 +39,24 @@ pub(crate) struct Props {
     pub width_mode: Option<SizeMode>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub height_mode: Option<SizeMode>,
+    /// The limits are for a size that is not fixed. 0 removes one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub min_width: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max_width: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub min_height: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max_height: Option<f64>,
+    /// The layout of the parent ignores this layer, so `x` and `y` count. For a badge.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub absolute: Option<bool>,
+    /// What happens if the parent gets wider, for layers that are not in a layout.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pin_x: Option<PinMode>,
+    /// The same for the height.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pin_y: Option<PinMode>,
     /// In degrees, clockwise.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub rotation: Option<f64>,
@@ -48,11 +66,19 @@ pub(crate) struct Props {
     /// The color of the outline, like `fill`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub stroke: Option<String>,
+    /// One number, or top, right, bottom and left. `[0, 0, 1, 0]` is a line at the bottom.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub stroke_width: Option<f64>,
-    /// Of all corners.
+    pub stroke_width: Option<OneOrFour>,
+    /// New ones are inside.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub radius: Option<f64>,
+    pub stroke_position: Option<PositionMode>,
+    /// The length of a dash and of a gap. An empty list makes the line solid.
+    /// Has no effect with four widths.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stroke_dashes: Option<Vec<f64>>,
+    /// One number, or top left, top right, bottom right and bottom left.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub radius: Option<OneOrFour>,
     /// From 0 to 1.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub opacity: Option<f64>,
@@ -63,9 +89,23 @@ pub(crate) struct Props {
     /// Only for frames: how they arrange their children, like flexbox in CSS.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub layout: Option<LayoutMode>,
-    /// Between the children.
+    /// Between the children, or between the columns of a grid.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub gap: Option<f64>,
+    /// Only for grids, like `rows` and `row_gap`. A number for equal columns, or their
+    /// sizes: `["1fr", 200, "hug"]`. A new grid has two equal ones.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub columns: Option<Tracks>,
+    /// Like `columns`. Without it, rows are as high as their content.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rows: Option<Tracks>,
+    /// Between the rows. A new grid uses `gap` for both.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub row_gap: Option<f64>,
+    /// For layers in a grid: column and row, counted from 0, then how many columns and rows
+    /// they cover. An empty list, like none, means the next free cell.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cell: Option<Vec<u16>>,
     /// Spreads the children evenly instead of using `gap`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub spread: Option<bool>,
@@ -96,6 +136,95 @@ pub(crate) struct Props {
     pub line_height: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub text_align: Option<TextAlignMode>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub italic: Option<bool>,
+    /// In percent of the font size.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub letter_spacing: Option<f64>,
+    /// Longer texts end with "…". 0 shows all lines. Needs a `width`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max_lines: Option<u32>,
+}
+
+/// Four sides or corners, or the same number for all of them.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(untagged, expecting = "expected one number or a list of four numbers")]
+#[schemars(crate = "schemars")]
+pub(crate) enum OneOrFour {
+    One(f64),
+    Four([f64; 4]),
+}
+
+impl OneOrFour {
+    fn of(all: [f64; 4]) -> Self {
+        match all.iter().all(|one| *one == all[0]) {
+            true => Self::One(all[0]),
+            false => Self::Four(all),
+        }
+    }
+
+    fn all(self) -> [f64; 4] {
+        match self {
+            Self::One(one) => [one; 4],
+            Self::Four(all) => all,
+        }
+    }
+}
+
+/// The columns or rows of a grid.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(
+    untagged,
+    expecting = "expected a number of columns or rows, or a list such as [\"1fr\", 200, \"hug\"]"
+)]
+#[schemars(crate = "schemars")]
+pub(crate) enum Tracks {
+    Equal(u16),
+    Each(Vec<TrackSize>),
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(untagged)]
+#[schemars(crate = "schemars")]
+pub(crate) enum TrackSize {
+    Fixed(f64),
+    /// `1fr` is a share of the free space, and `hug` is as large as the content.
+    Word(String),
+}
+
+impl Tracks {
+    fn of(tracks: &[Track]) -> Self {
+        let size = |track: &Track| match track {
+            Track::Fixed(size) => TrackSize::Fixed(*size),
+            Track::Hug => TrackSize::Word("hug".to_owned()),
+            Track::Flexible(_) => TrackSize::Word(track.to_string()),
+        };
+        Self::Each(tracks.iter().map(size).collect())
+    }
+
+    fn read(&self, field: &str) -> Result<Vec<Track>, String> {
+        let sizes = match self {
+            Self::Equal(count) => return Ok(vec![Track::Flexible(1.0); usize::from(*count)]),
+            Self::Each(sizes) => sizes.iter(),
+        };
+        let read = sizes.map(|size| match size {
+            TrackSize::Fixed(size) => Ok(Track::Fixed(*size)),
+            TrackSize::Word(word) if word == "hug" => Ok(Track::Hug),
+            TrackSize::Word(word) => word.parse().map_err(|_| {
+                format!("{field}: every size must be a number, \"hug\", or a share like \"1fr\"")
+            }),
+        });
+        read.collect()
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+#[schemars(crate = "schemars")]
+pub(crate) enum PositionMode {
+    Inside,
+    Center,
+    Outside,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -113,11 +242,26 @@ pub(crate) enum SizeMode {
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 #[schemars(crate = "schemars")]
+pub(crate) enum PinMode {
+    /// Keeps the distance to the left or top. This is the default.
+    Start,
+    /// Keeps the distance to the right or bottom.
+    End,
+    /// Keeps both distances, so the layer grows as well.
+    Both,
+    Center,
+    /// Place and size stay the same part of the parent.
+    Scale,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+#[schemars(crate = "schemars")]
 pub(crate) enum LayoutMode {
     None,
     Row,
     Column,
-    /// Can only be read.
+    /// Children go into the cells of `columns` and `rows`.
     Grid,
 }
 
@@ -153,9 +297,15 @@ impl Props {
             Sizing::Hug => Some(SizeMode::Hug),
             Sizing::Fill => Some(SizeMode::Fill),
         });
+        let [limits_x, limits_y] = node.limits;
+        let [pin_x, pin_y] = node.constraints.map(|constraint| match constraint {
+            Constraint::Start => None,
+            Constraint::End => Some(PinMode::End),
+            Constraint::Both => Some(PinMode::Both),
+            Constraint::Center => Some(PinMode::Center),
+            Constraint::Scale => Some(PinMode::Scale),
+        });
         let rotation = node.transform.rotation;
-        let [first, ..] = node.corner_radii;
-        let is_even = node.corner_radii.iter().all(|radius| *radius == first);
         let mut props = Self {
             name: Some(cut(&node.name)),
             x: Some(short(node.transform.position.x)),
@@ -164,8 +314,18 @@ impl Props {
             height: Some(short(node.size.height)),
             width_mode,
             height_mode,
+            min_width: limits_x.min,
+            max_width: limits_x.max,
+            min_height: limits_y.min,
+            max_height: limits_y.max,
+            absolute: node.absolute.then_some(true),
+            pin_x,
+            pin_y,
             rotation: (rotation != 0.0).then_some(rotation),
-            radius: (is_even && first > 0.0).then_some(first),
+            radius: (node.corner_radii != [0.0; 4]).then_some(OneOrFour::of(node.corner_radii)),
+            cell: node
+                .grid
+                .map(|cell| vec![cell.column, cell.row, cell.column_span, cell.row_span]),
             opacity: (node.opacity < 1.0).then_some(node.opacity),
             visible: (!node.visible).then_some(false),
             locked: node.locked.then_some(true),
@@ -176,7 +336,15 @@ impl Props {
         }
         if let [stroke] = &node.strokes[..] {
             props.stroke = color_text(&stroke.fill);
-            props.stroke_width = stroke.even_width();
+            props.stroke_width = Some(OneOrFour::of(stroke.sides.unwrap_or([stroke.width; 4])));
+            props.stroke_position = match stroke.position {
+                // Lines have no inside.
+                _ if matches!(node.kind, NodeKind::Line { .. }) => None,
+                StrokePosition::Inside => None,
+                StrokePosition::Center => Some(PositionMode::Center),
+                StrokePosition::Outside => Some(PositionMode::Outside),
+            };
+            props.stroke_dashes = stroke.dashes.map(|dashes| vec![dashes.length, dashes.gap]);
         }
         if let Some(layout) = node.auto_layout() {
             props.layout = Some(match layout.direction {
@@ -187,6 +355,11 @@ impl Props {
             match layout.gap {
                 Gap::Fixed(gap) => props.gap = Some(gap),
                 Gap::Auto => props.spread = Some(true),
+            }
+            if let Some(grid) = &layout.grid {
+                props.columns = Some(Tracks::of(&grid.columns));
+                props.rows = (!grid.rows.is_empty()).then(|| Tracks::of(&grid.rows));
+                props.row_gap = Some(grid.row_gap);
             }
             props.padding = (layout.padding != [0.0; 4]).then_some(layout.padding);
             let align = |align| match align {
@@ -213,6 +386,10 @@ impl Props {
                 TextAlign::Right => Some(TextAlignMode::Right),
                 TextAlign::Justified => Some(TextAlignMode::Justified),
             };
+            props.italic = content.italic.then_some(true);
+            let spacing = content.letter_spacing;
+            props.letter_spacing = (spacing != 0.0).then_some(spacing);
+            props.max_lines = content.max_lines;
         }
         props
     }
@@ -254,10 +431,6 @@ pub(crate) fn extras(node: &Node) -> Vec<String> {
     extras.extend(paints("fill", node.fills.iter().collect()));
     let strokes = node.strokes.iter().map(|stroke| &stroke.fill);
     extras.extend(paints("stroke", strokes.collect()));
-    let is_other = |position| position != StrokePosition::Inside;
-    if node.strokes.iter().any(|stroke| is_other(stroke.position)) {
-        extras.push("stroke is not inside".to_owned());
-    }
     if !node.effects.is_empty() {
         extras.push(format!("{} effects", node.effects.len()));
     }
