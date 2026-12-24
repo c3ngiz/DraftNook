@@ -312,7 +312,7 @@ impl LibraryScreen {
         if !ui.rect_contains_pointer(area) {
             return None;
         }
-        let outline = Stroke::new(2.0, theme.accent);
+        let outline = Stroke::new(2.0, theme.accent_line);
         ui.painter()
             .rect_stroke(area, radius::CONTROL, outline, StrokeKind::Inside);
         let is_released = ui.input(|input| input.pointer.primary_released());

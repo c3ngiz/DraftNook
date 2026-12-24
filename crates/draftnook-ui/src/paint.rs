@@ -43,7 +43,7 @@ pub(crate) fn ring(ui: &Ui, theme: &Theme, rect: Rect, focused: bool) {
         ui.painter().rect_stroke(
             rect.expand(1.0),
             radius::CONTROL + 1,
-            Stroke::new(2.0, theme.accent),
+            Stroke::new(2.0, theme.accent_line),
             StrokeKind::Outside,
         );
     }

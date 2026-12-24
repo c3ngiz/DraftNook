@@ -36,7 +36,7 @@ pub fn nine_places(
             response
                 .widget_info(|| WidgetInfo::selected(Role::RadioButton, enabled, selected, name));
             let (size, color) = if selected {
-                (3.0 * DOT_SIZE, theme.accent)
+                (3.0 * DOT_SIZE, theme.accent_line)
             } else if response.hovered() {
                 (2.0 * DOT_SIZE, theme.text_primary)
             } else {

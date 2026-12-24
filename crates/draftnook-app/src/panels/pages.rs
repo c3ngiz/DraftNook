@@ -128,7 +128,7 @@ impl PageList {
         let gap = gap.clamp(0.0, pages.len() as f32) as usize;
         if ui.input(|input| input.pointer.primary_down()) {
             let y = top + gap as f32 * height::CONTROL;
-            let stroke = Stroke::new(2.0, theme.accent);
+            let stroke = Stroke::new(2.0, theme.accent_line);
             ui.painter().hline(ui.max_rect().x_range(), y, stroke);
             return;
         }

@@ -212,7 +212,7 @@ impl LayerTree {
             return;
         };
         ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
-        let stroke = Stroke::new(2.0, theme.accent);
+        let stroke = Stroke::new(2.0, theme.accent_line);
         let area = ui.max_rect().x_range();
         match place.marker {
             Marker::Line { row, depth } => {

@@ -173,7 +173,7 @@ pub fn reorder<T>(
             });
         }
         ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
-        let stroke = egui::Stroke::new(2.0, theme.accent);
+        let stroke = egui::Stroke::new(2.0, theme.accent_line);
         ui.painter().hline(ui.max_rect().x_range(), y, stroke);
     }
     None

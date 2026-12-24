@@ -91,7 +91,7 @@ impl SlideList {
             previews.draw_slide(ui, editor, slide, picture);
         }
         let stroke = match is_current || response.has_focus() {
-            true => Stroke::new(2.0, theme.accent),
+            true => Stroke::new(2.0, theme.accent_line),
             false => Stroke::new(1.0, theme.border_strong),
         };
         ui.painter()
@@ -129,7 +129,7 @@ impl SlideList {
                 Some(row) => row.top() - space::S / 2.0,
                 None => rows.last().map_or(0.0, |row| row.bottom() + space::S / 2.0),
             };
-            let stroke = Stroke::new(2.0, theme.accent);
+            let stroke = Stroke::new(2.0, theme.accent_line);
             ui.painter().hline(ui.max_rect().x_range(), y, stroke);
             return;
         }

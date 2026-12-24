@@ -128,7 +128,7 @@ pub fn rename_field(
     let id = ui.make_persistent_id((name, "rename"));
     let is_open = id.with("open");
     let step = ui.data(|data| data.get_temp(is_open).unwrap_or(0_u8));
-    paint::frame(ui, rect, theme.surface_field, theme.accent);
+    paint::frame(ui, rect, theme.surface_field, theme.accent_line);
     if step == 0 {
         // The click that opened the field is still being handled. egui would see it as a
         // click somewhere else and close the field, so it starts with the next frame.

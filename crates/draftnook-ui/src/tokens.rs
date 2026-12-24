@@ -63,10 +63,12 @@ pub struct Theme {
     pub text_primary: Color32,
     /// Labels and inactive icons.
     pub text_muted: Color32,
-    /// Active tool, primary action and focus ring.
+    /// The area of the active tool and of the primary action. Too light for a line.
     pub accent: Color32,
     /// The accent while the pointer is over it.
     pub accent_hover: Color32,
+    /// The accent as a line or a small sign, such as the focus ring.
+    pub accent_line: Color32,
     /// Text on the accent.
     pub text_on_accent: Color32,
     /// Behind a page that is transparent.
@@ -105,6 +107,7 @@ pub const DARK: Theme = Theme {
     text_muted: primitive::SAND_400,
     accent: primitive::AMBER_400,
     accent_hover: primitive::AMBER_300,
+    accent_line: primitive::AMBER_400,
     text_on_accent: primitive::GRAPHITE_900,
     canvas_background: primitive::SAND_200,
     canvas_selection: primitive::AMBER_700,
@@ -131,6 +134,7 @@ pub const LIGHT: Theme = Theme {
     text_muted: primitive::STONE_600,
     accent: primitive::AMBER_400,
     accent_hover: primitive::AMBER_300,
+    accent_line: primitive::AMBER_700,
     text_on_accent: primitive::GRAPHITE_900,
     canvas_background: primitive::SAND_200,
     canvas_selection: primitive::TEAL_700,
@@ -246,6 +250,11 @@ mod tests {
             let pairs = [
                 ("control", theme.border_strong, theme.surface_panel),
                 ("control on field", theme.border_strong, theme.surface_field),
+                ("line on app", theme.accent_line, theme.surface_app),
+                ("line on panel", theme.accent_line, theme.surface_panel),
+                ("line on field", theme.accent_line, theme.surface_field),
+                ("line on chosen", theme.accent_line, theme.surface_selected),
+                ("line on selected row", theme.accent_line, row),
                 ("selection", theme.canvas_selection, theme.canvas_background),
                 ("component", theme.canvas_component, theme.canvas_background),
                 ("guide", theme.canvas_guide, theme.canvas_background),

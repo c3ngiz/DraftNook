@@ -157,7 +157,7 @@ impl SearchList<'_> {
                 list::background(ui, theme, rect, response.hovered() || is_marked);
                 let mut area = rect.shrink2(vec2(space::S, 0.0));
                 if is_current {
-                    list::draw_icon(ui, area, Icon::Check, theme.accent);
+                    list::draw_icon(ui, area, Icon::Check, theme.accent_line);
                 }
                 area.max.x -= fonts::size::ICON + space::XS;
                 draw(ui, area, index);

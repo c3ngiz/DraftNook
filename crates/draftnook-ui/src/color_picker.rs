@@ -124,7 +124,7 @@ pub fn color_swatches(
             };
             swatch(ui, theme, rect, &[stop]);
             if is_selected {
-                let line = Stroke::new(2.0, theme.accent);
+                let line = Stroke::new(2.0, theme.accent_line);
                 ui.painter()
                     .rect_stroke(rect, 0.0, line, StrokeKind::Outside);
             }
