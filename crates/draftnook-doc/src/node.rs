@@ -283,7 +283,7 @@ impl Node {
 }
 
 /// Where a layer lies: directly on a page, or inside another layer.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Parent {
     Page(PageId),
     Node(NodeId),

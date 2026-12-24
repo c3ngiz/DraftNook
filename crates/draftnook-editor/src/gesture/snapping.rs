@@ -1,5 +1,7 @@
 //! Which layers a gesture can snap to, and how far it gets.
 
+use std::collections::HashSet;
+
 use draftnook_doc::kurbo::{Point, Vec2};
 use draftnook_doc::{NodeId, Parent};
 use draftnook_scene::SceneItem;
@@ -64,8 +66,10 @@ impl Editor {
     /// How far the dragged layers move, and the guides that belong to it.
     pub(super) fn move_snap(&self, gesture: &Gesture, moving: &Moving) -> Snap {
         let mut distance = self.distance(gesture);
-        let items = moving.layers.iter();
-        let bounds = items.filter_map(|id| Some(gesture.before.item(*id)?.bounds()));
+        let layers: HashSet<_> = moving.layers.iter().collect();
+        let items = gesture.before.items.iter();
+        let items = items.filter(|item| layers.contains(&item.node));
+        let bounds = items.map(SceneItem::bounds);
         let Some(bounds) = bounds.reduce(|all, item| all.union(item)) else {
             return Snap {
                 offset: distance,
@@ -199,8 +203,9 @@ impl Editor {
         };
         let items = siblings.map(|(_, item)| item).chain(frame);
         let visible = self.visible_area();
+        let ignored_items: HashSet<_> = ignored.iter().collect();
         let others = items
-            .filter(|item| !ignored.contains(&item.node))
+            .filter(|item| !ignored_items.contains(&item.node))
             .map(SceneItem::bounds)
             .filter(|bounds| bounds.overlaps(visible));
         let others: Vec<_> = others.collect();
