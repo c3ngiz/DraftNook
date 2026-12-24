@@ -429,3 +429,196 @@ fn an_agent_only_undoes_its_own_changes() {
     let editor = with_server(editor, |client| assert!(undo(client).is_ok()));
     assert_eq!(editor.document().nodes().count(), 0);
 }
+
+/// Creates a layer, checks what is read, and that sending it back changes nothing.
+fn read_back(client: &Client, kind: &str, props: Value) -> Value {
+    let layer = json!({ "kind": kind, "props": props });
+    let made = client.call("create_layers", json!({ "layers": [layer] }));
+    let id = made.unwrap()[0]["id"].clone();
+    let read = client.call("get_layers", json!({ "id": id })).unwrap();
+    for (name, value) in props.as_object().unwrap() {
+        assert_eq!(read["props"][name], *value, "{name}");
+    }
+    // Also as a new layer, which has none of it yet.
+    let copy = json!({ "kind": kind, "props": read["props"] });
+    let copy = client.call("create_layers", json!({ "layers": [copy] }));
+    let copy = copy.unwrap()[0]["id"].clone();
+    let copy = client.call("get_layers", json!({ "id": copy })).unwrap();
+    assert_eq!(copy["props"], read["props"]);
+    id
+}
+
+fn set(client: &Client, id: &Value, props: Value) -> Result<Value, String> {
+    let updates = json!([{ "id": id, "props": props }]);
+    client.call("update_layers", json!({ "updates": updates }))?;
+    Ok(client.call("get_layers", json!({ "id": id })).unwrap()["props"].clone())
+}
+
+#[test]
+fn corners_and_strokes_have_details() {
+    with_server(Editor::new(Document::new()), |client| {
+        let sheet = json!({ "radius": [24.0, 24.0, 0.0, 0.0] });
+        read_back(client, "frame", sheet);
+        let line = json!({ "stroke": "#DDDDDDFF", "stroke_width": [0.0, 0.0, 1.0, 0.0] });
+        read_back(client, "frame", line);
+        let drop = json!({
+            "stroke": "#0000FFFF", "stroke_width": 2.0, "stroke_position": "center",
+            "stroke_dashes": [6.0, 4.0], "radius": 8.0,
+        });
+        let id = read_back(client, "rectangle", drop);
+        // Another color keeps the rest.
+        let read = set(client, &id, json!({ "stroke": "#FF0000" })).unwrap();
+        assert_eq!(read["stroke_dashes"], json!([6.0, 4.0]));
+        assert_eq!(read["stroke_position"], "center");
+        let read = set(client, &id, json!({ "stroke_dashes": [], "radius": 0 })).unwrap();
+        assert!(read.get("stroke_dashes").is_none() && read.get("radius").is_none());
+
+        let ellipse = read_back(client, "ellipse", json!({ "stroke": "#0000FFFF" }));
+        for (id, props, reason) in [
+            (
+                &ellipse,
+                json!({ "stroke_width": [1, 0, 0, 0] }),
+                "four sides",
+            ),
+            (&id, json!({ "stroke_dashes": [1] }), "two numbers"),
+            (&id, json!({ "stroke_dashes": [0, 0] }), "stroke_dashes"),
+            (
+                &id,
+                json!({ "stroke_width": [1, 1, 1, -1] }),
+                "stroke_width",
+            ),
+            (&id, json!({ "radius": [1, 2] }), "four numbers"),
+        ] {
+            let error = set(client, id, props).unwrap_err();
+            assert!(error.contains(reason), "{reason}: {error}");
+        }
+    });
+}
+
+#[test]
+fn a_long_title_ends_after_one_line() {
+    with_server(Editor::new(Document::new()), |client| {
+        let title = json!({
+            "text": "A long title that needs several lines", "width": 120.0, "font_size": 20.0,
+            "line_height": 24.0, "italic": true, "letter_spacing": -2.0, "max_lines": 1,
+        });
+        let id = read_back(client, "text", title);
+        let read = set(client, &id, json!({ "font_weight": 600 })).unwrap();
+        assert_eq!(read["height"], 24.0, "{read}");
+        let read = set(client, &id, json!({ "max_lines": 0 })).unwrap();
+        assert!(read["height"].as_f64().unwrap() > 24.0, "{read}");
+        let error = set(client, &id, json!({ "letter_spacing": -90 })).unwrap_err();
+        assert!(error.contains("letter_spacing"), "{error}");
+    });
+}
+
+#[test]
+fn a_badge_stays_in_the_corner_of_its_card() {
+    with_server(Editor::new(Document::new()), |client| {
+        // The card gets its width from the text and its limit.
+        let card = json!({
+            "kind": "frame",
+            "props": { "layout": "column", "min_width": 240, "max_height": 500 },
+            "children": [
+                { "kind": "text", "props": { "text": "Card" } },
+                { "kind": "ellipse", "props": {
+                    "absolute": true, "pin_x": "end", "x": 220, "y": 8, "width": 12, "height": 12,
+                } },
+            ],
+        });
+        let card = client
+            .call("create_layers", json!({ "layers": [card] }))
+            .unwrap()[0]
+            .clone();
+        let badge = &card["children"][1]["id"];
+        let read = client.call("get_layers", json!({ "id": badge })).unwrap();
+        assert_eq!(read["props"]["x"], 220.0, "{read}");
+        assert_eq!(read["props"]["absolute"], true);
+        assert_eq!(read["props"]["pin_x"], "end");
+        let read = set(client, &card["id"], json!({ "min_width": 300 })).unwrap();
+        assert_eq!(read["width"], 300.0, "{read}");
+        let moved = set(client, badge, json!({ "y": 10 })).unwrap();
+        assert_eq!([&moved["x"], &moved["y"]], [280.0, 10.0], "{moved}");
+
+        let read = set(client, &card["id"], json!({ "min_width": 0 })).unwrap();
+        assert!(read.get("min_width").is_none() && read["max_height"] == 500.0);
+        let error = set(client, &card["id"], json!({ "max_width": -1 })).unwrap_err();
+        assert!(error.contains("max"), "{error}");
+        // Back in the column, below the text.
+        let read = set(client, badge, json!({ "absolute": false })).unwrap();
+        assert_eq!(read["x"], 0.0, "{read}");
+    });
+}
+
+#[test]
+fn a_gallery_has_columns_and_a_wide_picture() {
+    with_server(Editor::new(Document::new()), |client| {
+        let picture = |props: Value| {
+            let mut all = json!({ "width_mode": "fill", "height": 80 });
+            let new = props.as_object().unwrap().clone();
+            all.as_object_mut().unwrap().extend(new);
+            json!({ "kind": "rectangle", "props": all })
+        };
+        let gallery = json!({
+            "kind": "frame",
+            "props": { "layout": "grid", "columns": 3, "gap": 10, "width": 320 },
+            "children": [
+                picture(json!({ "cell": [1, 0, 2, 1] })), picture(json!({})), picture(json!({})),
+            ],
+        });
+        let made = client.call("create_layers", json!({ "layers": [gallery] }));
+        let id = made.unwrap()[0]["id"].clone();
+        let read = || client.call("get_layers", json!({ "id": id })).unwrap();
+        let all = read();
+        let places: Vec<_> = (0..3)
+            .map(|child| {
+                let props = &all["children"][child]["props"];
+                ["x", "y", "width"].map(|name| props[name].as_f64().unwrap())
+            })
+            .collect();
+        let wanted = [[110.0, 0.0, 210.0], [0.0, 0.0, 100.0], [0.0, 90.0, 100.0]];
+        assert_eq!(places, wanted, "{all}");
+        assert_eq!(all["props"]["columns"], json!(["1fr", "1fr", "1fr"]));
+        assert_eq!(all["props"]["height"], 170.0);
+
+        // Everything that was read is accepted again.
+        let same = json!({ "id": id, "props": all["props"] });
+        let child = &all["children"][0];
+        let same = [same, json!({ "id": child["id"], "props": child["props"] })];
+        client
+            .call("update_layers", json!({ "updates": same }))
+            .unwrap();
+        assert_eq!(read(), all);
+
+        let mixed = json!({ "columns": ["2fr", 50.0, "hug"], "rows": [40.0], "row_gap": 4 });
+        let props = set(client, &id, mixed).unwrap();
+        assert_eq!(props["columns"], json!(["2fr", 50.0, "hug"]));
+        assert_eq!(
+            [&props["rows"][0], &props["row_gap"], &props["gap"]],
+            [40.0, 4.0, 10.0]
+        );
+        let free = set(client, &child["id"], json!({ "cell": [] })).unwrap();
+        assert!(free.get("cell").is_none());
+
+        for (props, reason) in [
+            (json!({ "columns": [] }), "columns"),
+            (json!({ "columns": 0 }), "columns"),
+            (json!({ "columns": 60000 }), "columns"),
+            (json!({ "columns": ["wide"] }), "hug"),
+            (json!({ "rows": [-1] }), "rows"),
+            (json!({ "columns": "three" }), "a list such as"),
+            (json!({ "spread": true }), "spread"),
+            (json!({ "layout": "row", "columns": 2 }), "need the layout"),
+            (json!({ "cell": [1, 2] }), "four numbers"),
+            (json!({ "cell": [0, 0, 0, 1] }), "cell"),
+        ] {
+            let error = set(client, &id, props).unwrap_err();
+            assert!(error.contains(reason), "{reason}: {error}");
+        }
+        // A grid becomes a row and a grid again.
+        let row = set(client, &id, json!({ "layout": "row", "gap": 6 })).unwrap();
+        assert!(row.get("columns").is_none());
+        let grid = set(client, &id, json!({ "layout": "grid" })).unwrap();
+        assert_eq!([&grid["gap"], &grid["row_gap"]], [6.0, 6.0]);
+    });
+}
