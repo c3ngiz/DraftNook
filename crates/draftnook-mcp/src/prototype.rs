@@ -11,7 +11,7 @@ use serde_json::Value;
 use crate::ids;
 use crate::queue::Design;
 use crate::read::{find, page, start};
-use crate::system::{find_mode, is_name};
+use crate::system::{check_name, find_mode};
 use crate::write::{check_instance, commit};
 
 #[derive(Deserialize, JsonSchema)]
@@ -562,8 +562,10 @@ pub(crate) fn set_flow(design: &mut Design, new: &SetFlow) -> Result<Value, Stri
     let id = id.ok_or("screen: must be a frame that lies directly on a page")?;
     let mut flows = document.page(id).map_or(vec![], |page| page.flows.clone());
     let old = flows.iter().position(|flow| flow.start == screen);
+    if let Some(name) = &new.name {
+        check_name(name)?;
+    }
     match (&new.name, old) {
-        (Some(name), _) if !is_name(name) => return Err("name: needs 1 to 200 letters".to_owned()),
         (Some(name), Some(old)) => flows[old].name = name.clone(),
         (Some(name), None) => flows.push(Flow {
             name: name.clone(),

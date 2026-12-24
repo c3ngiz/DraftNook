@@ -14,7 +14,7 @@ use serde_json::Value;
 use crate::props::read_color;
 use crate::queue::Design;
 use crate::read::outcome;
-use crate::system::is_name;
+use crate::system::check_name;
 use crate::write::{commit, find_holder, index_in};
 
 const MAX_VALUES: usize = 1000;
@@ -67,9 +67,7 @@ enum ChartKind {
 
 pub(crate) fn create(design: &mut Design, new: &CreateChart) -> Result<Value, String> {
     let name = new.name.as_deref().unwrap_or("Chart");
-    if !is_name(name) {
-        return Err("name: needs 1 to 200 letters".to_owned());
-    }
+    check_name(name)?;
     let color = read_color(design.editor.document(), "color", &new.color)?;
     let color = color.ok_or("color: a chart needs one")?;
     let is_side = |side: f64| side > 0.0 && side.is_finite();

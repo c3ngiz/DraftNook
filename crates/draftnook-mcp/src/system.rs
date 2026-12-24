@@ -105,9 +105,7 @@ struct NewVariant {
 }
 
 pub(crate) fn create_variants(design: &mut Design, new: &CreateVariants) -> Result<Value, String> {
-    if !is_name(&new.name) {
-        return Err("name: needs 1 to 200 letters".to_owned());
-    }
+    check_name(&new.name)?;
     if new.variants.len() < 2 {
         return Err("variants: a set needs at least two".to_owned());
     }
@@ -245,9 +243,7 @@ fn property_link<'a>(
     earlier: &[Link],
 ) -> Result<Link<'a>, String> {
     let name = new.name.trim();
-    if !is_name(name) {
-        return Err("name: needs 1 to 200 letters".to_owned());
-    }
+    check_name(name)?;
     let id = find(design, &new.layer)?;
     let document = design.editor.document();
     let around = |id: &NodeId| document.node(*id)?.parent.node();
@@ -391,8 +387,15 @@ pub(crate) fn set_variables(design: &mut Design, new: &SetVariables) -> Result<V
     Ok(changed.into())
 }
 
-pub(crate) fn is_name(name: &str) -> bool {
+fn is_name(name: &str) -> bool {
     !name.trim().is_empty() && name.len() <= 200
+}
+
+pub(crate) fn check_name(name: &str) -> Result<(), String> {
+    match is_name(name) {
+        true => Ok(()),
+        false => Err("name: needs 1 to 200 letters".to_owned()),
+    }
 }
 
 /// A new mode starts with the values of the last one.
@@ -420,9 +423,7 @@ fn set_variable(
     collection: &mut Collection,
     new: &NewVariable,
 ) -> Result<VariableId, String> {
-    if !is_name(&new.name) {
-        return Err("name: needs 1 to 200 letters".to_owned());
-    }
+    check_name(&new.name)?;
     let old = collection
         .variables
         .iter()
