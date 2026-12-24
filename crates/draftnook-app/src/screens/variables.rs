@@ -7,8 +7,9 @@ use draftnook_doc::{
 use draftnook_editor::{Deletion, Edit, Editor, group_of};
 use draftnook_ui::tokens::{height, space};
 use draftnook_ui::{
-    ButtonKind, FieldResult, Icon, MenuItem, Rgba, Theme, button, checkbox, chip, field_button,
-    fonts, icon, icon_button, menu_button, number_field, search_field, tabs, text_field,
+    ButtonKind, ChipKind, FieldResult, Icon, MenuItem, Rgba, Theme, button, checkbox, chip,
+    field_button, fonts, icon, icon_button, menu_button, number_field, search_field, tabs,
+    text_field,
 };
 use eframe::egui::{Align, Layout, RichText, ScrollArea, Ui, vec2};
 
@@ -319,7 +320,7 @@ fn cell(ui: &mut Ui, look: &Look, variable: &Variable, mode: ModeId) -> Option<E
         )
     };
     if let Some(target) = current {
-        let chip = chip(ui, theme, "", &target.name, "Detach variable");
+        let chip = chip(ui, theme, "", &target.name, ChipKind::Variable);
         if chip.removed {
             return Some(set(real.clone(), true));
         }

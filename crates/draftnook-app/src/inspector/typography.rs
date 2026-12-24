@@ -58,7 +58,14 @@ pub fn show(ui: &mut Ui, look: &mut Look, layers: &Layers) -> Option<Edit> {
             |ui| choice(ui, theme, layers, "Size", &SIZINGS, |text| &mut text.sizing),
             |ui| truncate(ui, theme, layers),
         );
-        let words = only_variable(ui, theme, layers, BindTarget::Content, "Text");
+        let words = only_variable(
+            ui,
+            theme,
+            layers,
+            BindTarget::Content,
+            "Text",
+            "Text from a variable",
+        );
         let edits = [
             font, paragraphs, case, alignment, style, sizing, truncate, words,
         ];

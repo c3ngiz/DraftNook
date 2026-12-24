@@ -4,8 +4,8 @@ use draftnook_doc::{Color, Op, Page, PageProp, VariableKind};
 use draftnook_editor::Edit;
 use draftnook_ui::tokens::{height, space};
 use draftnook_ui::{
-    ColorStop, FieldResult, Icon, Rgba, chip, color_choice, icon_button, paint_button, parse_hex,
-    section, tabs, text_field, to_hex,
+    ChipKind, ColorStop, FieldResult, Icon, Rgba, chip, color_choice, icon_button, paint_button,
+    parse_hex, section, tabs, text_field, to_hex,
 };
 use eframe::egui::{Id, Ui, vec2};
 
@@ -65,7 +65,7 @@ pub(super) fn color_value(ui: &mut Ui, look: &Look, old: Color) -> Option<Color>
         .variable
         .and_then(|id| look.editor.document().variable(id));
     if let Some(variable) = variable {
-        let chip = chip(ui, theme, "", &variable.name, "Detach variable");
+        let chip = chip(ui, theme, "", &variable.name, ChipKind::Variable);
         return chip.removed.then(|| old.plain());
     }
     let mut hex = to_hex(rgba(old));

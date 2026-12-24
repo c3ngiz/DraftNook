@@ -22,6 +22,9 @@ const FRAME_PRESETS: [(&str, f64, f64); 3] = [
     ("Desktop", 1440.0, 1024.0),
 ];
 
+/// The tabs of the inspector, play and zoom.
+const ONE_LINE_WIDTH: f32 = 248.0;
+
 /// Agents, theme and help.
 const BOTTOM_BUTTONS: f32 = 3.0;
 
@@ -147,6 +150,32 @@ impl EditorApp {
     }
 
     pub(super) fn inspector(&mut self, ui: &mut Ui) {
+        // A narrow panel has no room for both next to each other.
+        if ui.available_width() < ONE_LINE_WIDTH {
+            self.view_buttons(ui);
+            self.inspector_tabs(ui);
+        } else {
+            ui.horizontal(|ui| {
+                self.inspector_tabs(ui);
+                self.view_buttons(ui);
+            });
+        }
+        self.inspector_content(ui);
+    }
+
+    fn inspector_tabs(&mut self, ui: &mut Ui) {
+        let mut tab = Some(self.editor.is_prototyping);
+        let tabs = [(false, "Design"), (true, "Prototype")];
+        if self.is(DocumentKind::Design)
+            && !self.editor.is_dev_mode()
+            && segmented_control(ui, &self.theme, &mut tab, &tabs)
+        {
+            self.editor.is_prototyping = tab.unwrap_or_default();
+        }
+    }
+
+    /// Play and zoom, on the right.
+    fn view_buttons(&mut self, ui: &mut Ui) {
         let zoom = [
             Command::ZoomActual,
             Command::ZoomFit,
@@ -165,17 +194,15 @@ impl EditorApp {
                 self.run(ui.ctx(), Command::Present);
             }
         });
+    }
+
+    fn inspector_content(&mut self, ui: &mut Ui) {
         if self.editor.is_dev_mode() {
             let files = self.dev_panel.show(ui, &self.theme, &mut self.editor);
             if let Some(files) = files {
                 self.exporter.start(files);
             }
             return;
-        }
-        let mut tab = Some(self.editor.is_prototyping);
-        let tabs = [(false, "Design"), (true, "Prototype")];
-        if self.is(DocumentKind::Design) && segmented_control(ui, &self.theme, &mut tab, &tabs) {
-            self.editor.is_prototyping = tab.unwrap_or_default();
         }
         if self.editor.tool == Tool::Frame && self.is(DocumentKind::Design) {
             self.frame_presets(ui);

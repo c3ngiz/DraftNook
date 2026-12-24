@@ -36,15 +36,29 @@ pub fn show(ui: &mut Ui, theme: &Theme, layers: &Layers) -> Option<Edit> {
                 }
             },
         );
-        let blend = blend(ui, theme, layers);
         ui.data_mut(|data| data.insert_temp(id, separate));
         let four = (has_corners && separate).then(|| four_radii(ui, theme, layers));
-        let smoothing = has_corners
-            .then(|| corner_smoothing(ui, theme, layers))
-            .flatten();
-        let clip = clip(ui, theme, layers);
+        // It changes nothing without round corners.
+        let is_round = |node: &Node| node.has_corners() && node.corner_radii != [0.0; 4];
+        let (blend, smoothing) = if layers.all(is_round) {
+            pair(
+                ui,
+                |ui| blend(ui, theme, layers),
+                |ui| corner_smoothing(ui, theme, layers),
+            )
+        } else {
+            (blend(ui, theme, layers), None)
+        };
+        let visible = |ui: &mut Ui| {
+            let target = BindTarget::Visible;
+            only_variable(ui, theme, layers, target, "Visibility", "Visibility…")
+        };
+        let (clip, visible) = if layers.all(Node::is_frame) {
+            pair(ui, |ui| clip(ui, theme, layers), visible)
+        } else {
+            (None, visible(ui))
+        };
         let setting = settings(ui, theme, layers);
-        let visible = only_variable(ui, theme, layers, BindTarget::Visible, "Visibility");
         let mode = mode(ui, theme, layers);
         let mask = mask(ui, theme, layers);
         let edits = [
@@ -158,11 +172,7 @@ fn corner_radius(ui: &mut Ui, theme: &Theme, layers: &Layers, separate: &mut boo
     })
 }
 
-/// Only when there are round corners, because it changes nothing else.
 fn corner_smoothing(ui: &mut Ui, theme: &Theme, layers: &Layers) -> Option<Edit> {
-    if !layers.all(|node| node.corner_radii != [0.0; 4]) {
-        return None;
-    }
     let get = |node: &Node| node.corner_smoothing * 100.0;
     percent("Smoothing").show(ui, theme, layers, get, |_, percent| {
         vec![Prop::CornerSmoothing(percent / 100.0)]
@@ -200,9 +210,6 @@ fn four_radii(ui: &mut Ui, theme: &Theme, layers: &Layers) -> Option<Edit> {
 }
 
 fn clip(ui: &mut Ui, theme: &Theme, layers: &Layers) -> Option<Edit> {
-    if !layers.all(Node::is_frame) {
-        return None;
-    }
     let mut clip = layers.common(|node| node.kind == NodeKind::Frame { clip: true });
     let changed = checkbox(ui, theme, "Clip content", &mut clip);
     let kind = NodeKind::Frame { clip: clip? };

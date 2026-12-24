@@ -38,7 +38,7 @@ mod tree;
 pub use button::{ButtonKind, button, icon_button, large_button, large_icon_button, tool_button};
 pub use card::{Card, card, card_height};
 pub use check::{checkbox, toggle};
-pub use chip::{ChipResponse, ValueRow, chip, field_button, value_row};
+pub use chip::{ChipKind, ChipResponse, ValueRow, chip, field_button, value_row};
 pub use choice::{segmented_control, tabs};
 pub use color::{Rgba, parse_hex, to_hex};
 pub use color_picker::{
@@ -58,7 +58,7 @@ pub use number_field::{NumberChange, NumberEdit, number_field};
 pub use palette::{PaletteResult, palette};
 pub use pins::pins;
 pub use search_dropdown::search_dropdown;
-pub use section::{pair, section, section_with};
+pub use section::{empty_section, pair, section, section_with};
 pub use style::{apply, apply_theme};
 pub use text_area::text_area;
 pub use text_field::{FieldResult, live_field, rename_field, search_field, text_field};
