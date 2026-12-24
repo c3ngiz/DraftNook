@@ -22,7 +22,7 @@ use crate::ago::ago;
 const DATE_WIDTH: f32 = 160.0;
 const SIZE_WIDTH: f32 = 80.0;
 /// Cards are at least this wide.
-const CARD_WIDTH: f32 = 216.0;
+const CARD_WIDTH: f32 = 220.0;
 /// The space between cards.
 const CARD_GAPS: Vec2 = vec2(20.0, 28.0);
 const ORDER_WIDTH: f32 = 88.0;
@@ -126,7 +126,7 @@ impl LibraryScreen {
                 if large_button(
                     ui,
                     theme,
-                    Icon::Workflow,
+                    kind_icon(DocumentKind::Board),
                     "New board",
                     ButtonKind::Secondary,
                 )
@@ -137,7 +137,7 @@ impl LibraryScreen {
                 if large_button(
                     ui,
                     theme,
-                    Icon::Presentation,
+                    kind_icon(DocumentKind::Deck),
                     "New deck",
                     ButtonKind::Secondary,
                 )
@@ -421,14 +421,15 @@ impl LibraryScreen {
                     _ => date,
                 };
                 let star = item.entry.map(|_| self.index.is_starred(root, item.path));
-                let picture = item
+                let preview = item
                     .entry
                     .and_then(|entry| self.thumbnails.get(ui.ctx(), entry));
+                let kind = preview.map_or(DocumentKind::Design, |preview| preview.kind);
                 let content = Card {
                     name: &name,
                     detail: &detail,
-                    picture,
-                    icon: item.entry.map_or(Icon::Folder, |_| Icon::File),
+                    picture: preview.and_then(|preview| preview.picture.as_ref()),
+                    icon: item.entry.map_or(Icon::Folder, |_| kind_icon(kind)),
                     selected,
                     star,
                 };
@@ -447,6 +448,14 @@ impl LibraryScreen {
                 }
             }
         }
+    }
+}
+
+fn kind_icon(kind: DocumentKind) -> Icon {
+    match kind {
+        DocumentKind::Design => Icon::File,
+        DocumentKind::Board => Icon::Workflow,
+        DocumentKind::Deck => Icon::Presentation,
     }
 }
 

@@ -103,7 +103,8 @@ pub fn card(ui: &mut Ui, theme: &Theme, width: f32, card: &Card) -> CardResponse
     paint::icon(ui, left, card.icon, fonts::size::ICON, theme.text_muted);
     let star_clicked = card.star.is_some_and(|is_starred| {
         let center = line.right_center() - half;
-        star(ui, theme, center, &response, is_starred, is_hovered)
+        let is_active = is_hovered || card.selected;
+        star(ui, theme, center, &response, is_starred, is_active)
     });
     let font = fonts::semibold(fonts::size::BODY);
     draw_with_font(ui, name, card.name, font, theme.text_primary);
@@ -125,16 +126,17 @@ fn visible_part(size: Vec2) -> Rect {
     Rect::from_center_size(pos2(0.5, 0.5), vec2(width, height))
 }
 
-/// An empty star only appears below the pointer. Returns whether it was clicked.
+/// An empty star only appears below the pointer and on a selected card, which is the way
+/// for touch screens. Returns whether it was clicked.
 fn star(
     ui: &Ui,
     theme: &Theme,
     center: Pos2,
     card: &Response,
     is_starred: bool,
-    is_hovered: bool,
+    is_active: bool,
 ) -> bool {
-    if !is_starred && !is_hovered {
+    if !is_starred && !is_active {
         return false;
     }
     // Larger than the icon, so it is easy to hit.
@@ -164,7 +166,7 @@ fn fill_star(ui: &Ui, center: Pos2, color: Color32) {
     mesh.colored_vertex(center, color);
     for corner in 0..CORNERS {
         // The points and the corners between them, starting at the top.
-        let radius = if corner % 2 == 0 { 6.0 } else { 3.0 };
+        let radius = if corner % 2 == 0 { 6.2 } else { 3.7 };
         let angle = corner as f32 / CORNERS as f32 * std::f32::consts::TAU;
         mesh.colored_vertex(center + radius * vec2(angle.sin(), -angle.cos()), color);
         mesh.add_triangle(0, corner + 1, (corner + 1) % CORNERS + 1);
