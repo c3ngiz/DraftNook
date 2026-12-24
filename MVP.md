@@ -212,6 +212,7 @@ my-app.dnk (zip)
 | Left rail | At the top File, Assets, Tools and Variables. At the bottom agents, theme and Help |
 | Left panel, File | File menu, a field that opens the list of pages, layer tree with a search |
 | Left panel, Assets | Components in this file and enabled libraries, search, drag onto the canvas |
+| Left panel, Agents | State of the connection, what agents have changed and which layers, undo down to one of these changes |
 | Left panel, Tools | Find and replace, rename layers, unused styles, missing fonts, contrast check |
 | Canvas | Frames with names above them, selection, handles, size label, guides |
 | Toolbar | Move, frame, shapes, pen, text, actions. Mode switch: draw, design, dev |
