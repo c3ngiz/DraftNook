@@ -322,8 +322,8 @@ impl Document {
                     && mem::discriminant(&other.kind) == mem::discriminant(&node.kind)
             })
         };
-        let mut before = self.node(parent)?.children.iter();
-        let before = before.by_ref().take_while(|id| **id != layer);
+        let before = self.node(parent)?.children.iter();
+        let before = before.take_while(|id| **id != layer);
         let count = before.filter(is_similar).count();
         let candidates = self.node(new_parent)?.children.iter();
         candidates.filter(is_similar).nth(count).copied()
@@ -360,13 +360,13 @@ impl Document {
                 open.extend(inner.into_iter().filter(|id| kept.insert(*id)));
             }
         }
-        let is_top = |id: &NodeId| {
-            let others = needed.iter().filter(|other| *other != id);
-            !others
-                .into_iter()
-                .any(|other| self.with_descendants(*other).contains(id))
-        };
-        needed.iter().copied().filter(is_top).collect()
+        let mut inside = BTreeSet::new();
+        for id in &needed {
+            // The first one is the component itself.
+            inside.extend(self.with_descendants(*id).into_iter().skip(1));
+        }
+        needed.retain(|id| !inside.contains(id));
+        needed
     }
 
     /// Undoes the last operation if it has put a component into itself. `inner` is what

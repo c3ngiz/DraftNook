@@ -2,6 +2,7 @@
 
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
+use std::iter;
 use std::slice;
 
 use kurbo::Affine;
@@ -181,6 +182,18 @@ impl Document {
             next += 1;
         }
         found
+    }
+
+    /// The layer itself and all layers around it, from the inside to the outside.
+    pub fn with_parents(&self, node: NodeId) -> impl Iterator<Item = NodeId> {
+        iter::successors(Some(node), |id| self.node(*id)?.parent.node())
+    }
+
+    pub fn page_of(&self, node: NodeId) -> Option<PageId> {
+        match self.node(self.with_parents(node).last()?)?.parent {
+            Parent::Page(page) => Some(page),
+            Parent::Node(_) => None,
+        }
     }
 
     /// The auto layout that decides where this layer lies.

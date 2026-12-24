@@ -92,17 +92,14 @@ impl Document {
     /// The layer that is copied to get this one: the outermost component or set around it.
     /// Without one, it is the layer itself.
     pub(crate) fn item_of(&self, layer: NodeId) -> NodeId {
-        let mut found = layer;
-        let mut next = Some(layer);
-        while let Some(id) = next
-            && let Some(node) = self.node(id)
-        {
-            if node.component.is_some() || node.component_set.is_some() {
-                found = id;
-            }
-            next = node.parent.node();
-        }
-        found
+        let is_item = |id: &NodeId| {
+            let node = self.node(*id);
+            node.is_some_and(|node| node.component.is_some() || node.component_set.is_some())
+        };
+        self.with_parents(layer)
+            .filter(is_item)
+            .last()
+            .unwrap_or(layer)
     }
 
     /// Where a component lies on its page does not belong to it.

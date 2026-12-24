@@ -1,7 +1,5 @@
 //! Answers about the design. Each one stays small, because an agent has to read it all.
 
-use std::iter;
-
 use draftnook_doc::{
     BoardLayer, Document, Modes, NodeId, NodeKind, PageId, Parent, PropertyValue, Variable,
     VariableKind, VariableValue,
@@ -69,9 +67,8 @@ pub(crate) fn find(design: &Design, id: &str) -> Result<NodeId, String> {
 /// Instances keep a deleted component alive, but nobody can see it any more.
 fn is_gone(design: &Design, id: NodeId) -> bool {
     let document = design.editor.document();
-    let around = |id: &NodeId| document.node(*id)?.parent.node();
-    document.node(id).is_none()
-        || iter::successors(Some(id), around).any(|id| design.editor.is_removed(id))
+    let mut parents = document.with_parents(id);
+    document.node(id).is_none() || parents.any(|id| design.editor.is_removed(id))
 }
 
 pub(crate) fn find_page(design: &Design, id: &str) -> Result<PageId, String> {

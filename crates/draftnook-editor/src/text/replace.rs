@@ -2,7 +2,7 @@
 
 use std::ops::Range;
 
-use draftnook_doc::{NodeId, NodeKind, Op, PageId, Parent, Prop, VariableId};
+use draftnook_doc::{NodeId, NodeKind, Op, PageId, Prop, VariableId};
 
 use crate::Editor;
 
@@ -131,15 +131,10 @@ impl Editor {
         let is_same = node.is_some_and(
             |node| matches!(&node.kind, NodeKind::Text(content) if content.text == text),
         );
-        let mut place = Parent::Node(*original);
-        while let Parent::Node(id) = place
-            && let Some(node) = self.source.node(id)
-        {
-            place = node.parent;
-        }
+        let place = self.source.page_of(*original);
         let pages = self.source.pages().iter();
         let mut pages = pages.filter(|page| search.everywhere || page.id == self.page);
-        is_same && pages.any(|page| place == Parent::Page(page.id))
+        is_same && pages.any(|page| place == Some(page.id))
     }
 
     /// Changes these places, as one undo step. A name that would be empty or taken stays.

@@ -6,7 +6,7 @@ use std::sync::Arc;
 use draftnook_doc::kurbo::{Point, Rect, Size};
 use draftnook_doc::{
     CollectionId, Color, Document, FileId, History, ModeId, Node, NodeId, Op, OpError, PageId,
-    Parent, Prop, Stroke, StyleId, VariableId,
+    Prop, Stroke, StyleId, VariableId,
 };
 use draftnook_scene::{Scene, SceneItem};
 use draftnook_text::Fonts;
@@ -200,14 +200,8 @@ impl Editor {
     }
 
     pub(crate) fn has_around(&self, node: NodeId, is_wanted: impl Fn(NodeId) -> bool) -> bool {
-        let mut node = self.document.node(node);
-        while let Some(Parent::Node(parent)) = node.map(|node| node.parent) {
-            if is_wanted(parent) {
-                return true;
-            }
-            node = self.document.node(parent);
-        }
-        false
+        let mut parents = self.document.with_parents(node).skip(1);
+        parents.any(is_wanted)
     }
 
     /// An empty name changes nothing.
@@ -462,14 +456,9 @@ impl Editor {
 
 /// Whether the layer exists on a page that people can open. Deleted components that
 /// instances still use lie on another one.
-pub(crate) fn is_reachable(document: &Document, mut id: NodeId) -> bool {
-    while let Some(node) = document.node(id) {
-        match node.parent {
-            Parent::Node(parent) => id = parent,
-            Parent::Page(page) => return page != PageId::REMOVED,
-        }
-    }
-    false
+pub(crate) fn is_reachable(document: &Document, id: NodeId) -> bool {
+    let page = document.page_of(id);
+    page.is_some_and(|page| page != PageId::REMOVED)
 }
 
 /// The value, if all have the same one.
@@ -500,6 +489,7 @@ pub enum WayBack {
 mod tests {
     use super::*;
     use crate::{Command, Modifiers};
+    use draftnook_doc::Parent;
     use draftnook_doc::{AutoLayout, Color, Direction, DocumentKind, Gap, Subtree, sample};
 
     const NONE: Modifiers = Modifiers::NONE;

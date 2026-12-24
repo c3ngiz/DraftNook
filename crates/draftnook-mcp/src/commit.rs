@@ -1,7 +1,5 @@
 //! What all tools need that change the design: checks before a change, and the change itself.
 
-use std::iter;
-
 use draftnook_doc::{Document, DocumentKind, Node, NodeId, NodeKind, Op, OpError, Parent, Prop};
 
 use crate::ids;
@@ -104,9 +102,9 @@ pub(crate) fn check_locks(
     document: &Document,
     layers: impl IntoIterator<Item = NodeId>,
 ) -> Result<(), String> {
-    let around = |id: &NodeId| document.node(*id)?.parent.node();
     for id in layers {
-        let locked = iter::successors(Some(id), around)
+        let locked = document
+            .with_parents(id)
             .find_map(|id| Some((id, document.node(id).filter(|node| node.locked)?)));
         if let Some((id, node)) = locked {
             return Err(format!(
