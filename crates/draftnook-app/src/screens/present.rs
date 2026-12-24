@@ -8,7 +8,7 @@ use draftnook_doc::kurbo::{self, Affine};
 use draftnook_editor::{Editor, Player, PlayerEvent, Reaction, Shown};
 use draftnook_scene::Scene;
 use draftnook_text::Fonts;
-use draftnook_ui::tokens::{Theme, height, space};
+use draftnook_ui::tokens::{self, Theme, height, space};
 use draftnook_ui::{ButtonKind, button, dropdown, segmented_control};
 use eframe::egui::emath::GuiRounding;
 use eframe::egui::{
@@ -220,7 +220,8 @@ impl Stage {
         };
         let scale = ui.pixels_per_point();
         let area = Rect::from_center_size(room.center(), size * zoom).round_to_pixels(scale);
-        let edge = Stroke::new(DEVICE_EDGE, theme.surface_field);
+        // The device and the shade below an overlay are dark in both themes.
+        let edge = Stroke::new(DEVICE_EDGE, tokens::DARK.surface_field);
         let round = CornerRadius::same(DEVICE_EDGE as u8);
         ui.painter()
             .rect_stroke(area, round, edge, StrokeKind::Outside);
@@ -247,7 +248,9 @@ impl Stage {
         let painter = ui.painter().with_clip_rect(area);
         let view = player.view();
         for shown in &view {
-            let dark = theme.surface_app.gamma_multiply(0.5 * shown.dim as f32);
+            let dark = tokens::DARK
+                .surface_app
+                .gamma_multiply(0.5 * shown.dim as f32);
             painter.rect_filled(area, 0.0, dark);
             let at = area.min + vec2(shown.at.x as f32, shown.at.y as f32) * zoom;
             let size = vec2(shown.area.width() as f32, shown.area.height() as f32) * zoom;

@@ -44,7 +44,8 @@ pub fn apply_theme(ctx: &egui::Context, theme: &Theme) {
         visuals.weak_text_color = Some(theme.text_muted);
         visuals.error_fg_color = theme.status_danger;
         visuals.selection.bg_fill = theme.accent.gamma_multiply(0.35);
-        visuals.selection.stroke = Stroke::new(1.0, theme.accent_line);
+        // egui draws selected text in this color.
+        visuals.selection.stroke = Stroke::new(1.0, theme.text_primary);
         visuals.text_cursor.stroke = Stroke::new(1.5, theme.accent_line);
 
         let widgets = &mut visuals.widgets;
