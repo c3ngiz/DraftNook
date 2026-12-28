@@ -575,6 +575,10 @@ fn wait_for_callback(
         }
         match listener.accept() {
             Ok((mut stream, _)) => {
+                // On macOS, a stream accepted from a non-blocking listener is non-blocking
+                // too. Then the read below fails before the browser has sent its request, and
+                // the request is mistaken for a preconnect and dropped.
+                let _ = stream.set_nonblocking(false);
                 let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
                 let mut buffer = [0u8; 8192];
                 let read = stream.read(&mut buffer).unwrap_or(0);
@@ -1148,6 +1152,37 @@ mod tests {
         assert!(parse_oauth_json(br#"{"installed":{}}"#).is_err());
     }
 
+    /// Reads a whole request, including its body. Answering before the body is read makes
+    /// Windows reset the connection, and the client sees a failure instead of the answer.
+    fn read_request(stream: &mut TcpStream) -> String {
+        let mut raw = Vec::new();
+        let mut buf = [0u8; 4096];
+        let header_end = loop {
+            let n = stream.read(&mut buf).unwrap();
+            assert!(n > 0);
+            raw.extend_from_slice(&buf[..n]);
+            if let Some(pos) = raw.windows(4).position(|window| window == b"\r\n\r\n") {
+                break pos + 4;
+            }
+        };
+        let headers = String::from_utf8_lossy(&raw[..header_end]).into_owned();
+        let content_len = headers
+            .lines()
+            .find_map(|line| {
+                let (name, value) = line.split_once(':')?;
+                name.eq_ignore_ascii_case("content-length")
+                    .then(|| value.trim().parse::<usize>().ok())
+                    .flatten()
+            })
+            .unwrap_or(0);
+        while raw.len() < header_end + content_len {
+            let n = stream.read(&mut buf).unwrap();
+            assert!(n > 0);
+            raw.extend_from_slice(&buf[..n]);
+        }
+        String::from_utf8_lossy(&raw).into_owned()
+    }
+
     #[test]
     fn free_drive_name_adds_numeric_suffix_on_collision() {
         let taken = ["Draftnook", "Draftnook 2"];
@@ -1175,32 +1210,7 @@ mod tests {
             let mut created_body = String::new();
             for (index, response_body) in responses.into_iter().enumerate() {
                 let (mut stream, _) = listener.accept().unwrap();
-                let mut raw = Vec::new();
-                let mut buf = [0u8; 4096];
-                let header_end = loop {
-                    let n = stream.read(&mut buf).unwrap();
-                    assert!(n > 0);
-                    raw.extend_from_slice(&buf[..n]);
-                    if let Some(pos) = raw.windows(4).position(|window| window == b"\r\n\r\n") {
-                        break pos + 4;
-                    }
-                };
-                let headers = String::from_utf8_lossy(&raw[..header_end]).into_owned();
-                let content_len = headers
-                    .lines()
-                    .find_map(|line| {
-                        let (k, v) = line.split_once(':')?;
-                        k.eq_ignore_ascii_case("content-length")
-                            .then(|| v.trim().parse::<usize>().ok())
-                            .flatten()
-                    })
-                    .unwrap_or(0);
-                while raw.len() < header_end + content_len {
-                    let n = stream.read(&mut buf).unwrap();
-                    assert!(n > 0);
-                    raw.extend_from_slice(&buf[..n]);
-                }
-                let text = String::from_utf8_lossy(&raw).into_owned();
+                let text = read_request(&mut stream);
                 if index == 2 {
                     assert!(text.starts_with("POST /files?fields=id HTTP/1.1"));
                     created_body = text;
@@ -1286,9 +1296,7 @@ mod tests {
                 r#"{"access_token":"acc2","expires_in":3600}"#,
             ] {
                 let (mut stream, _) = listener.accept().unwrap();
-                let mut req = [0u8; 4096];
-                let n = stream.read(&mut req).unwrap();
-                let text = String::from_utf8_lossy(&req[..n]);
+                let text = read_request(&mut stream);
                 assert!(text.starts_with("POST /token HTTP/1.1"));
                 let reply = format!(
                     "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{response_body}",
