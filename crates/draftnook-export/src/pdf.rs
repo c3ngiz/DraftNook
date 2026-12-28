@@ -249,20 +249,31 @@ fn shape(surface: &mut Surface, shape: &Shape) {
 }
 
 fn picture(surface: &mut Surface, picture: &Picture) {
-    let bytes = picture.bytes.to_vec().into();
     let image = match picture.format {
-        ImageFormat::Png => Image::from_png(bytes, true),
-        ImageFormat::Jpeg => Image::from_jpeg(bytes, true),
-        ImageFormat::WebP => Image::from_webp(bytes, true),
+        ImageFormat::Png => Image::from_png(picture.bytes.to_vec().into(), true).ok(),
+        ImageFormat::Jpeg => Image::from_jpeg(picture.bytes.to_vec().into(), true).ok(),
+        ImageFormat::WebP => Image::from_webp(picture.bytes.to_vec().into(), true).ok(),
+        ImageFormat::Avif => {
+            avif_to_png(&picture.bytes).and_then(|png| Image::from_png(png.into(), true).ok())
+        }
     };
     let Size { width, height } = picture.size;
     let size = geom::Size::from_wh(width as f32, height as f32);
     // The canvas shows nothing for a damaged image either.
-    if let (Ok(image), Some(size)) = (image, size) {
+    if let (Some(image), Some(size)) = (image, size) {
         surface.push_transform(&transform(picture.place));
         surface.draw_image(image, size);
         surface.pop();
     }
+}
+
+fn avif_to_png(bytes: &[u8]) -> Option<Vec<u8>> {
+    let still = avif_turbo::read(bytes, avif_turbo::DecodeLimits::default()).ok()?;
+    let rgba = still.to_rgba8(avif_turbo::AlphaOutput::Straight).ok()?;
+    let image = image::RgbaImage::from_raw(still.width(), still.height(), rgba)?;
+    let mut out = std::io::Cursor::new(vec![]);
+    image.write_to(&mut out, image::ImageFormat::Png).ok()?;
+    Some(out.into_inner())
 }
 
 /// The alpha of a color is not part of it here. Gradients have one for each stop.

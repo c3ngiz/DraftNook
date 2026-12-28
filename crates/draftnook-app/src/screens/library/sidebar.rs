@@ -114,6 +114,7 @@ fn row(ui: &mut Ui, theme: &Theme, name: &str, icon: Icon, selected: bool) -> Tr
         depth: 0,
         open: None,
         selected,
+        canvas_hovered: false,
         masked: false,
         muted: false,
         actions: &[],

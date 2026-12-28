@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use draftnook_doc::{NodeId, NodeKind};
+use draftnook_doc::{NodeId, NodeKind, PageId};
 use draftnook_editor::{Editor, ReadyFrame};
 use draftnook_scene::{SceneItem, Siblings};
 use draftnook_ui::fonts;
@@ -19,8 +19,48 @@ pub struct FrameName {
     color: Color32,
 }
 
+/// The layer ID in the same format that MCP tools expect, e.g. `302`.
+pub fn layer_id(id: NodeId) -> String {
+    serde_json::to_string(&id).unwrap_or_default()
+}
+
+/// The page ID in the same format that MCP tools expect, e.g. `p1`.
+pub fn page_id(id: PageId) -> String {
+    let number = serde_json::to_string(&id).unwrap_or_default();
+    format!("p{number}")
+}
+
+/// Copies a clear identifier for the currently selected layer(s) or open page so an LLM
+/// using DraftNook MCP can locate it directly without searching.
+pub fn llm_identifier(editor: &Editor, design_name: &str) -> String {
+    let document = editor.document();
+    let selected: Vec<_> = editor
+        .selection()
+        .iter()
+        .filter_map(|id| {
+            let name = document.node(*id).map(|node| node.name.as_str())?;
+            Some(format!("{name} (#{})", layer_id(*id)))
+        })
+        .collect();
+    if !selected.is_empty() {
+        return format!("{design_name} · {}", selected.join(", "));
+    }
+    let id = editor.page();
+    let page_name = document
+        .page(id)
+        .map(|page| page.name.as_str())
+        .unwrap_or("Page");
+    format!("{design_name} · {page_name} ({})", page_id(id))
+}
+
 /// `ready` are the frames whose status is shown.
-pub fn layout(ui: &Ui, theme: &Theme, editor: &Editor, ready: &[ReadyFrame]) -> Vec<FrameName> {
+pub fn layout(
+    ui: &Ui,
+    theme: &Theme,
+    editor: &Editor,
+    ready: &[ReadyFrame],
+    hovered: Option<NodeId>,
+) -> Vec<FrameName> {
     let mut items = vec![];
     add_items(editor, editor.scene().top_items(), &mut items);
     let names = items.into_iter().filter_map(|item| {
@@ -29,9 +69,13 @@ pub fn layout(ui: &Ui, theme: &Theme, editor: &Editor, ready: &[ReadyFrame]) -> 
         let left = position(ui, editor, bounds.origin());
         let width = bounds.width() * editor.view.zoom();
         let font = fonts::regular(fonts::size::LABEL);
-        let color = match editor.is_component(item.node) {
-            true => theme.canvas_component,
-            false => theme.canvas_text,
+        let is_hovered = hovered == Some(item.node) || editor.selection().contains(&item.node);
+        let color = if editor.is_component(item.node) {
+            theme.canvas_component
+        } else if is_hovered {
+            theme.canvas_selection
+        } else {
+            theme.canvas_text
         };
         let ready = ready.iter().find(|ready| ready.node == item.node);
         let text = match ready.map(|ready| ready.changed) {
@@ -78,4 +122,39 @@ pub fn show(ui: &Ui, names: &[FrameName]) {
 
 pub fn at(names: &[FrameName], pointer: Pos2) -> Option<&FrameName> {
     names.iter().rev().find(|name| name.rect.contains(pointer))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use draftnook_doc::kurbo::Rect as DocRect;
+    use draftnook_doc::{Color, Document, Node, Parent};
+
+    #[test]
+    fn llm_identifier_formats_selected_layer_and_page_fallback() {
+        let mut document = Document::new();
+        let page = document.add_page("App screens");
+        let node = Node::rectangle(
+            Parent::Page(page),
+            "screens/dashboard/show.vue",
+            DocRect::ZERO,
+            Color::hex(0),
+        );
+        let id = document.add_node(node).unwrap();
+        let mut editor = Editor::new(document);
+
+        assert_eq!(
+            llm_identifier(&editor, "Design System"),
+            format!("Design System · App screens ({})", page_id(page))
+        );
+
+        editor.select(id);
+        assert_eq!(
+            llm_identifier(&editor, "Design System"),
+            format!(
+                "Design System · screens/dashboard/show.vue (#{})",
+                layer_id(id)
+            )
+        );
+    }
 }

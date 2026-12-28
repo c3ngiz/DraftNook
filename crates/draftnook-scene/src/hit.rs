@@ -69,6 +69,39 @@ impl Scene {
         found
     }
 
+    /// Every unlocked, visible layer covering `page`, ordered front-to-back (deepest/topmost first).
+    pub fn hit_all(&self, page: Point, reach: f64, ignored: &[NodeId]) -> Vec<NodeId> {
+        let mut found = vec![];
+        self.collect_hits(self.top_items(), page, reach, ignored, &mut found);
+        found.reverse();
+        found
+    }
+
+    fn collect_hits(
+        &self,
+        items: Siblings,
+        page: Point,
+        reach: f64,
+        ignored: &[NodeId],
+        found: &mut Vec<NodeId>,
+    ) {
+        for (index, item) in items {
+            if item.mask.is_some() && !self.covers(index, page) {
+                break;
+            }
+            if item.locked || ignored.contains(&item.node) {
+                continue;
+            }
+            let inside = item.contains(page, reach);
+            if inside {
+                found.push(item.node);
+            }
+            if inside || !item.clip {
+                self.collect_hits(self.children(index), page, reach, ignored, found);
+            }
+        }
+    }
+
     /// Whether the layer or anything inside it is at this point.
     fn covers(&self, index: usize, page: Point) -> bool {
         let item = &self.items[index];
@@ -220,5 +253,33 @@ mod tests {
         assert!(hit(57.0, 8.0) && !hit(59.0, 8.0));
         assert!(hit(50.9, 1.0) && !hit(51.1, 1.0));
         assert!(hit(50.9, 0.1), "the stroke itself always counts");
+    }
+
+    #[test]
+    fn hit_all_returns_overlapping_siblings_and_ancestors_front_to_back() {
+        let mut document = Document::new();
+        let page = Parent::Page(document.add_page("Page 1"));
+        let back = document
+            .add_node(rectangle(page, (0.0, 0.0, 100.0, 100.0)))
+            .unwrap();
+        let frame = document
+            .add_node(Node::frame(page, "Card", Rect::new(0.0, 0.0, 100.0, 100.0)))
+            .unwrap();
+        let child = document
+            .add_node(rectangle(Parent::Node(frame), (10.0, 10.0, 80.0, 80.0)))
+            .unwrap();
+        let mut locked = rectangle(page, (0.0, 0.0, 100.0, 100.0));
+        locked.locked = true;
+        document.add_node(locked).unwrap();
+
+        let scene = build(&document, document.pages()[0].id, &Fonts::new());
+        assert_eq!(
+            scene.hit_all((50.0, 50.0).into(), 0.0, &[]),
+            vec![child, frame, back]
+        );
+        assert_eq!(
+            scene.hit_all((5.0, 5.0).into(), 0.0, &[]),
+            vec![frame, back]
+        );
     }
 }

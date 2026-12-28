@@ -31,6 +31,7 @@ mod text;
 mod view;
 
 pub use board::NOTE_COLORS;
+pub use canvas::measure::Measurement;
 pub use canvas::rulers::{RULER_SIZE, RulerLine};
 pub use canvas::snap::Snap;
 pub use clipboard::PastePlace;
@@ -45,9 +46,9 @@ pub use design_system::deletion::{Deletion, Uses};
 pub use edit::{Edit, Layers};
 pub use editor::{Editor, WayBack};
 pub use gesture::{
-    Connection, Crop, Dot, DraggedConnection, Drawing, GradientHandles, INK_COLORS, Ink, Modifiers,
-    NEW_FILL, NEW_STROKE, PointIndex, SECTION_FILL, SelectedPoints, SelectionBox, ShownPath, Stamp,
-    StopPlace, Tool,
+    Connection, CornerHandle, Crop, Dot, DraggedConnection, Drawing, GapHandle, GradientHandles,
+    INK_COLORS, Ink, LayoutHandles, Modifiers, NEW_FILL, NEW_STROKE, PaddingHandle, PointIndex,
+    SECTION_FILL, SelectedPoints, SelectionBox, ShownPath, Stamp, StopPlace, Tool,
 };
 pub use handoff::ReadyFrame;
 pub use layout::grid::{Axis, SelectedGrid, TrackEdit};

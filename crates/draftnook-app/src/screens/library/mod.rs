@@ -4,7 +4,6 @@ mod files;
 mod sidebar;
 
 use std::io;
-use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::mpsc::{Receiver, channel};
@@ -29,6 +28,30 @@ use files::{Look, Order};
 use crate::thumbnails::Thumbnails;
 
 const SIDEBAR_WIDTH: f32 = 232.0;
+const REVEAL_LABEL: &str = if cfg!(windows) {
+    "Show in Explorer"
+} else {
+    "Show in Finder"
+};
+
+#[cfg(windows)]
+fn reveal(path: &Path) -> io::Result<()> {
+    use std::os::windows::process::CommandExt;
+
+    // Explorer expects quotes around the path, with /select, outside them.
+    let argument = format!("/select,\"{}\"", path.display());
+    Command::new("explorer").raw_arg(argument).spawn()?;
+    Ok(())
+}
+
+#[cfg(not(windows))]
+fn reveal(path: &Path) -> io::Result<()> {
+    Command::new("/usr/bin/open")
+        .args(["-R", "--"])
+        .arg(path)
+        .spawn()?;
+    Ok(())
+}
 
 /// What the screen cannot do itself.
 pub enum Request {
@@ -70,7 +93,7 @@ enum Action {
     EmptyTrash,
     DeleteForever(Vec<Trashed>),
     Duplicate(PathBuf),
-    /// Shows it in Explorer.
+    /// Shows it in the file manager.
     Reveal(PathBuf),
     /// Moves the first one into the second one.
     Move(PathBuf, PathBuf),
@@ -230,10 +253,9 @@ impl LibraryScreen {
                 return self.update_index(changed);
             }
             Action::Reveal(path) => {
-                // Without quotes around the path alone, Explorer would misread spaces.
-                let argument = format!("/select,\"{}\"", path.display());
-                let started = Command::new("explorer").raw_arg(argument).spawn();
-                return started.err().map(|error| Request::Tell(error.to_string()));
+                return reveal(&path)
+                    .err()
+                    .map(|error| Request::Tell(error.to_string()));
             }
             Action::EmptyTrash => {
                 self.is_asking = true;
@@ -353,7 +375,7 @@ impl LibraryScreen {
             items.push(item(Choice::Star, label, ""));
             items.push(item(Choice::Duplicate, "Duplicate", ""));
         }
-        items.push(item(Choice::Reveal, "Show in Explorer", ""));
+        items.push(item(Choice::Reveal, REVEAL_LABEL, ""));
         items.push(item(Choice::Discard, "Move to trash", "Delete"));
         let is_clicked = response.secondary_clicked();
         let path = path.to_owned();

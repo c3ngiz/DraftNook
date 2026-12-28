@@ -5,7 +5,7 @@ use draftnook_ui::tokens::space;
 use draftnook_ui::{ButtonKind, Theme, dialog_with, search_field};
 use eframe::egui::{Align, Context, Layout, ScrollArea};
 
-use crate::menus;
+use crate::{menus, shortcuts};
 
 const LIST_HEIGHT: f32 = 400.0;
 
@@ -20,7 +20,10 @@ impl ShortcutsDialog {
     /// Returns whether the dialog is done.
     pub fn show(&mut self, ctx: &Context, theme: &Theme) -> bool {
         let mut search = None;
-        let text = "Space and dragging moves the canvas, and Ctrl with the wheel zooms.";
+        #[cfg(target_os = "macos")]
+        let text = "Space and dragging (or H) pans the canvas, and ⌘ with the scroll wheel or pinching zooms.";
+        #[cfg(not(target_os = "macos"))]
+        let text = "Space and dragging (or H) moves the canvas, and Ctrl with the wheel zooms.";
         let choices = [((), "Close", ButtonKind::Secondary)];
         let closed = dialog_with(ctx, theme, "Keyboard shortcuts", text, &choices, |ui| {
             let field = search_field(ui, theme, "Search shortcuts", &mut self.filter);
@@ -41,7 +44,12 @@ impl ShortcutsDialog {
                             ui.horizontal(|ui| {
                                 ui.label(info.name);
                                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                    let keys = info.shortcuts.join(" or ");
+                                    let keys = info
+                                        .shortcuts
+                                        .iter()
+                                        .map(|shortcut| shortcuts::display(shortcut))
+                                        .collect::<Vec<_>>()
+                                        .join(" or ");
                                     ui.weak(keys);
                                 });
                             });
@@ -67,8 +75,14 @@ impl ShortcutsDialog {
 fn groups(filter: &str) -> Vec<(&'static str, Vec<&'static CommandInfo>)> {
     let filter = filter.trim().to_lowercase();
     let is_found = |info: &&CommandInfo| {
-        let mut texts = info.shortcuts.iter().chain([&info.name]);
-        !info.shortcuts.is_empty() && texts.any(|text| text.to_lowercase().contains(&filter))
+        if info.shortcuts.is_empty() {
+            return false;
+        }
+        info.name.to_lowercase().contains(&filter)
+            || info.shortcuts.iter().any(|text| {
+                text.to_lowercase().contains(&filter)
+                    || shortcuts::display(text).to_lowercase().contains(&filter)
+            })
     };
     let groups = menus::MAIN.iter().map(|(name, sections)| {
         let commands = sections.iter().flat_map(|commands| *commands);

@@ -12,8 +12,15 @@ use draftnook_doc::{Document, DocumentKind};
 use draftnook_editor::{Command, Editor};
 use draftnook_file::{Leftover, Lock, Stamp, stamp};
 use draftnook_import::FILE_ENDINGS;
-use draftnook_ui::{ButtonKind, MessageKind, MessageResult, dialog, message};
-use eframe::egui::{Context, ViewportCommand};
+use draftnook_ui::tokens::{radius, space};
+use draftnook_ui::{
+    ButtonKind, Icon, MessageKind, MessageResult, button, dialog, fonts, icon_button, message,
+    right_end,
+};
+use eframe::egui::{
+    Align, Align2, Area, Color32, Context, Frame, Id, Layout, Margin, Stroke, TextEdit,
+    ViewportCommand, vec2,
+};
 use rfd::FileDialog;
 
 use super::EditorApp;
@@ -225,6 +232,75 @@ impl EditorApp {
                 MessageResult::Closed => self.message = None,
                 MessageResult::Action => _ = self.save_as(frame),
             }
+        }
+        self.show_drive_error(ctx);
+    }
+
+    /// Fixed error banner inside the editor whenever Google Drive sync fails.
+    fn show_drive_error(&mut self, ctx: &Context) {
+        let Some(error) = self.drive_error.clone() else {
+            return;
+        };
+        let top_offset = if self.message.is_some() {
+            84.0
+        } else {
+            space::L
+        };
+        let mut close = false;
+        let mut open_drive = false;
+        Area::new(Id::unique("drive_error"))
+            .anchor(Align2::CENTER_TOP, vec2(0.0, top_offset))
+            .show(ctx, |ui| {
+                let frame = Frame::new()
+                    .fill(self.theme.surface_panel)
+                    .stroke(Stroke::new(1.0, self.theme.status_danger))
+                    .corner_radius(radius::MENU)
+                    .shadow(self.theme.shadow())
+                    .inner_margin(Margin::same(space::S as i8));
+                frame.show(ui, |ui| {
+                    ui.set_max_width(520.0);
+                    ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
+                        ui.horizontal(|ui| {
+                            right_end(ui, |ui| {
+                                if button(ui, &self.theme, "Google Drive…", ButtonKind::Secondary)
+                                    .clicked()
+                                {
+                                    open_drive = true;
+                                }
+                                if icon_button(ui, &self.theme, Icon::X, "Dismiss", None, false)
+                                    .clicked()
+                                {
+                                    close = true;
+                                }
+                            });
+                        });
+                        ui.with_layout(Layout::left_to_right(Align::Min), |ui| {
+                            Frame::new()
+                                .inner_margin(Margin::symmetric(0, space::XS as i8))
+                                .show(ui, |ui| {
+                                    ui.label(
+                                        fonts::icon(Icon::Info, fonts::size::ICON)
+                                            .color(self.theme.status_danger),
+                                    );
+                                    let mut text = error.as_str();
+                                    ui.add(
+                                        TextEdit::multiline(&mut text)
+                                            .frame(Frame::NONE)
+                                            .background_color(Color32::TRANSPARENT)
+                                            .desired_rows(1)
+                                            .desired_width(f32::INFINITY)
+                                            .text_color(self.theme.text_primary),
+                                    );
+                                });
+                        });
+                    });
+                });
+            });
+        if close {
+            self.drive_error = None;
+        }
+        if open_drive {
+            self.open_google_drive_window(ctx);
         }
     }
 

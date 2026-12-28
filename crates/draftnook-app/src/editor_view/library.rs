@@ -9,7 +9,8 @@ use rfd::FileDialog;
 
 use super::EditorApp;
 use super::files::{CurrentFile, Next};
-use crate::dialogs::settings;
+use crate::agent_config::Client;
+use crate::dialogs::{agents, google_drive, settings};
 use crate::screens::library::{LibraryScreen, Request};
 use crate::settings::Settings;
 use crate::shortcuts;
@@ -80,21 +81,76 @@ impl EditorApp {
             Some(Request::Tell(text)) => self.tell(text),
             None => {}
         }
-        let Some(dialog) = &mut self.settings_dialog else {
-            return;
-        };
-        let answer = dialog.ask(ctx, &self.theme, &mut self.settings, &mut self.agents);
-        let is_closed = std::mem::take(&mut self.closes_settings);
-        match answer.or(is_closed.then_some(settings::Answer::Close)) {
-            Some(settings::Answer::ChooseLibrary) => self.choose_library(ctx, frame),
-            Some(settings::Answer::Close) => {
-                self.settings_dialog = None;
-                self.save_settings();
+        if let Some(dialog) = &mut self.settings_dialog {
+            let answer = dialog.ask(ctx, &self.theme, &mut self.settings);
+            let is_closed = std::mem::take(&mut self.closes_settings);
+            match answer.or(is_closed.then_some(settings::Answer::Close)) {
+                Some(settings::Answer::ChooseLibrary) => self.choose_library(ctx, frame),
+                Some(settings::Answer::Close) => {
+                    self.settings_dialog = None;
+                    self.save_settings();
+                }
+                None => {}
             }
-            None => {}
+            // egui ignores this when nothing changed.
+            ctx.set_zoom_factor(self.settings.scale);
         }
-        // egui ignores this when nothing changed.
-        ctx.set_zoom_factor(self.settings.scale);
+
+        if let Some(dialog) = &mut self.agents_dialog {
+            let answer = dialog.show(ctx, &self.theme, &mut self.settings, &mut self.agents);
+            match answer {
+                Some(agents::Answer::SetUpClient(client)) => {
+                    let result = self.set_up_client(client);
+                    if let Some(dialog) = &mut self.agents_dialog {
+                        dialog.client_setup_finished(client, result);
+                    }
+                }
+                Some(agents::Answer::Close) => {
+                    self.agents_dialog = None;
+                    self.save_settings();
+                }
+                None => {}
+            }
+        }
+
+        if let Some(dialog) = &mut self.google_drive_dialog {
+            let has_saved_file = self.file.path.is_some();
+            let answer = dialog.show(ctx, &self.theme, &mut self.google_drive, has_saved_file);
+            match answer {
+                Some(google_drive::Answer::SignIn) => {
+                    self.drive_error = None;
+                    self.google_drive.connect(ctx);
+                }
+                Some(google_drive::Answer::ImportOAuthJson) => {
+                    let picker = FileDialog::new()
+                        .set_parent(frame)
+                        .add_filter("Google OAuth credentials", &["json"]);
+                    if let Some(path) = picker.pick_file() {
+                        self.drive_error = None;
+                        self.google_drive.import_oauth_json_and_connect(ctx, &path);
+                    }
+                }
+                Some(google_drive::Answer::OpenCloudConsole) => {
+                    self.google_drive.open_cloud_console();
+                }
+                Some(google_drive::Answer::CancelSignIn) => self.google_drive.cancel_connect(),
+                Some(google_drive::Answer::Disconnect) => {
+                    self.drive_error = None;
+                    self.google_drive.disconnect();
+                }
+                Some(google_drive::Answer::SyncNow) => {
+                    if let Some(path) = self.file.path.clone() {
+                        self.drive_error = None;
+                        self.google_drive.sync_now(path);
+                    }
+                }
+                Some(google_drive::Answer::Close) => {
+                    self.google_drive_dialog = None;
+                    self.google_drive.save_config();
+                }
+                None => {}
+            }
+        }
     }
 
     fn choose_library(&mut self, ctx: &Context, frame: &eframe::Frame) {
@@ -125,13 +181,32 @@ impl EditorApp {
     }
 
     pub(super) fn save_settings(&mut self) {
-        let Some(path) = &self.settings_path else {
-            return;
-        };
-        match self.settings.save(&self.saved_settings, path) {
-            Ok(()) => self.saved_settings = self.settings.clone(),
-            Err(error) => self.tell(format!("The settings could not be saved. {error}")),
+        if let Err(error) = self.write_settings() {
+            self.tell(format!("The settings could not be saved. {error}"));
         }
+    }
+
+    fn write_settings(&mut self) -> Result<(), draftnook_file::FileError> {
+        let Some(path) = &self.settings_path else {
+            return Ok(());
+        };
+        self.settings.save(&self.saved_settings, path)?;
+        self.saved_settings = self.settings.clone();
+        Ok(())
+    }
+
+    fn set_up_client(&mut self, client: Client) -> Result<(), String> {
+        if self.settings_path.is_none() {
+            return Err(
+                "DraftNook settings are unavailable. Fix them before setting up the connection."
+                    .to_owned(),
+            );
+        }
+        self.write_settings()
+            .map_err(|error| format!("DraftNook settings could not be saved. {error}"))?;
+        self.agents
+            .setup_client(&self.settings, client)
+            .map_err(|error| format!("{} setup failed. {error}", client.name()))
     }
 
     /// In the library, a design is a file from the start. So it saves itself, and nobody

@@ -3,26 +3,38 @@
 use draftnook_doc::kurbo::{
     self, Affine, BezPath, Line, PathEl, Point, Rect as PageRect, Shape as _, Size,
 };
-use draftnook_doc::{Color, GuideKind};
-use draftnook_editor::{Editor, GradientHandles, Modifiers, SelectionBox, ShownPath};
+use draftnook_doc::{Color, GuideKind, NodeId, Parent};
+use draftnook_editor::{
+    CornerHandle, Editor, GradientHandles, LayoutHandles, Measurement, Modifiers, SelectionBox,
+    ShownPath,
+};
 use draftnook_ui::tokens::{Theme, radius, space};
 use draftnook_ui::{Icon, fonts};
 use eframe::egui::{
-    Align2, Color32, CornerRadius, CursorIcon, Pos2, Rect, Shape, Stroke, StrokeKind, Ui, Vec2,
-    pos2, vec2,
+    Align2, Color32, CornerRadius, CursorIcon, Key, Pos2, Rect, Shape, Stroke, StrokeKind, Ui,
+    Vec2, pos2, vec2,
 };
 
 const HANDLE_SIZE: f32 = 8.0;
 const PIXEL_GRID_ZOOM: f64 = 8.0;
 
 /// `pointer` is where the pointer is while it is over the canvas.
-pub fn show(ui: &Ui, theme: &Theme, editor: &Editor, pointer: Option<Point>) {
+/// `hovered` is the layer to outline as a hover preview (from canvas, layer tree, or menu).
+pub fn show(
+    ui: &Ui,
+    theme: &Theme,
+    editor: &Editor,
+    pointer: Option<Point>,
+    hovered: Option<NodeId>,
+) {
+    let base_theme = theme;
     let mut theme = theme.clone();
     let mut selected_ids = editor.selection().iter();
     if !editor.selection().is_empty() && selected_ids.all(|id| editor.is_component(*id)) {
         theme.canvas_selection = theme.canvas_component;
     }
     let theme = &theme;
+    let mods = modifiers(ui);
     pixel_grid(ui, theme, editor);
     layout_guides(ui, theme, editor);
     if let Some(area) = editor.marquee() {
@@ -39,13 +51,14 @@ pub fn show(ui: &Ui, theme: &Theme, editor: &Editor, pointer: Option<Point>) {
         if let Some(path) = editor.edited_path() {
             return edited_path(ui, theme, editor, &path);
         }
-        return selected(ui, theme, editor);
+        return selected(ui, base_theme, editor);
     }
-    let measures = editor.is_dev_mode() || ui.input(|input| input.modifiers.alt);
-    if let Some(pointer) = pointer.filter(|_| measures) {
-        for distance in editor.distances(pointer) {
-            measure(ui, theme, editor, distance);
-        }
+    let measures = editor.is_dev_mode() || mods.alt;
+    let active_measure = pointer
+        .filter(|_| measures)
+        .and_then(|pointer| editor.measure(pointer, mods));
+    if let Some(measurement) = &active_measure {
+        show_measurement(ui, theme, editor, measurement);
     }
     let snap = editor.guides();
     for line in &snap.guides {
@@ -66,7 +79,7 @@ pub fn show(ui: &Ui, theme: &Theme, editor: &Editor, pointer: Option<Point>) {
         let stroke = Stroke::new(3.0, theme.canvas_selection);
         ui.painter().line_segment(ends, stroke);
     }
-    if let Some(drawing) = editor.drawing(pointer, modifiers(ui)) {
+    if let Some(drawing) = editor.drawing(pointer, mods) {
         let stroke = match editor.ink() {
             Some(ink) => Stroke::new((ink.width * editor.view.zoom()) as f32, color32(ink.color)),
             None => Stroke::new(1.0, theme.canvas_selection),
@@ -87,7 +100,15 @@ pub fn show(ui: &Ui, theme: &Theme, editor: &Editor, pointer: Option<Point>) {
     if let Some(path) = editor.edited_path() {
         return edited_path(ui, theme, editor, &path);
     }
-    selected(ui, theme, editor);
+    parent_hint(ui, base_theme, editor);
+    let measure_target = active_measure.as_ref().map(|m| m.target);
+    if let Some(id) = hovered
+        && !editor.selection().contains(&id)
+        && Some(id) != measure_target
+    {
+        hover_outline(ui, base_theme, editor, id, mods.ctrl);
+    }
+    selected(ui, base_theme, editor);
     connections(ui, theme, editor);
     for shown in pointer.into_iter().flat_map(|pointer| editor.dots(pointer)) {
         dot(ui, theme, editor, shown.at, shown.is_active);
@@ -100,6 +121,51 @@ pub fn show(ui: &Ui, theme: &Theme, editor: &Editor, pointer: Option<Point>) {
     }
     if !editor.is_dragging() && !area.is_locked && !editor.is_dev_mode() {
         handles(ui, theme, editor, &area);
+    }
+    if area.is_locked {
+        locked_badge(ui, theme, editor, &area);
+    }
+    let pointer_on_selection = pointer.is_some_and(|p| {
+        let page = editor.view.to_page(p);
+        area.bounds()
+            .inflate(12.0 / editor.view.zoom(), 12.0 / editor.view.zoom())
+            .contains(page)
+    });
+    if let Some(layout_handles) = editor.layout_handles()
+        && (pointer_on_selection || editor.active_layout_pill().is_some())
+        && !mods.alt
+    {
+        show_layout_handles(ui, theme, editor, &layout_handles, pointer);
+    }
+    if let Some((at, text)) = editor.active_layout_pill() {
+        let pos = position(ui, editor, at) + vec2(0.0, space::S);
+        label(
+            ui,
+            theme,
+            &text,
+            pos,
+            Align2::CENTER_TOP,
+            theme.canvas_guide,
+        );
+    }
+    let corner_dots = editor.corner_handles();
+    let show_corners = !corner_dots.is_empty()
+        && (editor.active_corner_radius().is_some()
+            || (pointer_on_selection && !editor.is_dragging() && !mods.alt));
+    if show_corners {
+        show_corner_handles(ui, theme, editor, &corner_dots);
+    }
+    if let Some((at, radius_val)) = editor.active_corner_radius() {
+        let pos = position(ui, editor, at) + vec2(0.0, space::S);
+        let text = format!("R: {}", number(radius_val));
+        label(
+            ui,
+            theme,
+            &text,
+            pos,
+            Align2::CENTER_TOP,
+            theme.canvas_selection,
+        );
     }
     if let Some(ends) = editor.connector_ends() {
         for end in ends {
@@ -318,17 +384,197 @@ fn dot(ui: &Ui, theme: &Theme, editor: &Editor, at: Point, is_active: bool) {
     ui.painter().circle(center, size / 2.0, fill, stroke);
 }
 
-/// An outline around every selected layer.
+/// An outline around every selected layer, using per-layer component or normal color.
 fn selected(ui: &Ui, theme: &Theme, editor: &Editor) {
     for item in editor.selected_items() {
+        let color = if item.locked {
+            theme.canvas_text.gamma_multiply(0.65)
+        } else {
+            layer_color(theme, editor, item.node)
+        };
         let node = editor.document().node(item.node);
         if node.is_some_and(|node| node.connector().is_some()) {
             let line = item.transform * &item.path;
-            curve(ui, editor, &line, Stroke::new(1.0, theme.canvas_selection));
+            curve(ui, editor, &line, Stroke::new(1.0, color));
         } else {
-            outline(ui, theme, editor, item.transform, item.size, 1.0);
+            outline_color(ui, editor, item.transform, item.size, 1.0, color);
         }
     }
+}
+
+fn layer_color(theme: &Theme, editor: &Editor, id: NodeId) -> Color32 {
+    if editor.is_component(id) {
+        theme.canvas_component
+    } else {
+        theme.canvas_selection
+    }
+}
+
+/// Hover outline on canvas, plus subtle parent context when deep-hovering with Cmd/Ctrl.
+fn hover_outline(ui: &Ui, theme: &Theme, editor: &Editor, id: NodeId, deep: bool) {
+    let Some(item) = editor.scene().item(id) else {
+        return;
+    };
+    let color = layer_color(theme, editor, id);
+    if deep
+        && let Some(Parent::Node(parent_id)) = editor.document().node(id).map(|node| node.parent)
+        && !editor.selection().contains(&parent_id)
+        && let Some(parent_item) = editor.scene().item(parent_id)
+    {
+        let parent_color = layer_color(theme, editor, parent_id).gamma_multiply(0.35);
+        dashed_outline(
+            ui,
+            editor,
+            parent_item.transform,
+            parent_item.size,
+            1.0,
+            parent_color,
+        );
+    }
+    let node = editor.document().node(id);
+    if node.is_some_and(|node| node.connector().is_some()) {
+        let line = item.transform * &item.path;
+        curve(ui, editor, &line, Stroke::new(1.5, color));
+    } else {
+        outline_color(ui, editor, item.transform, item.size, 1.5, color);
+    }
+}
+
+/// Subtle dashed outline on the shared parent frame/group of the current selection.
+fn parent_hint(ui: &Ui, theme: &Theme, editor: &Editor) {
+    let mut parents = editor
+        .selection()
+        .iter()
+        .filter_map(|id| editor.document().node(*id)?.parent.node());
+    let Some(first) = parents.next() else {
+        return;
+    };
+    if editor.selection().contains(&first) || !parents.all(|other| other == first) {
+        return;
+    }
+    let Some(item) = editor.scene().item(first) else {
+        return;
+    };
+    let color = layer_color(theme, editor, first).gamma_multiply(0.35);
+    dashed_outline(ui, editor, item.transform, item.size, 1.0, color);
+}
+
+fn show_measurement(ui: &Ui, theme: &Theme, editor: &Editor, measurement: &Measurement) {
+    if let Some(target) = editor.scene().item(measurement.target) {
+        outline_color(
+            ui,
+            editor,
+            target.transform,
+            target.size,
+            1.5,
+            theme.canvas_guide,
+        );
+    }
+    let guide_stroke = Stroke::new(1.0, theme.canvas_guide.gamma_multiply(0.7));
+    for line in &measurement.guides {
+        let p0 = position(ui, editor, line.p0);
+        let p1 = position(ui, editor, line.p1);
+        dashed_segment(ui.painter(), p0, p1, 4.0, 3.0, guide_stroke);
+    }
+    for line in &measurement.lines {
+        measure(ui, theme, editor, *line);
+    }
+}
+
+fn locked_badge(ui: &Ui, theme: &Theme, editor: &Editor, area: &SelectionBox) {
+    let top_right = position(
+        ui,
+        editor,
+        area.transform * Point::new(area.size.width, 0.0),
+    );
+    let badge = Rect::from_center_size(top_right + vec2(-10.0, 10.0), Vec2::splat(16.0));
+    ui.painter()
+        .rect_filled(badge, radius::CONTROL, theme.surface_panel);
+    ui.painter().rect_stroke(
+        badge,
+        radius::CONTROL,
+        Stroke::new(1.0, theme.canvas_text.gamma_multiply(0.5)),
+        StrokeKind::Inside,
+    );
+    ui.painter().text(
+        badge.center(),
+        Align2::CENTER_CENTER,
+        char::from(Icon::Lock),
+        fonts::icon_font(10.0),
+        theme.canvas_text,
+    );
+}
+
+fn show_corner_handles(ui: &Ui, theme: &Theme, editor: &Editor, handles: &[CornerHandle]) {
+    let stroke = Stroke::new(1.0, theme.canvas_selection);
+    for handle in handles {
+        let center = position(ui, editor, handle.position);
+        ui.painter()
+            .circle(center, HANDLE_SIZE * 0.45, theme.canvas_handle, stroke);
+    }
+}
+
+fn show_layout_handles(
+    ui: &Ui,
+    theme: &Theme,
+    editor: &Editor,
+    handles: &LayoutHandles,
+    pointer: Option<Point>,
+) {
+    let fill = theme.canvas_guide.gamma_multiply(0.14);
+    let bar_stroke = Stroke::new(2.0, theme.canvas_guide);
+    let page_pointer = pointer.map(|p| editor.view.to_page(p));
+    let bar_reach = 8.0 / editor.view.zoom();
+    let dragging_layout = editor.active_layout_pill().is_some();
+
+    for pad in &handles.padding {
+        let near =
+            dragging_layout || page_pointer.is_some_and(|p| point_near_line(p, pad.bar, bar_reach));
+        if near && pad.value > 0.0 {
+            let poly: Vec<Pos2> = pad
+                .zone
+                .iter()
+                .map(|pt| position(ui, editor, *pt))
+                .collect();
+            ui.painter()
+                .add(Shape::convex_polygon(poly, fill, Stroke::NONE));
+        }
+        let ends = [
+            position(ui, editor, pad.bar.p0),
+            position(ui, editor, pad.bar.p1),
+        ];
+        ui.painter().line_segment(ends, bar_stroke);
+    }
+    for gap in &handles.gaps {
+        let near =
+            dragging_layout || page_pointer.is_some_and(|p| point_near_line(p, gap.bar, bar_reach));
+        if near && gap.value > 0.0 {
+            let poly: Vec<Pos2> = gap
+                .zone
+                .iter()
+                .map(|pt| position(ui, editor, *pt))
+                .collect();
+            ui.painter()
+                .add(Shape::convex_polygon(poly, fill, Stroke::NONE));
+        }
+        let ends = [
+            position(ui, editor, gap.bar.p0),
+            position(ui, editor, gap.bar.p1),
+        ];
+        ui.painter().line_segment(ends, bar_stroke);
+    }
+}
+
+fn point_near_line(p: Point, line: Line, reach: f64) -> bool {
+    let ab = line.p1 - line.p0;
+    let len_sq = ab.hypot2();
+    let dist = if len_sq < 1e-12 {
+        p.distance(line.p0)
+    } else {
+        let t = ((p - line.p0).dot(ab) / len_sq).clamp(0.0, 1.0);
+        p.distance(line.p0 + ab * t)
+    };
+    dist <= reach
 }
 
 /// Our colors are independent of the user interface library.
@@ -360,7 +606,8 @@ pub fn modifiers(ui: &Ui) -> Modifiers {
     ui.input(|input| Modifiers {
         shift: input.modifiers.shift,
         alt: input.modifiers.alt,
-        ctrl: input.modifiers.ctrl,
+        ctrl: input.modifiers.command,
+        space: input.key_down(Key::Space),
     })
 }
 
@@ -377,9 +624,58 @@ pub fn position(ui: &Ui, editor: &Editor, page: Point) -> Pos2 {
 }
 
 fn outline(ui: &Ui, theme: &Theme, editor: &Editor, transform: Affine, size: Size, width: f32) {
+    outline_color(ui, editor, transform, size, width, theme.canvas_selection);
+}
+
+fn outline_color(
+    ui: &Ui,
+    editor: &Editor,
+    transform: Affine,
+    size: Size,
+    width: f32,
+    color: Color32,
+) {
     let [a, b, c, d] = corners(ui, editor, transform, size.to_rect());
-    let stroke = Stroke::new(width, theme.canvas_selection);
+    let stroke = Stroke::new(width, color);
     ui.painter().line(vec![a, b, c, d, a], stroke);
+}
+
+fn dashed_outline(
+    ui: &Ui,
+    editor: &Editor,
+    transform: Affine,
+    size: Size,
+    width: f32,
+    color: Color32,
+) {
+    let [a, b, c, d] = corners(ui, editor, transform, size.to_rect());
+    let stroke = Stroke::new(width, color);
+    for (p0, p1) in [(a, b), (b, c), (c, d), (d, a)] {
+        dashed_segment(ui.painter(), p0, p1, 4.0, 4.0, stroke);
+    }
+}
+
+fn dashed_segment(
+    painter: &eframe::egui::Painter,
+    p0: Pos2,
+    p1: Pos2,
+    dash: f32,
+    gap: f32,
+    stroke: Stroke,
+) {
+    let delta = p1 - p0;
+    let total = delta.length();
+    if total < 0.5 {
+        return;
+    }
+    let dir = delta / total;
+    let step = dash + gap;
+    let mut dist = 0.0;
+    while dist < total {
+        let end = (dist + dash).min(total);
+        painter.line_segment([p0 + dir * dist, p0 + dir * end], stroke);
+        dist += step;
+    }
 }
 
 /// The corners of a layer in the window, clockwise from the top left.

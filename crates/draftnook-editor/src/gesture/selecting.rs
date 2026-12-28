@@ -4,11 +4,39 @@ use draftnook_doc::kurbo::{Point, Rect};
 use draftnook_doc::{Node, NodeId, NodeKind};
 use draftnook_scene::Siblings;
 
-use super::{Action, HIT_REACH};
+use super::{Action, HIT_REACH, Modifiers};
 use crate::Editor;
 use crate::canvas::pick::{PickMode, pick};
 
 impl Editor {
+    /// The layer that a click at `screen` with `modifiers` would target, for live hover
+    /// highlighting (including `Cmd/Ctrl` deep-select preview).
+    pub fn hovered_layer(&self, screen: Point, modifiers: Modifiers) -> Option<NodeId> {
+        if self.is_dragging() || self.is_typing() || (!self.tool.selects() && !self.dev_mode) {
+            return None;
+        }
+        if !self.dev_mode
+            && (self.is_on_ruler(screen)
+                || self.resize_direction(screen).is_some()
+                || self.rotates_at(screen)
+                || self.has_direct_handle_at(screen))
+        {
+            return None;
+        }
+        let mode = if modifiers.ctrl {
+            PickMode::Deepest
+        } else {
+            PickMode::Click
+        };
+        self.pick(screen, mode)
+    }
+
+    /// Every unlocked, visible layer covering `screen`, ordered front-to-back.
+    pub fn layers_at(&self, screen: Point) -> Vec<NodeId> {
+        self.scene()
+            .hit_all(self.view.to_page(screen), HIT_REACH / self.view.zoom(), &[])
+    }
+
     /// Selects what is under the pointer, so that it can be moved at once. Returns the
     /// selection for the case that this is only a click.
     pub(super) fn press(&mut self, hit: NodeId, shift: bool) -> Option<Vec<NodeId>> {
@@ -103,12 +131,17 @@ impl Editor {
 
     /// Selects what the marquee touches, in addition to `kept`. The marquee has to
     /// surround a frame on the page to select it, or else it selects what is inside.
-    pub(super) fn select_marquee(&mut self, kept: Vec<NodeId>) {
+    /// With `deep` (`Cmd/Ctrl+Drag`), descends recursively to select touched leaf layers.
+    pub(super) fn select_marquee(&mut self, kept: Vec<NodeId>, deep: bool) {
         let Some(area) = self.marquee() else {
             return;
         };
         let mut found = vec![];
-        self.touched(self.scene().top_items(), area, &mut found);
+        if deep {
+            self.touched_deep(self.scene().top_items(), area, &mut found);
+        } else {
+            self.touched(self.scene().top_items(), area, &mut found);
+        }
         self.selection = kept;
         for id in found {
             self.add_to_selection(id);
@@ -137,5 +170,125 @@ impl Editor {
                 found.extend(touched.map(|child| child.node));
             }
         }
+    }
+
+    fn touched_deep(&self, items: Siblings, area: Rect, found: &mut Vec<NodeId>) {
+        for (index, item) in items.filter(|(_, item)| !item.locked) {
+            if !item.touches(area) && item.clip {
+                continue;
+            }
+            let mut children = self.scene().children(index).peekable();
+            let has_children = children.peek().is_some();
+            if has_children {
+                let before = found.len();
+                self.touched_deep(self.scene().children(index), area, found);
+                if found.len() == before && item.touches(area) {
+                    let is_section = self
+                        .document
+                        .node(item.node)
+                        .is_some_and(|node| node.kind == NodeKind::Section);
+                    if !is_section {
+                        found.push(item.node);
+                    }
+                }
+            } else if item.touches(area) {
+                found.push(item.node);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::gesture::tests::NONE;
+    use draftnook_doc::{Color, Document, Node, Parent};
+
+    #[test]
+    fn hovered_layer_switches_to_deepest_with_ctrl() {
+        let mut document = Document::new();
+        let page = Parent::Page(document.add_page("Page 1"));
+        let outer = document
+            .add_node(Node::frame(
+                page,
+                "Outer",
+                Rect::new(0.0, 0.0, 200.0, 200.0),
+            ))
+            .unwrap();
+        let inner_frame = document
+            .add_node(Node::frame(
+                Parent::Node(outer),
+                "Card",
+                Rect::new(20.0, 20.0, 120.0, 120.0),
+            ))
+            .unwrap();
+        let leaf = document
+            .add_node(Node::rectangle(
+                Parent::Node(inner_frame),
+                "Badge",
+                Rect::new(10.0, 10.0, 50.0, 50.0),
+                Color::hex(0),
+            ))
+            .unwrap();
+        let editor = Editor::new(document);
+
+        assert_eq!(
+            editor.hovered_layer((40.0, 40.0).into(), NONE),
+            Some(inner_frame)
+        );
+        assert_eq!(
+            editor.hovered_layer((40.0, 40.0).into(), Modifiers { ctrl: true, ..NONE }),
+            Some(leaf)
+        );
+    }
+
+    #[test]
+    fn cmd_marquee_selects_deep_nested_leaf_layers() {
+        let mut document = Document::new();
+        let page = Parent::Page(document.add_page("Page 1"));
+        let outer = document
+            .add_node(Node::frame(
+                page,
+                "Outer",
+                Rect::new(0.0, 0.0, 300.0, 300.0),
+            ))
+            .unwrap();
+        let card = document
+            .add_node(Node::frame(
+                Parent::Node(outer),
+                "Card",
+                Rect::new(40.0, 40.0, 160.0, 160.0),
+            ))
+            .unwrap();
+        let leaf = document
+            .add_node(Node::rectangle(
+                Parent::Node(card),
+                "Leaf",
+                Rect::new(20.0, 20.0, 60.0, 60.0),
+                Color::hex(0),
+            ))
+            .unwrap();
+        let mut editor = Editor::new(document);
+
+        // Regular marquee inside Outer selects direct child Card.
+        editor.pointer_down((10.0, 10.0).into(), NONE);
+        editor.pointer_move((110.0, 110.0).into(), NONE);
+        editor.pointer_up();
+        assert_eq!(editor.selection(), &[card]);
+
+        // Holding Cmd while dragging marquee from inside Outer selects nested Leaf directly.
+        editor.selection.clear();
+        let cmd = Modifiers { ctrl: true, ..NONE };
+        editor.pointer_down((10.0, 10.0).into(), NONE);
+        editor.pointer_move((110.0, 110.0).into(), cmd);
+        editor.pointer_up();
+        assert_eq!(editor.selection(), &[leaf]);
+
+        // Starting Cmd+Drag marquee from empty canvas also selects nested Leaf directly.
+        editor.selection.clear();
+        editor.pointer_down((-10.0, -10.0).into(), cmd);
+        editor.pointer_move((110.0, 110.0).into(), cmd);
+        editor.pointer_up();
+        assert_eq!(editor.selection(), &[leaf]);
     }
 }

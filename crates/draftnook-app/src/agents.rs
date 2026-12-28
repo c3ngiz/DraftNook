@@ -8,6 +8,7 @@ use draftnook_editor::{Editor, WayBack};
 use draftnook_mcp::{Design, Server, new_token};
 use eframe::egui::Context;
 
+use crate::agent_config::Client;
 use crate::settings::Settings;
 
 /// Always the same, so that an agent has to be set up only once.
@@ -191,5 +192,12 @@ impl Agents {
         Some(format!(
             "claude mcp add --transport http draftnook {url} --header \"Authorization: Bearer {token}\""
         ))
+    }
+
+    pub fn setup_client(&self, settings: &Settings, client: Client) -> std::io::Result<()> {
+        let connection = self.server.as_ref().zip(settings.token.as_deref());
+        let (server, token) = connection
+            .ok_or_else(|| std::io::Error::other("The DraftNook connection is still starting."))?;
+        client.setup(&server.url(), token)
     }
 }

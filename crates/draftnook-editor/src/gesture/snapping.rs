@@ -44,7 +44,10 @@ impl Editor {
             | Action::CurveHandle { .. }
             | Action::Bend { .. }
             | Action::PointMarquee { .. }
-            | Action::Marquee { .. } => Snap::default(),
+            | Action::Marquee { .. }
+            | Action::CornerRadius { .. }
+            | Action::Padding { .. }
+            | Action::Gap { .. } => Snap::default(),
         }
     }
 

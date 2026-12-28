@@ -64,6 +64,9 @@ impl Picture {
 /// Cameras do not turn a photo, but only write down how it was held. Not every program
 /// reads that, so such photos are turned here.
 fn upright(asset: &Asset) -> Option<Arc<[u8]>> {
+    if asset.format == ImageFormat::Avif {
+        return Some(Arc::clone(&asset.bytes));
+    }
     let reader = ImageReader::new(Cursor::new(&asset.bytes)).with_guessed_format();
     let mut decoder = reader.ok()?.into_decoder().ok()?;
     let orientation = decoder.orientation().ok()?;
@@ -79,6 +82,7 @@ fn upright(asset: &Asset) -> Option<Arc<[u8]>> {
         }
         ImageFormat::Png => image.write_to(&mut bytes, image::ImageFormat::Png),
         ImageFormat::WebP => image.write_to(&mut bytes, image::ImageFormat::WebP),
+        ImageFormat::Avif => return Some(Arc::clone(&asset.bytes)),
     };
     result.ok()?;
     Some(bytes.into_inner().into())
