@@ -32,7 +32,7 @@ The connection listens only on this computer. Turn the switch off when you want 
 powershell -ExecutionPolicy Bypass -File installer\build.ps1
 ```
 
-This needs [Inno Setup 6](https://jrsoftware.org/isinfo.php) (`winget install JRSoftware.InnoSetup`). The installer is written to `target\installer`. It installs for the current user without an administrator, and a double click on a `.dnk` file then opens DraftNook. Uninstalling keeps designs and settings.
+This needs [Inno Setup 6](https://jrsoftware.org/isinfo.php) (`winget install JRSoftware.InnoSetup`) and, on Windows x64, [NASM](https://www.nasm.us/) (`winget install NASM.NASM`). The installer is written to `target\installer`. It installs for the current user without an administrator, and a double click on a `.dnk` file then opens DraftNook. Uninstalling keeps designs and settings.
 
 The installer is not signed, so Windows shows a warning at the first start: choose "More info", then "Run anyway".
 
