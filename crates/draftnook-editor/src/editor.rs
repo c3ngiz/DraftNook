@@ -361,17 +361,23 @@ impl Editor {
 
     /// With `joins`, the change becomes part of the last undo step.
     pub(crate) fn change(&mut self, ops: Vec<Op>, joins: bool) {
+        self.change_with(ops, joins, false);
+    }
+
+    pub(crate) fn change_with(&mut self, ops: Vec<Op>, joins: bool, ignore_constraints: bool) {
         if self.dev_mode {
             return;
         }
         let before = self.position();
-        let result = self.settle(ops).and_then(|(settled, ops)| {
-            self.source.reserve_ids_of(&settled);
-            match joins {
-                true => self.history.amend(&mut self.source, ops),
-                false => self.history.commit(&mut self.source, ops),
-            }
-        });
+        let result = self
+            .settle_with(ops, ignore_constraints)
+            .and_then(|(settled, ops)| {
+                self.source.reserve_ids_of(&settled);
+                match joins {
+                    true => self.history.amend(&mut self.source, ops),
+                    false => self.history.commit(&mut self.source, ops),
+                }
+            });
         if let Err(error) = result {
             debug_assert!(
                 error.is_limit(),
@@ -390,10 +396,14 @@ impl Editor {
 
     /// Shows what the operations would do, without doing it.
     pub(crate) fn preview(&mut self, ops: Vec<Op>) {
+        self.preview_with(ops, false);
+    }
+
+    pub(crate) fn preview_with(&mut self, ops: Vec<Op>, ignore_constraints: bool) {
         if self.dev_mode {
             return;
         }
-        match self.settle(ops) {
+        match self.settle_with(ops, ignore_constraints) {
             Ok((document, _)) => {
                 let document = draftnook_scene::laid_out(&document, &self.fonts);
                 self.scene = self.build_scene(&document);

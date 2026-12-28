@@ -76,14 +76,33 @@ pub fn rename(path: &Path, name: &str) -> Result<PathBuf, LibraryError> {
         }
         _ => path.with_file_name(name),
     };
-    // For Windows, "app" and "App" are the same file. Then only the letters change.
-    let is_same = path.to_string_lossy().to_lowercase() == target.to_string_lossy().to_lowercase();
-    if !is_same && target.try_exists()? {
+    if rename_target_taken(path, &target)? {
         return Err(LibraryError::Taken(name.to_owned()));
     }
     check_closed(path)?;
     fs::rename(path, &target)?;
     Ok(target)
+}
+
+#[cfg(unix)]
+fn rename_target_taken(path: &Path, target: &Path) -> io::Result<bool> {
+    use std::os::unix::fs::MetadataExt;
+
+    let existing = match fs::symlink_metadata(target) {
+        Ok(existing) => existing,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
+        Err(error) => return Err(error),
+    };
+    // macOS volumes can be case-sensitive. Check whether both names identify the same file.
+    let source = fs::symlink_metadata(path)?;
+    Ok(source.dev() != existing.dev() || source.ino() != existing.ino())
+}
+
+#[cfg(not(unix))]
+fn rename_target_taken(path: &Path, target: &Path) -> io::Result<bool> {
+    // For Windows, "app" and "App" are the same file. Then only the letters change.
+    let is_same = path.to_string_lossy().to_lowercase() == target.to_string_lossy().to_lowercase();
+    Ok(!is_same && target.try_exists()?)
 }
 
 /// Moves a file or folder into another folder. A taken name gets a number.
@@ -120,25 +139,32 @@ mod tests {
         let folder = Folder::new("actions");
         let bank = create_folder(&folder.path, "Bank").unwrap();
         assert_eq!(
-            create_folder(&folder.path, "bank").unwrap(),
-            folder.path.join("bank 2")
+            create_folder(&folder.path, "Bank").unwrap(),
+            folder.path.join("Bank 2")
         );
         let file = folder.write("App.dnk");
         folder.write("Other.dnk");
         fs::write(&file, "mine").unwrap();
         assert!(matches!(
-            rename(&file, "other"),
+            rename(&file, "Other"),
             Err(LibraryError::Taken(_))
         ));
         assert!(matches!(rename(&file, "a/b"), Err(LibraryError::Name(_))));
+        #[cfg(unix)]
+        if !folder.has("app.dnk") {
+            let other = folder.write("app.dnk");
+            assert!(matches!(rename(&file, "app"), Err(LibraryError::Taken(_))));
+            assert_eq!(fs::read(&other).unwrap(), b"test");
+            fs::remove_file(other).unwrap();
+        }
         let file = rename(&file, "app").unwrap();
         assert!(folder.has("app.dnk"));
         assert!(duplicate(&file).unwrap().ends_with("app 2.dnk"));
-        folder.write("Bank/App.dnk");
+        folder.write("Bank/app.dnk");
         let moved = move_into(&file, &bank).unwrap();
         assert_eq!(moved, bank.join("app 2.dnk"));
         assert_eq!(fs::read(&moved).unwrap(), b"mine");
-        assert_eq!(fs::read(bank.join("App.dnk")).unwrap(), b"test");
+        assert_eq!(fs::read(bank.join("app.dnk")).unwrap(), b"test");
         assert_eq!(move_into(&moved, &bank).unwrap(), moved);
     }
 

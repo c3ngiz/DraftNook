@@ -5,8 +5,9 @@
 //! help several of them.
 
 // Release builds open without an extra console window. Debug builds keep it for messages.
-#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
+mod agent_config;
 mod agents;
 mod ago;
 mod canvas;
@@ -15,8 +16,11 @@ mod dialogs;
 mod editor_view;
 mod exporter;
 mod font_preview;
+mod google_drive;
 mod importer;
 mod inspector;
+#[cfg(target_os = "macos")]
+mod macos_menu;
 mod menus;
 mod panels;
 mod previews;
@@ -35,6 +39,7 @@ use editor_view::EditorApp;
 use eframe::egui;
 use eframe::egui_wgpu::RenderState;
 use screens::gallery::GalleryApp;
+use settings::data_folder;
 
 fn main() -> eframe::Result {
     let crash_log = data_folder().map(|folder| CrashLog::new(&folder.join("crashes")));
@@ -83,6 +88,8 @@ fn main() -> eframe::Result {
                     Document::new()
                 };
                 let mut app = EditorApp::new(ctx, tokens::DARK, document);
+                #[cfg(target_os = "macos")]
+                app.install_macos_menu(ctx);
                 app.load_fonts(ctx);
                 if let Some(folder) = data_folder() {
                     app.start_recovery(&folder.join("recovery"));
@@ -111,9 +118,4 @@ fn watch_graphics(log: CrashLog, state: &RenderState) {
                 "lost the graphics card ({reason:?}): {message}\n{card:?}"
             ));
         });
-}
-
-fn data_folder() -> Option<PathBuf> {
-    let folder = PathBuf::from(std::env::var_os("LOCALAPPDATA")?);
-    Some(folder.join("DraftNook"))
 }

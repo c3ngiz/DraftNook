@@ -1,0 +1,77 @@
+# Builds DraftNook for macOS Apple Silicon (ARM64): DraftNook.app (.app.zip and .dmg).
+name: Build macOS (ARM)
+
+on:
+  workflow_call:
+    inputs:
+      artifact_name:
+        description: Artifact name for uploaded macOS ARM bundles
+        required: false
+        type: string
+        default: draftnook-macos-arm64
+  workflow_dispatch:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build-macos-arm:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Verify Apple Silicon runner
+        run: |
+          arch="$(uname -m)"
+          echo "Runner architecture: $arch"
+          test "$arch" = "arm64"
+
+      - name: Install Rust toolchain
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Build DraftNook.app (ARM64)
+        run: |
+          chmod +x installer/macos/build-app.sh
+          ./installer/macos/build-app.sh --no-install
+          file target/macos/DraftNook.app/Contents/MacOS/draftnook | grep -q "arm64"
+
+      - name: Package DraftNook.app (.app.zip and .dmg)
+        run: |
+          VERSION="$(awk -F'"' '/^version = "/ { print $2; exit }' Cargo.toml)"
+          test -n "$VERSION"
+
+          OUT_DIR="dist/macos-arm64"
+          mkdir -p "$OUT_DIR"
+
+          # Preserve .app bundle metadata, symlinks, and codesign signature.
+          ditto -c -k --sequesterRsrc --keepParent \
+            target/macos/DraftNook.app \
+            "$OUT_DIR/DraftNook-${VERSION}-macos-arm64.app.zip"
+
+          # Also create a drag-to-Applications .dmg containing DraftNook.app.
+          DMG_STAGE="$(mktemp -d)"
+          trap 'rm -rf "$DMG_STAGE"' EXIT
+          ditto target/macos/DraftNook.app "$DMG_STAGE/DraftNook.app"
+          ln -s /Applications "$DMG_STAGE/Applications"
+          hdiutil create \
+            -volname "DraftNook" \
+            -srcfolder "$DMG_STAGE" \
+            -ov \
+            -format UDZO \
+            "$OUT_DIR/DraftNook-${VERSION}-macos-arm64.dmg"
+
+          ls -lh "$OUT_DIR"
+
+      - name: Upload macOS ARM artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.artifact_name || 'draftnook-macos-arm64' }}
+          path: dist/macos-arm64/*
+          if-no-files-found: error

@@ -6,6 +6,7 @@ mod connecting;
 mod cropping;
 mod drawing;
 mod gradients;
+mod handles;
 mod ink;
 mod inserting;
 mod moving;
@@ -21,7 +22,7 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use draftnook_doc::kurbo::Point;
-use draftnook_doc::{Color, NodeId, NodeKind, Op, Parent, Stroke};
+use draftnook_doc::{Color, Direction, NodeId, NodeKind, Op, Parent, Stroke};
 use draftnook_scene::Scene;
 use draftnook_vector::Side;
 
@@ -32,6 +33,7 @@ pub use cropping::Crop;
 pub(crate) use cropping::add_hidden_part;
 pub(crate) use drawing::new_text;
 pub use gradients::{GradientHandles, StopPlace};
+pub use handles::{CornerHandle, GapHandle, LayoutHandles, PaddingHandle};
 pub(crate) use ink::Inks;
 pub use ink::{INK_COLORS, Ink, Stamp};
 pub(crate) use path_editing::{PathEdit, with_contours};
@@ -107,6 +109,7 @@ pub struct Modifiers {
     pub shift: bool,
     pub alt: bool,
     pub ctrl: bool,
+    pub space: bool,
 }
 
 impl Modifiers {
@@ -114,6 +117,7 @@ impl Modifiers {
         shift: false,
         alt: false,
         ctrl: false,
+        space: false,
     };
 }
 
@@ -126,6 +130,7 @@ pub(crate) struct Gesture {
     before: Arc<Scene>,
     /// Screen coordinates, like `now`.
     start: Point,
+    prev_now: Point,
     now: Point,
     modifiers: Modifiers,
     /// Whether the pointer has moved far enough to be more than a click.
@@ -196,6 +201,25 @@ enum Action {
         /// What was selected before.
         before: Vec<NodeId>,
     },
+    /// Adjusts corner radii on canvas (`Alt` edits only `corner`).
+    CornerRadius {
+        node: NodeId,
+        corner: usize,
+        initial: [f64; 4],
+    },
+    /// Adjusts auto-layout padding on canvas (`Alt` opposite pair, `Shift` all 4).
+    Padding {
+        node: NodeId,
+        side: usize,
+        initial: [f64; 4],
+    },
+    /// Adjusts auto-layout item gap on canvas.
+    Gap {
+        node: NodeId,
+        index: usize,
+        initial: f64,
+        direction: Direction,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -259,6 +283,8 @@ impl Editor {
             Tool::Scale if let Some(handle) = handle => Action::Scale { handle },
             Tool::Move if self.can_rotate_at(now) => Action::Rotate,
             Tool::Move if let Some(line) = self.ruler_line_at(now) => Action::RulerLine(line),
+            Tool::Move | Tool::Scale if let Some(corner) = self.press_corner_radius(now) => corner,
+            Tool::Move | Tool::Scale if let Some(layout) = self.press_layout_handle(now) => layout,
             Tool::Move | Tool::Scale => {
                 let mode = if modifiers.ctrl {
                     PickMode::Deepest
@@ -319,6 +345,7 @@ impl Editor {
             action,
             before: Arc::clone(self.scene()),
             start: now,
+            prev_now: now,
             now,
             modifiers,
             moved: false,
@@ -337,8 +364,18 @@ impl Editor {
         if let Action::Erase { .. } = gesture.action {
             return self.erase(now);
         }
+        let step = now - gesture.prev_now;
+        gesture.prev_now = now;
         gesture.now = now;
         gesture.modifiers = modifiers;
+        if modifiers.space
+            && matches!(
+                gesture.action,
+                Action::Draw { .. } | Action::Marquee { .. } | Action::PointMarquee { .. }
+            )
+        {
+            gesture.start += step;
+        }
         if let Action::Pencil { points } = &mut gesture.action {
             points.push(self.view.to_page(now));
             return;
@@ -353,7 +390,7 @@ impl Editor {
             } else {
                 vec![]
             };
-            self.select_marquee(kept);
+            self.select_marquee(kept, modifiers.ctrl);
             return;
         }
         if let Action::Pen { closes } = gesture.action {
@@ -370,10 +407,12 @@ impl Editor {
             }
             return;
         }
+        let ignore_constraints =
+            matches!(gesture.action, Action::Resize { .. }) && gesture.modifiers.ctrl;
         self.prepare_copies();
         let ops = self.preview_insertion();
         let ops = ops.unwrap_or_else(|| self.gesture_ops());
-        self.preview(ops);
+        self.preview_with(ops, ignore_constraints);
     }
 
     /// Turns the gesture into one undo step.
@@ -384,6 +423,8 @@ impl Editor {
         let Some(gesture) = self.gesture.take() else {
             return;
         };
+        let ignore_constraints =
+            matches!(gesture.action, Action::Resize { .. }) && gesture.modifiers.ctrl;
         match &gesture.action {
             Action::Gradient(part) => {
                 if let Some((_, stop)) = self.drag_gradient(&gesture, *part)
@@ -399,7 +440,7 @@ impl Editor {
                 self.finish_copies(moving.from, ops, &moving.copies);
                 return;
             }
-            _ => self.commit(ops),
+            _ => self.change_with(ops, false, ignore_constraints),
         }
         match gesture.action {
             // One stamp is rarely enough.
@@ -446,7 +487,10 @@ impl Editor {
             | Action::CurveHandle { .. }
             | Action::Bend { .. }
             | Action::PointMarquee { .. }
-            | Action::Marquee { .. } => {}
+            | Action::Marquee { .. }
+            | Action::CornerRadius { .. }
+            | Action::Padding { .. }
+            | Action::Gap { .. } => {}
         }
     }
 
@@ -536,6 +580,28 @@ impl Editor {
             }
             Action::Points { pressed } => self.drag_points(gesture, *pressed).unwrap_or_default(),
             Action::Crop { corner } => self.drag_crop(gesture, *corner).unwrap_or_default(),
+            Action::CornerRadius {
+                node,
+                corner,
+                initial,
+            } => self
+                .drag_corner_radius(gesture, *node, *corner, *initial)
+                .unwrap_or_default(),
+            Action::Padding {
+                node,
+                side,
+                initial,
+            } => self
+                .drag_padding(gesture, *node, *side, *initial)
+                .unwrap_or_default(),
+            Action::Gap {
+                node,
+                initial,
+                direction,
+                ..
+            } => self
+                .drag_gap(gesture, *node, *initial, *direction)
+                .unwrap_or_default(),
         }
     }
 
@@ -637,5 +703,83 @@ pub(crate) mod tests {
         assert_eq!(editor.tool, Tool::Rectangle);
         editor.cancel();
         assert_eq!(editor.tool, Tool::Move);
+    }
+
+    #[test]
+    fn space_repositions_drawn_shape_and_suppresses_reparenting() {
+        let mut editor = empty();
+        editor.tool = Tool::Rectangle;
+        editor.pointer_down((10.0, 10.0).into(), NONE);
+        editor.pointer_move((50.0, 40.0).into(), NONE);
+        let space = Modifiers {
+            space: true,
+            ..NONE
+        };
+        editor.pointer_move((70.0, 60.0).into(), space);
+        editor.pointer_up();
+        assert_eq!(bounds(&editor), [Rect::new(30.0, 30.0, 70.0, 60.0)]);
+
+        // Moving with Space over a frame suppresses reparenting.
+        let mut document = Document::new();
+        let page = Parent::Page(document.add_page("Page 1"));
+        let frame = document
+            .add_node(Node::frame(
+                page,
+                "Target",
+                Rect::new(200.0, 0.0, 400.0, 200.0),
+            ))
+            .unwrap();
+        let rect = document
+            .add_node(Node::rectangle(
+                page,
+                "Box",
+                Rect::new(0.0, 0.0, 40.0, 40.0),
+                Color::hex(0),
+            ))
+            .unwrap();
+        let mut editor = Editor::new(document);
+        editor.pointer_down((20.0, 20.0).into(), NONE);
+        editor.pointer_move((250.0, 100.0).into(), space);
+        assert!(editor.drop_target().is_none());
+        editor.pointer_up();
+        assert_eq!(editor.document.node(rect).unwrap().parent, page);
+        assert_ne!(
+            editor.document.node(rect).unwrap().parent,
+            Parent::Node(frame)
+        );
+    }
+
+    #[test]
+    fn cmd_resize_on_frame_ignores_child_constraints() {
+        use draftnook_doc::Constraint;
+
+        let mut document = Document::new();
+        let page = Parent::Page(document.add_page("Page 1"));
+        let frame = document
+            .add_node(Node::frame(
+                page,
+                "Frame",
+                Rect::new(0.0, 0.0, 100.0, 100.0),
+            ))
+            .unwrap();
+        let mut child = Node::rectangle(
+            Parent::Node(frame),
+            "PinnedRight",
+            Rect::new(60.0, 10.0, 90.0, 40.0),
+            Color::hex(0),
+        );
+        child.constraints = [Constraint::End, Constraint::Start];
+        let child = document.add_node(child).unwrap();
+        let mut editor = Editor::new(document);
+        editor.select(frame);
+
+        // Resize right edge by +50px while holding Cmd/Ctrl -> child stays at x=60 (not 110).
+        let cmd = Modifiers { ctrl: true, ..NONE };
+        drag(&mut editor, (100.0, 50.0), (150.0, 50.0), cmd);
+        assert_eq!(editor.document.node(frame).unwrap().size.width, 150.0);
+        assert_eq!(
+            editor.document.node(child).unwrap().transform.position.x,
+            60.0
+        );
     }
 }

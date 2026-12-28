@@ -20,10 +20,14 @@ pub(crate) struct FindLayers {
     name: Option<String>,
     /// A part of what a text says. Only this also finds layers inside of instances.
     text: Option<String>,
+    /// Only layers of this kind, such as `text`, `frame` or `instance`.
+    kind: Option<String>,
     /// Only instances of this component.
     component: Option<String>,
     /// Only layers that use this variable, such as `v3`.
     variable: Option<String>,
+    /// Only layers inside of this layer. Without it, everywhere on the page.
+    parent: Option<String>,
     /// Only on this page. Without it, everywhere.
     page: Option<String>,
     /// Leaves out this many layers, if there are too many for one answer.
@@ -33,21 +37,44 @@ pub(crate) struct FindLayers {
 
 pub(crate) fn layers(design: &Design, wanted: &FindLayers) -> Result<Value, String> {
     let small = |text: &Option<String>| text.as_ref().map(|text| text.to_lowercase());
-    let (name, text) = (small(&wanted.name), small(&wanted.text));
+    let (name, text, kind) = (
+        small(&wanted.name),
+        small(&wanted.text),
+        small(&wanted.kind),
+    );
     let component = wanted.component.as_deref();
     let component = component.map(|id| find(design, id)).transpose()?;
     let users = wanted.variable.as_deref().map(|id| users(design, id));
     let users = users.transpose()?;
+    let parent = wanted.parent.as_deref();
+    let parent = parent.map(|id| find(design, id)).transpose()?;
     let page = wanted.page.as_deref();
     let page = page.map(|id| find_page(design, id)).transpose()?;
-    if name.is_none() && text.is_none() && component.is_none() && users.is_none() {
-        return Err("Say what to find: name, text, component or variable.".to_owned());
+    if name.is_none()
+        && text.is_none()
+        && kind.is_none()
+        && component.is_none()
+        && users.is_none()
+        && parent.is_none()
+    {
+        return Err(
+            "Say what to find: name, text, kind, component, variable or parent.".to_owned(),
+        );
     }
     let document = design.editor.document();
     let mut found = vec![];
     let pages = document.pages().iter();
     for page in pages.filter(|other| page.is_none_or(|page| page == other.id)) {
-        for id in document.with_all_descendants(&page.children) {
+        let candidates = match parent {
+            Some(scope) if document.page_of(scope) == Some(page.id) => {
+                let mut descendants = document.with_all_descendants(&[scope]);
+                descendants.retain(|id| *id != scope);
+                descendants
+            }
+            Some(_) => continue,
+            None => document.with_all_descendants(&page.children),
+        };
+        for id in candidates {
             let Some(node) = document.node(id) else {
                 continue;
             };
@@ -59,10 +86,12 @@ pub(crate) fn layers(design: &Design, wanted: &FindLayers) -> Result<Value, Stri
                 part.is_none_or(|part| says.to_lowercase().contains(part))
             });
             let says = says.next();
+            let layer_kind = kind_of(document, id);
             let is_wanted = (text.is_none() && !is_part || text.is_some() && says.is_some())
                 && name
                     .as_ref()
                     .is_none_or(|name| node.name.to_lowercase().contains(name))
+                && kind.as_ref().is_none_or(|kind| layer_kind == kind)
                 && component.is_none_or(|component| {
                     let shown = document.instance(id);
                     shown.is_some_and(|shown| shown.component == component)
@@ -73,7 +102,7 @@ pub(crate) fn layers(design: &Design, wanted: &FindLayers) -> Result<Value, Stri
             }
             let mut answer = json!({
                 "id": ids::layer(id),
-                "kind": kind_of(document, id),
+                "kind": layer_kind,
                 "name": node.name,
                 "page": ids::page(page.id),
             });

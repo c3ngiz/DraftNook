@@ -54,7 +54,7 @@ pub struct Settings {
     pub large_step: f64,
     /// The background of new designs.
     pub canvas: Color,
-    /// The size of the interface, in addition to the setting of Windows.
+    /// The size of the interface, in addition to the system scale.
     pub scale: f32,
     /// Whether AI agents and scripts may work on the open design.
     pub agents: bool,
@@ -83,10 +83,14 @@ impl Default for Settings {
 }
 
 impl Settings {
-    /// `%APPDATA%\DraftNook\settings.json`
+    /// The user's settings file.
     pub fn path() -> Option<PathBuf> {
-        let folder = PathBuf::from(std::env::var_os("APPDATA")?);
-        Some(folder.join("DraftNook").join("settings.json"))
+        let folder = if cfg!(windows) {
+            windows_app_folder("APPDATA")?
+        } else {
+            data_folder()?
+        };
+        Some(folder.join("settings.json"))
     }
 
     /// Without a file, these are the default ones.
@@ -134,10 +138,34 @@ impl Settings {
     }
 }
 
+/// Where crash logs and recovery copies are stored.
+pub fn data_folder() -> Option<PathBuf> {
+    if cfg!(windows) {
+        windows_app_folder("LOCALAPPDATA")
+    } else {
+        Some(
+            home_folder()?
+                .join("Library")
+                .join("Application Support")
+                .join("DraftNook"),
+        )
+    }
+}
+
+fn windows_app_folder(variable: &str) -> Option<PathBuf> {
+    Some(PathBuf::from(std::env::var_os(variable)?).join("DraftNook"))
+}
+
+fn home_folder() -> Option<PathBuf> {
+    let variable = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+    std::env::var_os(variable)
+        .filter(|path| !path.is_empty())
+        .map(PathBuf::from)
+}
+
 /// A good place for the library of somebody who does not want to think about it.
 pub fn suggested_library() -> Option<PathBuf> {
-    let home = PathBuf::from(std::env::var_os("USERPROFILE")?);
-    Some(home.join("Documents").join("DraftNook"))
+    Some(home_folder()?.join("Documents").join("DraftNook"))
 }
 
 #[cfg(test)]

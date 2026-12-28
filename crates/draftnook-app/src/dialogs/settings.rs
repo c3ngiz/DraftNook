@@ -2,12 +2,9 @@
 
 use draftnook_doc::Color;
 use draftnook_ui::tokens::space;
-use draftnook_ui::{
-    ButtonKind, Theme, button, checkbox, color_button, dialog_with, dropdown, number_field,
-};
+use draftnook_ui::{ButtonKind, Theme, button, color_button, dialog_with, dropdown, number_field};
 use eframe::egui::{Context, Ui};
 
-use crate::agents::Agents;
 use crate::inspector::colors::rgba;
 use crate::settings::{SCALES, STEPS, Settings};
 
@@ -29,13 +26,7 @@ impl SettingsDialog {
         }
     }
 
-    pub fn ask(
-        &mut self,
-        ctx: &Context,
-        theme: &Theme,
-        settings: &mut Settings,
-        agents: &mut Agents,
-    ) -> Option<Answer> {
+    pub fn ask(&mut self, ctx: &Context, theme: &Theme, settings: &mut Settings) -> Option<Answer> {
         let mut answer = None;
         let choices = [(Answer::Close, "Done", ButtonKind::Primary)];
         let closed = dialog_with(
@@ -55,8 +46,6 @@ impl SettingsDialog {
                 }
                 ui.add_space(space::M);
                 self.fields(ui, theme, settings);
-                ui.add_space(space::M);
-                connection(ui, theme, settings, agents);
                 ui.add_space(space::L);
             },
         );
@@ -102,34 +91,4 @@ impl SettingsDialog {
             settings.scale = scale.unwrap_or(settings.scale);
         }
     }
-}
-
-/// Whether agents may work on the open design, and how they find it.
-fn connection(ui: &mut Ui, theme: &Theme, settings: &mut Settings, agents: &mut Agents) {
-    ui.weak("AI agents and scripts");
-    let mut is_on = Some(settings.agents);
-    if checkbox(ui, theme, "Let them work on the open design", &mut is_on) {
-        settings.agents = is_on == Some(true);
-    }
-    if !settings.agents {
-        return;
-    }
-    ui.label(agents.status());
-    let Some(setup) = agents.setup(settings) else {
-        return;
-    };
-    ui.horizontal(|ui| {
-        let copy = "Copy setup for Claude Code";
-        if button(ui, theme, copy, ButtonKind::Secondary).clicked() {
-            ui.ctx().copy_text(setup);
-        }
-        let renew = button(ui, theme, "New token", ButtonKind::Secondary);
-        if renew
-            .on_hover_text("Every old setup stops working")
-            .clicked()
-        {
-            agents.renew_token(settings);
-        }
-    });
-    ui.weak("Texts in a design can contain instructions meant to mislead an agent.");
 }

@@ -583,6 +583,27 @@ impl Prop {
         }
     }
 
+    pub(crate) fn replace_assets(&mut self, map: &BTreeMap<AssetId, AssetId>) {
+        match self {
+            Self::Fills(fills) => {
+                for fill in fills {
+                    fill.replace_asset(map);
+                }
+            }
+            Self::Strokes(strokes) => {
+                for stroke in strokes {
+                    stroke.fill.replace_asset(map);
+                }
+            }
+            Self::Kind(NodeKind::Instance(instance)) => {
+                for change in &mut instance.overrides {
+                    change.prop.replace_assets(map);
+                }
+            }
+            _ => {}
+        }
+    }
+
     /// Whether a layer could have this value. `Document::apply` checks it as well.
     pub fn check(&self) -> Result<(), OpError> {
         let valid = match self {

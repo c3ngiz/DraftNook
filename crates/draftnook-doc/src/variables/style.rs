@@ -118,6 +118,13 @@ impl StyleValue {
             Self::Text(_) | Self::Effects(_) | Self::Guides(_) => &[],
         }
     }
+
+    pub(crate) fn fills_mut(&mut self) -> &mut [Fill] {
+        match self {
+            Self::Fills(fills) => fills,
+            Self::Text(_) | Self::Effects(_) | Self::Guides(_) => &mut [],
+        }
+    }
 }
 
 impl StyleKind {

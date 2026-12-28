@@ -32,7 +32,9 @@ use side_panels::LeftPanel;
 
 use crate::agents::Agents;
 use crate::canvas::{Canvas, board, overlay};
+use crate::dialogs::agents::AgentsDialog;
 use crate::dialogs::deleting::Deleting;
+use crate::dialogs::google_drive::GoogleDriveDialog;
 use crate::dialogs::libraries::LibrariesDialog;
 use crate::dialogs::missing_fonts::MissingFonts;
 use crate::dialogs::publish::PublishDialog;
@@ -43,6 +45,7 @@ use crate::dialogs::simplify::SimplifyDialog;
 use crate::dialogs::tokens::TokensDialog;
 use crate::dialogs::updates::UpdatesDialog;
 use crate::exporter::Exporter;
+use crate::google_drive::GoogleDrive;
 use crate::importer::Importer;
 use crate::panels::agents::AgentsPanel;
 use crate::panels::assets;
@@ -62,7 +65,9 @@ use crate::shortcuts;
 
 const RAIL_WIDTH: f32 = 52.0;
 const LEFT_PANEL_WIDTH: f32 = 248.0;
-const INSPECTOR_WIDTH: f32 = 272.0;
+const INSPECTOR_WIDTH: f32 = 320.0;
+/// Narrower than this, the header (tabs, play and more) would not fit on one line.
+const INSPECTOR_WIDTHS: std::ops::RangeInclusive<f32> = 240.0..=400.0;
 /// At the smallest window size the canvas keeps a usable width between both panels.
 const PANEL_WIDTHS: std::ops::RangeInclusive<f32> = 200.0..=320.0;
 
@@ -79,6 +84,8 @@ pub struct EditorApp {
     /// Set while the app waits for an answer.
     question: Option<Question>,
     message: Option<Message>,
+    /// Fixed error message shown in the editor when Google Drive sync fails.
+    drive_error: Option<String>,
     fonts: Arc<Fonts>,
     /// Runs while the installed fonts are read.
     font_loader: Option<JoinHandle<()>>,
@@ -103,9 +110,14 @@ pub struct EditorApp {
     /// As this window has read or written them the last time.
     saved_settings: Settings,
     agents: Agents,
+    google_drive: GoogleDrive,
+    #[cfg(target_os = "macos")]
+    macos_menu: Option<crate::macos_menu::MacOsMenu>,
     present: Option<Present>,
     slideshow: Option<Slideshow>,
     settings_dialog: Option<SettingsDialog>,
+    agents_dialog: Option<AgentsDialog>,
+    google_drive_dialog: Option<GoogleDriveDialog>,
     /// Whether their key was pressed again.
     closes_settings: bool,
     /// Tests and tools run without one, so they do not change the real settings.
@@ -144,6 +156,16 @@ pub struct EditorApp {
     canvas_edit: Option<Edit>,
     /// Nothing but the canvas is visible.
     hides_interface: bool,
+    /// Figma-style Hand (H) pan mode on the canvas.
+    hand_tool: bool,
+    /// Layer currently hovered on the canvas (reflected in the Layers panel).
+    hovered_on_canvas: Option<NodeId>,
+    /// Layer currently hovered in the Layers panel (highlighted on the canvas).
+    hovered_in_tree: Option<NodeId>,
+    /// Floating Cmd+Right-Click "Select layer" stack popup: anchor + layers front-to-back.
+    select_layer_menu: Option<(Pos2, Vec<NodeId>)>,
+    /// Layer hovered inside the "Select layer" stack popup.
+    menu_hovered: Option<NodeId>,
     /// What the outline view shows, and the scene and the zoom that it belongs to.
     outlines: Option<(Arc<Scene>, f64, Arc<Scene>)>,
     /// An index in `SHAPES`.
@@ -163,6 +185,7 @@ impl EditorApp {
             file_command: None,
             question: None,
             message: None,
+            drive_error: None,
             font_loader: None,
             fonts_checked: false,
             missing_fonts: None,
@@ -183,9 +206,17 @@ impl EditorApp {
             settings: Settings::default(),
             saved_settings: Settings::default(),
             agents: Agents::default(),
+            google_drive: GoogleDrive::new(
+                ctx,
+                crate::settings::data_folder().map(|folder| folder.join("google_drive.json")),
+            ),
+            #[cfg(target_os = "macos")]
+            macos_menu: None,
             present: None,
             slideshow: None,
             settings_dialog: None,
+            agents_dialog: None,
+            google_drive_dialog: None,
             closes_settings: false,
             settings_path: None,
             library: None,
@@ -212,9 +243,89 @@ impl EditorApp {
             renaming: None,
             canvas_edit: None,
             hides_interface: false,
+            hand_tool: false,
+            hovered_on_canvas: None,
+            hovered_in_tree: None,
+            select_layer_menu: None,
+            menu_hovered: None,
             outlines: None,
             last_shape: 0,
             last_tools: [0; board::TOOLS.len()],
+        }
+    }
+
+    /// Installs the native macOS menu bar on the main thread.
+    #[cfg(target_os = "macos")]
+    pub fn install_macos_menu(&mut self, ctx: &Context) {
+        self.macos_menu = crate::macos_menu::MacOsMenu::install(ctx);
+    }
+
+    pub(super) fn open_agents_window(&mut self, ctx: &Context) {
+        if self.agents_dialog.is_some() {
+            AgentsDialog::focus(ctx);
+        } else {
+            self.agents_dialog = Some(AgentsDialog::default());
+        }
+    }
+
+    pub(super) fn open_google_drive_window(&mut self, ctx: &Context) {
+        if self.google_drive_dialog.is_some() {
+            GoogleDriveDialog::focus(ctx);
+        } else {
+            self.google_drive_dialog = Some(GoogleDriveDialog);
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    fn handle_macos_menu(&mut self, ctx: &Context) {
+        let actions = match &self.macos_menu {
+            Some(menu) => menu.poll(),
+            None => return,
+        };
+        for action in actions {
+            match action {
+                crate::macos_menu::MenuAction::ConnectAgents => self.open_agents_window(ctx),
+                crate::macos_menu::MenuAction::ShowAgentsPanel => {
+                    if self.in_library {
+                        self.open_agents_window(ctx);
+                    } else {
+                        self.left_panel = Some(LeftPanel::Agents);
+                        self.variables = None;
+                        self.hides_interface = false;
+                    }
+                }
+                crate::macos_menu::MenuAction::ConnectGoogleDrive => {
+                    self.open_google_drive_window(ctx);
+                }
+                crate::macos_menu::MenuAction::SyncGoogleDrive => {
+                    if self.google_drive.is_connected()
+                        && let Some(path) = self.file.path.clone()
+                    {
+                        self.google_drive.sync_now(path);
+                    } else {
+                        self.open_google_drive_window(ctx);
+                    }
+                }
+                crate::macos_menu::MenuAction::Command(command) => {
+                    if self.in_library {
+                        match command {
+                            Command::Settings | Command::ToggleTheme | Command::Shortcuts => {
+                                self.run(ctx, command);
+                            }
+                            Command::NewFile
+                            | Command::NewBoard
+                            | Command::NewDeck
+                            | Command::OpenFile
+                            | Command::NewWindow => {
+                                self.file_command = Some(command);
+                            }
+                            _ => {}
+                        }
+                    } else {
+                        self.run(ctx, command);
+                    }
+                }
+            }
         }
     }
 
@@ -321,6 +432,21 @@ impl eframe::App for EditorApp {
             self.outlines = None;
         }
         self.agents.update(ctx, &mut self.settings);
+        let drive_poll = self.google_drive.poll();
+        if drive_poll.just_connected {
+            self.drive_error = None;
+            if let Some(path) = self.file.path.clone() {
+                self.google_drive.sync_if_enabled(path);
+            } else {
+                self.google_drive.ensure_folder_now();
+            }
+        }
+        if drive_poll.synced {
+            self.drive_error = None;
+        }
+        if let Some(error) = drive_poll.error {
+            self.drive_error = Some(error);
+        }
         let (editor, theme) = (&self.editor, &self.theme);
         self.present
             .take_if(|present| !present.show(ctx, theme, editor));
@@ -340,6 +466,8 @@ impl eframe::App for EditorApp {
     // canvas gets the rest.
     fn ui(&mut self, ui: &mut Ui, frame: &mut eframe::Frame) {
         leave_text_field(ui);
+        #[cfg(target_os = "macos")]
+        self.handle_macos_menu(ui.ctx());
         self.close_with_same_key(ui);
         if self.in_library {
             self.library(ui);
@@ -380,7 +508,7 @@ impl eframe::App for EditorApp {
         if !self.hides_interface {
             Panel::right("inspector")
                 .default_size(INSPECTOR_WIDTH)
-                .size_range(PANEL_WIDTHS)
+                .size_range(INSPECTOR_WIDTHS)
                 .resizable(has_edges)
                 .frame(panel)
                 .show(ui, |ui| {

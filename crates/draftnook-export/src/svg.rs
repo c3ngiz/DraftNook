@@ -347,6 +347,7 @@ fn image(picture: &Picture) -> String {
         ImageFormat::Png => "png",
         ImageFormat::Jpeg => "jpeg",
         ImageFormat::WebP => "webp",
+        ImageFormat::Avif => "avif",
     };
     let [width, height] = [picture.size.width, picture.size.height].map(Number);
     let place = matrix(picture.place);

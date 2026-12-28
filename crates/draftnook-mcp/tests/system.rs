@@ -1185,3 +1185,61 @@ fn components_and_properties_are_made_as_lists() {
         assert_eq!(read.unwrap()["kind"], "component");
     });
 }
+
+#[test]
+fn several_variables_are_bound_in_one_step() {
+    let mut editor = with_server(Editor::new(Document::new()), |client| {
+        let new = json!({ "collection": "Sizes", "variables": [
+            { "name": "sm", "kind": "number", "values": { "Mode 1": 14 } },
+            { "name": "lg", "kind": "number", "values": { "Mode 1": 18 } },
+            { "name": "radius", "kind": "number", "values": { "Mode 1": 8 } },
+        ]});
+        let created = client.call("set_variables", new).unwrap();
+        let [sm, lg, radius] = [0, 1, 2].map(|index| created[index]["id"].clone());
+        let card = frame(client, "Card");
+        let label =
+            client.call("get_layers", json!({ "id": card })).unwrap()["children"][0]["id"].clone();
+        let other = frame(client, "Other");
+        let other_label =
+            client.call("get_layers", json!({ "id": other })).unwrap()["children"][0]["id"].clone();
+
+        // One wrong entry leaves everything unchanged.
+        let wrong = json!({ "bindings": [
+            { "id": label, "property": "font_size", "variable": sm },
+            { "id": card, "property": "font_size", "variable": sm },
+        ]});
+        let error = client.call("bind_variables", wrong).unwrap_err();
+        assert!(error.contains("Nothing was changed"), "{error}");
+        assert_eq!(
+            client
+                .call("get_layers", json!({ "id": label }))
+                .unwrap()
+                .get("bindings"),
+            None
+        );
+
+        let batch = json!({ "bindings": [
+            { "id": label, "property": "font_size", "variable": sm },
+            { "id": other_label, "property": "font_size", "variable": lg },
+            { "id": card, "property": "radius", "variable": radius },
+            { "id": card, "property": "padding", "variable": radius },
+        ]});
+        let bound = client.call("bind_variables", batch).unwrap();
+        assert_eq!(bound.as_array().unwrap().len(), 3);
+        let read = |id: &Value| client.call("get_layers", json!({ "id": id })).unwrap();
+        assert_eq!(read(&label)["bindings"], json!({ "font_size": sm }));
+        assert_eq!(read(&other_label)["bindings"], json!({ "font_size": lg }));
+        assert_eq!(
+            read(&card)["bindings"],
+            json!({ "padding": radius, "radius": radius })
+        );
+    });
+    // One undo takes back the whole batch.
+    editor.run(Command::Undo);
+    assert!(
+        editor
+            .document()
+            .nodes()
+            .all(|(_, node)| node.bindings.is_empty())
+    );
+}

@@ -18,6 +18,8 @@ pub struct TreeRow<'a> {
     /// `None` for rows that have nothing to open.
     pub open: Option<bool>,
     pub selected: bool,
+    /// Highlighted because the matching layer is hovered on the canvas.
+    pub canvas_hovered: bool,
     /// Whether a row below cuts this one.
     pub masked: bool,
     /// Shown in a weaker color, for example because the layer is hidden.
@@ -48,6 +50,18 @@ pub fn tree_row(ui: &mut Ui, theme: &Theme, row: &TreeRow) -> TreeRowResponse {
     let (rect, response) = ui.allocate_exact_size(size, Sense::click_and_drag());
     response.widget_info(|| WidgetInfo::selected(Role::TreeItem, true, row.selected, row.name));
     list::background(ui, theme, rect, response.hovered(), row.selected);
+    if row.canvas_hovered && !row.selected && !response.hovered() {
+        ui.painter().rect_filled(
+            rect,
+            crate::tokens::radius::CONTROL,
+            theme.surface_field.gamma_multiply(0.65),
+        );
+        let bar = Rect::from_min_size(
+            rect.left_top() + vec2(0.0, 4.0),
+            vec2(2.0, rect.height() - 8.0),
+        );
+        ui.painter().rect_filled(bar, 1.0, theme.canvas_selection);
+    }
     paint::focus_ring(ui, theme, rect.shrink(3.0), &response);
 
     let left = rect.left() + row.depth as f32 * INDENT;
@@ -152,6 +166,7 @@ mod tests {
                     depth: 1,
                     open: Some(open),
                     selected: false,
+                    canvas_hovered: false,
                     masked: false,
                     muted: false,
                     actions: &[],

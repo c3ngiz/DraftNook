@@ -3,16 +3,18 @@
 use draftnook_doc::DocumentKind;
 use draftnook_doc::kurbo::Size;
 use draftnook_editor::{Command, Deletion, Tool};
-use draftnook_ui::tokens::{height, space};
+use draftnook_ui::tokens::{height, radius, space};
 use draftnook_ui::{
-    ButtonKind, Icon, button, large_icon_button, main_menu, menu_button, right_end,
-    segmented_control, title_menu,
+    ButtonKind, Icon, MenuItem, button, fonts, icon_menu, large_icon_button, main_menu,
+    menu_button, right_end, segmented_control, title_menu,
 };
-use eframe::egui::{Ui, vec2};
+use eframe::egui::{Align2, Sense, Spinner, Ui, vec2};
 
 use super::EditorApp;
 use crate::agents::State;
+use crate::canvas::frame_names;
 use crate::dialogs::deleting::Deleting;
+use crate::google_drive::SyncStatus;
 use crate::inspector::{instance, styles};
 use crate::panels::assets;
 use crate::{inspector, menus};
@@ -23,8 +25,16 @@ const FRAME_PRESETS: [(&str, f64, f64); 3] = [
     ("Desktop", 1440.0, 1024.0),
 ];
 
-/// The tabs of the inspector, play and zoom.
-const ONE_LINE_WIDTH: f32 = 248.0;
+/// The tabs of the inspector, play, zoom and more actions. Below this width, the zoom
+/// moves into the more menu, so the header always stays on one line.
+const ONE_LINE_WIDTH: f32 = 300.0;
+
+#[derive(Clone, Copy)]
+enum MoreAction {
+    CopyLlmId,
+    GoogleDrive,
+    Zoom(Command),
+}
 
 /// Agents, theme and help.
 const BOTTOM_BUTTONS: f32 = 3.0;
@@ -77,20 +87,75 @@ impl EditorApp {
                 self.run(ui.ctx(), Command::Variables);
             }
             // The buttons below stand at the bottom of the rail.
-            let group =
-                BOTTOM_BUTTONS * height::TOOLBAR_CONTROL + (BOTTOM_BUTTONS - 1.0) * space::S;
+            let shows_drive_indicator = matches!(
+                self.google_drive.status(),
+                SyncStatus::Connecting | SyncStatus::Syncing(_) | SyncStatus::Error(_)
+            );
+            let bottom_count = BOTTOM_BUTTONS + if shows_drive_indicator { 1.0 } else { 0.0 };
+            let group = bottom_count * height::TOOLBAR_CONTROL + (bottom_count - 1.0) * space::S;
             ui.add_space((ui.available_height() - group).max(0.0));
+            if shows_drive_indicator {
+                self.drive_status_button(ui);
+            }
             self.agents_button(ui);
             let (icon, name) = menus::theme_button(&self.theme);
             if large_icon_button(ui, &self.theme, icon, name, None, false).clicked() {
                 self.run(ui.ctx(), Command::ToggleTheme);
             }
-            let keys = Command::Shortcuts.info().shortcut();
+            let keys = menus::shortcut(Command::Shortcuts);
             let icon = Icon::CircleQuestionMark;
             if large_icon_button(ui, &self.theme, icon, "Help", Some(keys), false).clicked() {
                 self.run(ui.ctx(), Command::Shortcuts);
             }
         });
+    }
+
+    /// Shows a loading spinner while Google Drive syncs, or a red info icon on failure.
+    fn drive_status_button(&mut self, ui: &mut Ui) {
+        let size = vec2(height::TOOLBAR_CONTROL, height::TOOLBAR_CONTROL);
+        let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+        if response.hovered() {
+            ui.painter()
+                .rect_filled(rect, radius::CONTROL, self.theme.surface_field);
+        }
+        let status = self.google_drive.status().clone();
+        match status {
+            SyncStatus::Connecting => {
+                ui.put(rect, Spinner::new().size(12.0).color(self.theme.text_muted));
+                if response
+                    .on_hover_text("Connecting to Google Drive…")
+                    .clicked()
+                {
+                    self.open_google_drive_window(ui.ctx());
+                }
+            }
+            SyncStatus::Syncing(file) => {
+                ui.put(rect, Spinner::new().size(12.0).color(self.theme.text_muted));
+                if response
+                    .on_hover_text(format!("Syncing {file} to Google Drive…"))
+                    .clicked()
+                {
+                    self.open_google_drive_window(ui.ctx());
+                }
+            }
+            SyncStatus::Error(error) => {
+                ui.painter().text(
+                    rect.center(),
+                    Align2::CENTER_CENTER,
+                    char::from(Icon::Info),
+                    fonts::icon_font(fonts::size::ICON),
+                    self.theme.status_danger,
+                );
+                if response
+                    .on_hover_text("Google Drive sync failed — click to view details")
+                    .clicked()
+                {
+                    self.drive_error = Some(error);
+                    self.open_google_drive_window(ui.ctx());
+                }
+            }
+            _ => {}
+        }
     }
 
     /// A point says that an agent is here, also while the panel is closed.
@@ -117,7 +182,7 @@ impl EditorApp {
     pub(super) fn agents_panel(&mut self, ui: &mut Ui) {
         let panel = &mut self.agents_panel;
         if panel.show(ui, &self.theme, &self.agents, &mut self.editor) {
-            self.run(ui.ctx(), Command::Settings);
+            self.open_agents_window(ui.ctx());
         }
     }
 
@@ -141,9 +206,12 @@ impl EditorApp {
     /// The pages and layers, or for a deck its slides or its layers.
     pub(super) fn file_panel(&mut self, ui: &mut Ui) -> Option<Command> {
         let (theme, editor) = (&self.theme, &mut self.editor);
+        let canvas_hovered = self.hovered_on_canvas;
         if editor.document().kind() != DocumentKind::Deck {
             let page = self.page_list.show(ui, theme, editor);
-            return page.or(self.layer_tree.show(ui, theme, editor));
+            let layer = self.layer_tree.show(ui, theme, editor, canvas_hovered);
+            self.hovered_in_tree = self.layer_tree.hovered();
+            return page.or(layer);
         }
         let mut shown = Some(self.shows_layers);
         segmented_control(
@@ -154,8 +222,15 @@ impl EditorApp {
         );
         self.shows_layers = shown.unwrap_or_default();
         match self.shows_layers {
-            true => self.layer_tree.show(ui, theme, editor),
-            false => self.slide_list.show(ui, theme, editor, &mut self.previews),
+            true => {
+                let layer = self.layer_tree.show(ui, theme, editor, canvas_hovered);
+                self.hovered_in_tree = self.layer_tree.hovered();
+                layer
+            }
+            false => {
+                self.hovered_in_tree = None;
+                self.slide_list.show(ui, theme, editor, &mut self.previews)
+            }
         }
     }
 
@@ -176,16 +251,13 @@ impl EditorApp {
     }
 
     pub(super) fn inspector(&mut self, ui: &mut Ui) {
-        // A narrow panel has no room for both next to each other.
-        if ui.available_width() < ONE_LINE_WIDTH {
-            ui.horizontal(|ui| self.view_buttons(ui));
+        // Always one line: the tabs on the left, the actions on the right. A narrow panel
+        // folds the zoom into the more menu instead of wrapping to a second line.
+        let compact = ui.available_width() < ONE_LINE_WIDTH;
+        ui.horizontal(|ui| {
             self.inspector_tabs(ui);
-        } else {
-            ui.horizontal(|ui| {
-                self.inspector_tabs(ui);
-                self.view_buttons(ui);
-            });
-        }
+            self.view_buttons(ui, compact);
+        });
         self.inspector_content(ui);
     }
 
@@ -200,8 +272,8 @@ impl EditorApp {
         }
     }
 
-    /// Play and zoom, on the right.
-    fn view_buttons(&mut self, ui: &mut Ui) {
+    /// Play, zoom and more actions, on the right.
+    fn view_buttons(&mut self, ui: &mut Ui, compact: bool) {
         let zoom = [
             Command::ZoomIn,
             Command::ZoomOut,
@@ -211,14 +283,65 @@ impl EditorApp {
         ];
         let items = zoom.map(|command| menus::item(&self.editor, command));
         let label = format!("{:.0}%", self.editor.view.zoom() * 100.0);
+        let drive_label = if self.google_drive.is_connected() {
+            "Sync to Google Drive"
+        } else {
+            "Connect Google Drive…"
+        };
+        let drive_enabled = !self.google_drive.is_connected() || self.file.path.is_some();
+        let mut more = vec![
+            MenuItem {
+                action: MoreAction::CopyLlmId,
+                label: "Copy unique identifier for LLM",
+                shortcut: "",
+                enabled: true,
+            },
+            MenuItem {
+                action: MoreAction::GoogleDrive,
+                label: drive_label,
+                shortcut: "",
+                enabled: drive_enabled,
+            },
+        ];
+        if compact {
+            more.extend(items.iter().map(|item| MenuItem {
+                action: MoreAction::Zoom(item.action),
+                label: item.label,
+                shortcut: item.shortcut,
+                enabled: item.enabled,
+            }));
+        }
         right_end(ui, |ui| {
             if Command::Present.works_on(self.editor.document().kind())
                 && menus::command_button(ui, &self.theme, Command::Present, Icon::Play)
             {
                 self.run(ui.ctx(), Command::Present);
             }
-            if let Some(command) = menu_button(ui, &self.theme, "Zoom", &label, &items) {
+            let zoom = (!compact).then(|| menu_button(ui, &self.theme, "Zoom", &label, &items));
+            if let Some(Some(command)) = zoom {
                 self.run(ui.ctx(), command);
+            }
+            let size = vec2(height::CONTROL, height::CONTROL);
+            if let Some(action) =
+                icon_menu(ui, &self.theme, Icon::Ellipsis, "More actions", size, &more)
+            {
+                match action {
+                    MoreAction::Zoom(command) => self.run(ui.ctx(), command),
+                    MoreAction::CopyLlmId => {
+                        let identifier =
+                            frame_names::llm_identifier(&self.editor, &self.file.name());
+                        ui.ctx().copy_text(identifier);
+                    }
+                    MoreAction::GoogleDrive => {
+                        if self.google_drive.is_connected() {
+                            if let Some(path) = self.file.path.clone() {
+                                self.google_drive.sync_now(path);
+                            }
+                        } else {
+                            self.open_google_drive_window(ui.ctx());
+                        }
+                    }
+                }
             }
         });
     }

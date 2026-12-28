@@ -1,0 +1,76 @@
+# Builds DraftNook for Windows (x64): standalone .exe and Inno Setup installer .exe.
+name: Build Windows
+
+on:
+  workflow_call:
+    inputs:
+      artifact_name:
+        description: Artifact name for uploaded Windows binaries
+        required: false
+        type: string
+        default: draftnook-windows-x64
+  workflow_dispatch:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install NASM (required by avif-turbo on x64)
+        shell: pwsh
+        run: |
+          if (-not (Get-Command nasm -ErrorAction SilentlyContinue)) {
+            choco install nasm -y --no-progress
+            "C:\Program Files\NASM" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          }
+
+      - name: Ensure Inno Setup 6 is installed
+        shell: pwsh
+        run: |
+          $places = "${env:ProgramFiles(x86)}\Inno Setup 6", "$env:LOCALAPPDATA\Programs\Inno Setup 6"
+          $compiler = $places | ForEach-Object { "$_\ISCC.exe" } | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $compiler) {
+            choco install innosetup -y --no-progress
+          }
+
+      - name: Install Rust toolchain
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Build Windows release and installer
+        shell: pwsh
+        run: |
+          powershell -ExecutionPolicy Bypass -File installer\build.ps1
+
+      - name: Stage Windows release assets
+        shell: pwsh
+        run: |
+          $version = (Select-String -Path Cargo.toml -Pattern '^version = "([^"]+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
+          if (-not $version) { throw 'Failed to read version from Cargo.toml' }
+
+          $outDir = "dist\windows"
+          New-Item -ItemType Directory -Force -Path $outDir | Out-Null
+
+          Copy-Item "target\release\draftnook.exe" "$outDir\DraftNook-$version-windows-x64.exe"
+
+          $setup = Get-Item "target\installer\DraftNook-$version-setup.exe"
+          Copy-Item $setup.FullName "$outDir\DraftNook-$version-windows-x64-setup.exe"
+
+          Get-ChildItem $outDir
+
+      - name: Upload Windows artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.artifact_name || 'draftnook-windows-x64' }}
+          path: dist/windows/*
+          if-no-files-found: error

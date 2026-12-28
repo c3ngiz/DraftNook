@@ -276,7 +276,8 @@ mod tests {
             shift: true,
             ..NONE
         };
-        assert_eq!(line_between(start, end, shift).0.rotation, 45.0);
+        let rotation = line_between(start, end, shift).0.rotation;
+        assert!((rotation - 45.0).abs() < 1e-9, "{rotation}");
     }
 
     #[test]

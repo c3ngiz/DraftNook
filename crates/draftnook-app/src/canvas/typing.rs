@@ -91,25 +91,39 @@ pub fn read(ui: &Ui, editor: &mut Editor) {
 }
 
 fn press(editor: &mut Editor, key: Key, modifiers: Modifiers) {
+    #[cfg(target_os = "macos")]
+    let word = modifiers.alt;
+    #[cfg(not(target_os = "macos"))]
     let word = modifiers.ctrl;
+
+    #[cfg(target_os = "macos")]
+    let line = modifiers.mac_cmd;
+    #[cfg(not(target_os = "macos"))]
+    let line = false;
+
     let motion = match key {
+        Key::ArrowLeft if line => Motion::LineStart,
         Key::ArrowLeft if word => Motion::WordLeft,
         Key::ArrowLeft => Motion::Left,
+        Key::ArrowRight if line => Motion::LineEnd,
         Key::ArrowRight if word => Motion::WordRight,
         Key::ArrowRight => Motion::Right,
+        Key::ArrowUp if line => Motion::Start,
         Key::ArrowUp => Motion::Up,
+        Key::ArrowDown if line => Motion::End,
         Key::ArrowDown => Motion::Down,
-        Key::Home if word => Motion::Start,
+        Key::Home if word || line => Motion::Start,
         Key::Home => Motion::LineStart,
-        Key::End if word => Motion::End,
+        Key::End if word || line => Motion::End,
         Key::End => Motion::LineEnd,
+        Key::Backspace if line => return editor.delete_text(Motion::LineStart),
         Key::Backspace if word => return editor.delete_text(Motion::WordLeft),
         Key::Backspace => return editor.delete_text(Motion::Left),
         Key::Delete if word => return editor.delete_text(Motion::WordRight),
         Key::Delete => return editor.delete_text(Motion::Right),
         Key::Enter => return editor.insert_text("\n"),
         Key::Tab => return editor.press_tab(modifiers.shift),
-        Key::A if modifiers.ctrl => return editor.select_all_text(),
+        Key::A if modifiers.command => return editor.select_all_text(),
         _ => return,
     };
     editor.move_caret(motion, modifiers.shift);

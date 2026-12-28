@@ -6,17 +6,18 @@ use draftnook_doc::kurbo::{Point, Size, Vec2};
 use draftnook_doc::{DocumentKind, NodeId};
 use draftnook_editor::{Command, PastePlace, Tool};
 use draftnook_scene::Scene;
-use draftnook_ui::tokens::{self, height, space};
+use draftnook_ui::tokens::{self, height, radius, space};
 use draftnook_ui::{Theme, context_menu, fonts, rename_field};
 use eframe::egui::{
-    CursorIcon, Event, Key, PointerButton, Pos2, Rect, Response, Role, Sense, Ui, WidgetInfo, vec2,
+    Area, CursorIcon, Event, Frame, Id, Key, Margin, Order, PointerButton, Pos2, Rect, Response,
+    Role, ScrollArea, Sense, Stroke, Ui, WidgetInfo, vec2,
 };
 
 use super::EditorApp;
 use super::side_panels::LeftPanel;
 use crate::canvas::frame_names::{self, FrameName};
 use crate::canvas::{agent_marks, board, eyedropper, grid_handles, overlay, rulers, typing};
-use crate::panels::handoff;
+use crate::panels::{handoff, layers};
 use crate::{menus, shortcuts};
 
 /// The layer whose name is being typed.
@@ -75,19 +76,38 @@ impl EditorApp {
             true => self.editor.ready_frames().to_vec(),
             false => vec![],
         };
-        let names = frame_names::layout(ui, marks, &self.editor, &ready);
+        let prev_hover = self
+            .menu_hovered
+            .or(self.hovered_in_tree)
+            .or(self.hovered_on_canvas);
+        let names = frame_names::layout(ui, marks, &self.editor, &ready, prev_hover);
         let response = self.read_pointer(ui, &names, escape_is_taken);
         let pointer = response
             .hover_pos()
             .map(|pointer| overlay::canvas_point(ui, pointer));
+        let mods = overlay::modifiers(ui);
+        let pan_mode = self.hand_tool || (mods.space && !self.editor.is_dragging());
+        let frame_label_hover = response
+            .hover_pos()
+            .filter(|_| !pan_mode && !self.editor.is_dragging() && self.editor.tool.selects())
+            .and_then(|pos| frame_names::at(&names, pos))
+            .map(|name| name.node);
+        let canvas_hover = if pan_mode || self.select_layer_menu.is_some() {
+            None
+        } else {
+            frame_label_hover.or_else(|| pointer.and_then(|p| self.editor.hovered_layer(p, mods)))
+        };
+        self.hovered_on_canvas = canvas_hover;
+        let overlay_hover = self.menu_hovered.or(self.hovered_in_tree).or(canvas_hover);
         self.canvas_menu(ui, &response, pointer);
+        self.show_select_layer_menu(ui);
         let scene = self.shown_scene(marks);
         if self.is(DocumentKind::Board) && !self.editor.shows_outlines() {
             board::dots(ui, marks, self.editor.view);
         }
         self.canvas.show(ui, &scene, self.editor.view.to_affine());
         frame_names::show(ui, &names);
-        overlay::show(ui, marks, &self.editor, pointer);
+        overlay::show(ui, marks, &self.editor, pointer, overlay_hover);
         let is_open = self.left_panel == Some(LeftPanel::Agents) && !self.hides_interface;
         let changed = self.agents.changed(ui.ctx(), &self.editor, is_open);
         agent_marks::show(ui, marks, &self.editor, changed);
@@ -147,11 +167,92 @@ impl EditorApp {
             }
         }
         for command in shortcuts::pressed(ui) {
+            if matches!(
+                command,
+                Command::MoveTool
+                    | Command::ScaleTool
+                    | Command::FrameTool
+                    | Command::SectionTool
+                    | Command::PenTool
+                    | Command::PencilTool
+                    | Command::BucketTool
+                    | Command::RectangleTool
+                    | Command::EllipseTool
+                    | Command::LineTool
+                    | Command::ArrowTool
+                    | Command::TextTool
+                    | Command::PolygonTool
+                    | Command::StarTool
+                    | Command::StickyTool
+                    | Command::RoundedTool
+                    | Command::DiamondTool
+                    | Command::ConnectorTool
+                    | Command::MarkerTool
+                    | Command::HighlighterTool
+                    | Command::EraserTool
+                    | Command::StampTool
+                    | Command::TableTool
+                    | Command::CodeTool
+            ) {
+                self.hand_tool = false;
+            }
             self.run(ui.ctx(), command);
         }
+        self.read_figma_canvas_keys(ui);
         let distance = shortcuts::nudge(ui, [self.settings.step, self.settings.large_step]);
         if distance != Vec2::ZERO {
             self.editor.nudge(distance);
+        }
+    }
+
+    /// Figma-style canvas keys: H (Hand pan tool), Tab / Shift+Tab (sibling layer),
+    /// and Option+1 / Option+2 (Layers / Assets panels).
+    fn read_figma_canvas_keys(&mut self, ui: &Ui) {
+        if shortcuts::are_blocked(ui) {
+            return;
+        }
+        let no_widget_focus = ui.memory(|memory| memory.focused().is_none());
+        let events = ui.input(|input| input.events.clone());
+        for event in events {
+            let Event::Key {
+                key,
+                physical_key,
+                pressed: true,
+                modifiers,
+                ..
+            } = event
+            else {
+                continue;
+            };
+            if key == Key::H && modifiers.is_none() {
+                self.hand_tool = !self.hand_tool;
+            } else if key == Key::Tab
+                && no_widget_focus
+                && !modifiers.command
+                && !modifiers.ctrl
+                && !modifiers.alt
+            {
+                let command = match modifiers.shift {
+                    true => Command::SelectPrevious,
+                    false => Command::SelectNext,
+                };
+                self.run(ui.ctx(), command);
+            } else if modifiers.alt && !modifiers.command && !modifiers.ctrl && !modifiers.shift {
+                let place = physical_key.unwrap_or(key);
+                if place == Key::Num1 || key == Key::Num1 {
+                    let is_open =
+                        self.left_panel == Some(LeftPanel::File) && self.variables.is_none();
+                    self.left_panel = (!is_open).then_some(LeftPanel::File);
+                    self.variables = None;
+                } else if (place == Key::Num2 || key == Key::Num2)
+                    && self.editor.is_enabled(Command::Variables)
+                {
+                    let is_open =
+                        self.left_panel == Some(LeftPanel::Assets) && self.variables.is_none();
+                    self.left_panel = (!is_open).then_some(LeftPanel::Assets);
+                    self.variables = None;
+                }
+            }
         }
     }
 
@@ -198,8 +299,23 @@ impl EditorApp {
     fn canvas_menu(&mut self, ui: &Ui, response: &Response, pointer: Option<Point>) {
         let is_clicked = ui.input(|input| input.pointer.secondary_clicked());
         let is_clicked = is_clicked && !self.editor.is_dragging();
-        let pointer = pointer.filter(|_| is_clicked);
+        let cmd_down = ui.input(|input| input.modifiers.command);
+        if is_clicked
+            && cmd_down
+            && let Some(canvas_pos) = pointer
+            && let Some(screen_pos) = response.hover_pos()
+        {
+            let stack = self.editor.layers_at(canvas_pos);
+            if !stack.is_empty() {
+                self.select_layer_menu = Some((screen_pos, stack));
+                self.menu_hovered = None;
+                return;
+            }
+        }
+        let pointer = pointer.filter(|_| is_clicked && !cmd_down);
         if let Some(pointer) = pointer {
+            self.select_layer_menu = None;
+            self.menu_hovered = None;
             self.editor.select_at(pointer);
         }
         let commands = match self.editor.selection().is_empty() {
@@ -213,35 +329,150 @@ impl EditorApp {
         }
     }
 
+    /// Figma-style `Cmd+Right-Click` "Select layer" stack popup with live hover preview.
+    fn show_select_layer_menu(&mut self, ui: &Ui) {
+        let Some((anchor, stack)) = self.select_layer_menu.clone() else {
+            self.menu_hovered = None;
+            return;
+        };
+        let mut chosen = None;
+        let mut hovered = None;
+        let mut close = ui.input(|input| input.key_pressed(Key::Escape));
+        let shift = ui.input(|input| input.modifiers.shift);
+        let area = Area::new(Id::unique("select_layer_menu"))
+            .order(Order::Foreground)
+            .fixed_pos(anchor)
+            .constrain(true)
+            .show(ui.ctx(), |ui| {
+                let frame = Frame::new()
+                    .fill(self.theme.surface_panel)
+                    .stroke(Stroke::new(1.0, self.theme.border_subtle))
+                    .corner_radius(radius::MENU)
+                    .shadow(self.theme.shadow())
+                    .inner_margin(Margin::same(space::XS as i8));
+                frame.show(ui, |ui| {
+                    ui.set_min_width(196.0);
+                    ui.set_max_width(280.0);
+                    ui.horizontal(|ui| {
+                        ui.add_space(space::S);
+                        ui.weak("Select layer");
+                    });
+                    ui.add_space(space::XXS);
+                    ScrollArea::vertical().max_height(280.0).show(ui, |ui| {
+                        ui.spacing_mut().item_spacing.y = 0.0;
+                        for id in &stack {
+                            let Some(node) = self.editor.document().node(*id) else {
+                                continue;
+                            };
+                            let size = vec2(ui.available_width(), height::CONTROL);
+                            let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+                            let is_selected = self.editor.selection().contains(id);
+                            if response.hovered() {
+                                hovered = Some(*id);
+                                ui.painter().rect_filled(
+                                    rect,
+                                    radius::CONTROL,
+                                    self.theme.surface_field,
+                                );
+                            } else if is_selected {
+                                ui.painter().rect_filled(
+                                    rect,
+                                    radius::CONTROL,
+                                    self.theme.surface_selected,
+                                );
+                            }
+                            let icon_pos = rect.left_center() + vec2(space::S + 8.0, 0.0);
+                            ui.painter().text(
+                                icon_pos,
+                                eframe::egui::Align2::CENTER_CENTER,
+                                char::from(layers::icon(self.editor.document(), *id)),
+                                fonts::icon_font(fonts::size::ICON),
+                                layers::icon_color(&self.theme, self.editor.document(), *id),
+                            );
+                            let text_pos = rect.left_center()
+                                + vec2(space::S + fonts::size::ICON + space::S, 0.0);
+                            let name = node.name.replace('\n', " ");
+                            let font = if is_selected {
+                                fonts::medium(fonts::size::BODY)
+                            } else {
+                                fonts::regular(fonts::size::BODY)
+                            };
+                            ui.painter().text(
+                                text_pos,
+                                eframe::egui::Align2::LEFT_CENTER,
+                                name,
+                                font,
+                                self.theme.text_primary,
+                            );
+                            if response.clicked() {
+                                chosen = Some(*id);
+                            }
+                        }
+                    });
+                });
+            });
+        let clicked_outside = ui.input(|input| {
+            input.pointer.any_pressed()
+                && input
+                    .pointer
+                    .interact_pos()
+                    .is_some_and(|pos| !area.response.rect.contains(pos))
+        });
+        close |= clicked_outside;
+        self.menu_hovered = hovered;
+        if let Some(id) = chosen {
+            if shift {
+                self.editor.toggle(id);
+            } else {
+                self.editor.select(id);
+            }
+            close = true;
+        }
+        if close {
+            self.select_layer_menu = None;
+            self.menu_hovered = None;
+        }
+    }
+
     fn read_pointer(&mut self, ui: &Ui, names: &[FrameName], escape_is_taken: bool) -> Response {
         // DRAG alone, so that Tab does not stop at the canvas.
         let response = ui.interact(ui.max_rect(), ui.scope_id().with("canvas"), Sense::DRAG);
         self.navigate(ui, &response);
         let modifiers = overlay::modifiers(ui);
-        let (space_down, escape) =
-            ui.input(|input| (input.key_down(Key::Space), input.key_pressed(Key::Escape)));
+        let space_down = ui.input(|input| input.key_down(Key::Space));
+        let pan_mode = (space_down && !self.editor.is_dragging()) || self.hand_tool;
+        let escape = ui.input(|input| input.key_pressed(Key::Escape));
         let is_blocked = shortcuts::are_blocked(ui) && !typing::has_focus(ui);
-        if escape && !escape_is_taken && !is_blocked {
+        if escape && !escape_is_taken && !is_blocked && self.select_layer_menu.is_none() {
+            self.hand_tool = false;
             self.editor.cancel();
         }
-        if let Some(pointer) = response.hover_pos()
-            && self.editor.is_in_text(overlay::canvas_point(ui, pointer))
-        {
-            ui.ctx().set_cursor_icon(CursorIcon::Text);
-        }
-        if let Some(pointer) = response.hover_pos()
-            && let Some(direction) = self
-                .editor
-                .resize_direction(overlay::canvas_point(ui, pointer))
-        {
-            ui.ctx().set_cursor_icon(resize_cursor(direction));
+        if !pan_mode {
+            if self.editor.is_duplicating() {
+                ui.ctx().set_cursor_icon(CursorIcon::Copy);
+            } else if let Some(pointer) = response.hover_pos() {
+                let canvas_pos = overlay::canvas_point(ui, pointer);
+                if self.editor.is_in_text(canvas_pos) {
+                    ui.ctx().set_cursor_icon(CursorIcon::Text);
+                } else if let Some(direction) = self.editor.resize_direction(canvas_pos) {
+                    ui.ctx().set_cursor_icon(resize_cursor(direction));
+                } else if modifiers.alt
+                    && !self.editor.is_dragging()
+                    && self
+                        .editor
+                        .hovered_layer(canvas_pos, modifiers)
+                        .is_some_and(|id| self.editor.selection().contains(&id))
+                {
+                    ui.ctx().set_cursor_icon(CursorIcon::Copy);
+                }
+            }
         }
         let Some(pointer) = response.interact_pointer_pos() else {
             // The window can lose the pointer without a release, for example to a dialog.
             if self.editor.is_dragging() {
                 self.editor.cancel();
             }
-            if response.hovered() && !self.editor.tool.selects() && !space_down {
+            if response.hovered() && !self.editor.tool.selects() && !pan_mode {
                 ui.ctx().set_cursor_icon(CursorIcon::Crosshair);
             }
             return response;
@@ -263,7 +494,7 @@ impl EditorApp {
             });
         }
         let pointer = overlay::canvas_point(ui, pointer);
-        if response.drag_started_by(PointerButton::Primary) && !space_down {
+        if response.drag_started_by(PointerButton::Primary) && !pan_mode {
             match name {
                 Some(name) => self.editor.pick_up(name.node, pointer, modifiers),
                 None => self.editor.pointer_down(pointer, modifiers),
@@ -276,7 +507,7 @@ impl EditorApp {
         if response.drag_stopped_by(PointerButton::Primary) {
             self.editor.pointer_up();
         }
-        if double_click && name.is_none() && !space_down {
+        if double_click && name.is_none() && !pan_mode {
             self.editor.double_click(pointer);
         }
         if ui.input(|input| input.pointer.button_triple_clicked(PointerButton::Primary)) {
@@ -285,17 +516,18 @@ impl EditorApp {
         response
     }
 
-    /// Pans with the scroll wheel, the middle mouse button, or Space and dragging.
-    /// Zooms with Ctrl and the scroll wheel, or by pinching on a touchpad.
+    /// Pans with the scroll wheel, the middle mouse button, Space+drag, or the Hand tool (H).
+    /// Zooms with ⌘/Ctrl and the scroll wheel, or by pinching on a touchpad.
     fn navigate(&mut self, ui: &Ui, response: &Response) {
-        let space_down = ui.input(|input| input.key_down(Key::Space));
+        let pan_mode = (ui.input(|input| input.key_down(Key::Space)) && !self.editor.is_dragging())
+            || self.hand_tool;
         let mut distance = eframe::egui::Vec2::ZERO;
         if response.dragged_by(PointerButton::Middle)
-            || (space_down && response.dragged_by(PointerButton::Primary))
+            || (pan_mode && response.dragged_by(PointerButton::Primary))
         {
             distance += response.drag_delta();
             ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
-        } else if space_down && response.hovered() {
+        } else if pan_mode && response.hovered() {
             ui.ctx().set_cursor_icon(CursorIcon::Grab);
         }
         if response.hovered() {
