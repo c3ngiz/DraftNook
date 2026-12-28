@@ -1,9 +1,7 @@
 //! Windows in front of the editor that ask or show something.
 
-pub mod agents;
 mod comparison;
 pub mod deleting;
-pub mod google_drive;
 pub mod libraries;
 pub mod missing_fonts;
 pub mod publish;

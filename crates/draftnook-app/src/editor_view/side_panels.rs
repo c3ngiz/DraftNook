@@ -14,6 +14,7 @@ use super::EditorApp;
 use crate::agents::State;
 use crate::canvas::frame_names;
 use crate::dialogs::deleting::Deleting;
+use crate::dialogs::settings;
 use crate::google_drive::SyncStatus;
 use crate::inspector::{instance, styles};
 use crate::panels::assets;
@@ -126,7 +127,7 @@ impl EditorApp {
                     .on_hover_text("Connecting to Google Drive…")
                     .clicked()
                 {
-                    self.open_google_drive_window(ui.ctx());
+                    self.open_settings(settings::Tab::GoogleDrive);
                 }
             }
             SyncStatus::Syncing(file) => {
@@ -135,7 +136,7 @@ impl EditorApp {
                     .on_hover_text(format!("Syncing {file} to Google Drive…"))
                     .clicked()
                 {
-                    self.open_google_drive_window(ui.ctx());
+                    self.open_settings(settings::Tab::GoogleDrive);
                 }
             }
             SyncStatus::Error(error) => {
@@ -151,7 +152,7 @@ impl EditorApp {
                     .clicked()
                 {
                     self.drive_error = Some(error);
-                    self.open_google_drive_window(ui.ctx());
+                    self.open_settings(settings::Tab::GoogleDrive);
                 }
             }
             _ => {}
@@ -182,7 +183,7 @@ impl EditorApp {
     pub(super) fn agents_panel(&mut self, ui: &mut Ui) {
         let panel = &mut self.agents_panel;
         if panel.show(ui, &self.theme, &self.agents, &mut self.editor) {
-            self.open_agents_window(ui.ctx());
+            self.open_settings(settings::Tab::Agents);
         }
     }
 
@@ -338,7 +339,7 @@ impl EditorApp {
                                 self.google_drive.sync_now(path);
                             }
                         } else {
-                            self.open_google_drive_window(ui.ctx());
+                            self.open_settings(settings::Tab::GoogleDrive);
                         }
                     }
                 }

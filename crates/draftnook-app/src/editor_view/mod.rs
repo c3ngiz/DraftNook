@@ -32,14 +32,12 @@ use side_panels::LeftPanel;
 
 use crate::agents::Agents;
 use crate::canvas::{Canvas, board, overlay};
-use crate::dialogs::agents::AgentsDialog;
 use crate::dialogs::deleting::Deleting;
-use crate::dialogs::google_drive::GoogleDriveDialog;
 use crate::dialogs::libraries::LibrariesDialog;
 use crate::dialogs::missing_fonts::MissingFonts;
 use crate::dialogs::publish::PublishDialog;
 use crate::dialogs::renaming::RenamingDialog;
-use crate::dialogs::settings::SettingsDialog;
+use crate::dialogs::settings::{self, SettingsDialog};
 use crate::dialogs::shortcuts::ShortcutsDialog;
 use crate::dialogs::simplify::SimplifyDialog;
 use crate::dialogs::tokens::TokensDialog;
@@ -116,8 +114,6 @@ pub struct EditorApp {
     present: Option<Present>,
     slideshow: Option<Slideshow>,
     settings_dialog: Option<SettingsDialog>,
-    agents_dialog: Option<AgentsDialog>,
-    google_drive_dialog: Option<GoogleDriveDialog>,
     /// Whether their key was pressed again.
     closes_settings: bool,
     /// Tests and tools run without one, so they do not change the real settings.
@@ -215,8 +211,6 @@ impl EditorApp {
             present: None,
             slideshow: None,
             settings_dialog: None,
-            agents_dialog: None,
-            google_drive_dialog: None,
             closes_settings: false,
             settings_path: None,
             library: None,
@@ -260,19 +254,11 @@ impl EditorApp {
         self.macos_menu = crate::macos_menu::MacOsMenu::install(ctx);
     }
 
-    pub(super) fn open_agents_window(&mut self, ctx: &Context) {
-        if self.agents_dialog.is_some() {
-            AgentsDialog::focus(ctx);
+    pub(super) fn open_settings(&mut self, tab: settings::Tab) {
+        if let Some(dialog) = &mut self.settings_dialog {
+            dialog.show_tab(tab);
         } else {
-            self.agents_dialog = Some(AgentsDialog::default());
-        }
-    }
-
-    pub(super) fn open_google_drive_window(&mut self, ctx: &Context) {
-        if self.google_drive_dialog.is_some() {
-            GoogleDriveDialog::focus(ctx);
-        } else {
-            self.google_drive_dialog = Some(GoogleDriveDialog);
+            self.settings_dialog = Some(SettingsDialog::new(&self.settings, tab));
         }
     }
 
@@ -284,10 +270,12 @@ impl EditorApp {
         };
         for action in actions {
             match action {
-                crate::macos_menu::MenuAction::ConnectAgents => self.open_agents_window(ctx),
+                crate::macos_menu::MenuAction::ConnectAgents => {
+                    self.open_settings(settings::Tab::Agents);
+                }
                 crate::macos_menu::MenuAction::ShowAgentsPanel => {
                     if self.in_library {
-                        self.open_agents_window(ctx);
+                        self.open_settings(settings::Tab::Agents);
                     } else {
                         self.left_panel = Some(LeftPanel::Agents);
                         self.variables = None;
@@ -295,7 +283,7 @@ impl EditorApp {
                     }
                 }
                 crate::macos_menu::MenuAction::ConnectGoogleDrive => {
-                    self.open_google_drive_window(ctx);
+                    self.open_settings(settings::Tab::GoogleDrive);
                 }
                 crate::macos_menu::MenuAction::SyncGoogleDrive => {
                     if self.google_drive.is_connected()
@@ -303,7 +291,7 @@ impl EditorApp {
                     {
                         self.google_drive.sync_now(path);
                     } else {
-                        self.open_google_drive_window(ctx);
+                        self.open_settings(settings::Tab::GoogleDrive);
                     }
                 }
                 crate::macos_menu::MenuAction::Command(command) => {

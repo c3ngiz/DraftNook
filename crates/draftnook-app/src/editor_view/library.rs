@@ -10,7 +10,7 @@ use rfd::FileDialog;
 use super::EditorApp;
 use super::files::{CurrentFile, Next};
 use crate::agent_config::Client;
-use crate::dialogs::{agents, google_drive, settings};
+use crate::dialogs::settings;
 use crate::screens::library::{LibraryScreen, Request};
 use crate::settings::Settings;
 use crate::shortcuts;
@@ -82,46 +82,29 @@ impl EditorApp {
             None => {}
         }
         if let Some(dialog) = &mut self.settings_dialog {
-            let answer = dialog.ask(ctx, &self.theme, &mut self.settings);
+            let has_saved_file = self.file.path.is_some();
+            let answer = dialog.ask(
+                ctx,
+                &self.theme,
+                &mut self.settings,
+                &mut self.agents,
+                &mut self.google_drive,
+                has_saved_file,
+            );
             let is_closed = std::mem::take(&mut self.closes_settings);
             match answer.or(is_closed.then_some(settings::Answer::Close)) {
                 Some(settings::Answer::ChooseLibrary) => self.choose_library(ctx, frame),
-                Some(settings::Answer::Close) => {
-                    self.settings_dialog = None;
-                    self.save_settings();
-                }
-                None => {}
-            }
-            // egui ignores this when nothing changed.
-            ctx.set_zoom_factor(self.settings.scale);
-        }
-
-        if let Some(dialog) = &mut self.agents_dialog {
-            let answer = dialog.show(ctx, &self.theme, &mut self.settings, &mut self.agents);
-            match answer {
-                Some(agents::Answer::SetUpClient(client)) => {
+                Some(settings::Answer::SetUpClient(client)) => {
                     let result = self.set_up_client(client);
-                    if let Some(dialog) = &mut self.agents_dialog {
+                    if let Some(dialog) = &mut self.settings_dialog {
                         dialog.client_setup_finished(client, result);
                     }
                 }
-                Some(agents::Answer::Close) => {
-                    self.agents_dialog = None;
-                    self.save_settings();
-                }
-                None => {}
-            }
-        }
-
-        if let Some(dialog) = &mut self.google_drive_dialog {
-            let has_saved_file = self.file.path.is_some();
-            let answer = dialog.show(ctx, &self.theme, &mut self.google_drive, has_saved_file);
-            match answer {
-                Some(google_drive::Answer::SignIn) => {
+                Some(settings::Answer::SignInGoogleDrive) => {
                     self.drive_error = None;
                     self.google_drive.connect(ctx);
                 }
-                Some(google_drive::Answer::ImportOAuthJson) => {
+                Some(settings::Answer::ImportGoogleDriveOAuthJson) => {
                     let picker = FileDialog::new()
                         .set_parent(frame)
                         .add_filter("Google OAuth credentials", &["json"]);
@@ -130,26 +113,31 @@ impl EditorApp {
                         self.google_drive.import_oauth_json_and_connect(ctx, &path);
                     }
                 }
-                Some(google_drive::Answer::OpenCloudConsole) => {
+                Some(settings::Answer::OpenGoogleCloudConsole) => {
                     self.google_drive.open_cloud_console();
                 }
-                Some(google_drive::Answer::CancelSignIn) => self.google_drive.cancel_connect(),
-                Some(google_drive::Answer::Disconnect) => {
+                Some(settings::Answer::CancelGoogleDriveSignIn) => {
+                    self.google_drive.cancel_connect();
+                }
+                Some(settings::Answer::DisconnectGoogleDrive) => {
                     self.drive_error = None;
                     self.google_drive.disconnect();
                 }
-                Some(google_drive::Answer::SyncNow) => {
+                Some(settings::Answer::SyncGoogleDriveNow) => {
                     if let Some(path) = self.file.path.clone() {
                         self.drive_error = None;
                         self.google_drive.sync_now(path);
                     }
                 }
-                Some(google_drive::Answer::Close) => {
-                    self.google_drive_dialog = None;
+                Some(settings::Answer::Close) => {
+                    self.settings_dialog = None;
+                    self.save_settings();
                     self.google_drive.save_config();
                 }
                 None => {}
             }
+            // egui ignores this when nothing changed.
+            ctx.set_zoom_factor(self.settings.scale);
         }
     }
 
