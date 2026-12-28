@@ -297,6 +297,9 @@ mod tests {
                 app.settings_dialog.is_some(),
             ]
         };
+        #[cfg(target_os = "macos")]
+        let ctrl = Modifiers::MAC_CMD | Modifiers::COMMAND;
+        #[cfg(not(target_os = "macos"))]
         let ctrl = Modifiers::CTRL | Modifiers::COMMAND;
         for (index, key, modifiers) in [
             (0, Key::K, ctrl),

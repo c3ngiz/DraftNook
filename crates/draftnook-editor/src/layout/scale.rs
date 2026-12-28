@@ -130,7 +130,7 @@ pub(crate) fn scale_by_handle(
     let modifiers = Modifiers {
         shift: true,
         alt,
-        ctrl: false,
+        ..Modifiers::NONE
     };
     let old = area.size;
     // A line has no height, and so no proportions to keep.

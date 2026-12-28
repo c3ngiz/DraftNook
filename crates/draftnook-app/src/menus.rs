@@ -1,9 +1,28 @@
 //! What is in the main menu and in the context menus. Names, shortcuts and whether a
 //! command is possible all come from the command table.
 
-use draftnook_editor::{Command, Editor};
+use std::sync::LazyLock;
+
+use draftnook_editor::{COMMANDS, Command, Editor};
 use draftnook_ui::{Icon, MenuItem, Theme, icon_button};
 use eframe::egui::Ui;
+
+use crate::shortcuts;
+
+static DISPLAY_SHORTCUTS: LazyLock<Vec<String>> = LazyLock::new(|| {
+    COMMANDS
+        .iter()
+        .map(|info| shortcuts::display(info.shortcut()))
+        .collect()
+});
+
+pub fn shortcut(command: Command) -> &'static str {
+    COMMANDS
+        .iter()
+        .position(|info| info.command == command)
+        .and_then(|index| DISPLAY_SHORTCUTS.get(index))
+        .map_or("", String::as_str)
+}
 
 /// Commands that belong together, and a line between them and the next ones.
 pub type Sections = &'static [&'static [Command]];
@@ -261,7 +280,7 @@ pub fn item(editor: &Editor, command: Command) -> MenuItem<'static, Command> {
     MenuItem {
         action: command,
         label: info.name,
-        shortcut: info.shortcut(),
+        shortcut: shortcut(command),
         enabled: editor.is_enabled(command),
     }
 }
@@ -282,8 +301,9 @@ pub fn sections(editor: &Editor, sections: Sections) -> Vec<Vec<MenuItem<'static
 /// A button for the command, with its name and shortcut. Returns whether it was clicked.
 pub fn command_button(ui: &mut Ui, theme: &Theme, command: Command, icon: Icon) -> bool {
     let info = command.info();
-    let shortcut = Some(info.shortcut()).filter(|keys| !keys.is_empty());
-    icon_button(ui, theme, icon, info.name, shortcut, false).clicked()
+    let keys = shortcut(command);
+    let keys = Some(keys).filter(|keys| !keys.is_empty());
+    icon_button(ui, theme, icon, info.name, keys, false).clicked()
 }
 
 /// Buttons for several commands. Returns the one that was clicked.

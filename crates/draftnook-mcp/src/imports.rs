@@ -1,5 +1,9 @@
-//! Layers from the formats of other programs. The content is always a part of the request.
-//! With a path or an address, an agent could look at any file of the user.
+//! Layers from the formats of other programs. SVGs arrive as text in the request; pictures can
+//! arrive as Base64 in `data` or as a local PNG, JPG or WebP file in `path` (up to 10 MB).
+
+use std::fs::File;
+use std::io::Read;
+use std::path::Path;
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
@@ -13,6 +17,8 @@ use serde_json::{Value, json};
 use crate::commit::{check_count, check_name, commit, find_holder, index_in};
 use crate::queue::Design;
 use crate::read::outcome;
+
+const MAX_IMAGE_BYTES: u64 = 10 * 1024 * 1024;
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -64,8 +70,10 @@ pub(crate) fn svg(design: &mut Design, new: &ImportSvg, import: &Import) -> Resu
 #[serde(deny_unknown_fields)]
 #[schemars(crate = "schemars")]
 pub(crate) struct AddImage {
-    /// The content of a PNG, JPG or WebP file as Base64, up to 10 MB.
-    data: String,
+    /// The content of a PNG, JPG or WebP file as Base64, up to 10 MB. Send either `data` or `path`.
+    data: Option<String>,
+    /// Absolute path to a local PNG, JPG or WebP file, up to 10 MB. Send either `path` or `data`.
+    path: Option<String>,
     name: String,
     /// The page or the layer that gets it. Without it, this is the page that is shown.
     parent: Option<String>,
@@ -84,23 +92,62 @@ pub(crate) struct AddImage {
 impl AddImage {
     pub fn read(&self) -> Result<Import, String> {
         check_name(&self.name)?;
-        let data = match self.data.split_once(";base64,") {
-            Some((_, data)) => data,
-            None => &self.data,
+        let (field, bytes) = match (&self.data, &self.path) {
+            (Some(data), None) => ("data", decode_image_data(data)?),
+            (None, Some(path)) => ("path", read_image_file(path)?),
+            (Some(_), Some(_)) => {
+                return Err("data and path: send either data or path, not both".to_owned());
+            }
+            (None, None) => {
+                return Err("data or path: send Base64 in data or a local file in path".to_owned());
+            }
         };
-        let bytes = STANDARD.decode(data.trim());
-        let bytes = bytes.map_err(|_| "data: this is no Base64. Send the content of the file.")?;
         if bytes.trim_ascii_start().starts_with(b"<") {
-            return Err("data: use import_svg for an SVG".to_owned());
+            return Err(format!("{field}: use import_svg for an SVG"));
         }
         draftnook_import::read(&self.name, bytes).map_err(|error| match error {
             // The app can say SVG here, because it has one way to import for all files.
             ImportError::Unsupported => {
-                "data: this kind of file is not supported. Use PNG, JPG or WebP.".to_owned()
+                format!("{field}: this kind of file is not supported. Use PNG, JPG or WebP.")
             }
-            error => format!("data: {error}"),
+            error => format!("{field}: {error}"),
         })
     }
+}
+
+fn decode_image_data(raw: &str) -> Result<Vec<u8>, String> {
+    let data = match raw.split_once(";base64,") {
+        Some((_, data)) => data,
+        None => raw,
+    };
+    STANDARD.decode(data.trim()).map_err(|_| {
+        "data: this is no Base64. Send the content of the file or use path.".to_owned()
+    })
+}
+
+fn read_image_file(raw: &str) -> Result<Vec<u8>, String> {
+    let file = Path::new(raw);
+    if !file.is_absolute() {
+        return Err("path: must be an absolute path to a local file".to_owned());
+    }
+    let meta = std::fs::metadata(file).map_err(|error| format!("path: {error}"))?;
+    if !meta.is_file() {
+        return Err("path: must point to a file".to_owned());
+    }
+    if meta.len() > MAX_IMAGE_BYTES {
+        return Err("path: the file is larger than 10 MB".to_owned());
+    }
+    let mut handle = File::open(file).map_err(|error| format!("path: {error}"))?;
+    let mut bytes = Vec::new();
+    handle
+        .by_ref()
+        .take(MAX_IMAGE_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|error| format!("path: {error}"))?;
+    if bytes.len() as u64 > MAX_IMAGE_BYTES {
+        return Err("path: the file is larger than 10 MB".to_owned());
+    }
+    Ok(bytes)
 }
 
 pub(crate) fn image(design: &mut Design, new: &AddImage, import: &Import) -> Result<Value, String> {

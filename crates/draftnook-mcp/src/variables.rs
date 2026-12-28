@@ -11,7 +11,7 @@ use rmcp::schemars::{self, JsonSchema};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
-use crate::commit::{check_instance, check_name, commit, is_name};
+use crate::commit::{check_count, check_instance, check_name, commit, is_name, layers_text};
 use crate::ids;
 use crate::props::read_color;
 use crate::queue::Design;
@@ -207,6 +207,13 @@ fn read_value(
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 #[schemars(crate = "schemars")]
+pub(crate) struct BindVariables {
+    pub(crate) bindings: Vec<BindVariable>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(crate = "schemars")]
 pub(crate) struct BindVariable {
     /// The layer.
     id: String,
@@ -311,6 +318,39 @@ pub(crate) fn bindings(document: &Document, node: &Node) -> Map<String, Value> {
 }
 
 pub(crate) fn bind_variable(design: &mut Design, new: &BindVariable) -> Result<Value, String> {
+    let mut state = BTreeMap::new();
+    let (id, ops) = bind_ops(design, new, &mut state)?;
+    let text = match new.variable {
+        Some(_) => "Connected a variable",
+        None => "Separated a variable",
+    };
+    commit(design, ops, text.to_owned(), &[id])?;
+    Ok(outcome(design, &[id], 0))
+}
+
+pub(crate) fn bind_variables(design: &mut Design, items: &[BindVariable]) -> Result<Value, String> {
+    check_count(items.len())?;
+    let mut state = BTreeMap::new();
+    let mut ops = vec![];
+    let mut layers = vec![];
+    for item in items {
+        let (id, next) = bind_ops(design, item, &mut state)
+            .map_err(|error| format!("Nothing was changed. Layer {}: {error}", start(&item.id)))?;
+        ops.extend(next);
+        if !layers.contains(&id) {
+            layers.push(id);
+        }
+    }
+    let text = format!("Changed variables on {}", layers_text(layers.len()));
+    commit(design, ops, text, &layers)?;
+    Ok(outcome(design, &layers, 0))
+}
+
+fn bind_ops(
+    design: &Design,
+    new: &BindVariable,
+    state: &mut BTreeMap<draftnook_doc::NodeId, Node>,
+) -> Result<(draftnook_doc::NodeId, Vec<Op>), String> {
     let id = find(design, &new.id)?;
     let document = design.editor.document();
     let variable = match new.variable.as_deref() {
@@ -321,13 +361,16 @@ pub(crate) fn bind_variable(design: &mut Design, new: &BindVariable) -> Result<V
             Some(found.ok_or_else(missing)?)
         }
     };
-    let node = document.node(id).ok_or("id: the layer is gone")?;
-    let [width, height] = sizing_of(node).map(|sizing| sizing != Sizing::Fixed);
+    let current = match state.get(&id) {
+        Some(node) => node.clone(),
+        None => document.node(id).ok_or("id: the layer is gone")?.clone(),
+    };
+    let [width, height] = sizing_of(&current).map(|sizing| sizing != Sizing::Fixed);
     let mut ops = vec![];
-    let mut current = node.clone();
+    let mut updated = current.clone();
     for target in new.property.targets() {
         let value = target
-            .value(node)
+            .value(&updated)
             .ok_or("property: this layer does not have it")?;
         let follows_content = match target {
             BindTarget::Width => width,
@@ -342,12 +385,13 @@ pub(crate) fn bind_variable(design: &mut Design, new: &BindVariable) -> Result<V
         }
         // The value that is visible now stays.
         if variable.is_none()
-            && let Some(prop) = target.prop(&current, &value)
+            && let Some(prop) = target.prop(&updated, &value)
         {
-            current = current.with(prop.clone());
+            updated = updated.with(prop.clone());
             ops.push(Op::Set { node: id, prop });
         }
         let prop = Prop::Binding(target, variable.map(|variable| variable.id));
+        updated = updated.with(prop.clone());
         ops.push(Op::Set { node: id, prop });
     }
     for op in &ops {
@@ -355,12 +399,8 @@ pub(crate) fn bind_variable(design: &mut Design, new: &BindVariable) -> Result<V
             check_instance(design, id, "property", prop)?;
         }
     }
-    let text = match variable {
-        Some(_) => "Connected a variable",
-        None => "Separated a variable",
-    };
-    commit(design, ops, text.to_owned(), &[id])?;
-    Ok(outcome(design, &[id], 0))
+    state.insert(id, updated);
+    Ok((id, ops))
 }
 
 #[derive(Deserialize, JsonSchema)]

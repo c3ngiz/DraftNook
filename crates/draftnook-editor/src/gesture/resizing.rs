@@ -104,6 +104,9 @@ impl Editor {
         if let Some(line) = line {
             return Some(line.direction());
         }
+        if let Some(direction) = self.layout_handle_direction(screen) {
+            return Some(direction);
+        }
         let handle = match &self.gesture {
             None if self.tool.selects() => self.handle_at(screen)?,
             Some(gesture)

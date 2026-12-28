@@ -19,7 +19,7 @@ pub use picture::pixels;
 pub const MAX_FILE_BYTES: u64 = 100_000_000;
 
 /// The endings that a file dialog should offer.
-pub const FILE_ENDINGS: &[&str] = &["png", "jpg", "jpeg", "webp", "svg"];
+pub const FILE_ENDINGS: &[&str] = &["png", "jpg", "jpeg", "webp", "avif", "svg"];
 
 /// What was read from a file.
 #[derive(Debug)]
@@ -48,7 +48,7 @@ impl fmt::Display for ImportError {
                 f.write_str("The file is too large. The limits are 100 MB and 100 million pixels.")
             }
             Self::Unsupported => {
-                f.write_str("This kind of file is not supported. Use PNG, JPG, WebP or SVG.")
+                f.write_str("This kind of file is not supported. Use PNG, JPG, WebP, AVIF or SVG.")
             }
             Self::Damaged(reason) => write!(f, "The file is damaged: {reason}."),
         }

@@ -167,6 +167,7 @@ impl EditorApp {
         } = saved;
         self.message = match (target, result) {
             (Target::File(path), Ok(stamp)) => {
+                self.google_drive.sync_if_enabled(path.clone());
                 self.file.path = Some(path);
                 self.file.saved = position;
                 self.file.stamp = stamp;

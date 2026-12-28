@@ -1,4 +1,4 @@
-//! Reads PNG, JPG and WebP.
+//! Reads PNG, JPG, WebP and AVIF.
 
 use std::io::Cursor;
 
@@ -18,6 +18,9 @@ pub fn read(name: &str, bytes: Vec<u8>) -> Result<Document, ImportError> {
 
 /// Keeps the file as it is, so nothing gets lost by converting it.
 pub fn asset(bytes: Vec<u8>) -> Result<Asset, ImportError> {
+    if bytes.len() >= 12 && &bytes[4..8] == b"ftyp" {
+        return avif_asset(bytes);
+    }
     let reader = ImageReader::new(Cursor::new(&bytes)).with_guessed_format()?;
     let format = match reader.format() {
         Some(image::ImageFormat::Png) => ImageFormat::Png,
@@ -56,10 +59,10 @@ pub fn pixels(
     let picture = RgbaImage::from_raw(width, height, rgba);
     let picture = picture.ok_or(ImportError::Damaged("pixels are missing".to_owned()))?;
     let mut file = Cursor::new(vec![]);
-    let format = image::ImageFormat::Png;
+    let format = image::ImageFormat::WebP;
     picture.write_to(&mut file, format).map_err(damaged)?;
     let asset = Asset {
-        format: ImageFormat::Png,
+        format: ImageFormat::WebP,
         width,
         height,
         bytes: file.into_inner().into(),
@@ -85,6 +88,35 @@ fn document(name: &str, asset: Asset) -> Document {
     node.fills = vec![fill(asset)];
     document.add_node(node);
     document
+}
+
+fn avif_asset(bytes: Vec<u8>) -> Result<Asset, ImportError> {
+    let still =
+        avif_turbo::read(&bytes, avif_turbo::DecodeLimits::default()).map_err(
+            |error| match error {
+                avif_turbo::DecodeError::TooLarge { .. }
+                | avif_turbo::DecodeError::TooMany(_)
+                | avif_turbo::DecodeError::TooMuchMemory { .. } => ImportError::TooLarge,
+                avif_turbo::DecodeError::NotAvif | avif_turbo::DecodeError::Unsupported(_) => {
+                    ImportError::Unsupported
+                }
+                error => ImportError::Damaged(error.to_string()),
+            },
+        )?;
+    let (width, height) = (still.width(), still.height());
+    if u64::from(width) * u64::from(height) > MAX_IMAGE_PIXELS {
+        return Err(ImportError::TooLarge);
+    }
+    // The start of a file can be fine while the rest is missing.
+    still
+        .to_rgba8(avif_turbo::AlphaOutput::Straight)
+        .map_err(|error| ImportError::Damaged(error.to_string()))?;
+    Ok(Asset {
+        format: ImageFormat::Avif,
+        width,
+        height,
+        bytes: bytes.into(),
+    })
 }
 
 fn is_turned(orientation: Orientation) -> bool {
@@ -132,6 +164,20 @@ mod tests {
             let asset = document.asset(node.assets().next().unwrap()).unwrap();
             assert_eq!(*asset.bytes, bytes);
         }
+    }
+
+    #[test]
+    fn an_avif_picture_becomes_a_layer_of_its_size() {
+        let rgba = [180, 90, 40, 255].repeat(30 * 20);
+        let bytes = avif_turbo::encode_rgba8(&rgba, 30, 20, &avif_turbo::EncodeOptions::new(8, 80))
+            .unwrap();
+        let document = read("AvifPhoto", bytes.clone()).unwrap();
+        let id = document.pages()[0].children[0];
+        let node = document.node(id).unwrap();
+        assert_eq!((node.size.width, node.size.height), (30.0, 20.0));
+        let asset = document.asset(node.assets().next().unwrap()).unwrap();
+        assert_eq!(asset.format, ImageFormat::Avif);
+        assert_eq!(*asset.bytes, bytes);
     }
 
     #[test]

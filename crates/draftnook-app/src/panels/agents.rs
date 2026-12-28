@@ -151,11 +151,11 @@ fn state(ui: &mut Ui, theme: &Theme, agents: &Agents) -> bool {
             ui.spacing_mut().item_spacing.y = space::XXS;
             ui.label(RichText::new(title).font(fonts::medium(fonts::size::BODY)));
             ui.weak(text);
-            if state != State::Off {
+            if !matches!(state, State::Off | State::Waiting) {
                 return false;
             }
             ui.add_space(space::XS);
-            button(ui, theme, "Settings…", ButtonKind::Secondary).clicked()
+            button(ui, theme, "Connect an agent…", ButtonKind::Secondary).clicked()
         })
         .inner
     });
@@ -212,6 +212,7 @@ fn names(ui: &mut Ui, theme: &Theme, editor: &mut Editor, layers: &[NodeId]) {
                 depth: 0,
                 open: None,
                 selected: editor.selection().contains(id),
+                canvas_hovered: false,
                 masked: false,
                 muted: !node.visible,
                 actions: &[],

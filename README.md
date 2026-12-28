@@ -1,6 +1,6 @@
 # DraftNook
 
-A local, open-source interface design tool for Windows, written in Rust. It is a personal project for designing app and web screens, and for learning Rust and design systems along the way.
+A local, open-source interface design tool for Windows and Apple Silicon Macs, written in Rust. It is a personal project for designing app and web screens, and for learning Rust and design systems along the way.
 
 **Status:** version 0.1. All planned features are built, but only tests and its developers have used it so far, so keep copies of important designs. You can draw frames and shapes, arrange them in layers and pages, and save them. The panel on the right edits their position, size, colors, gradients, strokes and shadows. Text can be written on the canvas, in all installed fonts. Layers snap to each other, can be grouped, aligned and copied, and `Ctrl+K` finds every action. Images and SVG files can be dropped onto the canvas, and layers can be exported as PNG, JPG, SVG and PDF. Frames arrange their content with auto layout (`Shift+A`), in a row, a column or a grid. Without it, constraints decide where layers stay when their frame changes its size. Layers can be turned, flipped and scaled, and rulers, guides and a pixel grid (`Shift+R`, 800% zoom) help to place them exactly. The pen (`P`) and the pencil (`Shift+P`) draw paths, and a double-click opens their points. Shapes can be combined (`Alt+Shift+U`), flattened (`Ctrl+E`) and used as masks (`Ctrl+Alt+M`), and strokes and text can become paths. Layers have blend modes, blurs, noise and glass that bends what is behind it. A frame can become a component (`Ctrl+Alt+K`), and all its copies follow it. A component can have variants, such as sizes, and properties, such as a label or an icon. Variables and styles give colors, numbers and fonts a name, and a mode such as Dark changes them all at once. `examples/marlow.dnk` shows this with four screens. The app starts with a library of all your designs, with projects, a search and a trash. Claude and other AI agents can work on the open design through a local MCP server, which is off by default. Dev mode (`Shift+D`) shows measurements, notes, and the code of a layer for the web and for phones. The prototype tab connects screens, and `Ctrl+Alt+Enter` plays them like a real app, with variables, conditions and layers that move from one screen to the next. A board is a second kind of file for sketching ideas: sticky notes (`S`), shapes with text, connectors (`X`) that follow them, markers, stamps, tables and code. A deck is the third kind of file: its frames are slides (`Ctrl+M` adds one) with speaker notes, `F5` presents them, and they can be exported as one PDF. A design can be published as a library, so that other files use its components, styles and variables and review every update. Variables can be exported and imported as design tokens. `Ctrl+F` finds and replaces texts and names, the Tools panel also checks the contrast of texts, and `F1` lists all shortcuts. `cargo run -- --gallery` shows all widgets.
 
@@ -8,15 +8,25 @@ A local, open-source interface design tool for Windows, written in Rust. It is a
 
 ## Run it
 
-You need Windows and [Rust](https://rustup.rs) 1.100 or newer.
+You need [Rust](https://rustup.rs) 1.100 or newer. From the repository directory on Windows or an Apple Silicon Mac, run the following command.
 
-```powershell
-cargo run
+```sh
+cargo run --locked
 ```
 
-The first build takes about a minute and needs about 2 GB of disk space, and more once you also make release builds. `cargo clean` frees it again.
+On macOS, install the Xcode Command Line Tools with `xcode-select --install` if needed. Use Command for keyboard shortcuts shown as Ctrl.
 
-## Make an installer
+The first build can take several minutes and use several gigabytes of disk space. `cargo clean` frees the build space.
+
+## Connect an agent to an open design
+
+1. In DraftNook, open a design and select **Agents → Connect an agent…**.
+2. Enable **Let agents read and edit the open design**. Select **Set up Codex**, **Set up Gemini CLI**, or **Set up Antigravity** to save the connection in that client's local configuration. For Claude Code, use **Copy setup for Claude Code** and run the copied command in a terminal.
+3. Restart the client or reload its MCP servers. Keep the design open and ask the agent what design is open in DraftNook.
+
+The connection listens only on this computer. Turn the switch off when you want to stop agent access. If you choose **New token**, set up each client again and reload it.
+
+## Make a Windows installer
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File installer\build.ps1
@@ -56,7 +66,7 @@ cargo doc --workspace --no-deps --open
 
 ## If it crashes
 
-The reason is in the newest file in `%LOCALAPPDATA%\DraftNook\crashes`. DraftNook never sends it anywhere. Look through it before you share it, because it can contain names of folders on your computer.
+Crash logs are in `%LOCALAPPDATA%\DraftNook\crashes` on Windows and `~/Library/Application Support/DraftNook/crashes` on macOS. DraftNook keeps the logs on your computer. Read the log before sharing it because it can contain folder names.
 
 ## License
 

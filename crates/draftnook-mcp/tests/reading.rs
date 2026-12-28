@@ -146,3 +146,47 @@ fn every_frame_tells_whether_it_clips() {
         assert_eq!(clip, [json!(true), json!(false), Value::Null]);
     });
 }
+
+#[test]
+fn layers_are_found_by_kind_and_parent() {
+    with_server(Editor::new(Document::new()), |client| {
+        let layers = json!([
+            {
+                "kind": "frame",
+                "props": { "name": "Screen A" },
+                "children": [
+                    { "kind": "text", "props": { "text": "Title A" } },
+                    { "kind": "rectangle", "props": { "name": "Card A" } },
+                ],
+            },
+            {
+                "kind": "frame",
+                "props": { "name": "Screen B" },
+                "children": [
+                    { "kind": "text", "props": { "text": "Title B" } },
+                ],
+            },
+        ]);
+        let made = client
+            .call("create_layers", json!({ "layers": layers }))
+            .unwrap();
+        let screen_a = &made[0]["id"];
+
+        let all_texts = client
+            .call("find_layers", json!({ "kind": "text" }))
+            .unwrap();
+        assert_eq!(all_texts["items"].as_array().unwrap().len(), 2);
+
+        let texts_in_a = client
+            .call("find_layers", json!({ "kind": "text", "parent": screen_a }))
+            .unwrap();
+        let items = texts_in_a["items"].as_array().unwrap();
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0]["text"], "Title A");
+
+        let all_in_a = client
+            .call("find_layers", json!({ "parent": screen_a }))
+            .unwrap();
+        assert_eq!(all_in_a["items"].as_array().unwrap().len(), 2);
+    });
+}

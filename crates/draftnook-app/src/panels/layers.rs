@@ -32,6 +32,8 @@ pub struct LayerTree {
     renaming: Option<(NodeId, String)>,
     /// The scroll position and the height of the visible part, from the last frame.
     visible: (f32, f32),
+    /// The layer whose row is hovered right now.
+    hovered: Option<NodeId>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -58,8 +60,19 @@ impl LayerTree {
         self.last_selection.clear();
     }
 
+    pub fn hovered(&self) -> Option<NodeId> {
+        self.hovered
+    }
+
     /// Returns what was chosen in the menu of a layer.
-    pub fn show(&mut self, ui: &mut Ui, theme: &Theme, editor: &mut Editor) -> Option<Command> {
+    pub fn show(
+        &mut self,
+        ui: &mut Ui,
+        theme: &Theme,
+        editor: &mut Editor,
+        canvas_hovered: Option<NodeId>,
+    ) -> Option<Command> {
+        self.hovered = None;
         self.header(ui, theme);
         let mut scroll_to = None;
         if self.last_selection != editor.selection() {
@@ -87,7 +100,7 @@ impl LayerTree {
             let first = visible.start;
             let mut command = None;
             for row in &rows[visible] {
-                command = command.or(self.row(ui, theme, editor, row));
+                command = command.or(self.row(ui, theme, editor, row, canvas_hovered));
             }
             if self.dragged.is_some() {
                 let offset = first as f32 * height::CONTROL;
@@ -145,6 +158,7 @@ impl LayerTree {
         theme: &Theme,
         editor: &mut Editor,
         row: &Row,
+        canvas_hovered: Option<NodeId>,
     ) -> Option<Command> {
         let node = editor.document().node(row.node)?;
         let (visible, locked) = (node.visible, node.locked);
@@ -171,6 +185,7 @@ impl LayerTree {
             depth: row.depth,
             open: row.open,
             selected: editor.selection().contains(&row.node),
+            canvas_hovered: canvas_hovered == Some(row.node),
             masked: row.masked,
             muted: !visible,
             actions,
@@ -178,6 +193,9 @@ impl LayerTree {
         let result = ui
             .push_id(row.node, |ui| tree_row(ui, theme, &content))
             .inner;
+        if result.response.hovered() {
+            self.hovered = Some(row.node);
+        }
         if result.toggled && !self.open.remove(&row.node) {
             self.open.insert(row.node);
         }

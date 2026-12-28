@@ -165,7 +165,7 @@ pub struct CommandInfo {
 
 /// The only place where names and shortcuts are written down.
 pub const COMMANDS: &[CommandInfo] = &[
-    info(Command::Palette, "Actions", &["Ctrl+K"]),
+    info(Command::Palette, "Actions", &["Ctrl+K", "Ctrl+/", "Ctrl+P"]),
     info(Command::NewFile, "New design", &["Ctrl+N"]),
     info(Command::NewBoard, "New board", &[]),
     info(Command::NewDeck, "New deck", &[]),
@@ -174,7 +174,11 @@ pub const COMMANDS: &[CommandInfo] = &[
     info(Command::NewWindow, "New window", &["Ctrl+Shift+N"]),
     info(Command::Settings, "Settings…", &["Ctrl+,"]),
     info(Command::ToggleTheme, "Toggle dark and light theme", &[]),
-    info(Command::Shortcuts, "Keyboard shortcuts", &["F1"]),
+    info(
+        Command::Shortcuts,
+        "Keyboard shortcuts",
+        &["Control+Shift+?", "Control+Shift+/", "F1"],
+    ),
     info(Command::Save, "Save", &["Ctrl+S"]),
     info(Command::SaveAs, "Save as…", &["Ctrl+Shift+S"]),
     info(
@@ -194,6 +198,9 @@ pub const COMMANDS: &[CommandInfo] = &[
     info(Command::Present, "Present", &["Ctrl+Alt+Enter", "F5"]),
     info(Command::DevMode, "Dev mode", &["Shift+D"]),
     info(Command::Undo, "Undo", &["Ctrl+Z"]),
+    #[cfg(target_os = "macos")]
+    info(Command::Redo, "Redo", &["Ctrl+Shift+Z"]),
+    #[cfg(not(target_os = "macos"))]
     info(Command::Redo, "Redo", &["Ctrl+Shift+Z", "Ctrl+Y"]),
     info(Command::Cut, "Cut", &["Ctrl+X"]),
     info(Command::Copy, "Copy", &["Ctrl+C"]),
@@ -206,7 +213,11 @@ pub const COMMANDS: &[CommandInfo] = &[
         "Paste in the same place",
         &["Ctrl+Shift+V"],
     ),
-    info(Command::PasteOver, "Paste over selection", &[]),
+    info(
+        Command::PasteOver,
+        "Paste over selection",
+        &["Ctrl+Alt+Shift+V"],
+    ),
     info(Command::Duplicate, "Duplicate", &["Ctrl+D"]),
     info(Command::CopyProperties, "Copy properties", &["Ctrl+Alt+C"]),
     info(
@@ -221,16 +232,24 @@ pub const COMMANDS: &[CommandInfo] = &[
     info(Command::Subtract, "Subtract", &["Alt+Shift+S"]),
     info(Command::Intersect, "Intersect", &["Alt+Shift+I"]),
     info(Command::Exclude, "Exclude", &["Alt+Shift+E"]),
-    info(Command::ToggleMask, "Use as mask", &["Ctrl+Alt+M"]),
+    info(
+        Command::ToggleMask,
+        "Use as mask",
+        &["Control+Ctrl+M", "Ctrl+Alt+M"],
+    ),
     info(Command::Flatten, "Flatten", &["Ctrl+E"]),
     info(Command::Simplify, "Simplify path", &[]),
-    info(Command::OutlineStrokes, "Outline strokes", &["Ctrl+Alt+O"]),
+    info(
+        Command::OutlineStrokes,
+        "Outline strokes",
+        &["Ctrl+Shift+O", "Ctrl+Alt+O"],
+    ),
     info(Command::ConvertText, "Convert text to paths", &[]),
     info(Command::AddAutoLayout, "Add auto layout", &["Shift+A"]),
     info(
         Command::RemoveAutoLayout,
         "Remove auto layout",
-        &["Alt+Shift+A"],
+        &["Alt+Shift+A", "Ctrl+Shift+A"],
     ),
     info(
         Command::CreateComponent,
@@ -282,14 +301,14 @@ pub const COMMANDS: &[CommandInfo] = &[
     info(
         Command::DistributeHorizontally,
         "Distribute horizontally",
-        &["Alt+Shift+H"],
+        &["Control+Alt+H", "Alt+Shift+H"],
     ),
     info(
         Command::DistributeVertically,
         "Distribute vertically",
-        &["Alt+Shift+V"],
+        &["Control+Alt+V", "Alt+Shift+V"],
     ),
-    info(Command::TidyUp, "Tidy up", &["Ctrl+Alt+T"]),
+    info(Command::TidyUp, "Tidy up", &["Control+Alt+T", "Ctrl+Alt+T"]),
     info(Command::FlipHorizontal, "Flip horizontally", &["Shift+H"]),
     info(Command::FlipVertical, "Flip vertically", &["Shift+V"]),
     info(Command::AddSlide, "New slide", &["Ctrl+M"]),
@@ -332,26 +351,45 @@ pub const COMMANDS: &[CommandInfo] = &[
         &[],
     ),
     // On some keyboards, + needs Shift, but = lies on the same key.
-    info(Command::ZoomIn, "Zoom in", &["Ctrl+Plus", "Ctrl+Equals"]),
-    info(Command::ZoomOut, "Zoom out", &["Ctrl+Minus"]),
-    info(Command::ZoomActual, "Zoom to 100%", &["Ctrl+0"]),
+    info(
+        Command::ZoomIn,
+        "Zoom in",
+        &["Ctrl+Plus", "Ctrl+Equals", "Plus", "Equals"],
+    ),
+    info(Command::ZoomOut, "Zoom out", &["Ctrl+Minus", "Minus"]),
+    info(Command::ZoomActual, "Zoom to 100%", &["Ctrl+0", "Shift+0"]),
     info(Command::ZoomFit, "Fit all", &["Shift+1"]),
     info(Command::ZoomSelection, "Zoom to selection", &["Shift+2"]),
-    info(Command::ToggleGuides, "Toggle layout guides", &["Shift+G"]),
+    info(
+        Command::ToggleGuides,
+        "Toggle layout guides",
+        &["Control+G", "Shift+G"],
+    ),
     info(Command::ToggleRulers, "Toggle rulers", &["Shift+R"]),
-    info(Command::TogglePixels, "Toggle snapping to pixels", &[]),
+    info(
+        Command::TogglePixels,
+        "Toggle snapping to pixels",
+        &["Ctrl+'", "Ctrl+Shift+'"],
+    ),
+    #[cfg(target_os = "macos")]
     info(
         Command::ToggleOutlines,
         "Toggle outline view",
-        &["Ctrl+Shift+3"],
+        &["Ctrl+Y", "Shift+O", "Ctrl+Shift+3"],
+    ),
+    #[cfg(not(target_os = "macos"))]
+    info(
+        Command::ToggleOutlines,
+        "Toggle outline view",
+        &["Shift+O", "Ctrl+Shift+3"],
     ),
     // On a German keyboard, the backslash needs AltGr.
     info(
         Command::ToggleInterface,
         "Show or hide the interface",
-        &["Ctrl+.", "Ctrl+\\"],
+        &["Ctrl+\\", "Ctrl+."],
     ),
-    info(Command::PickColor, "Pick color", &["I"]),
+    info(Command::PickColor, "Pick color", &["I", "Control+C"]),
     info(Command::MoveTool, "Move", &["V"]),
     info(Command::ScaleTool, "Scale", &["K"]),
     info(Command::FrameTool, "Frame", &["F"]),
