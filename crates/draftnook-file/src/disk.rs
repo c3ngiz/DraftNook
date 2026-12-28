@@ -13,7 +13,8 @@ use zip::ZipArchive;
 
 use crate::FileError;
 use crate::archive::{
-    Extras, LIBRARY, THUMBNAIL, read, read_entry, read_kind, read_manifest, write_with,
+    Extras, LIBRARY, THUMBNAIL, THUMBNAIL_AVIF, read, read_entry, read_kind, read_manifest,
+    write_with,
 };
 
 pub fn open(path: &Path) -> Result<Document, FileError> {
@@ -82,7 +83,10 @@ pub fn preview(path: &Path) -> Result<(DocumentKind, Option<Vec<u8>>), FileError
     let mut zip = archive(path)?;
     // The picture is still good if only a newer version knows the kind.
     let kind = read_kind(&mut zip).unwrap_or_default();
-    Ok((kind, read_entry(&mut zip, THUMBNAIL).ok()))
+    let thumbnail = read_entry(&mut zip, THUMBNAIL_AVIF)
+        .or_else(|_| read_entry(&mut zip, THUMBNAIL))
+        .ok();
+    Ok((kind, thumbnail))
 }
 
 /// The file that a recovery copy belongs to.

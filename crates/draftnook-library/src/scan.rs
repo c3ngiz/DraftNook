@@ -2,7 +2,6 @@
 
 use std::fs::{self, DirEntry, Metadata};
 use std::io;
-use std::os::windows::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
@@ -69,9 +68,26 @@ pub fn scan(root: &Path) -> io::Result<Listing> {
 }
 
 /// OneDrive marks files that it would download when a program reads them.
+#[cfg(windows)]
 fn is_local(metadata: &Metadata) -> bool {
+    use std::os::windows::fs::MetadataExt;
+
     // FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS
     metadata.file_attributes() & 0x0040_0000 == 0
+}
+
+/// macOS marks placeholders for files whose contents are only in the cloud.
+#[cfg(target_os = "macos")]
+fn is_local(metadata: &Metadata) -> bool {
+    use std::os::macos::fs::MetadataExt;
+
+    // SF_DATALESS
+    metadata.st_flags() & 0x4000_0000 == 0
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
+fn is_local(_: &Metadata) -> bool {
+    true
 }
 
 impl Listing {
@@ -128,6 +144,7 @@ mod tests {
         let names: Vec<_> = listing.files.iter().map(Entry::name).collect();
         assert_eq!(names, ["B", "A", "C.v2"]);
         assert_eq!(listing.files[0].size, 4);
+        assert!(listing.files.iter().all(|entry| entry.is_local));
         let folders: Vec<_> = listing.folders.iter().map(|path| name(path)).collect();
         assert_eq!(folders, ["Bank", "Old"]);
         assert!(listing.problems.is_empty());

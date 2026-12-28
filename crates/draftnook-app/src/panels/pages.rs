@@ -98,6 +98,7 @@ impl PageList {
             depth: 0,
             open: None,
             selected: editor.page() == id,
+            canvas_hovered: false,
             masked: false,
             muted: false,
             actions: &actions[..count],

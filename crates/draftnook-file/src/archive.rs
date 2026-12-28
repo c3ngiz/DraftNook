@@ -6,11 +6,11 @@ use std::path::{Path, PathBuf};
 use draftnook_doc::{AssetId, Document, DocumentKind, Library};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use zip::CompressionMethod::Stored;
+use zip::CompressionMethod::{Stored, Xz};
 use zip::write::SimpleFileOptions;
 use zip::{ZipArchive, ZipWriter};
 
-use crate::FileError;
+use crate::{FileError, compress};
 
 /// Increase this when old versions of DraftNook could misunderstand new files, and add a
 /// step to `UPGRADES`.
@@ -26,6 +26,7 @@ const MAX_ENTRY_BYTES: u64 = 200_000_000;
 const MANIFEST: &str = "manifest.json";
 const DOCUMENT: &str = "document.json";
 pub(crate) const THUMBNAIL: &str = "thumbnail.png";
+pub(crate) const THUMBNAIL_AVIF: &str = "thumbnail.avif";
 /// Only in published libraries.
 pub(crate) const LIBRARY: &str = "library.json";
 
@@ -65,9 +66,19 @@ pub(crate) fn write_with(
     let mut zip = ZipWriter::new(target);
     write_json(&mut zip, MANIFEST, &manifest)?;
     // Before the document, so it is found without reading far.
-    if let Some(png) = extras.thumbnail {
-        zip.start_file(THUMBNAIL, compressed_already())?;
-        zip.write_all(png)?;
+    if let Some(bytes) = extras.thumbnail {
+        if let Some(avif) = compress::compress_thumbnail(bytes) {
+            zip.start_file(THUMBNAIL_AVIF, compressed_already())?;
+            zip.write_all(&avif)?;
+        } else {
+            let name = if compress::is_avif(bytes) {
+                THUMBNAIL_AVIF
+            } else {
+                THUMBNAIL
+            };
+            zip.start_file(name, compressed_already())?;
+            zip.write_all(bytes)?;
+        }
     }
     if let Some(library) = extras.library {
         write_json(&mut zip, LIBRARY, library)?;
@@ -75,6 +86,7 @@ pub(crate) fn write_with(
     let mut document = document.clone();
     document.remove_unused_items();
     document.remove_unused_assets();
+    compress::compress_document_assets(&mut document);
     write_json(&mut zip, DOCUMENT, &document)?;
     for id in document.used_assets() {
         if let Some(asset) = document.asset(id) {
@@ -95,14 +107,23 @@ fn asset_name(id: AssetId) -> String {
     format!("assets/{id}")
 }
 
-/// JSON with line breaks. The archive is compressed anyway, and people can read it.
+/// Compact JSON with XZ (LZMA2) compression (falling back to Deflate for tiny manifests
+/// where XZ's header would cost more). Retains 100% of the document while minimizing `.dnk`
+/// file and Google Drive sync size.
 fn write_json(
     zip: &mut ZipWriter<impl Write + Seek>,
     name: &str,
     value: &impl Serialize,
 ) -> Result<(), FileError> {
-    zip.start_file(name, SimpleFileOptions::default())?;
-    let json = serde_json::to_vec_pretty(value).map_err(|error| FileError::Io(error.into()))?;
+    let json = serde_json::to_vec(value).map_err(|error| FileError::Io(error.into()))?;
+    let options = if json.len() >= 256 {
+        SimpleFileOptions::default()
+            .compression_method(Xz)
+            .compression_level(Some(6))
+    } else {
+        SimpleFileOptions::default().compression_level(Some(9))
+    };
+    zip.start_file(name, options)?;
     zip.write_all(&json)?;
     Ok(())
 }
@@ -158,7 +179,13 @@ pub(crate) fn read_entry(
 ) -> Result<Vec<u8>, FileError> {
     let mut content = vec![];
     let mut entry = zip.by_name(name)?.take(MAX_ENTRY_BYTES + 1);
-    entry.read_to_end(&mut content)?;
+    entry.read_to_end(&mut content).map_err(|error| {
+        if error.raw_os_error().is_none() {
+            FileError::Damaged(error.to_string())
+        } else {
+            FileError::from(error)
+        }
+    })?;
     if content.len() as u64 > MAX_ENTRY_BYTES {
         return Err(FileError::Damaged("it is too large".to_owned()));
     }
@@ -188,6 +215,22 @@ mod tests {
         let again = read(Cursor::new(bytes(&original))).unwrap();
         assert_eq!(again, original);
         assert_eq!(original.pages(), sample::cards(60).pages());
+    }
+
+    #[test]
+    fn compact_json_with_max_deflate_is_smaller_than_pretty_json() {
+        let document = sample::cards(60);
+        let compressed = bytes(&document);
+
+        let mut pretty_buf = Cursor::new(vec![]);
+        let mut zip = ZipWriter::new(&mut pretty_buf);
+        zip.start_file(DOCUMENT, SimpleFileOptions::default())
+            .unwrap();
+        zip.write_all(&serde_json::to_vec_pretty(&document).unwrap())
+            .unwrap();
+        zip.finish().unwrap();
+
+        assert!(compressed.len() < pretty_buf.into_inner().len());
     }
 
     #[test]
@@ -275,6 +318,49 @@ mod tests {
         let removed = opened.children(Parent::Page(PageId::REMOVED));
         assert_eq!(removed, Some(&[needed][..]));
         assert_eq!(opened.pages().len(), 1);
+    }
+
+    #[test]
+    fn real_png_assets_are_compressed_to_avif_and_round_trip() {
+        let mut img = image::RgbaImage::new(128, 128);
+        for (x, y, pixel) in img.enumerate_pixels_mut() {
+            *pixel = image::Rgba([(x * 2) as u8, (y * 2) as u8, ((x + y) % 255) as u8, 255]);
+        }
+        let mut png = Cursor::new(vec![]);
+        img.write_to(&mut png, image::ImageFormat::Png).unwrap();
+        let png = png.into_inner();
+
+        let mut document = Document::new();
+        let page = Parent::Page(document.add_page("Page 1"));
+        let id = document.add_asset(Asset {
+            format: ImageFormat::Png,
+            width: 128,
+            height: 128,
+            bytes: png.clone().into(),
+        });
+        let mut node = Node::rectangle(
+            page,
+            "Photo",
+            Rect::new(0.0, 0.0, 128.0, 128.0),
+            Color::hex(0),
+        );
+        node.fills[0].paint = Paint::Image {
+            asset: id,
+            mode: ImageMode::Fill,
+        };
+        document.add_node(node).unwrap();
+
+        let saved = bytes(&document);
+        let opened = read(Cursor::new(&saved)).unwrap();
+        let new_id = opened.used_assets().pop_first().unwrap();
+        let asset = opened.asset(new_id).unwrap();
+        assert_eq!(asset.format, ImageFormat::Avif);
+        assert_eq!((asset.width, asset.height), (128, 128));
+        assert!(asset.bytes.len() < png.len());
+
+        // Re-saving an already-AVIF document must not re-encode the asset.
+        let resaved = read(Cursor::new(bytes(&opened))).unwrap();
+        assert_eq!(resaved, opened);
     }
 
     #[test]

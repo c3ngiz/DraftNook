@@ -8,7 +8,6 @@ use std::time::SystemTime;
 
 use draftnook_doc::DocumentKind;
 use draftnook_library::Entry;
-use draftnook_render::Pixmap;
 use eframe::egui::{ColorImage, Context, TextureHandle};
 
 use crate::previews::image;
@@ -73,6 +72,6 @@ impl Thumbnails {
     }
 }
 
-fn decode(png: &[u8]) -> Option<ColorImage> {
-    Some(image(&Pixmap::decode_png(png).ok()?))
+fn decode(bytes: &[u8]) -> Option<ColorImage> {
+    Some(image(&draftnook_render::decode_image(bytes)?))
 }

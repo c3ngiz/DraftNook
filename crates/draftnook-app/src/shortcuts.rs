@@ -88,11 +88,18 @@ fn command(event: &Event) -> Option<Command> {
         info.shortcuts.iter().any(|shortcut| {
             parse(shortcut).is_some_and(|(wanted_modifiers, wanted)| {
                 // With Shift, a digit key types "!" or similar, so its place on the
-                // keyboard counts. Letters must go by what they type: on a German
-                // keyboard, Z and Y have swapped places.
+                // keyboard counts. On macOS, Option+letter transforms the logical
+                // character (e.g. Option+A -> "å"), so physical_key must match there too.
                 let is_digit = Key::Num0 <= wanted && wanted <= Key::Num9;
-                let same_key = *key == wanted || (is_digit && *physical_key == Some(wanted));
-                same_key && modifiers.matches_exact(wanted_modifiers)
+                let use_physical = is_digit
+                    || modifiers.alt
+                    || (wanted == Key::Questionmark && *physical_key == Some(Key::Slash));
+                let same_key = *key == wanted
+                    || (use_physical && *physical_key == Some(wanted))
+                    || (wanted == Key::Questionmark
+                        && (*key == Key::Slash || *physical_key == Some(Key::Slash))
+                        && modifiers.shift);
+                same_key && modifiers_match(modifiers, wanted_modifiers)
             })
         })
     })?;
@@ -101,6 +108,20 @@ fn command(event: &Event) -> Option<Command> {
     let is_other_sign =
         physical_key.is_some_and(|place| Key::Num0 <= place && place <= Key::Num9 && place != *key);
     (!repeat || is_other_sign || repeats(info.command)).then_some(info.command)
+}
+
+fn modifiers_match(actual: Modifiers, wanted: Modifiers) -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        actual.mac_cmd == wanted.mac_cmd
+            && actual.ctrl == wanted.ctrl
+            && actual.alt == wanted.alt
+            && actual.shift == wanted.shift
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        actual.matches_exact(wanted)
+    }
 }
 
 /// Copying, cutting and pasting of layers. The system reports these as events of their own.
@@ -124,8 +145,8 @@ pub fn nudge(ui: &Ui, [step, large_step]: [f64; 2]) -> Vec2 {
         return Vec2::ZERO;
     }
     ui.input(|input| {
-        // Together with Ctrl, the arrow keys are shortcuts.
-        if input.modifiers.command {
+        // Together with Command/Ctrl, the arrow keys are shortcuts.
+        if input.modifiers.command || input.modifiers.ctrl {
             return Vec2::ZERO;
         }
         let times = |key| f64::from(input.num_presses(key) as u32);
@@ -154,9 +175,77 @@ pub fn normal(text: &str) -> Option<String> {
     Some(written(modifiers, key))
 }
 
+/// Formats a canonical shortcut like `"Ctrl+Alt+G"` for display on the current OS
+/// (e.g. `"⌥⌘G"` on macOS, `"Ctrl+Alt+G"` on Windows/Linux).
+pub fn display(shortcut: &str) -> String {
+    if shortcut.is_empty() {
+        return String::new();
+    }
+    #[cfg(target_os = "macos")]
+    {
+        display_macos(shortcut)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        shortcut.to_owned()
+    }
+}
+
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn display_macos(shortcut: &str) -> String {
+    let mut parts: Vec<&str> = shortcut.split('+').collect();
+    let Some(raw_key) = parts.pop() else {
+        return shortcut.to_owned();
+    };
+    let mut control = false;
+    let mut alt = false;
+    let mut shift = false;
+    let mut command = false;
+    for part in parts {
+        match part {
+            "Control" => control = true,
+            "Alt" => alt = true,
+            "Shift" => shift = true,
+            "Ctrl" => command = true,
+            _ => return shortcut.to_owned(),
+        }
+    }
+    let mut out = String::new();
+    if control {
+        out.push('⌃');
+    }
+    if alt {
+        out.push('⌥');
+    }
+    if shift {
+        out.push('⇧');
+    }
+    if command {
+        out.push('⌘');
+    }
+    let key = match raw_key {
+        "Plus" => "+",
+        "Minus" => "-",
+        "Equals" => "=",
+        "Enter" => "↩",
+        "Backspace" => "⌫",
+        "Delete" => "⌦",
+        "Up" => "↑",
+        "Down" => "↓",
+        "Left" => "←",
+        "Right" => "→",
+        "Tab" => "⇥",
+        other => other,
+    };
+    out.push_str(key);
+    out
+}
+
 /// The reverse of `parse`.
 pub fn written(modifiers: Modifiers, key: Key) -> String {
+    let is_control_only = modifiers.ctrl && !modifiers.command;
     let names = [
+        (is_control_only, "Control+"),
         (modifiers.command, "Ctrl+"),
         (modifiers.shift, "Shift+"),
         (modifiers.alt, "Alt+"),
@@ -165,19 +254,34 @@ pub fn written(modifiers: Modifiers, key: Key) -> String {
     names.map(|(_, name)| *name).chain([key.name()]).collect()
 }
 
-/// Reads text like "Ctrl+Shift+Z".
+/// Reads text like `"Ctrl+Shift+Z"` or `"Control+Alt+T"`.
 fn parse(shortcut: &str) -> Option<(Modifiers, Key)> {
     let mut modifiers = Modifiers::NONE;
     let mut parts = shortcut.split('+');
     let key = Key::from_name(parts.next_back()?)?;
     for part in parts {
-        modifiers |= match part {
-            // egui calls the Ctrl key of Windows COMMAND.
-            "Ctrl" => Modifiers::COMMAND,
-            "Shift" => Modifiers::SHIFT,
-            "Alt" => Modifiers::ALT,
+        match part {
+            // Primary command key: Command (⌘) on macOS, Ctrl on Windows/Linux.
+            "Ctrl" => {
+                #[cfg(target_os = "macos")]
+                {
+                    modifiers.mac_cmd = true;
+                    modifiers.command = true;
+                }
+                #[cfg(not(target_os = "macos"))]
+                {
+                    modifiers.ctrl = true;
+                    modifiers.command = true;
+                }
+            }
+            // Literal Control (⌃) key on macOS (e.g. Figma ⌃G, ⌃C, ⌃⌥T).
+            "Control" => {
+                modifiers.ctrl = true;
+            }
+            "Shift" => modifiers.shift = true,
+            "Alt" => modifiers.alt = true,
             _ => return None,
-        };
+        }
     }
     Some((modifiers, key))
 }
@@ -185,6 +289,17 @@ fn parse(shortcut: &str) -> Option<(Modifiers, Key)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn cmd() -> Modifiers {
+        #[cfg(target_os = "macos")]
+        {
+            Modifiers::MAC_CMD | Modifiers::COMMAND
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            Modifiers::CTRL | Modifiers::COMMAND
+        }
+    }
 
     fn press(key: Key, physical_key: Key, modifiers: Modifiers) -> Option<Command> {
         command(&Event::Key {
@@ -220,7 +335,7 @@ mod tests {
                 physical_key: Some(key),
                 pressed: true,
                 repeat: true,
-                modifiers: Modifiers::CTRL | Modifiers::COMMAND,
+                modifiers: cmd(),
             })
         };
         assert_eq!(hold(Key::G), None);
@@ -229,15 +344,16 @@ mod tests {
 
     #[test]
     fn plus_minus_and_equals_zoom() {
-        let ctrl = Modifiers::CTRL | Modifiers::COMMAND;
+        let c = cmd();
         for (key, wanted) in [
             (Key::Plus, Command::ZoomIn),
             (Key::Equals, Command::ZoomIn),
             (Key::Minus, Command::ZoomOut),
         ] {
-            assert_eq!(press(key, key, ctrl), Some(wanted));
+            assert_eq!(press(key, key, c), Some(wanted));
+            assert_eq!(press(key, key, Modifiers::NONE), Some(wanted));
         }
-        let with_shift = press(Key::Plus, Key::Equals, ctrl | Modifiers::SHIFT);
+        let with_shift = press(Key::Plus, Key::Equals, c | Modifiers::SHIFT);
         assert_eq!(with_shift, Some(Command::ZoomIn));
     }
 
@@ -270,17 +386,71 @@ mod tests {
 
     #[test]
     fn letters_go_by_what_they_type() {
-        let ctrl = Modifiers::CTRL | Modifiers::COMMAND;
-        assert_eq!(press(Key::Z, Key::Y, ctrl), Some(Command::Undo));
-        assert_eq!(press(Key::Y, Key::Z, ctrl), Some(Command::Redo));
+        let c = cmd();
+        assert_eq!(press(Key::Z, Key::Y, c), Some(Command::Undo));
+        #[cfg(target_os = "macos")]
+        assert_eq!(press(Key::Y, Key::Z, c), Some(Command::ToggleOutlines));
+        #[cfg(not(target_os = "macos"))]
+        assert_eq!(press(Key::Y, Key::Z, c), Some(Command::Redo));
         assert_eq!(press(Key::Z, Key::Z, Modifiers::NONE), None);
     }
 
     #[test]
+    fn figma_macos_shortcuts_work_including_control_and_option_combos() {
+        let c = cmd();
+        assert_eq!(press(Key::Slash, Key::Slash, c), Some(Command::Palette));
+        assert_eq!(press(Key::P, Key::P, c), Some(Command::Palette));
+        assert_eq!(
+            press(Key::O, Key::O, Modifiers::SHIFT),
+            Some(Command::ToggleOutlines)
+        );
+        assert_eq!(
+            press(Key::Quote, Key::Quote, c),
+            Some(Command::TogglePixels)
+        );
+        assert_eq!(
+            press(Key::C, Key::C, Modifiers::CTRL),
+            Some(Command::PickColor)
+        );
+        assert_eq!(
+            press(Key::G, Key::G, Modifiers::CTRL),
+            Some(Command::ToggleGuides)
+        );
+        assert_eq!(
+            press(Key::T, Key::T, Modifiers::CTRL | Modifiers::ALT),
+            Some(Command::TidyUp)
+        );
+        // Option+A on macOS can emit a different logical key while physical_key stays A.
+        assert_eq!(
+            press(Key::Questionmark, Key::A, Modifiers::ALT),
+            Some(Command::AlignLeft)
+        );
+        assert_eq!(
+            press(
+                Key::Questionmark,
+                Key::Slash,
+                Modifiers::CTRL | Modifiers::SHIFT
+            ),
+            Some(Command::Shortcuts)
+        );
+    }
+
+    #[test]
+    fn macos_display_uses_apple_modifier_symbols() {
+        assert_eq!(display_macos("Ctrl+Shift+Z"), "⇧⌘Z");
+        assert_eq!(display_macos("Ctrl+Alt+G"), "⌥⌘G");
+        assert_eq!(display_macos("Control+Alt+T"), "⌃⌥T");
+        assert_eq!(display_macos("Control+Ctrl+M"), "⌃⌘M");
+        assert_eq!(display_macos("Alt+A"), "⌥A");
+        assert_eq!(display_macos("Ctrl+Plus"), "⌘+");
+        assert_eq!(display_macos("Backspace"), "⌫");
+    }
+
+    #[test]
     fn the_interface_can_be_hidden_on_a_german_keyboard() {
-        let ctrl = Modifiers::CTRL | Modifiers::COMMAND;
+        let c = cmd();
         for key in [Key::Period, Key::Backslash] {
-            let command = press(key, key, ctrl);
+            let command = press(key, key, c);
             assert_eq!(command, Some(Command::ToggleInterface));
         }
     }

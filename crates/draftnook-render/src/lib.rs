@@ -28,6 +28,7 @@ use paint::color;
 use tiny_skia::Transform;
 
 pub use contrast::{TextContrast, needed_contrast, text_contrasts};
+pub use image::decode as decode_image;
 pub use shadow::Caster;
 /// The picture type. Its colors are already multiplied by their alpha.
 pub use tiny_skia::{Pixmap, PremultipliedColorU8};

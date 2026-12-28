@@ -23,7 +23,7 @@ use crate::queue::{Design, Queue};
 use crate::search::{self, FindLayers};
 use crate::styles::{self, SetTextStyles};
 use crate::tokens::{self, DeleteTokens, RenameToken};
-use crate::variables::{self, BindVariable, SetMode, SetVariables};
+use crate::variables::{self, BindVariable, BindVariables, SetMode, SetVariables};
 use crate::write::{self, DuplicateLayers, NewLayer, Update};
 use crate::{read, screenshot};
 
@@ -173,8 +173,8 @@ impl Tools {
     }
 
     #[tool(
-        description = "Finds layers by name, text, component or variable, without reading the \
-        whole design. With several of them, a layer must fit all."
+        description = "Finds layers by name, text, kind, component, variable or parent, without \
+        reading the whole design. With several of them, a layer must fit all."
     )]
     async fn find_layers(&self, Parameters(wanted): Parameters<FindLayers>) -> CallToolResult {
         self.answer(move |design| search::layers(design, &wanted))
@@ -260,8 +260,8 @@ impl Tools {
     }
 
     #[tool(
-        description = "Adds a picture as a rectangle, as one undo step. The content of the file \
-        is a part of the request. Paths and web addresses do not work."
+        description = "Adds a picture as a rectangle, as one undo step. Send an absolute local \
+        file path in `path`, or the file content as Base64 in `data`. Web addresses do not work."
     )]
     async fn add_image(&self, Parameters(new): Parameters<AddImage>) -> CallToolResult {
         let read = in_background(move || new.read().map(|import| (new, import)));
@@ -443,6 +443,12 @@ impl Tools {
     )]
     async fn bind_variable(&self, Parameters(new): Parameters<BindVariable>) -> CallToolResult {
         self.answer(move |design| variables::bind_variable(design, &new))
+            .await
+    }
+
+    #[tool(description = "Does the same as bind_variable for several ones, as one undo step.")]
+    async fn bind_variables(&self, Parameters(new): Parameters<BindVariables>) -> CallToolResult {
+        self.answer(move |design| variables::bind_variables(design, &new.bindings))
             .await
     }
 

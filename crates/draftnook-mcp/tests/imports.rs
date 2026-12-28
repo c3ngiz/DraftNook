@@ -179,6 +179,70 @@ fn a_picture_keeps_its_proportions() {
     assert_eq!(editor.source().nodes().count(), 4);
 }
 
+#[test]
+fn a_picture_can_be_loaded_from_a_local_path() {
+    let file = picture();
+    let dir = std::env::temp_dir().join(format!("draftnook-mcp-img-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let png_path = dir.join("photo.png");
+    let svg_path = dir.join("chart.svg");
+    let txt_path = dir.join("notes.txt");
+    std::fs::write(&png_path, &file).unwrap();
+    std::fs::write(&svg_path, CHART).unwrap();
+    std::fs::write(&txt_path, "not an image").unwrap();
+
+    let mut editor = with_server(Editor::new(Document::new()), |client| {
+        let made = client
+            .call(
+                "add_image",
+                json!({
+                    "name": "Local photo",
+                    "path": png_path.to_str().unwrap(),
+                    "x": 10,
+                    "y": 20,
+                    "width": 60
+                }),
+            )
+            .unwrap();
+        assert_eq!(made[0]["box"], json!([10.0, 20.0, 60.0, 40.0]));
+
+        for (request, reason) in [
+            (json!({ "name": "Missing" }), "data or path"),
+            (
+                json!({ "name": "Both", "data": STANDARD.encode(&file), "path": png_path.to_str().unwrap() }),
+                "not both",
+            ),
+            (
+                json!({ "name": "Relative", "path": "photo.png" }),
+                "absolute path",
+            ),
+            (
+                json!({ "name": "Dir", "path": dir.to_str().unwrap() }),
+                "point to a file",
+            ),
+            (
+                json!({ "name": "Svg", "path": svg_path.to_str().unwrap() }),
+                "import_svg",
+            ),
+            (
+                json!({ "name": "Text", "path": txt_path.to_str().unwrap() }),
+                "JPG or WebP",
+            ),
+            (
+                json!({ "name": "Gone", "path": dir.join("missing.png").to_str().unwrap() }),
+                "path:",
+            ),
+        ] {
+            let error = client.call("add_image", request).unwrap_err();
+            assert!(error.contains(reason), "{reason}: {error}");
+        }
+    });
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(editor.source().nodes().count(), 1);
+    editor.run(Command::Undo);
+    assert_eq!(editor.source().nodes().count(), 0);
+}
+
 fn export(client: &Client, id: &Value, format: &str) -> Result<Value, String> {
     client.call("export_layer", json!({ "id": id, "format": format }))
 }

@@ -4,6 +4,7 @@
 //! work, and `tokens` exchanges variables with other programs.
 
 mod archive;
+mod compress;
 mod disk;
 mod error;
 mod lock;

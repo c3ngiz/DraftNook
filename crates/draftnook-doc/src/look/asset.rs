@@ -1,7 +1,7 @@
 //! Images that belong to the document. A layer only names one, so an image that is used
 //! many times is stored once.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::str::FromStr;
 use std::sync::Arc;
@@ -10,7 +10,7 @@ use kurbo::{Point, Rect, Size, Vec2};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use crate::{Document, Fill, Node, OpError, Paint};
+use crate::{Document, Fill, Node, NodeKind, OpError, Paint};
 
 /// Larger pictures are refused, before they need all of the memory.
 pub const MAX_IMAGE_PIXELS: u64 = 100_000_000;
@@ -38,6 +38,7 @@ pub enum ImageFormat {
     Png,
     Jpeg,
     WebP,
+    Avif,
 }
 
 /// How a picture is placed in a layer of another size.
@@ -143,6 +144,35 @@ impl Document {
         self.assets.retain(|id, _| used.contains(id));
     }
 
+    /// Replaces assets with new versions (for example, re-encoded into a smaller format)
+    /// and updates every fill, stroke, style and instance override that points to them.
+    pub fn replace_assets(&mut self, replacements: BTreeMap<AssetId, Asset>) {
+        if replacements.is_empty() {
+            return;
+        }
+        let mut id_map = BTreeMap::new();
+        for (old, asset) in replacements {
+            let new = self.add_asset(asset);
+            id_map.insert(old, new);
+        }
+        for node in self.nodes.values_mut() {
+            for fill in node.paints_mut() {
+                fill.replace_asset(&id_map);
+            }
+            if let NodeKind::Instance(instance) = &mut node.kind {
+                for change in &mut instance.overrides {
+                    change.prop.replace_assets(&id_map);
+                }
+            }
+        }
+        for style in &mut self.styles {
+            for fill in style.value.fills_mut() {
+                fill.replace_asset(&id_map);
+            }
+        }
+        self.remove_unused_assets();
+    }
+
     /// Fetches the content of all images after reading the JSON. Fails if one is not
     /// what its name promises.
     pub fn load_assets<E: From<OpError>>(
@@ -189,6 +219,14 @@ impl Fill {
         match &self.paint {
             Paint::Image { asset, .. } => Some(*asset),
             Paint::Solid(_) | Paint::Gradient(_) | Paint::Pattern { .. } => None,
+        }
+    }
+
+    pub(crate) fn replace_asset(&mut self, map: &BTreeMap<AssetId, AssetId>) {
+        if let Paint::Image { asset, .. } = &mut self.paint
+            && let Some(&replacement) = map.get(asset)
+        {
+            *asset = replacement;
         }
     }
 }
@@ -321,5 +359,40 @@ mod tests {
         assert_eq!(document.validate(), Ok(()));
         document.assets.clear();
         assert_eq!(document.validate(), Err(OpError::MissingAsset));
+    }
+
+    #[test]
+    fn replacing_assets_updates_fills_and_removes_old_asset() {
+        let mut document = Document::new();
+        let page = Parent::Page(document.add_page("Page 1"));
+        let old = document.add_asset(asset(b"old"));
+        let mut node = Node::rectangle(
+            page,
+            "Photo",
+            Rect::new(0.0, 0.0, 10.0, 10.0),
+            Color::hex(0),
+        );
+        node.fills[0].paint = Paint::Image {
+            asset: old,
+            mode: ImageMode::Fill,
+        };
+        let node_id = document.add_node(node).unwrap();
+
+        let replacement = Asset {
+            format: ImageFormat::Avif,
+            width: 10,
+            height: 10,
+            bytes: b"new".as_slice().into(),
+        };
+        let expected = AssetId::of(b"new");
+        document.replace_assets(BTreeMap::from([(old, replacement)]));
+
+        assert_eq!(document.asset(old), None);
+        assert_eq!(document.asset(expected).unwrap().format, ImageFormat::Avif);
+        assert_eq!(
+            document.node(node_id).unwrap().fills[0].asset(),
+            Some(expected)
+        );
+        assert_eq!(document.validate(), Ok(()));
     }
 }

@@ -14,8 +14,16 @@ impl Editor {
     /// The document after these operations, and the operations with everything added that
     /// follows from them: a longer text, for example, needs a larger layer.
     pub(crate) fn settle(&self, new: Vec<Op>) -> Result<(Document, Vec<Op>), OpError> {
+        self.settle_with(new, false)
+    }
+
+    pub(crate) fn settle_with(
+        &self,
+        new: Vec<Op>,
+        ignore_constraints: bool,
+    ) -> Result<(Document, Vec<Op>), OpError> {
         self.check_shared(&new)?;
-        self.settle_after(self.copies_for(&new), new)
+        self.settle_after_with(self.copies_for(&new), new, ignore_constraints)
     }
 
     /// `copies` belong to libraries and come first. Nothing else may change copied items.
@@ -24,8 +32,19 @@ impl Editor {
         copies: Vec<Op>,
         new: Vec<Op>,
     ) -> Result<(Document, Vec<Op>), OpError> {
+        self.settle_after_with(copies, new, false)
+    }
+
+    fn settle_after_with(
+        &self,
+        copies: Vec<Op>,
+        new: Vec<Op>,
+        ignore_constraints: bool,
+    ) -> Result<(Document, Vec<Op>), OpError> {
         let mut wanted = keep_places(&self.document, &new);
-        wanted.extend(self.follow_frames(&new));
+        if !ignore_constraints {
+            wanted.extend(self.follow_frames(&new));
+        }
         wanted.extend(new);
         let mut ops = vec![];
         let mut document = self.source.clone();

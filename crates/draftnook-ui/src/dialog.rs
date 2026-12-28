@@ -1,7 +1,8 @@
 //! A question that must be answered, and a message that can wait.
 
 use egui::{
-    Align, Align2, Area, Context, Frame, Id, Key, Layout, Margin, Modal, Popup, RichText, Ui, vec2,
+    Align, Align2, Area, Color32, Context, Frame, Id, Key, Layout, Margin, Modal, Popup, RichText,
+    TextEdit, Ui, vec2,
 };
 
 use crate::fonts::{self, Icon};
@@ -118,7 +119,15 @@ pub fn message(
             ui.horizontal(|ui| crate::right_end(ui, buttons));
             let line = |ui: &mut Ui| {
                 ui.label(fonts::icon(icon, fonts::size::ICON).color(color));
-                ui.add(egui::Label::new(text).wrap());
+                let mut value = text;
+                ui.add(
+                    TextEdit::multiline(&mut value)
+                        .frame(Frame::NONE)
+                        .background_color(Color32::TRANSPARENT)
+                        .desired_rows(1)
+                        .desired_width(f32::INFINITY)
+                        .text_color(theme.text_primary),
+                );
             };
             ui.with_layout(Layout::left_to_right(Align::Min), |ui| {
                 // The first line is level with the buttons.

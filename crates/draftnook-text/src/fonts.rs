@@ -205,7 +205,8 @@ fn families(fonts: &Database) -> Arc<[FontFamily]> {
         let range = fonts.with_face_data(face.id, |data, index| {
             let font = swash::FontRef::from_index(data, index as usize)?;
             let axis = font.variations().find_by_tag(tag_from_bytes(b"wght"))?;
-            Some(axis.min_value().max(1.0) as u16..=axis.max_value() as u16)
+            let range = axis.min_value().max(1.0) as u16..=axis.max_value() as u16;
+            (!range.is_empty()).then_some(range)
         });
         let sort = (name.to_lowercase(), name.clone());
         let family = families.entry(sort).or_insert_with(|| FontFamily {
@@ -215,10 +216,15 @@ fn families(fonts: &Database) -> Arc<[FontFamily]> {
         });
         match range.flatten() {
             Some(range) => {
-                let steps = (100..=900).step_by(100);
-                family
-                    .weights
-                    .extend(steps.filter(|step| range.contains(step)));
+                let steps = (100..=900).step_by(100).filter(|step| range.contains(step));
+                let count = family.weights.len();
+                family.weights.extend(steps);
+                // Some variable fonts sit entirely between the usual weight steps.
+                if family.weights.len() == count {
+                    family
+                        .weights
+                        .push(face.weight.0.clamp(*range.start(), *range.end()));
+                }
                 family.variable = Some(range);
             }
             None => family.weights.push(face.weight.0),

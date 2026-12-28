@@ -11,6 +11,7 @@ name = "draftnook"
 path = "src/main.rs"
 
 [dependencies]
+base64.workspace = true
 draftnook-doc.workspace = true
 draftnook-editor.workspace = true
 draftnook-export.workspace = true
@@ -23,9 +24,18 @@ draftnook-scene.workspace = true
 draftnook-text.workspace = true
 draftnook-ui.workspace = true
 eframe.workspace = true
+getrandom.workspace = true
+jsonc-parser = { version = "0.35", features = ["cst"] }
 rfd.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+sha2.workspace = true
+tempfile = "3"
+toml_edit = "0.25"
+ureq.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+muda.workspace = true
 
 [build-dependencies]
 winresource.workspace = true

@@ -63,7 +63,10 @@ fn keep(key: (AssetId, u32), picture: Option<Pixmap>) -> Option<Arc<Pixmap>> {
 }
 
 /// `None` for damaged files.
-fn decode(bytes: &[u8]) -> Option<Pixmap> {
+pub fn decode(bytes: &[u8]) -> Option<Pixmap> {
+    if is_avif(bytes) {
+        return decode_avif(bytes);
+    }
     let reader = ImageReader::new(Cursor::new(bytes)).with_guessed_format();
     let mut decoder = reader.ok()?.into_decoder().ok()?;
     let (width, height) = decoder.dimensions();
@@ -77,12 +80,32 @@ fn decode(bytes: &[u8]) -> Option<Pixmap> {
     let image = image.into_rgba8();
     let size = IntSize::from_wh(image.width(), image.height())?;
     let mut data = image.into_raw();
+    premultiply_rgba(&mut data);
+    Pixmap::from_vec(data, size)
+}
+
+fn is_avif(bytes: &[u8]) -> bool {
+    bytes.len() >= 12 && &bytes[4..8] == b"ftyp"
+}
+
+fn decode_avif(bytes: &[u8]) -> Option<Pixmap> {
+    let still = avif_turbo::read(bytes, avif_turbo::DecodeLimits::default()).ok()?;
+    let (width, height) = (still.width(), still.height());
+    if u64::from(width) * u64::from(height) > MAX_IMAGE_PIXELS {
+        return None;
+    }
+    let size = IntSize::from_wh(width, height)?;
+    let mut data = still.to_rgba8(avif_turbo::AlphaOutput::Straight).ok()?;
+    premultiply_rgba(&mut data);
+    Pixmap::from_vec(data, size)
+}
+
+fn premultiply_rgba(data: &mut [u8]) {
     for pixel in data.as_chunks_mut::<4>().0 {
         let [red, green, blue, alpha] = *pixel;
         let multiply = |part: u8| ((u16::from(part) * u16::from(alpha) + 127) / 255) as u8;
         *pixel = [multiply(red), multiply(green), multiply(blue), alpha];
     }
-    Pixmap::from_vec(data, size)
 }
 
 /// Every new pixel is the average of four old ones.
@@ -150,6 +173,25 @@ mod tests {
         assert_eq!(small.pixel(0, 0).unwrap().red(), 128);
         // One pixel is the smallest version.
         assert_eq!(picture(id, &asset, 1e-9).unwrap().height(), 1);
+    }
+
+    #[test]
+    fn an_avif_image_is_decoded() {
+        let rgba = [40, 120, 220, 255].repeat(16 * 12);
+        let bytes = avif_turbo::encode_rgba8(&rgba, 16, 12, &avif_turbo::EncodeOptions::new(8, 80))
+            .unwrap();
+        let mut document = Document::new();
+        let asset = Asset {
+            format: ImageFormat::Avif,
+            width: 16,
+            height: 12,
+            bytes: bytes.into(),
+        };
+        let id = document.add_asset(asset.clone());
+        let decoded = picture(id, &asset, 1.0).unwrap();
+        assert_eq!((decoded.width(), decoded.height()), (16, 12));
+        let pixel = decoded.pixel(8, 6).unwrap();
+        assert!((i16::from(pixel.blue()) - 220).abs() <= 4);
     }
 
     #[test]

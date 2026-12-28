@@ -90,8 +90,17 @@ impl Editor {
         self.with_cells(gesture, moving, ops)
     }
 
-    /// Where a drag puts the selection. `None` if it ends in the frame where it started.
+    /// Whether the current drag is duplicating selected layers via Alt/Option.
+    pub fn is_duplicating(&self) -> bool {
+        self.dragged().is_some_and(|(.., copies)| copies)
+    }
+
+    /// Where a drag puts the selection. `None` if it ends in the frame where it started
+    /// or while Space is held to suppress reparenting.
     pub(super) fn new_container(&self, gesture: &Gesture, moving: &Moving) -> Option<Parent> {
+        if gesture.modifiers.space {
+            return None;
+        }
         let target = self.container(gesture, moving, gesture.now);
         let start = match self.layout_of(moving) {
             Some(layout) => layout,
