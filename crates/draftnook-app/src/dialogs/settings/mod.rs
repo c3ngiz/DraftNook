@@ -187,7 +187,10 @@ mod tests {
         dialog.client_setup_finished(Client::Codex, Ok(()));
         dialog.show_tab(Tab::General);
         assert_eq!(dialog.tab, Tab::General);
-        assert!(matches!(dialog.client_status, Some((Client::Codex, Ok(())))));
+        assert!(matches!(
+            dialog.client_status,
+            Some((Client::Codex, Ok(())))
+        ));
     }
 
     #[test]
