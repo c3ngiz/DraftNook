@@ -11,7 +11,7 @@ use eframe::egui::{Context, Ui, ViewportCommand};
 use super::EditorApp;
 use super::side_panels::LeftPanel;
 use crate::dialogs::renaming::RenamingDialog;
-use crate::dialogs::settings::SettingsDialog;
+use crate::dialogs::settings;
 use crate::dialogs::shortcuts::ShortcutsDialog;
 use crate::dialogs::simplify::SimplifyDialog;
 use crate::screens::present::Present;
@@ -143,7 +143,7 @@ impl EditorApp {
                 // The colors change before the next frame, see `logic`.
                 ctx.request_repaint();
             }
-            Command::Settings => self.settings_dialog = Some(SettingsDialog::new(&self.settings)),
+            Command::Settings => self.open_settings(settings::Tab::General),
             Command::PickColor => draftnook_ui::eyedropper::start(ctx),
             // During a drag with Alt, the selected copies do not exist yet.
             Command::Copy

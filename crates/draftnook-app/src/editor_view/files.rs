@@ -24,6 +24,7 @@ use eframe::egui::{
 use rfd::FileDialog;
 
 use super::EditorApp;
+use crate::dialogs::settings;
 use crate::dialogs::tokens::TokensDialog;
 use crate::editor_view::saving::recovery_text;
 use crate::panels::layers::LayerTree;
@@ -300,7 +301,7 @@ impl EditorApp {
             self.drive_error = None;
         }
         if open_drive {
-            self.open_google_drive_window(ctx);
+            self.open_settings(settings::Tab::GoogleDrive);
         }
     }
 
