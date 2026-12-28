@@ -2,7 +2,12 @@
 ; It is for the current user, so it needs no administrator.
 
 #define Program "..\target\release\draftnook.exe"
-#define Version GetStringFileInfo(Program, "ProductVersion")
+#ifndef Version
+  #define Version GetStringFileInfo(AddBackslash(SourcePath) + Program, "ProductVersion")
+#endif
+#if Version == ""
+  #error "Could not read ProductVersion from target\release\draftnook.exe"
+#endif
 
 [Setup]
 ; Windows recognizes an older version by this. It must never change.
