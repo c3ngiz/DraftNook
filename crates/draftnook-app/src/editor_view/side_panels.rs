@@ -25,13 +25,15 @@ const FRAME_PRESETS: [(&str, f64, f64); 3] = [
     ("Desktop", 1440.0, 1024.0),
 ];
 
-/// The tabs of the inspector, play, zoom and more actions.
-const ONE_LINE_WIDTH: f32 = 280.0;
+/// The tabs of the inspector, play, zoom and more actions. Below this width, the zoom
+/// moves into the more menu, so the header always stays on one line.
+const ONE_LINE_WIDTH: f32 = 300.0;
 
 #[derive(Clone, Copy)]
 enum MoreAction {
     CopyLlmId,
     GoogleDrive,
+    Zoom(Command),
 }
 
 /// Agents, theme and help.
@@ -249,16 +251,13 @@ impl EditorApp {
     }
 
     pub(super) fn inspector(&mut self, ui: &mut Ui) {
-        // A narrow panel has no room for both next to each other.
-        if ui.available_width() < ONE_LINE_WIDTH {
-            ui.horizontal(|ui| self.view_buttons(ui));
+        // Always one line: the tabs on the left, the actions on the right. A narrow panel
+        // folds the zoom into the more menu instead of wrapping to a second line.
+        let compact = ui.available_width() < ONE_LINE_WIDTH;
+        ui.horizontal(|ui| {
             self.inspector_tabs(ui);
-        } else {
-            ui.horizontal(|ui| {
-                self.inspector_tabs(ui);
-                self.view_buttons(ui);
-            });
-        }
+            self.view_buttons(ui, compact);
+        });
         self.inspector_content(ui);
     }
 
@@ -274,7 +273,7 @@ impl EditorApp {
     }
 
     /// Play, zoom and more actions, on the right.
-    fn view_buttons(&mut self, ui: &mut Ui) {
+    fn view_buttons(&mut self, ui: &mut Ui, compact: bool) {
         let zoom = [
             Command::ZoomIn,
             Command::ZoomOut,
@@ -290,7 +289,7 @@ impl EditorApp {
             "Connect Google Drive…"
         };
         let drive_enabled = !self.google_drive.is_connected() || self.file.path.is_some();
-        let more = [
+        let mut more = vec![
             MenuItem {
                 action: MoreAction::CopyLlmId,
                 label: "Copy unique identifier for LLM",
@@ -304,13 +303,22 @@ impl EditorApp {
                 enabled: drive_enabled,
             },
         ];
+        if compact {
+            more.extend(items.iter().map(|item| MenuItem {
+                action: MoreAction::Zoom(item.action),
+                label: item.label,
+                shortcut: item.shortcut,
+                enabled: item.enabled,
+            }));
+        }
         right_end(ui, |ui| {
             if Command::Present.works_on(self.editor.document().kind())
                 && menus::command_button(ui, &self.theme, Command::Present, Icon::Play)
             {
                 self.run(ui.ctx(), Command::Present);
             }
-            if let Some(command) = menu_button(ui, &self.theme, "Zoom", &label, &items) {
+            let zoom = (!compact).then(|| menu_button(ui, &self.theme, "Zoom", &label, &items));
+            if let Some(Some(command)) = zoom {
                 self.run(ui.ctx(), command);
             }
             let size = vec2(height::CONTROL, height::CONTROL);
@@ -318,6 +326,7 @@ impl EditorApp {
                 icon_menu(ui, &self.theme, Icon::Ellipsis, "More actions", size, &more)
             {
                 match action {
+                    MoreAction::Zoom(command) => self.run(ui.ctx(), command),
                     MoreAction::CopyLlmId => {
                         let identifier =
                             frame_names::llm_identifier(&self.editor, &self.file.name());

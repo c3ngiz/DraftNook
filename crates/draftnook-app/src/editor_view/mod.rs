@@ -65,7 +65,9 @@ use crate::shortcuts;
 
 const RAIL_WIDTH: f32 = 52.0;
 const LEFT_PANEL_WIDTH: f32 = 248.0;
-const INSPECTOR_WIDTH: f32 = 272.0;
+const INSPECTOR_WIDTH: f32 = 320.0;
+/// Narrower than this, the header (tabs, play and more) would not fit on one line.
+const INSPECTOR_WIDTHS: std::ops::RangeInclusive<f32> = 240.0..=400.0;
 /// At the smallest window size the canvas keeps a usable width between both panels.
 const PANEL_WIDTHS: std::ops::RangeInclusive<f32> = 200.0..=320.0;
 
@@ -506,7 +508,7 @@ impl eframe::App for EditorApp {
         if !self.hides_interface {
             Panel::right("inspector")
                 .default_size(INSPECTOR_WIDTH)
-                .size_range(PANEL_WIDTHS)
+                .size_range(INSPECTOR_WIDTHS)
                 .resizable(has_edges)
                 .frame(panel)
                 .show(ui, |ui| {
