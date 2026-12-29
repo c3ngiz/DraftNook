@@ -7,6 +7,7 @@ mod library;
 mod saving;
 mod shared;
 mod side_panels;
+mod tabs;
 mod toolbar;
 
 use std::path::PathBuf;
@@ -29,6 +30,7 @@ use eframe::egui::{
 };
 use files::{CurrentFile, Message, Question};
 use side_panels::LeftPanel;
+use tabs::{TabId, TabSlot};
 
 use crate::agents::Agents;
 use crate::canvas::{Canvas, board, overlay};
@@ -122,6 +124,14 @@ pub struct EditorApp {
     library_request: Option<Request>,
     /// Whether the library is shown instead of the editor.
     in_library: bool,
+    /// Open document tabs; the mounted tab's state lives directly in `EditorApp`.
+    tabs: Vec<TabSlot>,
+    active_tab: Option<TabId>,
+    next_tab_id: TabId,
+    /// Remaining tabs queued by Close Others / Close All.
+    pending_close: Vec<TabId>,
+    /// Tab currently being dragged horizontally to reorder.
+    tab_drag: Option<TabId>,
     /// The title that the window has now.
     title: String,
     quitting: bool,
@@ -216,6 +226,11 @@ impl EditorApp {
             library: None,
             library_request: None,
             in_library: false,
+            tabs: vec![],
+            active_tab: None,
+            next_tab_id: 1,
+            pending_close: vec![],
+            tab_drag: None,
             title: String::new(),
             quitting: false,
             paste_place: Default::default(),
@@ -432,6 +447,10 @@ impl eframe::App for EditorApp {
         if drive_poll.synced {
             self.drive_error = None;
         }
+        if let Some(path) = drive_poll.downloaded {
+            self.drive_error = None;
+            self.open(path);
+        }
         if let Some(error) = drive_poll.error {
             self.drive_error = Some(error);
         }
@@ -457,6 +476,8 @@ impl eframe::App for EditorApp {
         #[cfg(target_os = "macos")]
         self.handle_macos_menu(ui.ctx());
         self.close_with_same_key(ui);
+        self.handle_tab_shortcuts(ui);
+        self.tab_bar(ui);
         if self.in_library {
             self.library(ui);
             self.handle_files(ui.ctx(), frame);
