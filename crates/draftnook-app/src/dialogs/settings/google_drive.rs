@@ -78,8 +78,9 @@ pub(super) fn show(
         }
     }
 
-    ui.add_space(space::M);
-    ui.weak("Google Cloud OAuth client");
+    ui.add_space(space::L);
+    super::field_label(ui, theme, "Google Cloud OAuth client");
+    ui.add_space(space::XS);
     ui.horizontal_wrapped(|ui| {
         let label = "Open Google Cloud Console";
         if button(ui, theme, label, ButtonKind::Secondary).clicked() {
@@ -93,7 +94,13 @@ pub(super) fn show(
     });
 
     ui.add_space(space::M);
-    match drive.status() {
+    let dot = match drive.status() {
+        SyncStatus::Disconnected => theme.text_muted,
+        SyncStatus::Connecting | SyncStatus::Syncing(_) => theme.accent_line,
+        SyncStatus::Idle | SyncStatus::Synced { .. } => theme.status_success,
+        SyncStatus::Error(_) => theme.status_danger,
+    };
+    super::status_box(ui, theme, dot, |ui| match drive.status() {
         SyncStatus::Disconnected => {
             ui.weak("Uses Google OAuth 2.0 (PKCE) with drive.file scope only.");
         }
@@ -121,7 +128,7 @@ pub(super) fn show(
                     .text_color(theme.status_danger),
             );
         }
-    }
+    });
 
     answer
 }
