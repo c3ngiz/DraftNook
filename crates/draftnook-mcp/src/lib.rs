@@ -19,6 +19,7 @@ mod props;
 mod prototype;
 mod queue;
 mod read;
+mod scene;
 mod screenshot;
 mod search;
 mod server;

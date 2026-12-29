@@ -18,7 +18,7 @@ use crate::commit::{check_count, check_name, commit, find_holder, index_in};
 use crate::queue::Design;
 use crate::read::outcome;
 
-const MAX_IMAGE_BYTES: u64 = 10 * 1024 * 1024;
+pub(crate) const MAX_IMAGE_BYTES: u64 = 10 * 1024 * 1024;
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -125,7 +125,7 @@ fn decode_image_data(raw: &str) -> Result<Vec<u8>, String> {
     })
 }
 
-fn read_image_file(raw: &str) -> Result<Vec<u8>, String> {
+pub(crate) fn read_image_file(raw: &str) -> Result<Vec<u8>, String> {
     let file = Path::new(raw);
     if !file.is_absolute() {
         return Err("path: must be an absolute path to a local file".to_owned());

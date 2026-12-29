@@ -36,7 +36,10 @@ pub(crate) struct NewLayer {
     props: Props,
     /// Only for frames, groups and sections. From back to front, or in the order of the layout.
     #[serde(default)]
-    children: Vec<NewLayer>,
+    pub(crate) children: Vec<NewLayer>,
+    // create_scene inserts assets separately after assigning the native IDs.
+    #[serde(skip)]
+    pub(crate) has_assets: bool,
     /// Only for instances, like `values` and `inside`: the ID of the component. All three
     /// work as in create_instance.
     component: Option<String>,
@@ -100,7 +103,26 @@ pub(crate) fn create(
     index: Option<usize>,
     layers: &[NewLayer],
     depth: Option<u32>,
+    ids_only: bool,
 ) -> Result<Value, String> {
+    let (mut ops, created) = prepare(design, parent, index, layers)?;
+    settle_sizes(design, &mut ops)?;
+    let text = format!("Created {}", layers_text(count(layers)));
+    commit(design, ops, text, &created)?;
+    let depth = depth.unwrap_or(u32::MAX);
+    if ids_only {
+        return Ok(read::outcome_ids(design, &created, depth));
+    }
+    Ok(outcome(design, &created, depth))
+}
+
+/// Prepare the inserts before adding any local assets and settling the layout.
+pub(crate) fn prepare(
+    design: &mut Design,
+    parent: Option<&str>,
+    index: Option<usize>,
+    layers: &[NewLayer],
+) -> Result<(Vec<Op>, Vec<NodeId>), String> {
     check_count(count(layers))?;
     let parent = find_holder(design, parent)?;
     let mut ops = vec![];
@@ -121,16 +143,13 @@ pub(crate) fn create(
     if !fillings.is_empty() {
         instances::fill(design, &mut ops, &fillings)?;
     }
-    settle_sizes(design, &mut ops)?;
-    let text = format!("Created {}", layers_text(count(layers)));
-    commit(design, ops, text, &created)?;
-    Ok(outcome(design, &created, depth.unwrap_or(u32::MAX)))
+    Ok((ops, created))
 }
 
 /// The place of a pinned layer and the angle of a gradient belong to the saved size. A layer
 /// that hugs or fills only gets its real size in the document. So this size is found out in
 /// a draft without pins, and saved.
-fn settle_sizes(design: &Design, ops: &mut [Op]) -> Result<(), String> {
+pub(crate) fn settle_sizes(design: &Design, ops: &mut [Op]) -> Result<(), String> {
     let needs_size = |op: &Op| match op {
         Op::Insert { subtree, .. } => subtree.nodes.values().any(|node| {
             let has_gradient = node.fills.iter().any(|fill| fill.gradient().is_some());
@@ -207,7 +226,7 @@ fn build<'a>(
         return Err((name, reason));
     }
     // The app removes empty groups.
-    if new.children.is_empty() && node.kind == NodeKind::Group {
+    if new.children.is_empty() && !new.has_assets && node.kind == NodeKind::Group {
         return Err((name, "children: a group needs at least one".to_owned()));
     }
     let id = design.editor.reserve_id();
@@ -326,6 +345,7 @@ pub(crate) fn update(
     design: &mut Design,
     updates: &[Update],
     skips_failed: bool,
+    ids_only: bool,
 ) -> Result<Value, String> {
     check_count(updates.len())?;
     let mut ops = vec![];
@@ -349,7 +369,11 @@ pub(crate) fn update(
     }
     let text = format!("Changed {}", layers_text(changed.len()));
     commit(design, ops, text, &changed)?;
-    let changed = outcome(design, &changed, 0);
+    let changed = if ids_only {
+        read::outcome_ids(design, &changed, 0)
+    } else {
+        outcome(design, &changed, 0)
+    };
     if !skips_failed {
         return Ok(changed);
     }

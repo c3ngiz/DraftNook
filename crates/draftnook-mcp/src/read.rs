@@ -96,8 +96,10 @@ pub(crate) fn layers(
     id: Option<&str>,
     depth: u32,
     skip: usize,
+    compact: bool,
 ) -> Result<Value, String> {
     let mut reader = Reader {
+        compact,
         document: design.editor.document(),
         rest: PAGE,
     };
@@ -112,6 +114,7 @@ pub(crate) fn layers(
 
 pub(crate) fn selection(design: &Design) -> Value {
     let reader = Reader {
+        compact: false,
         document: design.editor.document(),
         rest: 0,
     };
@@ -135,6 +138,37 @@ pub(crate) fn font_warning(design: &Design, family: &str) -> Option<String> {
     })
 }
 
+fn layer_warning(design: &Design, kind: &NodeKind) -> Option<String> {
+    kind.texts()
+        .iter()
+        .find_map(|text| font_warning(design, &text.family))
+}
+
+/// Visit each new layer before its children, without measuring groups or building boxes.
+pub(crate) fn outcome_ids(design: &Design, layers: &[NodeId], depth: u32) -> Value {
+    let mut ids = Vec::new();
+    let mut warnings = Map::new();
+    let mut stack: Vec<_> = layers.iter().rev().map(|&id| (id, depth)).collect();
+    while let Some((id, depth)) = stack.pop() {
+        let Some(node) = design.editor.document().node(id) else {
+            continue;
+        };
+        let key = ids::layer(id);
+        if let Some(warning) = layer_warning(design, &node.kind) {
+            warnings.insert(key.clone(), Value::String(warning));
+        }
+        ids.push(key);
+        if depth > 0 {
+            stack.extend(node.children.iter().rev().map(|&child| (child, depth - 1)));
+        }
+    }
+    let mut answer = json!({ "ids": ids });
+    if !warnings.is_empty() {
+        answer["warnings"] = Value::Object(warnings);
+    }
+    answer
+}
+
 /// The result of a change: the IDs, and the sizes that follow from it. `depth` is how many
 /// levels of layers inside are shown.
 pub(crate) fn outcome(design: &Design, layers: &[NodeId], depth: u32) -> Value {
@@ -150,8 +184,7 @@ pub(crate) fn outcome(design: &Design, layers: &[NodeId], depth: u32) -> Value {
             "name": node.name,
             "box": area,
         });
-        let mut texts = node.kind.texts().iter();
-        if let Some(warning) = texts.find_map(|text| font_warning(design, &text.family)) {
+        if let Some(warning) = layer_warning(design, &node.kind) {
             answer["warning"] = warning.into();
         }
         if depth > 0 && !node.children.is_empty() {
@@ -171,6 +204,7 @@ pub(crate) fn outcome(design: &Design, layers: &[NodeId], depth: u32) -> Value {
 }
 
 struct Reader<'a> {
+    compact: bool,
     document: &'a Document,
     /// How many layers still fit into the answer.
     rest: usize,
@@ -199,7 +233,13 @@ impl Reader<'_> {
                 answer.insert("values".into(), values.into());
             }
         }
-        let props = serde_json::to_value(Props::of(&node, is_complete));
+        let mut props = Props::of(&node, is_complete);
+        if self.compact {
+            props.x = props.x.filter(|x| *x != 0.0);
+            props.y = props.y.filter(|y| *y != 0.0);
+            props.font_weight = props.font_weight.filter(|weight| *weight != 400);
+        }
+        let props = serde_json::to_value(props);
         answer.insert("props".into(), props.unwrap_or_default());
         let bindings = variables::bindings(self.document, &node);
         if !bindings.is_empty() {

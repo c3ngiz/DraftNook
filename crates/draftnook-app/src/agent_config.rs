@@ -96,13 +96,18 @@ fn update_config(path: &Path, client: Client, url: &str, token: &str) -> io::Res
     Ok(())
 }
 
+// Keep existing connections on their original catalog when refreshing credentials.
+fn matches_endpoint(existing: Option<&str>, url: &str) -> bool {
+    existing.is_some_and(|address| address == url || url.strip_suffix("/agent") == Some(address))
+}
+
 fn edit_codex(text: &str, url: &str, token: &str) -> io::Result<String> {
     let mut config: DocumentMut = text
         .parse()
         .map_err(|_| io::Error::other("Codex config.toml contains invalid TOML."))?;
     let servers = table(config.as_table_mut(), "mcp_servers")?;
     if let Some(server) = servers.get("draftnook").and_then(Item::as_table_like)
-        && (server.get("url").and_then(Item::as_str) != Some(url)
+        && (!matches_endpoint(server.get("url").and_then(Item::as_str), url)
             || server.contains_key("command")
             || server.contains_key("bearer_token_env_var")
             || server.contains_key("http_headers_helper")
@@ -190,7 +195,7 @@ fn edit_google(text: &str, client: Client, url: &str, token: &str) -> io::Result
         return Err(custom_server());
     }
     let address = primary.or(alternative);
-    if address.as_ref().and_then(json_string).as_deref() != Some(url)
+    if !matches_endpoint(address.as_ref().and_then(json_string).as_deref(), url)
         || ["command", "authProviderType", "oauth"]
             .iter()
             .any(|key| server.get(key).is_some())
@@ -267,6 +272,22 @@ mod tests {
     use super::*;
 
     const URL: &str = "http://127.0.0.1:47800/mcp";
+
+    #[test]
+    fn new_connections_use_agent_and_existing_connections_keep_their_url() {
+        let agent = format!("{URL}/agent");
+        for client in Client::ALL {
+            for initial in [URL, agent.as_str()] {
+                let dir = tempfile::tempdir().unwrap();
+                let path = dir.path().join("config");
+                update_config(&path, client, initial, "first").unwrap();
+                update_config(&path, client, &agent, "second").unwrap();
+                let text = fs::read_to_string(path).unwrap();
+                assert!(text.contains(&format!(r#""{initial}""#)));
+                assert!(text.contains("Bearer second"));
+            }
+        }
+    }
 
     #[test]
     fn setup_creates_config_and_can_update_the_token() {

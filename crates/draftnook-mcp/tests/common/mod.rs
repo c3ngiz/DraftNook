@@ -65,8 +65,12 @@ impl Client {
     }
 
     pub fn post(&self, headers: &[(&str, String)], body: &[u8]) -> Answer {
+        self.post_to("/mcp", headers, body)
+    }
+
+    pub fn post_to(&self, path: &str, headers: &[(&str, String)], body: &[u8]) -> Answer {
         let mut stream = TcpStream::connect(&self.address).unwrap();
-        let mut head = "POST /mcp HTTP/1.1\r\nConnection: close\r\n".to_owned();
+        let mut head = format!("POST {path} HTTP/1.1\r\nConnection: close\r\n");
         for (name, value) in headers {
             head += &format!("{name}: {value}\r\n");
         }
