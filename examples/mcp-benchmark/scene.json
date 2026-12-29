@@ -1,0 +1,71 @@
+{
+ "styles":{
+  "title":["text",{"font_size":36,"font_weight":700,"letter_spacing":-3,"fill":"#132e45"}],
+  "h":["text",{"font_size":21,"font_weight":650,"fill":"#132e45"}],
+  "b":["text",{"font_size":16,"font_weight":600,"fill":"#132e45"}],
+  "s":["text",{"font_size":14,"font_weight":500,"fill":"#52647a"}],
+  "tag":["text",{"font_size":12,"font_weight":650,"letter_spacing":7,"fill":"#52647a"}],
+  "rule":["rectangle",{"fill":"#e1e6e9"}],
+  "card":["frame",{"fill":"#ffffff","radius":20,"stroke":"#e1e6e9"}],
+  "pin":["ellipse",{"fill":"#ffffff","stroke":"#8191a0","stroke_width":2}],
+  "end":["ellipse",{"fill":"#ff562c","stroke":"#ffffff","stroke_width":3,"stroke_position":"outside"}]
+ },
+ "layers":[
+  ["frame","Alto • Journey details",0,0,1248,882,{"fill":"#f4f6f7"},[
+   ["frame","Navigation",0,0,1248,80,{"fill":"#ffffff"},[
+    ["asset","Mark",80,24,"Mark.svg"],
+    ["title","alto",127,16],
+    ["s","Find trains",485,31],
+    ["b","My trips",610,29],
+    ["s","Help",724,31],
+    ["rectangle","Current",609,76,65,4,{"fill":"#ff562c"}],
+    ["ellipse","Avatar",1126,19,42,42,{"fill":"#ffdfbc"}],
+    ["b","JM",1135,29]
+   ]],
+   ["asset","Back",80,112,"Arrow.svg"],
+   ["s","All trips",106,111],
+   ["title","Zürich to Milan",80,144,{"font_size":40}],
+   ["frame","Status",375,155,110,30,{"fill":"#d9f3e7","radius":15},[["ellipse","Dot",13,11,8,8,{"fill":"#107758"}],["s","Confirmed",29,6,{"fill":"#14634e"}]]],
+   ["b","Fri, 18 Sep 2026",1043,159],
+   ["card","Boarding pass",80,226,704,588,[
+    ["asset","Alps",0,0,"Alps.svg"],
+    ["title","08:33",32,257],
+    ["title","11:50",586,257],
+    ["b","Zürich HB",33,310],
+    ["b","Milano Centrale",548,310],
+    ["rule","Rail",185,283,310,2],
+    ["ellipse","Origin",181,279,10,10,{"fill":"#ff562c"}],
+    ["ellipse","Destination",491,279,10,10,{"fill":"#17334b"}],
+    ["frame","Service",315,263,50,42,{"fill":"#ffffff"},[["asset","Train",13,8,"Train.svg"]]],
+    ["s","3h 17m   ·   Direct",283,311],
+    ["rule","Divider",32,359,640,1],
+    {
+     "each":["frame",null,null,389,144,54,[["tag",null,0,0],["b",null,0,27]]],
+     "rows":[["Service",32,"TRAIN","EuroCity 13"],["Class",218,"CLASS","First class"],["Car",405,"COACH","04"],["Seat",558,"SEAT","62A"]]
+    },
+    ["rule","Divider",32,470,640,1],
+    ["tag","BOOKING CODE",32,503],
+    ["h","AL7K3P",32,526],
+    ["frame","Show ticket",448,502,224,54,{"fill":"#132e45","radius":12},[["asset","Ticket",44,17,"Ticket.svg"],["b","Show ticket",78,16,{"fill":"#ffffff"}]]]
+   ]],
+   ["card","Itinerary",810,226,358,588,[
+    ["h","Your route",28,27],
+    ["s","5 stops",279,33],
+    ["rule","Divider",28,79,302,1],
+    ["rectangle","Route",39,121,2,408,{"fill":"#b9c9d4"}],
+    {
+     "each":["frame",null,25,null,308,34,[[null,"Stop",8,10,14,14],[null,null,36,6],[null,null,257,6]]],
+     "rows":[
+      ["Zürich HB",104,"end","b","Zürich HB","b","08:33"],
+      ["Zug",172,"pin","s","Zug","s","08:59"],
+      ["Arth-Goldau",240,"pin","s","Arth-Goldau","s","09:18"],
+      ["Bellinzona",308,"pin","s","Bellinzona","s","10:12"],
+      ["Lugano",376,"pin","s","Lugano","s","10:32"],
+      ["Como S. Giovanni",444,"pin","s","Como S. Giovanni","s","11:08"],
+      ["Milano Centrale",512,"end","b","Milano Centrale","b","11:50"]
+     ]
+    }
+   ]]
+  ]]
+ ]
+}

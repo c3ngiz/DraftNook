@@ -1,0 +1,326 @@
+{
+  "layers": 103,
+  "text": 41,
+  "source": {
+    "artwork": 1517,
+    "scene": 1238
+  },
+  "hashes": {
+    "design.dnk": "057629fa329a0edae797ccfc94052494b93ca6aa3bfd0dcf5aa37160b8b45ec8",
+    "live.png": "838b4decffdd7db57c9068ff9493e78ab2aa2c052fb88b819eabdc5f870be942",
+    "reopened.png": "838b4decffdd7db57c9068ff9493e78ab2aa2c052fb88b819eabdc5f870be942",
+    "layers.json": "1ac8eebddc331b6fefa7ba7c3605f75c45f63fe091cda5af9251e342a356ffcc"
+  },
+  "results": [
+    {
+      "mode": "default",
+      "endpoint": "/mcp",
+      "instructions": 120,
+      "writes": 7660,
+      "catalog": 13672,
+      "verification": 74,
+      "total": 21406,
+      "check": {
+        "items": []
+      },
+      "calls": [
+        {
+          "name": "create_layers",
+          "verify": false,
+          "sent": 2945,
+          "received": 2213,
+          "wireRequest": 2965,
+          "wireReply": 2411
+        },
+        {
+          "name": "import_svg",
+          "verify": false,
+          "sent": 105,
+          "received": 61,
+          "wireRequest": 125,
+          "wireReply": 96
+        },
+        {
+          "name": "import_svg",
+          "verify": false,
+          "sent": 96,
+          "received": 61,
+          "wireRequest": 116,
+          "wireReply": 96
+        },
+        {
+          "name": "import_svg",
+          "verify": false,
+          "sent": 1236,
+          "received": 521,
+          "wireRequest": 1256,
+          "wireReply": 590
+        },
+        {
+          "name": "import_svg",
+          "verify": false,
+          "sent": 163,
+          "received": 61,
+          "wireRequest": 183,
+          "wireReply": 96
+        },
+        {
+          "name": "import_svg",
+          "verify": false,
+          "sent": 137,
+          "received": 61,
+          "wireRequest": 157,
+          "wireReply": 96
+        },
+        {
+          "name": "check_design",
+          "verify": true,
+          "sent": 12,
+          "received": 4,
+          "wireRequest": 32,
+          "wireReply": 34
+        },
+        {
+          "name": "get_screenshot",
+          "verify": true,
+          "sent": 13,
+          "received": 45,
+          "wireRequest": 33,
+          "wireReply": null
+        }
+      ]
+    },
+    {
+      "mode": "shallow",
+      "endpoint": "/mcp",
+      "instructions": 120,
+      "writes": 6263,
+      "catalog": 13672,
+      "verification": 74,
+      "total": 20009,
+      "check": {
+        "items": []
+      },
+      "calls": [
+        {
+          "name": "create_layers",
+          "verify": false,
+          "sent": 2948,
+          "received": 1377,
+          "wireRequest": 2968,
+          "wireReply": 1515
+        },
+        {
+          "name": "import_svg",
+          "verify": false,
+          "sent": 109,
+          "received": 36,
+          "wireRequest": 129,
+          "wireReply": 69
+        },
+        {
+          "name": "import_svg",
+          "verify": false,
+          "sent": 100,
+          "received": 36,
+          "wireRequest": 120,
+          "wireReply": 69
+        },
+        {
+          "name": "import_svg",
+          "verify": false,
+          "sent": 1240,
+          "received": 37,
+          "wireRequest": 1260,
+          "wireReply": 70
+        },
+        {
+          "name": "import_svg",
+          "verify": false,
+          "sent": 167,
+          "received": 36,
+          "wireRequest": 187,
+          "wireReply": 69
+        },
+        {
+          "name": "import_svg",
+          "verify": false,
+          "sent": 141,
+          "received": 36,
+          "wireRequest": 161,
+          "wireReply": 69
+        },
+        {
+          "name": "check_design",
+          "verify": true,
+          "sent": 12,
+          "received": 4,
+          "wireRequest": 32,
+          "wireReply": 34
+        },
+        {
+          "name": "get_screenshot",
+          "verify": true,
+          "sent": 13,
+          "received": 45,
+          "wireRequest": 33,
+          "wireReply": null
+        }
+      ]
+    },
+    {
+      "mode": "ids",
+      "endpoint": "/mcp",
+      "instructions": 120,
+      "writes": 4987,
+      "catalog": 13672,
+      "verification": 74,
+      "total": 18733,
+      "check": {
+        "items": []
+      },
+      "calls": [
+        {
+          "name": "create_layers",
+          "verify": false,
+          "sent": 2953,
+          "received": 96,
+          "wireRequest": 2973,
+          "wireReply": 128
+        },
+        {
+          "name": "import_svg",
+          "verify": false,
+          "sent": 109,
+          "received": 36,
+          "wireRequest": 129,
+          "wireReply": 69
+        },
+        {
+          "name": "import_svg",
+          "verify": false,
+          "sent": 100,
+          "received": 36,
+          "wireRequest": 120,
+          "wireReply": 69
+        },
+        {
+          "name": "import_svg",
+          "verify": false,
+          "sent": 1240,
+          "received": 37,
+          "wireRequest": 1260,
+          "wireReply": 70
+        },
+        {
+          "name": "import_svg",
+          "verify": false,
+          "sent": 167,
+          "received": 36,
+          "wireRequest": 187,
+          "wireReply": 69
+        },
+        {
+          "name": "import_svg",
+          "verify": false,
+          "sent": 141,
+          "received": 36,
+          "wireRequest": 161,
+          "wireReply": 69
+        },
+        {
+          "name": "check_design",
+          "verify": true,
+          "sent": 12,
+          "received": 4,
+          "wireRequest": 32,
+          "wireReply": 34
+        },
+        {
+          "name": "get_screenshot",
+          "verify": true,
+          "sent": 13,
+          "received": 45,
+          "wireRequest": 33,
+          "wireReply": null
+        }
+      ]
+    },
+    {
+      "mode": "agent",
+      "endpoint": "/mcp/agent",
+      "instructions": 184,
+      "writes": 1180,
+      "catalog": 3936,
+      "verification": 74,
+      "total": 5190,
+      "check": {
+        "items": []
+      },
+      "calls": [
+        {
+          "name": "create_scene",
+          "verify": false,
+          "sent": 1174,
+          "received": 6,
+          "wireRequest": 1194,
+          "wireReply": 38
+        },
+        {
+          "name": "check_design",
+          "verify": true,
+          "sent": 12,
+          "received": 4,
+          "wireRequest": 32,
+          "wireReply": 34
+        },
+        {
+          "name": "get_screenshot",
+          "verify": true,
+          "sent": 13,
+          "received": 45,
+          "wireRequest": 33,
+          "wireReply": null
+        }
+      ]
+    },
+    {
+      "mode": "compact",
+      "endpoint": "/mcp/scene",
+      "instructions": 69,
+      "writes": 1180,
+      "catalog": 1453,
+      "verification": 74,
+      "total": 2707,
+      "check": {
+        "items": []
+      },
+      "calls": [
+        {
+          "name": "create_scene",
+          "verify": false,
+          "sent": 1174,
+          "received": 6,
+          "wireRequest": 1194,
+          "wireReply": 38
+        },
+        {
+          "name": "check_design",
+          "verify": true,
+          "sent": 12,
+          "received": 4,
+          "wireRequest": 32,
+          "wireReply": 34
+        },
+        {
+          "name": "get_screenshot",
+          "verify": true,
+          "sent": 13,
+          "received": 45,
+          "wireRequest": 33,
+          "wireReply": null
+        }
+      ]
+    }
+  ]
+}

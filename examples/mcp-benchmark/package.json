@@ -1,0 +1,10 @@
+{
+  "name": "draftnook-mcp-benchmark",
+  "private": true,
+  "scripts": {
+    "benchmark": "node benchmark.mjs"
+  },
+  "dependencies": {
+    "tiktoken": "1.0.22"
+  }
+}
