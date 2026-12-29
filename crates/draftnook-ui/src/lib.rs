@@ -48,19 +48,19 @@ pub use color::{Rgba, parse_hex, to_hex};
 pub use color_picker::{
     ColorEdit, arrow_keys, color_button, color_choice, color_swatches, paint_button,
 };
-pub use dialog::{MessageKind, MessageResult, dialog, dialog_with, message};
+pub use dialog::{MessageKind, MessageResult, dialog, dialog_sized, dialog_with, message};
 pub use dropdown::dropdown;
 pub use entry::{EntryResponse, entry};
 pub use expression::{ExpressionError, evaluate};
 pub use fonts::{Icon, icon};
 pub use gradient_bar::{ColorStop, gradient_bar};
-pub use list::{disclosure, table_row};
+pub use list::{disclosure, draw_with_font, table_row};
 pub use menu::{
     ARROW_WIDTH, MenuItem, context_menu, icon_menu, main_menu, menu_button, title_menu,
 };
 pub use nine_places::nine_places;
 pub use number_field::{NumberChange, NumberEdit, number_field};
-pub use paint::focus_ring;
+pub use paint::{drop_shadow, focus_ring, hover_t, lerp_color, pointing, press_t, top_sheen};
 pub use palette::{PaletteResult, palette};
 pub use pins::pins;
 pub use row::{right_end, with_button};

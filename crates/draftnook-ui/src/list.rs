@@ -210,10 +210,23 @@ pub(crate) fn draw_text_in(ui: &Ui, area: Rect, text: &str, color: Color32) {
     draw_with_font(ui, area, text, fonts::regular(fonts::size::BODY), color);
 }
 
-pub(crate) fn draw_with_font(ui: &Ui, area: Rect, text: &str, font: FontId, color: Color32) {
+pub fn draw_with_font(ui: &Ui, area: Rect, text: &str, font: FontId, color: Color32) {
+    if area.width() <= 1.0 {
+        return;
+    }
+    let mut job = egui::text::LayoutJob::single_section(
+        text.to_owned(),
+        egui::TextFormat::simple(font, color),
+    );
+    job.wrap.max_width = area.width();
+    job.wrap.max_rows = 1;
+    job.wrap.break_anywhere = true;
+    job.wrap.overflow_character = Some('…');
+    let galley = ui.painter().layout_job(job);
+    let pos = egui::pos2(area.left(), area.center().y - galley.size().y / 2.0);
     ui.painter()
         .with_clip_rect(area.intersect(ui.clip_rect()))
-        .text(area.left_center(), Align2::LEFT_CENTER, text, font, color);
+        .galley(pos, galley, color);
 }
 
 /// The width that `row` needs in a popup to show all of this text.

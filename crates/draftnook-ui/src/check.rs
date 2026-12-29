@@ -96,7 +96,7 @@ fn row(
     );
     ui.painter().galley(text_position, text, theme.text_primary);
     paint::focus_ring(ui, theme, rect, &response);
-    (area, response)
+    (area, paint::pointing(ui, response))
 }
 
 fn colors(theme: &Theme, state: Option<bool>, response: &Response) -> (Color32, Color32) {
