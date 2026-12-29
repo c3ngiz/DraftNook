@@ -25,15 +25,22 @@ pub(super) fn show(
         settings.agents = is_on == Some(true);
         *client_status = None;
     }
+    ui.add_space(space::S);
     if !settings.agents {
+        super::status_box(ui, theme, theme.text_muted, |ui| {
+            ui.label("Local MCP server is off.");
+            ui.weak("Turn this on to connect Codex, Claude Code, Gemini CLI, or Antigravity.");
+        });
         return None;
     }
-    ui.add_space(space::S);
-    ui.label(match agents.state() {
-        State::Off => "Starting the local connection…",
-        State::Waiting => "Ready for an agent to connect.",
-        State::Connected => "An agent is connected.",
-        State::Problem => agents.status(),
+    let (dot, status_text) = match agents.state() {
+        State::Off => (theme.accent_line, "Starting the local connection…"),
+        State::Waiting => (theme.accent_line, "Ready for an agent to connect."),
+        State::Connected => (theme.status_success, "An agent is connected."),
+        State::Problem => (theme.status_danger, agents.status()),
+    };
+    super::status_box(ui, theme, dot, |ui| {
+        ui.label(status_text);
     });
     let setup = agents.setup(settings)?;
     ui.add_space(space::S);

@@ -201,16 +201,40 @@ pub enum SyncStatus {
     Error(String),
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DriveFile {
+    pub id: String,
+    pub name: String,
+    pub modified: Option<SystemTime>,
+    pub size: u64,
+}
+
+impl DriveFile {
+    /// Display name without the `.dnk` extension.
+    pub fn stem(&self) -> &str {
+        match self.name.rsplit_once('.') {
+            Some((stem, ext)) if ext.eq_ignore_ascii_case("dnk") && !stem.is_empty() => stem,
+            _ => &self.name,
+        }
+    }
+}
+
 #[derive(Debug, Default)]
 pub struct PollResult {
     pub just_connected: bool,
     pub synced: bool,
+    pub downloaded: Option<PathBuf>,
     pub error: Option<String>,
 }
 
 enum Event {
     AuthFinished(Result<StoredAccount, String>),
     FolderPrepared(Result<FolderUpdate, String>),
+    FilesListed(Result<FilesUpdate, String>),
+    DownloadFinished {
+        file_id: String,
+        result: Result<DownloadUpdate, String>,
+    },
     SyncFinished {
         file: String,
         result: Result<SyncUpdate, String>,
@@ -218,6 +242,22 @@ enum Event {
 }
 
 struct FolderUpdate {
+    folder_id: String,
+    folder_name: String,
+    account: StoredAccount,
+}
+
+struct FilesUpdate {
+    files: Vec<DriveFile>,
+    folder_id: String,
+    folder_name: String,
+    account: StoredAccount,
+}
+
+struct DownloadUpdate {
+    local_path: PathBuf,
+    local_key: String,
+    drive_file_id: String,
     folder_id: String,
     folder_name: String,
     account: StoredAccount,
@@ -232,8 +272,21 @@ struct SyncUpdate {
 }
 
 enum SyncJob {
-    EnsureFolder { config: DriveConfig },
-    Upload { path: PathBuf, config: DriveConfig },
+    EnsureFolder {
+        config: DriveConfig,
+    },
+    ListFiles {
+        config: DriveConfig,
+    },
+    Download {
+        file: DriveFile,
+        dest_dir: PathBuf,
+        config: DriveConfig,
+    },
+    Upload {
+        path: PathBuf,
+        config: DriveConfig,
+    },
 }
 
 /// Manages Google Drive OAuth sign-in and background file uploads without blocking the UI.
@@ -246,6 +299,9 @@ pub struct GoogleDrive {
     events_rx: Receiver<Event>,
     events_tx: Sender<Event>,
     pending_syncs: usize,
+    files: Vec<DriveFile>,
+    is_listing: bool,
+    downloading_id: Option<String>,
 }
 
 impl GoogleDrive {
@@ -262,7 +318,7 @@ impl GoogleDrive {
         let (events_tx, events_rx) = channel();
         let (sync_tx, sync_rx) = channel::<SyncJob>();
         spawn_sync_worker(ctx.clone(), sync_rx, events_tx.clone());
-        Self {
+        let mut drive = Self {
             config_path,
             config,
             status,
@@ -271,7 +327,14 @@ impl GoogleDrive {
             events_rx,
             events_tx,
             pending_syncs: 0,
+            files: vec![],
+            is_listing: false,
+            downloading_id: None,
+        };
+        if drive.is_connected() {
+            drive.refresh_files();
         }
+        drive
     }
 
     pub fn is_connected(&self) -> bool {
@@ -292,6 +355,19 @@ impl GoogleDrive {
 
     pub fn status(&self) -> &SyncStatus {
         &self.status
+    }
+
+    /// `.dnk` files found inside the scoped `Draftnook` folder in Google Drive.
+    pub fn files(&self) -> &[DriveFile] {
+        &self.files
+    }
+
+    pub fn is_listing(&self) -> bool {
+        self.is_listing
+    }
+
+    pub fn downloading_id(&self) -> Option<&str> {
+        self.downloading_id.as_deref()
     }
 
     pub fn save_config(&mut self) {
@@ -362,11 +438,14 @@ impl GoogleDrive {
         self.cancel_connect();
         self.config.account = None;
         self.config.folder_name = DEFAULT_FOLDER.to_owned();
+        self.files.clear();
+        self.is_listing = false;
+        self.downloading_id = None;
         self.status = SyncStatus::Disconnected;
         self.save_config();
     }
 
-    /// Creates the default `"Draftnook"` folder (with a suffix on collision) in the background.
+    /// Finds or creates the scoped `"Draftnook"` folder in Google Drive in the background.
     pub fn ensure_folder_now(&mut self) {
         if !self.is_connected() {
             return;
@@ -377,6 +456,39 @@ impl GoogleDrive {
         if self.sync_tx.send(job).is_ok() {
             self.pending_syncs += 1;
             self.status = SyncStatus::Syncing(self.config.folder_name.clone());
+        }
+    }
+
+    /// Refreshes the list of `.dnk` files inside the scoped `"Draftnook"` Drive folder.
+    pub fn refresh_files(&mut self) {
+        if !self.is_connected() {
+            return;
+        }
+        let job = SyncJob::ListFiles {
+            config: self.config.clone(),
+        };
+        if self.sync_tx.send(job).is_ok() {
+            self.is_listing = true;
+        }
+    }
+
+    /// Downloads a `.dnk` file from the scoped `"Draftnook"` Drive folder into `dest_dir`
+    /// so it can be opened in DraftNook and synced back on save.
+    pub fn open_file(&mut self, file: DriveFile, dest_dir: PathBuf) {
+        if !self.is_connected() {
+            self.status = SyncStatus::Error("Connect Google Drive first.".to_owned());
+            return;
+        }
+        let file_id = file.id.clone();
+        let display_name = file.name.clone();
+        let job = SyncJob::Download {
+            file,
+            dest_dir,
+            config: self.config.clone(),
+        };
+        if self.sync_tx.send(job).is_ok() {
+            self.downloading_id = Some(file_id);
+            self.status = SyncStatus::Syncing(display_name);
         }
     }
 
@@ -413,8 +525,10 @@ impl GoogleDrive {
                     self.auth_cancel = None;
                     self.config.account = Some(account);
                     self.config.folder_name = DEFAULT_FOLDER.to_owned();
+                    self.files.clear();
                     self.status = SyncStatus::Idle;
                     self.save_config();
+                    self.refresh_files();
                     out.just_connected = true;
                 }
                 Event::AuthFinished(Err(error)) => {
@@ -436,7 +550,55 @@ impl GoogleDrive {
                             if self.pending_syncs == 0 {
                                 self.status = SyncStatus::Idle;
                             }
+                            if self.files.is_empty() && !self.is_listing {
+                                self.refresh_files();
+                            }
                             out.synced = true;
+                        }
+                        Err(error) => {
+                            self.status = SyncStatus::Error(error.clone());
+                            out.error = Some(error);
+                        }
+                    }
+                }
+                Event::FilesListed(result) => {
+                    self.is_listing = false;
+                    match result {
+                        Ok(update) => {
+                            let mut account = update.account;
+                            account.folder_id = Some(update.folder_id);
+                            self.config.account = Some(account);
+                            self.config.folder_name = update.folder_name;
+                            self.files = update.files;
+                            self.save_config();
+                            if matches!(self.status, SyncStatus::Error(_)) {
+                                self.status = SyncStatus::Idle;
+                            }
+                        }
+                        Err(error) => {
+                            self.status = SyncStatus::Error(error.clone());
+                            out.error = Some(error);
+                        }
+                    }
+                }
+                Event::DownloadFinished { file_id, result } => {
+                    if self.downloading_id.as_deref() == Some(file_id.as_str()) {
+                        self.downloading_id = None;
+                    }
+                    match result {
+                        Ok(update) => {
+                            let mut account = update.account;
+                            account.folder_id = Some(update.folder_id);
+                            self.config.account = Some(account);
+                            self.config.folder_name = update.folder_name;
+                            self.config
+                                .synced_files
+                                .insert(update.local_key, update.drive_file_id);
+                            self.save_config();
+                            if self.pending_syncs == 0 {
+                                self.status = SyncStatus::Idle;
+                            }
+                            out.downloaded = Some(update.local_path);
                         }
                         Err(error) => {
                             self.status = SyncStatus::Error(error.clone());
@@ -462,6 +624,7 @@ impl GoogleDrive {
                                     at: SystemTime::now(),
                                 };
                             }
+                            self.refresh_files();
                             out.synced = true;
                         }
                         Err(error) => {
@@ -479,12 +642,15 @@ impl GoogleDrive {
 fn spawn_sync_worker(ctx: Context, rx: Receiver<SyncJob>, tx: Sender<Event>) {
     thread::spawn(move || {
         while let Ok(mut job) = rx.recv() {
-            // Coalesce queued saves for the same file so rapid edits upload once.
+            // Coalesce queued saves for the same file or duplicate list refreshes.
             while let Ok(newer) = rx.try_recv() {
                 match (&job, &newer) {
                     (SyncJob::Upload { path: a, .. }, SyncJob::Upload { path: b, .. })
                         if a == b =>
                     {
+                        job = newer;
+                    }
+                    (SyncJob::ListFiles { .. }, SyncJob::ListFiles { .. }) => {
                         job = newer;
                     }
                     _ => {
@@ -505,6 +671,16 @@ fn spawn_sync_worker(ctx: Context, rx: Receiver<SyncJob>, tx: Sender<Event>) {
 fn run_sync_job(job: SyncJob, tx: &Sender<Event>, ctx: &Context) -> bool {
     let event = match job {
         SyncJob::EnsureFolder { config } => Event::FolderPrepared(prepare_folder(&config)),
+        SyncJob::ListFiles { config } => Event::FilesListed(list_dnk_files(&config)),
+        SyncJob::Download {
+            file,
+            dest_dir,
+            config,
+        } => {
+            let file_id = file.id.clone();
+            let result = download_design(&file, &dest_dir, &config);
+            Event::DownloadFinished { file_id, result }
+        }
         SyncJob::Upload { path, config } => {
             let file = file_name(&path);
             let result = upload_design(&path, &config);
@@ -776,13 +952,61 @@ fn active_account(config: &DriveConfig) -> Result<StoredAccount, String> {
 
 fn prepare_folder(config: &DriveConfig) -> Result<FolderUpdate, String> {
     let account = active_account(config)?;
-    let (folder_id, folder_name) = match account.folder_id.clone() {
-        Some(id) if drive_file_exists(&account.access_token, &id) => {
-            (id, config.folder_name.clone())
-        }
-        _ => create_unique_folder_at(DRIVE_FILES_URL, &account.access_token, &config.folder_name)?,
-    };
+    let (folder_id, folder_name) = resolve_scoped_folder_at(
+        DRIVE_FILES_URL,
+        &account.access_token,
+        account.folder_id.as_deref(),
+        &config.folder_name,
+    )?;
     Ok(FolderUpdate {
+        folder_id,
+        folder_name,
+        account,
+    })
+}
+
+fn list_dnk_files(config: &DriveConfig) -> Result<FilesUpdate, String> {
+    let account = active_account(config)?;
+    let (folder_id, folder_name) = resolve_scoped_folder_at(
+        DRIVE_FILES_URL,
+        &account.access_token,
+        account.folder_id.as_deref(),
+        &config.folder_name,
+    )?;
+    let files = list_dnk_files_at(DRIVE_FILES_URL, &account.access_token, &folder_id)?;
+    Ok(FilesUpdate {
+        files,
+        folder_id,
+        folder_name,
+        account,
+    })
+}
+
+fn download_design(
+    file: &DriveFile,
+    dest_dir: &Path,
+    config: &DriveConfig,
+) -> Result<DownloadUpdate, String> {
+    let account = active_account(config)?;
+    let (folder_id, folder_name) = resolve_scoped_folder_at(
+        DRIVE_FILES_URL,
+        &account.access_token,
+        account.folder_id.as_deref(),
+        &config.folder_name,
+    )?;
+    let local_path = download_design_at(
+        DRIVE_FILES_URL,
+        &account.access_token,
+        &folder_id,
+        file,
+        dest_dir,
+        &config.synced_files,
+    )?;
+    let local_key = local_path.to_string_lossy().into_owned();
+    Ok(DownloadUpdate {
+        local_path,
+        local_key,
+        drive_file_id: file.id.clone(),
         folder_id,
         folder_name,
         account,
@@ -793,12 +1017,12 @@ fn upload_design(path: &Path, config: &DriveConfig) -> Result<SyncUpdate, String
     let account = active_account(config)?;
     let bytes =
         fs::read(path).map_err(|error| format!("Could not read {}: {error}", path.display()))?;
-    let (folder_id, folder_name) = match account.folder_id.clone() {
-        Some(id) if drive_file_exists(&account.access_token, &id) => {
-            (id, config.folder_name.clone())
-        }
-        _ => create_unique_folder_at(DRIVE_FILES_URL, &account.access_token, &config.folder_name)?,
-    };
+    let (folder_id, folder_name) = resolve_scoped_folder_at(
+        DRIVE_FILES_URL,
+        &account.access_token,
+        account.folder_id.as_deref(),
+        &config.folder_name,
+    )?;
     let name = file_name(path);
     let local_key = path.to_string_lossy().into_owned();
     let existing = config.synced_files.get(&local_key).cloned();
@@ -826,8 +1050,260 @@ fn upload_design(path: &Path, config: &DriveConfig) -> Result<SyncUpdate, String
     })
 }
 
-fn drive_file_exists(token: &str, id: &str) -> bool {
-    let url = format!("{DRIVE_FILES_URL}/{id}?fields=id,trashed");
+/// Resolves the single scoped `Draftnook` folder in Google Drive root:
+/// 1. Reuses the cached `folder_id` if it still exists and is not trashed.
+/// 2. Otherwise searches Google Drive root for an existing `Draftnook` folder to reuse.
+/// 3. Otherwise creates the `Draftnook` folder in root.
+fn resolve_scoped_folder_at(
+    files_url: &str,
+    token: &str,
+    cached_id: Option<&str>,
+    folder_name: &str,
+) -> Result<(String, String), String> {
+    let target = if folder_name.trim().is_empty() {
+        DEFAULT_FOLDER
+    } else {
+        folder_name.trim()
+    };
+    if let Some(id) = cached_id
+        && drive_file_exists_at(files_url, token, id)
+    {
+        return Ok((id.to_owned(), target.to_owned()));
+    }
+    if let Some(found) = find_scoped_folder_at(files_url, token, target)? {
+        return Ok(found);
+    }
+    create_unique_folder_at(files_url, token, target)
+}
+
+fn find_scoped_folder_at(
+    files_url: &str,
+    token: &str,
+    folder_name: &str,
+) -> Result<Option<(String, String)>, String> {
+    let escaped = folder_name.replace('\\', "\\\\").replace('\'', "\\'");
+    let query = format!(
+        "'root' in parents and name = '{escaped}' and mimeType = 'application/vnd.google-apps.folder' and trashed = false"
+    );
+    let url = format!(
+        "{files_url}?q={}&fields=files(id,name)&orderBy=createdTime%20asc&pageSize=1",
+        url_encode(&query)
+    );
+    let response = http_agent()
+        .get(&url)
+        .header("Authorization", &format!("Bearer {token}"))
+        .call()
+        .map_err(|error| format!("Could not search Google Drive folders: {error}"))?;
+    let body = read_json_or_error(response, "Could not search Google Drive folders")?;
+    let found = body["files"]
+        .as_array()
+        .and_then(|files| files.first())
+        .and_then(|item| {
+            let id = item["id"].as_str()?.to_owned();
+            let name = item["name"].as_str().unwrap_or(folder_name).to_owned();
+            Some((id, name))
+        });
+    Ok(found)
+}
+
+fn is_scoped_dnk_name(name: &str) -> bool {
+    if name.contains('/') || name.contains('\\') || name.contains("..") {
+        return false;
+    }
+    matches!(
+        name.rsplit_once('.'),
+        Some((stem, ext)) if !stem.trim().is_empty() && ext.eq_ignore_ascii_case("dnk")
+    )
+}
+
+/// Lists only `.dnk` design files directly inside the scoped `folder_id` in Google Drive.
+fn list_dnk_files_at(
+    files_url: &str,
+    token: &str,
+    folder_id: &str,
+) -> Result<Vec<DriveFile>, String> {
+    let escaped_parent = folder_id.replace('\\', "\\\\").replace('\'', "\\'");
+    let query = format!(
+        "'{escaped_parent}' in parents and trashed = false and mimeType != 'application/vnd.google-apps.folder'"
+    );
+    let mut files = vec![];
+    let mut page_token: Option<String> = None;
+    for _ in 0..20 {
+        let mut url = format!(
+            "{files_url}?q={}&fields=nextPageToken,files(id,name,modifiedTime,size)&orderBy=modifiedTime%20desc&pageSize=100",
+            url_encode(&query)
+        );
+        if let Some(token_param) = &page_token {
+            url.push_str("&pageToken=");
+            url.push_str(&url_encode(token_param));
+        }
+        let response = http_agent()
+            .get(&url)
+            .header("Authorization", &format!("Bearer {token}"))
+            .call()
+            .map_err(|error| format!("Could not list Google Drive designs: {error}"))?;
+        let body = read_json_or_error(response, "Could not list Google Drive designs")?;
+        if let Some(entries) = body["files"].as_array() {
+            for entry in entries {
+                let (Some(id), Some(name)) = (entry["id"].as_str(), entry["name"].as_str()) else {
+                    continue;
+                };
+                if !is_scoped_dnk_name(name) {
+                    continue;
+                }
+                let modified = entry["modifiedTime"].as_str().and_then(parse_rfc3339);
+                let size = entry["size"]
+                    .as_str()
+                    .and_then(|s| s.parse::<u64>().ok())
+                    .or_else(|| entry["size"].as_u64())
+                    .unwrap_or(0);
+                files.push(DriveFile {
+                    id: id.to_owned(),
+                    name: name.to_owned(),
+                    modified,
+                    size,
+                });
+            }
+        }
+        match body["nextPageToken"]
+            .as_str()
+            .filter(|next| !next.is_empty())
+        {
+            Some(next) => page_token = Some(next.to_owned()),
+            None => break,
+        }
+    }
+    Ok(files)
+}
+
+/// Verifies `file` lives inside `folder_id` (and is a `.dnk` file) before downloading it.
+fn download_design_at(
+    files_url: &str,
+    token: &str,
+    folder_id: &str,
+    file: &DriveFile,
+    dest_dir: &Path,
+    synced_files: &BTreeMap<String, String>,
+) -> Result<PathBuf, String> {
+    let meta_url = format!("{files_url}/{}?fields=id,name,parents,trashed", file.id);
+    let meta_resp = http_agent()
+        .get(&meta_url)
+        .header("Authorization", &format!("Bearer {token}"))
+        .call()
+        .map_err(|error| format!("Could not verify Google Drive file: {error}"))?;
+    let meta = read_json_or_error(meta_resp, "Could not verify Google Drive file")?;
+    if meta["trashed"].as_bool() == Some(true) {
+        return Err(format!("\"{}\" is in Google Drive trash.", file.name));
+    }
+    let in_scoped_folder = meta["parents"]
+        .as_array()
+        .is_some_and(|parents| parents.iter().any(|p| p.as_str() == Some(folder_id)));
+    if !in_scoped_folder {
+        return Err(format!(
+            "Refused to open \"{}\": only .dnk files inside the Draftnook folder can be read.",
+            file.name
+        ));
+    }
+    let verified_name = meta["name"].as_str().unwrap_or(&file.name);
+    if !is_scoped_dnk_name(verified_name) {
+        return Err(format!(
+            "Refused to open non-.dnk file \"{verified_name}\"."
+        ));
+    }
+
+    let media_url = format!("{files_url}/{}?alt=media", file.id);
+    let mut media_resp = http_agent()
+        .get(&media_url)
+        .header("Authorization", &format!("Bearer {token}"))
+        .call()
+        .map_err(|error| format!("Could not download \"{verified_name}\": {error}"))?;
+    if media_resp.status().as_u16() >= 400 {
+        return Err(format!(
+            "Could not download \"{verified_name}\" (HTTP {}).",
+            media_resp.status().as_u16()
+        ));
+    }
+    let bytes = media_resp
+        .body_mut()
+        .read_to_vec()
+        .map_err(|error| format!("Could not read downloaded \"{verified_name}\": {error}"))?;
+
+    let existing_local = synced_files.iter().find_map(|(path, id)| {
+        if id == &file.id {
+            let candidate = PathBuf::from(path);
+            candidate.parent().is_some().then_some(candidate)
+        } else {
+            None
+        }
+    });
+    let target = match existing_local {
+        Some(path) => {
+            if let Some(parent) = path.parent() {
+                fs::create_dir_all(parent)
+                    .map_err(|error| format!("Could not create {}: {error}", parent.display()))?;
+            }
+            path
+        }
+        None => {
+            fs::create_dir_all(dest_dir)
+                .map_err(|error| format!("Could not create {}: {error}", dest_dir.display()))?;
+            let direct = dest_dir.join(verified_name);
+            let direct_key = direct.to_string_lossy();
+            let owned_by_other = synced_files
+                .get(direct_key.as_ref())
+                .is_some_and(|other_id| other_id != &file.id);
+            if owned_by_other {
+                draftnook_library::free_path(dest_dir, verified_name)
+            } else {
+                direct
+            }
+        }
+    };
+    let tmp = target.with_extension("dnk.tmp");
+    fs::write(&tmp, &bytes)
+        .map_err(|error| format!("Could not write {}: {error}", target.display()))?;
+    if let Err(error) = fs::rename(&tmp, &target) {
+        let _ = fs::remove_file(&tmp);
+        return Err(format!("Could not save {}: {error}", target.display()));
+    }
+    Ok(target)
+}
+
+/// Parses an RFC 3339 UTC timestamp (`YYYY-MM-DDTHH:MM:SS(.fff)Z`) into `SystemTime`.
+fn parse_rfc3339(text: &str) -> Option<SystemTime> {
+    let trimmed = text.trim().strip_suffix('Z')?;
+    let (date, time) = trimmed.split_once('T')?;
+    let mut date_parts = date.split('-');
+    let year: i64 = date_parts.next()?.parse().ok()?;
+    let month: i64 = date_parts.next()?.parse().ok()?;
+    let day: i64 = date_parts.next()?.parse().ok()?;
+    if !(1..=12).contains(&month) || !(1..=31).contains(&day) {
+        return None;
+    }
+    let time_whole = time.split('.').next()?;
+    let mut time_parts = time_whole.split(':');
+    let hour: i64 = time_parts.next()?.parse().ok()?;
+    let minute: i64 = time_parts.next()?.parse().ok()?;
+    let second: i64 = time_parts.next()?.parse().ok()?;
+    if !(0..=23).contains(&hour) || !(0..=59).contains(&minute) || !(0..=60).contains(&second) {
+        return None;
+    }
+    // Howard Hinnant's civil-from-days inverse (days since 1970-01-01).
+    let y = if month <= 2 { year - 1 } else { year };
+    let era = if y >= 0 { y } else { y - 399 } / 400;
+    let yoe = y - era * 400;
+    let doy = (153 * (month + if month > 2 { -3 } else { 9 }) + 2) / 5 + day - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    let days = era * 146_097 + doe - 719_468;
+    let secs = days * 86_400 + hour * 3_600 + minute * 60 + second;
+    if secs < 0 {
+        return None;
+    }
+    Some(UNIX_EPOCH + Duration::from_secs(secs as u64))
+}
+
+fn drive_file_exists_at(files_url: &str, token: &str, id: &str) -> bool {
+    let url = format!("{files_url}/{id}?fields=id,trashed");
     let Ok(mut response) = ureq::get(&url)
         .header("Authorization", &format!("Bearer {token}"))
         .call()
@@ -1388,5 +1864,104 @@ mod tests {
         let loaded = DriveConfig::load(&path).unwrap();
         assert_eq!(loaded, config);
         let _ = fs::remove_file(&path);
+    }
+
+    #[test]
+    fn resolves_and_reuses_existing_draftnook_folder() {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let req = read_request(&mut stream);
+            assert!(req.contains("mimeType"));
+            assert!(req.contains("Draftnook"));
+            let body = r#"{"files":[{"id":"existing-draftnook","name":"Draftnook"}]}"#;
+            let reply = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            stream.write_all(reply.as_bytes()).unwrap();
+        });
+        let url = format!("http://127.0.0.1:{port}/files");
+        let (id, name) = resolve_scoped_folder_at(&url, "tok", None, DEFAULT_FOLDER).unwrap();
+        assert_eq!(id, "existing-draftnook");
+        assert_eq!(name, "Draftnook");
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn lists_only_dnk_files_inside_scoped_folder() {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let req = read_request(&mut stream);
+            assert!(req.contains("folder-42"));
+            let body = r#"{"files":[
+                {"id":"f1","name":"Landing.dnk","modifiedTime":"2026-12-29T20:00:00.000Z","size":"4096"},
+                {"id":"f2","name":"Notes.txt","modifiedTime":"2026-12-29T19:00:00.000Z","size":"512"},
+                {"id":"f3","name":"../escape.dnk","modifiedTime":"2026-12-29T18:00:00.000Z","size":"128"},
+                {"id":"f4","name":"Board.DNK","modifiedTime":"2026-12-29T17:00:00.000Z","size":"8192"}
+            ]}"#;
+            let reply = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            stream.write_all(reply.as_bytes()).unwrap();
+        });
+        let url = format!("http://127.0.0.1:{port}/files");
+        let files = list_dnk_files_at(&url, "tok", "folder-42").unwrap();
+        assert_eq!(files.len(), 2);
+        assert_eq!(files[0].id, "f1");
+        assert_eq!(files[0].stem(), "Landing");
+        assert_eq!(files[0].size, 4096);
+        assert!(files[0].modified.is_some());
+        assert_eq!(files[1].id, "f4");
+        assert_eq!(files[1].stem(), "Board");
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn refuses_download_outside_scoped_draftnook_folder() {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let _ = read_request(&mut stream);
+            let body =
+                r#"{"id":"f9","name":"Secret.dnk","parents":["other-folder"],"trashed":false}"#;
+            let reply = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            stream.write_all(reply.as_bytes()).unwrap();
+        });
+        let url = format!("http://127.0.0.1:{port}/files");
+        let file = DriveFile {
+            id: "f9".to_owned(),
+            name: "Secret.dnk".to_owned(),
+            modified: None,
+            size: 10,
+        };
+        let err = download_design_at(
+            &url,
+            "tok",
+            "folder-42",
+            &file,
+            &std::env::temp_dir(),
+            &BTreeMap::new(),
+        )
+        .unwrap_err();
+        assert!(err.contains("Draftnook"), "{err}");
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn parses_rfc3339_timestamps() {
+        let epoch = parse_rfc3339("1970-01-01T00:00:00Z").unwrap();
+        assert_eq!(epoch, UNIX_EPOCH);
+        let dt = parse_rfc3339("2026-12-29T20:00:00.123Z").unwrap();
+        assert!(dt > UNIX_EPOCH);
+        assert!(parse_rfc3339("invalid").is_none());
     }
 }
