@@ -23,12 +23,16 @@ pub enum Target {
 }
 
 struct Job {
+    tab: u64,
     document: Document,
     target: Target,
     position: u64,
 }
 
 pub struct Saved {
+    /// Identifies which open tab initiated this save, so late completions after a tab
+    /// switch never corrupt another tab's file state.
+    pub tab: u64,
     pub target: Target,
     /// The place in the history that was saved.
     pub position: u64,
@@ -52,6 +56,7 @@ impl Saver {
         thread::spawn(move || {
             // Ends when the app drops its side of the channel.
             for Job {
+                tab,
                 document,
                 target,
                 position,
@@ -69,6 +74,7 @@ impl Saver {
                     }
                 };
                 let saved = Saved {
+                    tab,
                     target,
                     position,
                     result,
@@ -86,8 +92,9 @@ impl Saver {
         }
     }
 
-    pub fn save(&mut self, document: Document, target: Target, position: u64) {
+    pub fn save(&mut self, tab: u64, document: Document, target: Target, position: u64) {
         let job = Job {
+            tab,
             document,
             target,
             position,
@@ -183,7 +190,7 @@ mod tests {
         let mut saver = Saver::new(&Context::default(), Arc::new(Fonts::new()));
         for cards in [5, 10, 15] {
             let target = Target::File(path.clone());
-            saver.save(sample::cards(cards), target, cards as u64);
+            saver.save(1, sample::cards(cards), target, cards as u64);
         }
         let saved = saver.finish();
         assert_eq!(saved.last().map(|saved| saved.position), Some(15));

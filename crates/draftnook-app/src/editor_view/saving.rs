@@ -8,6 +8,7 @@ use eframe::egui::Context;
 
 use super::EditorApp;
 use super::files::file_dialog;
+use super::tabs::TabId;
 use super::{CurrentFile, Message, Question};
 use crate::ago::ago;
 use crate::saver::{Saved, Target};
@@ -34,7 +35,7 @@ impl EditorApp {
             self.after_saving(saved);
         }
         // The state of the file is known again when the save is finished.
-        if self.saver.is_busy() {
+        if self.saver.is_busy() || self.in_library {
             return;
         }
         let now = ctx.input(|input| input.time);
@@ -56,8 +57,14 @@ impl EditorApp {
     }
 
     fn hand_over(&mut self, target: Target) {
+        let tab = self.active_tab.unwrap_or(0);
+        self.hand_over_for(tab, target);
+    }
+
+    pub(super) fn hand_over_for(&mut self, tab: TabId, target: Target) {
         let document = self.editor.source().clone();
-        self.saver.save(document, target, self.editor.position());
+        self.saver
+            .save(tab, document, target, self.editor.position());
     }
 
     pub(super) fn save_copy(&mut self) {
@@ -153,7 +160,7 @@ impl EditorApp {
         !self.file.is_changed(&self.editor)
     }
 
-    fn finish_saving(&mut self) {
+    pub(super) fn finish_saving(&mut self) {
         for saved in self.saver.finish() {
             self.after_saving(saved);
         }
@@ -161,35 +168,35 @@ impl EditorApp {
 
     fn after_saving(&mut self, saved: Saved) {
         let Saved {
+            tab,
             target,
             position,
             result,
         } = saved;
-        self.message = match (target, result) {
+        match (target, result) {
             (Target::File(path), Ok(stamp)) => {
                 self.google_drive.sync_if_enabled(path.clone());
-                self.file.path = Some(path);
-                self.file.saved = position;
-                self.file.stamp = stamp;
-                if let Some(recovery) = &self.recovery {
-                    recovery.clear();
+                self.apply_saved_to_tab(tab, path, position, stamp);
+                if self.active_tab == Some(tab) || self.active_tab.is_none() {
+                    self.message = None;
                 }
-                None
             }
-            (Target::Recovery { .. }, Ok(_)) => return,
+            (Target::Recovery { .. }, Ok(_)) => {}
             (target, Err(error)) => {
                 let what = match target {
                     Target::File(path) => {
-                        self.save_copy();
+                        if self.active_tab == Some(tab) || self.active_tab.is_none() {
+                            self.save_copy();
+                        }
                         path.display().to_string()
                     }
                     Target::Recovery { .. } => "The recovery copy".to_owned(),
                 };
-                Some(Message {
+                self.message = Some(Message {
                     save_as: true,
                     ..Message::new(format!("{what} could not be saved. {error}"))
-                })
+                });
             }
-        };
+        }
     }
 }

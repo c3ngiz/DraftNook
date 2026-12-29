@@ -5,7 +5,6 @@
 //! protects the work.
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::time::SystemTime;
 
 use draftnook_doc::{Document, DocumentKind};
@@ -24,12 +23,10 @@ use eframe::egui::{
 use rfd::FileDialog;
 
 use super::EditorApp;
+use super::tabs::TabId;
 use crate::dialogs::settings;
 use crate::dialogs::tokens::TokensDialog;
 use crate::editor_view::saving::recovery_text;
-use crate::panels::layers::LayerTree;
-use crate::panels::pages::PageList;
-use crate::saver::Timer;
 
 /// Where the document of the editor belongs on the disk.
 #[derive(Default)]
@@ -116,7 +113,7 @@ pub enum Question {
 pub enum Next {
     New(DocumentKind),
     Open,
-    Library,
+    CloseTab(TabId),
     Quit,
 }
 
@@ -138,14 +135,16 @@ impl EditorApp {
     pub(super) fn handle_files(&mut self, ctx: &Context, frame: &eframe::Frame) {
         match self.file_command.take() {
             Some(Command::NewFile) => {
-                self.leave(Next::New(DocumentKind::Design), ctx, frame);
+                self.leave_current_tab(Next::New(DocumentKind::Design), ctx, frame);
             }
             Some(Command::NewBoard) => {
-                self.leave(Next::New(DocumentKind::Board), ctx, frame);
+                self.leave_current_tab(Next::New(DocumentKind::Board), ctx, frame);
             }
-            Some(Command::NewDeck) => self.leave(Next::New(DocumentKind::Deck), ctx, frame),
-            Some(Command::OpenFile) => self.leave(Next::Open, ctx, frame),
-            Some(Command::ShowLibrary) => self.leave(Next::Library, ctx, frame),
+            Some(Command::NewDeck) => {
+                self.leave_current_tab(Next::New(DocumentKind::Deck), ctx, frame);
+            }
+            Some(Command::OpenFile) => self.leave_current_tab(Next::Open, ctx, frame),
+            Some(Command::ShowLibrary) => self.show_pinned_home(),
             Some(Command::NewWindow) => self.open_window(None),
             Some(Command::Save) => _ = self.save(frame),
             Some(Command::SaveAs) => _ = self.save_as(frame),
@@ -167,9 +166,8 @@ impl EditorApp {
             _ => {}
         }
         let wants_close = ctx.input(|input| input.viewport().close_requested());
-        if wants_close && !self.quitting && !self.is_safe_to_leave() {
+        if wants_close && !self.quitting && !self.prepare_quit() {
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
-            self.question = Some(Question::Unsaved(Next::Quit));
         }
         self.show_dialogs(ctx, frame);
         self.save_automatically(ctx);
@@ -305,8 +303,9 @@ impl EditorApp {
         }
     }
 
-    fn leave(&mut self, next: Next, ctx: &Context, frame: &eframe::Frame) {
-        if self.is_safe_to_leave() {
+    /// Guards replacing the currently active design tab (like navigating a browser tab).
+    fn leave_current_tab(&mut self, next: Next, ctx: &Context, frame: &eframe::Frame) {
+        if !self.has_mounted_tab() || self.is_safe_to_leave() {
             self.go_on(next, ctx, frame);
         } else {
             self.question = Some(Question::Unsaved(next));
@@ -314,7 +313,7 @@ impl EditorApp {
     }
 
     /// Saves if that is possible without a question.
-    fn is_safe_to_leave(&mut self) -> bool {
+    pub(super) fn is_safe_to_leave(&mut self) -> bool {
         if !self.file.is_changed(&self.editor) {
             return true;
         }
@@ -375,12 +374,40 @@ impl EditorApp {
             return;
         };
         match (question, answer) {
+            (Question::Unsaved(Next::CloseTab(id)), Answer::Save) => {
+                if self.save(frame) {
+                    self.close_tab_discard(id);
+                    self.drain_pending_close();
+                } else {
+                    self.pending_close.clear();
+                }
+            }
+            (Question::Unsaved(Next::CloseTab(id)), Answer::Discard) => {
+                self.close_tab_discard(id);
+                self.drain_pending_close();
+            }
+            (Question::Unsaved(Next::Quit), Answer::Save) => {
+                if self.save(frame) && self.prepare_quit() {
+                    self.go_on(Next::Quit, ctx, frame);
+                }
+            }
+            (Question::Unsaved(Next::Quit), Answer::Discard) => {
+                if let Some(id) = self.active_tab {
+                    self.close_tab_discard(id);
+                } else {
+                    self.file.saved = self.editor.position();
+                }
+                if self.prepare_quit() {
+                    self.go_on(Next::Quit, ctx, frame);
+                }
+            }
             (Question::Unsaved(next), Answer::Save) => {
                 if self.save(frame) {
                     self.go_on(next, ctx, frame);
                 }
             }
             (Question::Unsaved(next), Answer::Discard) => self.go_on(next, ctx, frame),
+            (Question::Unsaved(_), Answer::Cancel) => self.pending_close.clear(),
             (Question::ChangedOnDisk, Answer::SaveAs) => _ = self.save_as(frame),
             (Question::ChangedOnDisk, Answer::Overwrite) => {
                 if let Some(path) = self.file.path.clone() {
@@ -389,7 +416,7 @@ impl EditorApp {
             }
             (Question::ChangedOnDisk, Answer::Reload) => {
                 if let Some(path) = self.file.path.clone() {
-                    self.open(path);
+                    self.reload_active(path);
                 }
             }
             (Question::InUse(path), Answer::OpenCopy) => {
@@ -419,14 +446,14 @@ impl EditorApp {
     pub(super) fn go_on(&mut self, next: Next, ctx: &Context, frame: &eframe::Frame) {
         match next {
             Next::New(kind) => self.create_file(kind),
-            Next::Library => {
-                self.show_document(Document::new(), CurrentFile::default());
-                self.show_library();
-            }
             Next::Open => {
                 if let Some(path) = file_dialog(frame).pick_file() {
                     self.open(path);
                 }
+            }
+            Next::CloseTab(id) => {
+                self.close_tab_discard(id);
+                self.drain_pending_close();
             }
             Next::Quit => {
                 self.quitting = true;
@@ -436,12 +463,11 @@ impl EditorApp {
     }
 
     pub fn open(&mut self, path: PathBuf) {
-        let is_same = self.file.path.as_deref() == Some(&path);
-        let lock = match is_same {
-            true => Ok(self.file.lock.take()),
-            false => Lock::take(&path),
-        };
-        let Ok(lock) = lock else {
+        if let Some(existing) = self.find_tab_by_path(&path) {
+            self.focus_existing_tab(existing);
+            return;
+        }
+        let Ok(lock) = Lock::take(&path) else {
             self.question = Some(Question::InUse(path));
             return;
         };
@@ -458,13 +484,30 @@ impl EditorApp {
                 let problem = library
                     .zip(path)
                     .and_then(|(library, path)| library.opened(path));
-                self.show_document(document, file);
+                self.open_in_current_or_new_tab(document, file);
                 self.library_request = problem;
             }
             Err(error) => {
-                if is_same {
-                    self.file.lock = lock;
-                }
+                let text = format!("{} could not be opened. {error}", path.display());
+                self.tell(text);
+            }
+        }
+    }
+
+    fn reload_active(&mut self, path: PathBuf) {
+        let lock = self.file.lock.take();
+        match draftnook_file::open(&path) {
+            Ok(document) => {
+                let file = CurrentFile {
+                    stamp: stamp(&path),
+                    path: Some(path),
+                    saved: 0,
+                    lock,
+                };
+                self.replace_active_tab(document, file);
+            }
+            Err(error) => {
+                self.file.lock = lock;
                 let text = format!("{} could not be opened. {error}", path.display());
                 self.tell(text);
             }
@@ -472,25 +515,7 @@ impl EditorApp {
     }
 
     pub(super) fn show_document(&mut self, document: Document, file: CurrentFile) {
-        // A late result must not be mistaken for one of the new document.
-        self.saver.finish();
-        if let Some(recovery) = &self.recovery {
-            recovery.clear();
-        }
-        self.save_timer = Timer::default();
-        self.editor = Editor::with_fonts(document, Arc::clone(&self.fonts));
-        self.file = file;
-        self.fonts_checked = false;
-        self.missing_fonts = None;
-        self.deleting = None;
-        self.renaming_dialog = None;
-        self.simplify_dialog = None;
-        self.message = None;
-        self.agents.forget_changes();
-        self.page_list = PageList::default();
-        self.layer_tree = LayerTree::default();
-        self.renaming = None;
-        self.in_library = false;
+        self.open_in_current_or_new_tab(document, file);
     }
 }
 

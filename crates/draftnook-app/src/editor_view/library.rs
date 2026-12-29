@@ -38,14 +38,8 @@ impl EditorApp {
     }
 
     pub fn close_library(&mut self) {
+        self.ensure_active_tab();
         self.in_library = false;
-    }
-
-    pub(super) fn show_library(&mut self) {
-        if let Some(library) = &mut self.library {
-            library.refresh();
-            self.in_library = true;
-        }
     }
 
     pub(super) fn library(&mut self, ui: &mut Ui) {
@@ -63,7 +57,7 @@ impl EditorApp {
             command => self.file_command = command,
         }
         if let Some(library) = &mut self.library {
-            self.library_request = library.show(ui, &self.theme);
+            self.library_request = library.show(ui, &self.theme, &self.google_drive);
         }
     }
 
@@ -73,9 +67,30 @@ impl EditorApp {
             Some(Request::Open(path)) => self.open(path),
             Some(Request::OpenInNewWindow(path)) => self.open_window(Some(path)),
             Some(Request::New(kind)) => self.go_on(Next::New(kind), ctx, frame),
+            Some(Request::NewInDrive(kind)) => self.create_drive_file(kind),
             Some(Request::OpenOther) => self.go_on(Next::Open, ctx, frame),
             Some(Request::UseFolder(folder)) => self.use_library(ctx, folder),
             Some(Request::ChooseFolder) => self.choose_library(ctx, frame),
+            Some(Request::ConnectGoogleDrive) => {
+                if self.google_drive.has_oauth_app() {
+                    self.drive_error = None;
+                    self.google_drive.connect(ctx);
+                } else {
+                    self.open_settings(settings::Tab::GoogleDrive);
+                }
+            }
+            Some(Request::CancelGoogleDriveSignIn) => {
+                self.google_drive.cancel_connect();
+            }
+            Some(Request::RefreshDriveFiles) => {
+                self.drive_error = None;
+                self.google_drive.refresh_files();
+            }
+            Some(Request::OpenDriveFile(file)) => {
+                self.drive_error = None;
+                let dest = self.drive_workspace_dir();
+                self.google_drive.open_file(file, dest);
+            }
             Some(Request::Settings) => self.run(ctx, Command::Settings),
             Some(Request::ToggleTheme) => self.run(ctx, Command::ToggleTheme),
             Some(Request::Tell(text)) => self.tell(text),
@@ -197,6 +212,46 @@ impl EditorApp {
             .map_err(|error| format!("{} setup failed. {error}", client.name()))
     }
 
+    /// Local staging folder for designs opened from or created inside Google Drive.
+    fn drive_workspace_dir(&self) -> PathBuf {
+        self.settings
+            .library
+            .clone()
+            .or_else(|| crate::settings::data_folder().map(|dir| dir.join("drive_cache")))
+            .unwrap_or_else(|| std::env::temp_dir().join("draftnook-drive"))
+    }
+
+    /// Creates a new design file and immediately queues an upload into the scoped
+    /// `Draftnook` folder in Google Drive.
+    fn create_drive_file(&mut self, kind: DocumentKind) {
+        let dir = self.drive_workspace_dir();
+        if let Err(error) = std::fs::create_dir_all(&dir) {
+            self.tell(format!("{} cannot be used. {error}", dir.display()));
+            return;
+        }
+        let path = draftnook_library::free_path(&dir, "Untitled.dnk");
+        let mut document = Document::of_kind(kind);
+        let page = document.add_page("Page 1");
+        let op = Op::SetPage {
+            page,
+            prop: PageProp::Background(self.settings.canvas),
+        };
+        if let Err(error) = document.apply(op).and_then(|_| document.tidy_slides()) {
+            self.tell(error.to_string());
+            return;
+        }
+        match draftnook_file::save(&document, None, &path) {
+            Ok(()) => {
+                self.google_drive.sync_if_enabled(path.clone());
+                self.open(path);
+            }
+            Err(error) => {
+                let text = format!("{} could not be created. {error}", path.display());
+                self.tell(text);
+            }
+        }
+    }
+
     /// In the library, a design is a file from the start. So it saves itself, and nobody
     /// has to think of a name first.
     pub(super) fn create_file(&mut self, kind: DocumentKind) {
@@ -217,7 +272,10 @@ impl EditorApp {
             return;
         }
         match draftnook_file::save(&document, None, &path) {
-            Ok(()) => self.open(path),
+            Ok(()) => {
+                self.google_drive.sync_if_enabled(path.clone());
+                self.open(path);
+            }
             Err(error) => {
                 let text = format!("{} could not be created. {error}", path.display());
                 self.tell(text);
