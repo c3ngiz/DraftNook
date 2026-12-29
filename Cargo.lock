@@ -1212,7 +1212,7 @@ checksum = "d8b14ccef22fc6f5a8f4d7d768562a182c04ce9a3b3157b91390b52ddfdf1a76"
 
 [[package]]
 name = "draftnook-app"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "base64 0.22.1",
  "draftnook-doc",
@@ -1237,12 +1237,13 @@ dependencies = [
  "tempfile",
  "toml_edit",
  "ureq",
+ "webbrowser",
  "winresource",
 ]
 
 [[package]]
 name = "draftnook-doc"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "kurbo",
  "serde",
@@ -1252,7 +1253,7 @@ dependencies = [
 
 [[package]]
 name = "draftnook-editor"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "base64 0.22.1",
  "draftnook-doc",
@@ -1266,7 +1267,7 @@ dependencies = [
 
 [[package]]
 name = "draftnook-export"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "avif-turbo",
  "base64 0.22.1",
@@ -1282,7 +1283,7 @@ dependencies = [
 
 [[package]]
 name = "draftnook-file"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "avif-turbo",
  "draftnook-doc",
@@ -1294,7 +1295,7 @@ dependencies = [
 
 [[package]]
 name = "draftnook-import"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "avif-turbo",
  "draftnook-doc",
@@ -1309,7 +1310,7 @@ dependencies = [
 
 [[package]]
 name = "draftnook-library"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "draftnook-doc",
  "draftnook-file",
@@ -1320,7 +1321,7 @@ dependencies = [
 
 [[package]]
 name = "draftnook-mcp"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -1341,7 +1342,7 @@ dependencies = [
 
 [[package]]
 name = "draftnook-render"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "avif-turbo",
  "draftnook-doc",
@@ -1354,7 +1355,7 @@ dependencies = [
 
 [[package]]
 name = "draftnook-scene"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "draftnook-doc",
  "draftnook-text",
@@ -1364,7 +1365,7 @@ dependencies = [
 
 [[package]]
 name = "draftnook-text"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "cosmic-text",
  "draftnook-doc",
@@ -1374,7 +1375,7 @@ dependencies = [
 
 [[package]]
 name = "draftnook-ui"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "egui",
  "lucide-icons",
@@ -1382,7 +1383,7 @@ dependencies = [
 
 [[package]]
 name = "draftnook-vector"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "draftnook-doc",
  "linesweeper",

@@ -1109,17 +1109,8 @@ fn url_decode(input: &str) -> String {
 }
 
 fn open_browser(url: &str) -> Result<(), String> {
-    #[cfg(target_os = "macos")]
-    let status = std::process::Command::new("open").arg(url).spawn();
-    #[cfg(target_os = "windows")]
-    let status = std::process::Command::new("cmd")
-        .args(["/C", "start", "", url])
-        .spawn();
-    #[cfg(all(not(target_os = "macos"), not(target_os = "windows")))]
-    let status = std::process::Command::new("xdg-open").arg(url).spawn();
-
-    status
-        .map(|_| ())
+    // Pass the whole URL to the browser. Windows cmd treats '&' as a command separator.
+    webbrowser::open(url)
         .map_err(|error| format!("Could not open browser for Google sign-in: {error}"))
 }
 
@@ -1340,11 +1331,24 @@ mod tests {
             "CHALLENGE",
             "STATE",
         );
-        assert!(url.starts_with(AUTH_URL));
-        assert!(url.contains("scope=https%3A%2F%2Fwww.googleapis.com%2Fauth%2Fdrive.file"));
-        assert!(url.contains("code_challenge=CHALLENGE"));
-        assert!(url.contains("code_challenge_method=S256"));
-        assert!(url.contains("access_type=offline"));
+        let (endpoint, query) = url.split_once('?').unwrap();
+        assert_eq!(endpoint, AUTH_URL);
+        let params: BTreeMap<_, _> = query
+            .split('&')
+            .map(|pair| {
+                let (name, value) = pair.split_once('=').unwrap();
+                (name, url_decode(value))
+            })
+            .collect();
+        assert_eq!(params["client_id"], "123.apps.googleusercontent.com");
+        assert_eq!(params["redirect_uri"], "http://127.0.0.1:50000/callback");
+        assert_eq!(params["response_type"], "code");
+        assert_eq!(params["scope"], DRIVE_SCOPE);
+        assert_eq!(params["code_challenge"], "CHALLENGE");
+        assert_eq!(params["code_challenge_method"], "S256");
+        assert_eq!(params["state"], "STATE");
+        assert_eq!(params["access_type"], "offline");
+        assert_eq!(params["prompt"], "consent");
     }
 
     #[test]
