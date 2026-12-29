@@ -1,10 +1,9 @@
-# Builds Windows (.exe) and macOS ARM (.app.zip + .dmg) and publishes a GitHub Release automatically.
 name: Release
 
 on:
   push:
-    tags:
-      - "v*"
+    branches: [main]
+    tags: ["v*", "Release"]
   workflow_dispatch:
     inputs:
       tag:
@@ -19,55 +18,86 @@ on:
         default: false
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build-windows:
     uses: ./.github/workflows/build-windows.yml
-    with:
-      artifact_name: draftnook-windows-x64
 
   build-macos-arm:
     uses: ./.github/workflows/build-macos-arm.yml
-    with:
-      artifact_name: draftnook-macos-arm64
 
   publish:
     needs: [build-windows, build-macos-arm]
+    if: github.event.deleted != true
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency: draftnook-publish
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
-      - name: Download all release artifacts
-        uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v4
         with:
           path: dist
           merge-multiple: true
 
-      - name: Resolve release tag and generate checksums
-        id: meta
+      - name: Verify the downloads and publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_TAG: ${{ inputs.tag }}
+          PRERELEASE: ${{ inputs.prerelease }}
+        shell: bash
         run: |
-          if [ "${{ github.event_name }}" = "push" ]; then
-            TAG="${{ github.ref_name }}"
-          elif [ -n "${{ inputs.tag }}" ]; then
-            TAG="${{ inputs.tag }}"
-          else
-            VERSION="$(awk -F'"' '/^version = "/ { print $2; exit }' Cargo.toml)"
-            TAG="v${VERSION}"
+          version=$(awk -F'"' '/^version = "/ { print $2; exit }' Cargo.toml)
+          test -n "$version"
+          tag=${INPUT_TAG:-v$version}
+          if [[ $GITHUB_EVENT_NAME == push && $GITHUB_REF_TYPE == tag ]]; then
+            tag=$GITHUB_REF_NAME
           fi
-          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          if [[ $tag == -* ]] || ! git check-ref-format "refs/tags/$tag"; then
+            echo "::error::Choose a valid release tag such as v0.1.0."
+            exit 1
+          fi
 
           cd dist
-          sha256sum * > SHA256SUMS.txt
-          ls -lh
-          cat SHA256SUMS.txt
+          assets=(
+            "DraftNook-$version-windows-x64.exe"
+            "DraftNook-$version-windows-x64-setup.exe"
+            "DraftNook-$version-macos-arm64.app.zip"
+            "DraftNook-$version-macos-arm64.dmg"
+          )
+          for file in "${assets[@]}"; do
+            if [[ ! -s "$file" ]]; then
+              echo "::error::Missing or empty release file $file"
+              exit 1
+            fi
+          done
+          sha256sum "${assets[@]}" > SHA256SUMS.txt
 
-      - name: Publish GitHub Release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ steps.meta.outputs.tag }}
-          name: DraftNook ${{ steps.meta.outputs.tag }}
-          generate_release_notes: true
-          prerelease: ${{ github.event_name == 'workflow_dispatch' && inputs.prerelease || contains(steps.meta.outputs.tag, '-') }}
-          files: |
-            dist/*
+          # A new commit on main must never replace a previous version's binaries.
+          existing=false
+          if gh release view "$tag" >/dev/null 2>&1; then
+            if [[ $GITHUB_EVENT_NAME == push && $GITHUB_REF_TYPE == branch ]]; then
+              echo "$tag already exists. Bump the workspace version to release again."
+              exit 0
+            fi
+            existing=true
+          fi
+          if git show-ref --verify --quiet "refs/tags/$tag" && [[ $(git rev-list -1 "refs/tags/$tag") != "$GITHUB_SHA" ]]; then
+            echo "::error::Tag $tag points to a different commit. Run Release on the tagged commit."
+            exit 1
+          fi
+
+          if [[ $existing == true ]]; then
+            gh release upload "$tag" "${assets[@]}" SHA256SUMS.txt --clobber
+          else
+            flags=()
+            if [[ $PRERELEASE == true || $tag == *-* ]]; then
+              flags+=(--prerelease)
+            fi
+            gh release create "$tag" "${assets[@]}" SHA256SUMS.txt \
+              --target "$GITHUB_SHA" --title "DraftNook $tag" --generate-notes "${flags[@]}"
+          fi

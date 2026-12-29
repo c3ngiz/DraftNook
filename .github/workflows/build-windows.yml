@@ -10,8 +10,6 @@ on:
         type: string
         default: draftnook-windows-x64
   workflow_dispatch:
-  push:
-    branches: [main]
   pull_request:
 
 permissions:

@@ -6,6 +6,13 @@ A local, open-source interface design tool for Windows and Apple Silicon Macs, w
 
 ![The editor with an example design](docs/editor.png)
 
+## Download DraftNook
+
+Open the [latest release](https://github.com/c3ngiz/DraftNook/releases/latest) and choose a file under **Assets**.
+
+- **Windows x64** — Run the file ending in `-setup.exe` to install DraftNook, or use the standalone `-windows-x64.exe`.
+- **Apple Silicon Mac** — Open the `.dmg` and drag DraftNook to Applications. The app is also available as a `.app.zip`.
+
 ## Run it
 
 You need [Rust](https://rustup.rs) 1.100 or newer. From the repository directory on Windows or an Apple Silicon Mac, run the following command.
