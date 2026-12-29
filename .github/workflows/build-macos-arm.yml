@@ -10,8 +10,6 @@ on:
         type: string
         default: draftnook-macos-arm64
   workflow_dispatch:
-  push:
-    branches: [main]
   pull_request:
 
 permissions:
@@ -19,7 +17,7 @@ permissions:
 
 jobs:
   build-macos-arm:
-    runs-on: macos-14
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
 

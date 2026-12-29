@@ -1,8 +1,12 @@
-# Before you publish DraftNook
+# Publishing DraftNook
 
-Nothing is uploaded yet. This list says what to decide and to do first.
+The [Release workflow](../.github/workflows/release.yml) builds Windows x64 and macOS Apple Silicon on each push to `main`. After both builds succeed, it publishes a [GitHub release](https://github.com/c3ngiz/DraftNook/releases) for the workspace version, for example `v0.1.0`. Later pushes with that version leave the existing release alone.
 
-## Decide first, because it cannot be taken back
+The release includes the Windows installer and standalone executable, the Mac disk image and zipped app, and `SHA256SUMS.txt`. A missing or empty download stops publication.
+
+Pushing a `v*` or `Release` tag also runs the workflow. To replace missing downloads on an existing release, open **Actions → Release → Run workflow**, select the release tag as the source, and enter the same tag in the input. This keeps the binaries tied to the tagged commit.
+
+## Before the first public upload
 
 - [ ] **Your e-mail address** is in all commits, as their author. Everybody can read it after the first upload. See below how to replace it.
 - [ ] **The name.** In December 2026, no crate and no GitHub repository was called DraftNook. Look again on GitHub, crates.io and in a search engine, and in the trademark registers if you want to be sure.
@@ -49,11 +53,11 @@ For the old commits, [git filter-repo](https://github.com/newren/git-filter-repo
    cargo about generate about.hbs -o THIRD_PARTY.md
    ```
 
-4. Build the installer, see the [README](../README.md#make-an-installer).
+4. Build the installer, see the [README](../README.md#make-a-windows-installer).
 5. Test it on a computer or a Windows account without Rust: install, open a design with a double click, draw a screen, uninstall. The designs must still be there.
 
 ## On GitHub
 
 - [ ] Turn on "Private vulnerability reporting" in the settings, or [SECURITY.md](../SECURITY.md) promises something that does not exist.
-- [ ] `.github/workflows/check.yml` starts with the first upload. It has never run, so look at its result.
-- [ ] A release needs the installer as a file. Without a signature, Windows warns about it. A certificate costs money every year.
+- [ ] Check that both operating systems passed the [checks](../.github/workflows/check.yml).
+- [ ] Verify the files on the release page and compare their hashes with `SHA256SUMS.txt`.
