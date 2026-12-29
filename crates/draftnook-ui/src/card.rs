@@ -13,9 +13,9 @@ use crate::tokens::{Theme, radius, space};
 /// The height of a picture, compared to its width.
 const PICTURE: f32 = 3.0 / 5.0;
 /// Between the picture and the texts.
-const GAP: f32 = 10.0;
-const NAME_HEIGHT: f32 = 16.0;
-const DETAIL_HEIGHT: f32 = 14.0;
+const GAP: f32 = 11.0;
+const NAME_HEIGHT: f32 = 19.0;
+const DETAIL_HEIGHT: f32 = 16.0;
 
 pub struct Card<'a> {
     pub name: &'a str,
@@ -39,7 +39,7 @@ pub struct CardResponse {
 
 /// The height of a card with this width.
 pub fn card_height(width: f32) -> f32 {
-    width * PICTURE + GAP + NAME_HEIGHT + space::XXS + DETAIL_HEIGHT
+    width * PICTURE + GAP + NAME_HEIGHT + space::XS + DETAIL_HEIGHT
 }
 
 /// A picture with a name below it.
@@ -67,41 +67,72 @@ pub fn card(ui: &mut Ui, theme: &Theme, width: f32, card: &Card) -> CardResponse
             name: texts,
         };
     }
+    let is_hovered = ui.rect_contains_pointer(rect);
+    let hover = ui
+        .ctx()
+        .animate_bool_responsive(response.id.with("card_hover"), is_hovered);
+    let press = paint::press_t(ui, &response);
+    let lift = -2.0 * hover + 1.0 * press;
+    let visual = area.translate(vec2(0.0, lift));
+
+    paint::drop_shadow(
+        ui,
+        visual,
+        radius::CARD,
+        6,
+        14,
+        theme
+            .shadow_float
+            .gamma_multiply((0.65 * hover - 0.30 * press).max(0.0)),
+    );
     ui.painter()
-        .rect_filled(area, radius::CARD, theme.surface_field);
+        .rect_filled(visual, radius::CARD, theme.surface_field);
     match card.picture {
         Some(picture) => {
             ui.painter()
-                .rect_filled(area, radius::CARD, theme.preview_background);
+                .rect_filled(visual, radius::CARD, theme.preview_background);
             egui::Image::new(picture)
                 .uv(visible_part(picture.resolution_vec2()))
                 .corner_radius(radius::CARD)
-                .paint_at(ui, area);
+                .paint_at(ui, visual);
         }
         None => {
+            let icon_color = paint::lerp_color(theme.text_muted, theme.text_primary, 0.55 * hover);
             paint::icon(
                 ui,
-                area.center(),
+                visual.center(),
                 card.icon,
                 2.0 * fonts::size::ICON,
-                theme.text_muted,
+                icon_color,
             );
         }
     }
-    let is_hovered = ui.rect_contains_pointer(rect);
-    let (thickness, color) = match (card.selected, is_hovered) {
-        (true, _) => (2.0, theme.accent_line),
-        (false, true) => (1.0, theme.border_strong),
-        // A light picture is hard to see on a light page.
-        (false, false) => (1.0, theme.border_subtle),
+    let (thickness, color) = if card.selected {
+        (2.0, theme.accent_line)
+    } else {
+        (
+            1.0,
+            paint::lerp_color(theme.border_subtle, theme.border_strong, hover),
+        )
     };
     let outline = Stroke::new(thickness, color);
     ui.painter()
-        .rect_stroke(area, radius::CARD, outline, StrokeKind::Inside);
-    paint::focus_ring(ui, theme, area, &response);
+        .rect_stroke(visual, radius::CARD, outline, StrokeKind::Inside);
+    let sheen = if theme.is_dark { 0.10 } else { 0.45 };
+    paint::top_sheen(ui, visual, radius::CARD, sheen * hover);
+    paint::focus_ring(ui, theme, visual, &response);
     let half = vec2(fonts::size::ICON / 2.0, 0.0);
     let left = line.left_center() + half;
-    paint::icon(ui, left, card.icon, fonts::size::ICON, theme.text_muted);
+    let kind_color = paint::lerp_color(
+        theme.text_muted,
+        if card.selected {
+            theme.accent_line
+        } else {
+            theme.text_primary
+        },
+        if card.selected { 1.0 } else { 0.65 * hover },
+    );
+    paint::icon(ui, left, card.icon, fonts::size::ICON, kind_color);
     let star_clicked = card.star.is_some_and(|is_starred| {
         let center = line.right_center() - half;
         let is_active = is_hovered || card.selected;
@@ -109,12 +140,12 @@ pub fn card(ui: &mut Ui, theme: &Theme, width: f32, card: &Card) -> CardResponse
     });
     let font = fonts::semibold(fonts::size::BODY);
     draw_with_font(ui, name, card.name, font, theme.text_primary);
-    let top = name.left_bottom() + vec2(0.0, space::XXS);
+    let top = name.left_bottom() + vec2(0.0, space::XS);
     let detail = Rect::from_min_size(top, vec2(line.right() - top.x, DETAIL_HEIGHT));
     let font = fonts::regular(fonts::size::LABEL);
     draw_with_font(ui, detail, card.detail, font, theme.text_muted);
     CardResponse {
-        response,
+        response: paint::pointing(ui, response),
         star_clicked,
         name: texts,
     }
@@ -145,9 +176,11 @@ fn star(
     // Without focus: the menu of the card does the same.
     let response = ui.interact(area, card.id.with("star"), Sense::CLICK);
     response.widget_info(|| WidgetInfo::selected(Role::Button, true, is_starred, "Star"));
-    let color = match response.hovered() {
-        true => theme.text_primary,
-        false => theme.text_muted,
+    let hover = paint::hover_t(ui, &response);
+    let color = if is_starred {
+        paint::lerp_color(theme.accent_line, theme.accent_hover, hover)
+    } else {
+        paint::lerp_color(theme.text_muted, theme.accent_line, hover)
     };
     if is_starred {
         fill_star(ui, center, color);
@@ -157,7 +190,7 @@ fn star(
         true => "Remove star",
         false => "Add star",
     };
-    response.on_hover_text(hint).clicked()
+    paint::pointing(ui, response).on_hover_text(hint).clicked()
 }
 
 /// The icons only have outlines. This fills the one of the star.
@@ -204,7 +237,7 @@ mod tests {
             screen.frame(vec![], &mut show);
             // The place of the star, seen from the lower right corner of the card.
             let rect = Rect::from_min_size(pos2(8.0, 8.0), vec2(200.0, card_height(200.0)));
-            screen.click(rect.right_bottom() - vec2(12.0, 24.0), &mut show);
+            screen.click(rect.right_bottom() - vec2(12.0, 29.0), &mut show);
             assert_eq!(place, rect);
             let expected = if star.is_some() { (0, 1) } else { (1, 0) };
             assert_eq!(clicks, expected, "{star:?}");

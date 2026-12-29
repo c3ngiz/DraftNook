@@ -1,14 +1,18 @@
 //! Drawing that several widgets share.
 
-use egui::{Align2, Color32, Pos2, Rect, Response, Stroke, StrokeKind, Ui};
+use egui::{
+    Align2, Color32, CornerRadius, CursorIcon, Pos2, Rect, Response, Shadow, Stroke, StrokeKind,
+    Ui, pos2,
+};
 
 use crate::fonts::{self, Icon};
 use crate::tokens::{Theme, radius, space};
 
-/// Draws the background of a control, with an outline while the pointer is over it
-/// and a ring while it has the keyboard focus.
+/// Draws the background of a control, with a resting hairline border that strengthens
+/// while the pointer is over it, plus a focus ring for keyboard navigation.
 pub(crate) fn control(ui: &Ui, theme: &Theme, response: &Response, fill: Color32) {
-    let outline = hover_outline(theme, response.hovered());
+    let hover = hover_t(ui, response);
+    let outline = lerp_color(theme.border_subtle, theme.border_strong, hover);
     frame(ui, response.rect, fill, outline);
     focus_ring(ui, theme, response.rect, response);
 }
@@ -17,7 +21,7 @@ pub(crate) fn hover_outline(theme: &Theme, hovered: bool) -> Color32 {
     if hovered {
         theme.border_strong
     } else {
-        Color32::TRANSPARENT
+        theme.border_subtle
     }
 }
 
@@ -25,6 +29,73 @@ pub(crate) fn frame(ui: &Ui, rect: Rect, fill: Color32, outline: Color32) {
     let outline = Stroke::new(1.0, outline);
     ui.painter()
         .rect(rect, radius::CONTROL, fill, outline, StrokeKind::Inside);
+}
+
+/// Smoothly interpolates two colors component-by-component.
+pub fn lerp_color(a: Color32, b: Color32, t: f32) -> Color32 {
+    let t = t.clamp(0.0, 1.0);
+    let mix =
+        |x: u8, y: u8| -> u8 { (f32::from(x) + (f32::from(y) - f32::from(x)) * t).round() as u8 };
+    Color32::from_rgba_premultiplied(
+        mix(a.r(), b.r()),
+        mix(a.g(), b.g()),
+        mix(a.b(), b.b()),
+        mix(a.a(), b.a()),
+    )
+}
+
+/// Smooth 0..1 hover progress for an interactive widget.
+pub fn hover_t(ui: &Ui, response: &Response) -> f32 {
+    ui.ctx().animate_bool_responsive(
+        response.id.with("hover"),
+        response.hovered() && ui.is_enabled(),
+    )
+}
+
+/// Smooth 0..1 press progress for an interactive widget.
+pub fn press_t(ui: &Ui, response: &Response) -> f32 {
+    ui.ctx().animate_bool_responsive(
+        response.id.with("press"),
+        response.is_pointer_button_down_on() && ui.is_enabled(),
+    )
+}
+
+/// Adds a pointing-hand cursor when the widget is enabled.
+pub fn pointing(ui: &Ui, response: Response) -> Response {
+    if ui.is_enabled() {
+        response.on_hover_cursor(CursorIcon::PointingHand)
+    } else {
+        response
+    }
+}
+
+/// Paints a soft drop shadow behind a rounded rectangle.
+pub fn drop_shadow(ui: &Ui, rect: Rect, corner_radius: u8, offset_y: i8, blur: u8, color: Color32) {
+    if color.a() == 0 {
+        return;
+    }
+    let shadow = Shadow {
+        offset: [0, offset_y],
+        blur,
+        spread: 0,
+        color,
+    };
+    ui.painter()
+        .add(shadow.as_shape(rect, CornerRadius::same(corner_radius)));
+}
+
+/// Paints a subtle 1px inner light highlight along the top edge of an elevated surface.
+pub fn top_sheen(ui: &Ui, rect: Rect, corner_radius: u8, alpha: f32) {
+    if alpha <= 0.005 {
+        return;
+    }
+    let inset = f32::from(corner_radius).min(rect.width() * 0.25);
+    let y = rect.top() + 0.75;
+    let color = Color32::WHITE.gamma_multiply(alpha.clamp(0.0, 1.0));
+    ui.painter().line_segment(
+        [pos2(rect.left() + inset, y), pos2(rect.right() - inset, y)],
+        Stroke::new(1.0, color),
+    );
 }
 
 /// Shows that a control has the keyboard focus, and scrolls to it if it was reached

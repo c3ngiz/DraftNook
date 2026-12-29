@@ -12,11 +12,11 @@ const ICONS: &str = "lucide";
 
 /// Text sizes, in points.
 pub mod size {
-    pub const LABEL: f32 = 11.0;
-    pub const BODY: f32 = 12.0;
-    pub const TITLE: f32 = 14.0;
-    pub const DIALOG_TITLE: f32 = 16.0;
-    pub const SCREEN_TITLE: f32 = 22.0;
+    pub const LABEL: f32 = 12.0;
+    pub const BODY: f32 = 13.0;
+    pub const TITLE: f32 = 15.0;
+    pub const DIALOG_TITLE: f32 = 18.0;
+    pub const SCREEN_TITLE: f32 = 24.0;
     pub const ICON: f32 = 16.0;
 }
 

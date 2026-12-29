@@ -4,7 +4,7 @@ use egui::{Align2, Color32, Response, Role, Sense, Ui, Vec2, WidgetInfo, vec2};
 
 use crate::fonts::{self, Icon};
 use crate::paint;
-use crate::tokens::{Theme, height, space};
+use crate::tokens::{Theme, height, radius, space};
 
 /// Between the icon and the text of a button.
 const ICON_GAP: f32 = 6.0;
@@ -42,22 +42,37 @@ pub fn wide_button(ui: &mut Ui, theme: &Theme, icon: Icon, label: &str, fill: Co
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
     let enabled = ui.is_enabled();
     response.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, label));
-    let fill = match response.is_pointer_button_down_on() {
-        true => theme.border_subtle,
-        false => fill,
-    };
-    paint::control(ui, theme, &response, fill);
+    let hover = paint::hover_t(ui, &response);
+    let press = paint::press_t(ui, &response);
+    let lifted = paint::lerp_color(fill, theme.surface_selected, 0.35 * hover);
+    let surface = paint::lerp_color(lifted, theme.border_subtle, press);
+    let outline = paint::lerp_color(theme.border_subtle, theme.border_strong, hover);
+    let visual = rect.translate(vec2(0.0, press));
+    paint::drop_shadow(
+        ui,
+        visual,
+        radius::CONTROL,
+        1,
+        4,
+        theme
+            .shadow_float
+            .gamma_multiply((0.22 + 0.16 * hover - 0.2 * press).max(0.0)),
+    );
+    paint::frame(ui, visual, surface, outline);
+    let sheen = if theme.is_dark { 0.08 } else { 0.50 };
+    paint::top_sheen(ui, visual, radius::CONTROL, sheen * (1.0 - 0.6 * press));
+    paint::focus_ring(ui, theme, rect, &response);
     let font = fonts::medium(fonts::size::BODY);
     let text = ui
         .painter()
         .layout_no_wrap(label.to_owned(), font, theme.text_primary);
     let size = vec2(fonts::size::ICON + ICON_GAP + text.size().x, text.size().y);
-    let content = Align2::CENTER_CENTER.align_size_within_rect(size, rect);
+    let content = Align2::CENTER_CENTER.align_size_within_rect(size, visual);
     let center = content.left_center() + vec2(fonts::size::ICON / 2.0, 0.0);
     paint::icon(ui, center, icon, fonts::size::ICON, theme.text_primary);
     let place = content.min + vec2(fonts::size::ICON + ICON_GAP, 0.0);
     ui.painter().galley(place, text, theme.text_primary);
-    response
+    paint::pointing(ui, response)
 }
 
 fn text_button(
@@ -68,43 +83,124 @@ fn text_button(
     kind: ButtonKind,
     height: f32,
 ) -> Response {
-    let text_color = match kind {
-        ButtonKind::Primary => theme.text_on_accent,
-        ButtonKind::Secondary => theme.text_primary,
-        ButtonKind::Quiet => theme.text_muted,
-        ButtonKind::Danger => theme.status_danger,
-    };
     let font = match kind {
         ButtonKind::Primary => fonts::semibold(fonts::size::BODY),
         _ => fonts::medium(fonts::size::BODY),
     };
-    let text = ui
+    let measure = ui
         .painter()
-        .layout_no_wrap(label.to_owned(), font, text_color);
+        .layout_no_wrap(label.to_owned(), font.clone(), theme.text_primary);
 
     let icon_width = icon.map_or(0.0, |_| fonts::size::ICON + ICON_GAP);
-    let size = vec2(icon_width + text.size().x + 2.0 * space::M, height);
+    let size = vec2(icon_width + measure.size().x + 2.0 * space::M, height);
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
     let enabled = ui.is_enabled();
     response.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, label));
 
-    let pressed = response.is_pointer_button_down_on();
-    let fill = match kind {
-        ButtonKind::Primary if response.hovered() && !pressed => theme.accent_hover,
-        ButtonKind::Primary => theme.accent,
-        _ if pressed => theme.border_subtle,
-        ButtonKind::Quiet if !response.hovered() => Color32::TRANSPARENT,
-        _ => theme.surface_field,
+    let hover = paint::hover_t(ui, &response);
+    let press = paint::press_t(ui, &response);
+    let nudge = match kind {
+        ButtonKind::Quiet => 0.75 * press,
+        _ => press,
     };
-    paint::control(ui, theme, &response, fill);
-    let content = rect.shrink2(vec2(space::M, 0.0));
+    let visual = rect.translate(vec2(0.0, nudge));
+
+    let text_color = match kind {
+        ButtonKind::Primary => theme.text_on_accent,
+        ButtonKind::Secondary => theme.text_primary,
+        ButtonKind::Quiet => {
+            paint::lerp_color(theme.text_muted, theme.text_primary, hover.max(press))
+        }
+        ButtonKind::Danger => theme.status_danger,
+    };
+
+    let (fill, outline, shadow_color, shadow_blur, sheen) = match kind {
+        ButtonKind::Primary => {
+            let hovered = paint::lerp_color(theme.accent, theme.accent_hover, hover);
+            let pressed = paint::lerp_color(theme.accent, theme.text_on_accent, 0.14);
+            let fill = paint::lerp_color(hovered, pressed, press);
+            let outline = paint::lerp_color(
+                theme.accent_hover.gamma_multiply(0.35),
+                theme.accent_hover,
+                hover * (1.0 - press),
+            );
+            let glow = if enabled {
+                theme
+                    .accent
+                    .gamma_multiply((0.18 + 0.18 * hover - 0.14 * press).max(0.0))
+            } else {
+                Color32::TRANSPARENT
+            };
+            (fill, outline, glow, 10, 0.30 * (1.0 - 0.5 * press))
+        }
+        ButtonKind::Secondary => {
+            let hovered =
+                paint::lerp_color(theme.surface_field, theme.surface_selected, 0.42 * hover);
+            let fill = paint::lerp_color(hovered, theme.border_subtle, press);
+            let rest_outline = paint::lerp_color(theme.border_subtle, theme.border_strong, 0.35);
+            let outline = paint::lerp_color(rest_outline, theme.border_strong, hover.max(press));
+            let shadow = if enabled {
+                theme
+                    .shadow_float
+                    .gamma_multiply((0.24 + 0.18 * hover - 0.22 * press).max(0.0))
+            } else {
+                Color32::TRANSPARENT
+            };
+            let base_sheen = if theme.is_dark { 0.08 } else { 0.55 };
+            (fill, outline, shadow, 4, base_sheen * (1.0 - 0.6 * press))
+        }
+        ButtonKind::Quiet => {
+            let hovered = paint::lerp_color(Color32::TRANSPARENT, theme.surface_field, hover);
+            let fill = paint::lerp_color(hovered, theme.border_subtle, press);
+            let outline =
+                paint::lerp_color(Color32::TRANSPARENT, theme.border_subtle, hover.max(press));
+            (fill, outline, Color32::TRANSPARENT, 0, 0.0)
+        }
+        ButtonKind::Danger => {
+            let rest = theme
+                .surface_field
+                .blend(theme.status_danger.gamma_multiply(0.08));
+            let over = theme
+                .surface_field
+                .blend(theme.status_danger.gamma_multiply(0.16));
+            let down = theme
+                .border_subtle
+                .blend(theme.status_danger.gamma_multiply(0.22));
+            let fill = paint::lerp_color(paint::lerp_color(rest, over, hover), down, press);
+            let outline = paint::lerp_color(
+                theme.status_danger.gamma_multiply(0.28),
+                theme.status_danger.gamma_multiply(0.75),
+                hover.max(press),
+            );
+            let shadow = if enabled {
+                theme
+                    .shadow_float
+                    .gamma_multiply((0.18 + 0.14 * hover - 0.18 * press).max(0.0))
+            } else {
+                Color32::TRANSPARENT
+            };
+            (fill, outline, shadow, 4, 0.0)
+        }
+    };
+
+    paint::drop_shadow(ui, visual, radius::CONTROL, 2, shadow_blur, shadow_color);
+    paint::frame(ui, visual, fill, outline);
+    if enabled {
+        paint::top_sheen(ui, visual, radius::CONTROL, sheen);
+    }
+    paint::focus_ring(ui, theme, rect, &response);
+
+    let text = ui
+        .painter()
+        .layout_no_wrap(label.to_owned(), font, text_color);
+    let content = visual.shrink2(vec2(space::M, 0.0));
     if let Some(icon) = icon {
         let center = content.left_center() + vec2(fonts::size::ICON / 2.0, 0.0);
         paint::icon(ui, center, icon, fonts::size::ICON, text_color);
     }
     let position = Align2::RIGHT_CENTER.align_size_within_rect(text.size(), content);
     ui.painter().galley(position.min, text, text_color);
-    response
+    paint::pointing(ui, response)
 }
 
 /// A square button with an icon. `name` is required: it is the tooltip, and screen
@@ -197,23 +293,23 @@ fn square_button(
     let enabled = ui.is_enabled();
     response.widget_info(|| WidgetInfo::selected(Role::Button, enabled, chosen.is_some(), name));
 
-    let (fill, icon_color) = if response.is_pointer_button_down_on() {
-        (theme.border_subtle, theme.text_primary)
-    } else if response.hovered() {
-        (theme.surface_field, theme.text_primary)
-    } else {
-        (Color32::TRANSPARENT, theme.text_muted)
-    };
-    let look = chosen.unwrap_or(Look {
-        fill,
-        outline: paint::hover_outline(theme, response.hovered()),
-        icon: icon_color,
-    });
-    paint::frame(ui, rect, look.fill, look.outline);
-    paint::focus_ring(ui, theme, rect, &response);
-    paint::icon(ui, rect.center(), icon, fonts::size::ICON, look.icon);
+    let hover = paint::hover_t(ui, &response);
+    let press = paint::press_t(ui, &response);
+    let visual = rect.translate(vec2(0.0, 0.75 * press));
 
-    response.on_hover_ui(|ui| {
+    let look = chosen.unwrap_or_else(|| {
+        let hovered = paint::lerp_color(Color32::TRANSPARENT, theme.surface_field, hover);
+        Look {
+            fill: paint::lerp_color(hovered, theme.border_subtle, press),
+            outline: paint::lerp_color(Color32::TRANSPARENT, theme.border_strong, hover.max(press)),
+            icon: paint::lerp_color(theme.text_muted, theme.text_primary, hover.max(press)),
+        }
+    });
+    paint::frame(ui, visual, look.fill, look.outline);
+    paint::focus_ring(ui, theme, rect, &response);
+    paint::icon(ui, visual.center(), icon, fonts::size::ICON, look.icon);
+
+    paint::pointing(ui, response).on_hover_ui(|ui| {
         ui.horizontal(|ui| {
             ui.label(name);
             if let Some(shortcut) = shortcut {

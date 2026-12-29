@@ -1,6 +1,6 @@
 //! One choice from a few options that are all visible.
 
-use egui::{Color32, Margin, Response, Role, Sense, Stroke, Ui, WidgetInfo, vec2};
+use egui::{Color32, Margin, Rect, Response, Role, Sense, Ui, WidgetInfo, pos2, vec2};
 
 use crate::fonts::{self, Icon};
 use crate::paint;
@@ -43,6 +43,7 @@ pub fn icon_segments<T: PartialEq + Copy>(
 fn in_field(ui: &mut Ui, theme: &Theme, show: impl FnOnce(&mut Ui) -> bool) -> bool {
     egui::Frame::new()
         .fill(theme.surface_field)
+        .stroke(egui::Stroke::new(1.0, theme.border_subtle))
         // The corners inside and outside have the same center.
         .corner_radius(radius::CONTROL + space::XXS as u8)
         .inner_margin(Margin::same(space::XXS as i8))
@@ -83,30 +84,45 @@ pub fn tabs<T: PartialEq + Copy>(
 }
 
 fn tab(ui: &mut Ui, theme: &Theme, label: &str, selected: bool) -> Response {
-    let font = fonts::medium(fonts::size::BODY);
-    let color = if selected {
-        theme.text_primary
+    let font = if selected {
+        fonts::semibold(fonts::size::BODY)
     } else {
-        theme.text_muted
+        fonts::medium(fonts::size::BODY)
     };
-    let text = ui.painter().layout_no_wrap(label.to_owned(), font, color);
-    let size = vec2(text.size().x + 2.0 * space::S, height::CONTROL);
+    let text = ui
+        .painter()
+        .layout_no_wrap(label.to_owned(), font, theme.text_primary);
+    let size = vec2(text.size().x + 2.0 * space::M, height::CONTROL);
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
-    let color = if response.hovered() {
-        theme.text_primary
-    } else {
-        color
-    };
+    let hover = paint::hover_t(ui, &response);
+    let active = ui
+        .ctx()
+        .animate_bool_responsive(response.id.with("selected"), selected);
+    if !selected && hover > 0.01 {
+        let pill = rect.shrink2(vec2(1.0, 2.0));
+        paint::frame(
+            ui,
+            pill,
+            theme.surface_field.gamma_multiply(0.65 * hover),
+            Color32::TRANSPARENT,
+        );
+    }
+    let color = paint::lerp_color(theme.text_muted, theme.text_primary, active.max(hover));
     let position = rect.center() - text.size() / 2.0;
     ui.painter()
         .galley_with_override_text_color(position, text, color);
-    if selected {
-        let line = Stroke::new(2.0, theme.accent_line);
+    if active > 0.01 {
+        let full = rect.width() - 2.0 * space::S;
+        let half = (full * active) / 2.0;
+        let bar = Rect::from_min_max(
+            pos2(rect.center().x - half, rect.bottom() - 2.5),
+            pos2(rect.center().x + half, rect.bottom()),
+        );
         ui.painter()
-            .hline(rect.x_range().shrink(space::S), rect.bottom() - 1.0, line);
+            .rect_filled(bar, 1.5, theme.accent_line.gamma_multiply(active));
     }
     paint::focus_ring(ui, theme, rect, &response);
-    response
+    paint::pointing(ui, response)
 }
 
 fn segment(ui: &mut Ui, theme: &Theme, label: &str, selected: bool) -> Response {
@@ -137,16 +153,21 @@ fn icon_segment(ui: &mut Ui, theme: &Theme, icon: Icon, selected: bool) -> Respo
 fn segment_area(ui: &mut Ui, theme: &Theme, width: f32, selected: bool) -> Response {
     let size = vec2(width, height::CONTROL - 2.0 * space::XXS);
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+    let hover = paint::hover_t(ui, &response);
     let fill = if selected {
         theme.surface_selected
     } else {
-        Color32::TRANSPARENT
+        theme.surface_selected.gamma_multiply(0.35 * hover)
     };
     // The outline of the selected segment makes the choice visible without color.
-    let outline = paint::hover_outline(theme, selected || response.hovered());
+    let outline = if selected {
+        theme.border_strong
+    } else {
+        paint::lerp_color(Color32::TRANSPARENT, theme.border_strong, hover)
+    };
     paint::frame(ui, rect, fill, outline);
     paint::focus_ring(ui, theme, rect, &response);
-    response
+    paint::pointing(ui, response)
 }
 
 /// Shows every option with `show` and stores the one that was clicked.

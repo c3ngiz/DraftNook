@@ -84,9 +84,11 @@ fn field_with_icon(
     let outline = paint::hover_outline(theme, ui.rect_contains_pointer(rect));
     paint::frame(ui, rect, theme.surface_field, outline);
     let icon_width = icon.map_or(0.0, |_| fonts::size::ICON + space::XS);
+    let has_clear = icon.is_some() && !value.is_empty();
+    let clear_width = if has_clear { 24.0 } else { 0.0 };
     let margin = Margin {
         left: (space::S + icon_width) as i8,
-        right: space::S as i8,
+        right: (space::S + clear_width) as i8,
         top: 0,
         bottom: 0,
     };
@@ -95,7 +97,7 @@ fn field_with_icon(
             rect.left_center() + vec2(space::S, 0.0),
             Align2::LEFT_CENTER,
             char::from(icon),
-            fonts::icon_font(fonts::size::BODY),
+            fonts::icon_font(14.0),
             theme.text_muted,
         );
     }
@@ -110,6 +112,17 @@ fn field_with_icon(
             .min_size(rect.size());
         ui.add(field)
     });
+    if has_clear {
+        let clear_rect =
+            Rect::from_center_size(rect.right_center() - vec2(space::M, 0.0), vec2(20.0, 20.0));
+        let clear = ui.interact(clear_rect, id.with("clear"), Sense::click());
+        let hover = paint::hover_t(ui, &clear);
+        let color = paint::lerp_color(theme.text_muted, theme.text_primary, hover);
+        paint::icon(ui, clear_rect.center(), Icon::X, 13.0, color);
+        if paint::pointing(ui, clear).on_hover_text("Clear").clicked() {
+            value.clear();
+        }
+    }
     ui.ctx()
         .accesskit_node_builder(id, |node| node.set_label(name));
     paint::ring(ui, theme, rect, ui.memory(|memory| memory.has_focus(id)));

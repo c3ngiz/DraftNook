@@ -33,35 +33,62 @@ pub fn dialog_with<T: Copy>(
     choices: &[(T, &str, ButtonKind)],
     content: impl FnOnce(&mut Ui),
 ) -> Option<T> {
+    dialog_sized(ctx, theme, DIALOG_WIDTH, title, text, choices, content)
+}
+
+/// Like `dialog_with`, with a fixed width so switching tabs or dynamic content never
+/// shifts the modal horizontally.
+pub fn dialog_sized<T: Copy>(
+    ctx: &Context,
+    theme: &Theme,
+    width: f32,
+    title: &str,
+    text: &str,
+    choices: &[(T, &str, ButtonKind)],
+    content: impl FnOnce(&mut Ui),
+) -> Option<T> {
     let id = Id::unique("dialog");
     let is_new = is_new(ctx, id);
-    let frame = frame(theme).inner_margin(Margin::same(space::L as i8));
+    let frame = frame(theme).inner_margin(Margin::same(20));
     let modal = Modal::new(id).frame(frame);
     let choice = |index: Option<usize>| choices.get(index?).map(|(choice, ..)| *choice);
     let was_popup_open = Popup::is_any_open(ctx);
     let shown = modal.show(ctx, |ui| {
-        ui.set_width(DIALOG_WIDTH);
+        ui.set_min_width(width);
+        ui.set_max_width(width);
         ui.label(RichText::new(title).font(fonts::semibold(fonts::size::DIALOG_TITLE)));
-        ui.add_space(space::S);
-        ui.label(text);
+        ui.add_space(space::XS);
+        ui.label(
+            RichText::new(text)
+                .color(theme.text_muted)
+                .line_height(Some(19.0)),
+        );
         ui.add_space(space::L);
-        // Room for the focus ring of the first and last row, which a list would cut off.
-        ui.spacing_mut().scroll.content_margin = Margin::symmetric(0, 3);
+        // Room for the focus ring of controls inside scrollable dialog bodies.
+        ui.spacing_mut().scroll.content_margin = Margin::symmetric(4, 4);
         content(ui);
+        let (sep, _) = ui.allocate_exact_size(vec2(width, 1.0), egui::Sense::hover());
+        ui.painter().line_segment(
+            [sep.left_center(), sep.right_center()],
+            egui::Stroke::new(1.0, theme.border_subtle),
+        );
+        ui.add_space(space::M);
         let mut chosen = None;
         ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = space::S;
-            let buttons: Vec<_> = choices
-                .iter()
-                .map(|(_, label, kind)| button(ui, theme, label, *kind))
-                .collect();
-            chosen = buttons.iter().position(|button| button.clicked());
-            let is_focus_free = ui.memory(|memory| memory.focused().is_none());
-            if (is_new || is_focus_free)
-                && let Some(first) = buttons.first()
-            {
-                first.request_focus();
-            }
+            crate::right_end(ui, |ui| {
+                ui.spacing_mut().item_spacing.x = space::S;
+                let buttons: Vec<_> = choices
+                    .iter()
+                    .map(|(_, label, kind)| button(ui, theme, label, *kind))
+                    .collect();
+                chosen = buttons.iter().position(|button| button.clicked());
+                let is_focus_free = ui.memory(|memory| memory.focused().is_none());
+                if (is_new || is_focus_free)
+                    && let Some(first) = buttons.first()
+                {
+                    first.request_focus();
+                }
+            });
         });
         chosen
     });

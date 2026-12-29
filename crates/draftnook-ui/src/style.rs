@@ -53,7 +53,7 @@ pub fn apply_theme(ctx: &egui::Context, theme: &Theme) {
         let widgets = &mut visuals.widgets;
         widgets.noninteractive =
             widget(theme.surface_panel, theme.border_subtle, theme.text_primary);
-        widgets.inactive = widget(theme.surface_field, Color32::TRANSPARENT, theme.text_muted);
+        widgets.inactive = widget(theme.surface_field, theme.border_subtle, theme.text_muted);
         widgets.hovered = widget(theme.surface_field, theme.border_strong, theme.text_primary);
         widgets.active = widget(theme.border_subtle, theme.border_strong, theme.text_primary);
         widgets.open = widgets.active;

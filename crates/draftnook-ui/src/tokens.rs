@@ -226,8 +226,8 @@ pub mod radius {
 
 /// Heights of controls, in points.
 pub mod height {
-    pub const CONTROL: f32 = 28.0;
-    pub const LARGE_BUTTON: f32 = 32.0;
+    pub const CONTROL: f32 = 30.0;
+    pub const LARGE_BUTTON: f32 = 34.0;
     pub const TOOLBAR_CONTROL: f32 = 36.0;
 }
 
