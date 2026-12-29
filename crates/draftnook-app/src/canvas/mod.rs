@@ -11,24 +11,45 @@ pub mod rulers;
 pub mod typing;
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use draftnook_doc::kurbo::{Affine, Point};
 use draftnook_scene::Scene;
 use eframe::egui::emath::GuiRounding;
-use eframe::egui::{Color32, Context, Rect, TextureHandle, TextureOptions, Ui, Vec2, pos2};
+use eframe::egui::{Color32, Context, Rect, TextureHandle, TextureOptions, Ui, Vec2, pos2, vec2};
 
 use crate::canvas::renderer::{Renderer, Request, Target};
 use crate::previews::WHOLE;
 
-/// Pictures are this much larger on each side than the canvas, in pixels. Panning then
-/// shows no empty edge while the next picture is being drawn.
-const MARGIN: u32 = 128;
+/// Pictures are this much larger on each side than the canvas, in pixels. Panning slides
+/// the cached GPU texture at full framerate without re-rendering until the viewport comes
+/// within `REPAINT_MARGIN` pixels of its edge.
+const MARGIN: u32 = 256;
+/// Start drawing a new picture in the background once fewer than this many pre-rendered
+/// pixels remain outside the visible canvas on any side.
+const REPAINT_MARGIN: f32 = 64.0;
+/// Shifts the extra margin pool in the active pan direction (keeping total texture size
+/// unchanged) so fast Space+drag pans trigger far fewer background renders and uploads.
+const PAN_BIAS: u32 = 128;
+/// Let continuous zooming scale on the GPU without texture upload stalls, then rasterize
+/// a crisp frame once zoom settles for this duration.
+const ZOOM_SETTLE_SECS: f64 = 0.08;
+/// Refresh mid-zoom if the live zoom diverges by more than this ratio from the shown frame.
+const ZOOM_DRIFT_LIMIT: f64 = 2.0;
+
+struct Shown {
+    texture: TextureHandle,
+    target: Target,
+    scene: Arc<Scene>,
+}
 
 pub struct Canvas {
     renderer: Renderer,
     /// What was requested last. The picture for it may not be finished yet.
     requested: Option<Request>,
-    shown: Option<(TextureHandle, Target)>,
+    shown: Option<Shown>,
+    last_view: Option<Affine>,
+    last_zoom_change: Option<f64>,
 }
 
 impl Canvas {
@@ -37,6 +58,8 @@ impl Canvas {
             renderer: Renderer::start(ctx.clone()),
             requested: None,
             shown: None,
+            last_view: None,
+            last_zoom_change: None,
         }
     }
 
@@ -48,14 +71,47 @@ impl Canvas {
         let scale = ui.pixels_per_point();
         let area = ui.max_rect().round_to_pixels(scale);
         let view = whole_pixels(Affine::scale(scale.into()) * view);
+        let now = ui.input(|i| i.time);
 
-        let target = target(area.size() * scale, view, ui.input(|i| i.max_texture_side));
+        let pan_delta = match self.last_view {
+            Some(prev) => {
+                if !same_linear(prev, view) {
+                    self.last_zoom_change = Some(now);
+                }
+                let delta = view.translation() - prev.translation();
+                vec2(delta.x as f32, delta.y as f32)
+            }
+            None => Vec2::ZERO,
+        };
+        self.last_view = Some(view);
+
+        let canvas_pixels = area.size() * scale;
+        let max_side = ui.input(|i| i.max_texture_side);
         // The editor builds a new scene for every change, so comparing the address is enough.
-        let is_requested = self
-            .requested
-            .as_ref()
-            .is_some_and(|request| Arc::ptr_eq(&request.scene, scene) && request.target == target);
-        if !is_requested {
+        // Pure panning reuses the cached picture until the viewport nears its pre-rendered edge.
+        let is_covered = self.requested.as_ref().is_some_and(|request| {
+            Arc::ptr_eq(&request.scene, scene)
+                && covers(&request.target, canvas_pixels, view, max_side)
+        });
+        let defer_zoom = !is_covered
+            && self.shown.as_ref().is_some_and(|shown| {
+                should_defer_zoom(
+                    shown,
+                    scene,
+                    canvas_pixels,
+                    view,
+                    now,
+                    self.last_zoom_change,
+                )
+            });
+        if defer_zoom {
+            if let Some(changed) = self.last_zoom_change {
+                let remaining = (ZOOM_SETTLE_SECS - (now - changed)).max(0.005);
+                ui.ctx()
+                    .request_repaint_after(Duration::from_secs_f64(remaining));
+            }
+        } else if !is_covered {
+            let target = target_with_bias(canvas_pixels, view, pan_delta, max_side);
             let request = Request {
                 scene: Arc::clone(scene),
                 target,
@@ -65,17 +121,31 @@ impl Canvas {
         }
 
         if let Some(picture) = self.renderer.picture() {
-            // One pixel of the picture is one pixel of the screen, so nothing is mixed.
-            let options = TextureOptions::NEAREST;
-            let texture = ui.ctx().load_texture("canvas", picture.image, options);
-            self.shown = Some((texture, picture.target));
+            // Exact integer-pixel alignment keeps LINEAR sharp at 1:1 while making GPU-scaled
+            // zooming smooth while crisp frames settle.
+            let options = TextureOptions::LINEAR;
+            match &mut self.shown {
+                Some(shown) => {
+                    shown.texture.set(picture.image, options);
+                    shown.target = picture.target;
+                    shown.scene = picture.scene;
+                }
+                None => {
+                    let texture = ui.ctx().load_texture("canvas", picture.image, options);
+                    self.shown = Some(Shown {
+                        texture,
+                        target: picture.target,
+                        scene: picture.scene,
+                    });
+                }
+            }
         }
-        if let Some((texture, target)) = &self.shown {
-            let pixels = position(target, view);
+        if let Some(shown) = &self.shown {
+            let pixels = position(&shown.target, view);
             let rect = Rect::from_min_max(pixels.min / scale, pixels.max / scale);
             // egui multiplies the picture with a color, and white changes nothing.
             ui.painter().with_clip_rect(area).image(
-                texture.id(),
+                shown.texture.id(),
                 rect.translate(area.min.to_vec2()),
                 WHOLE,
                 Color32::WHITE,
@@ -90,13 +160,102 @@ fn whole_pixels(view: Affine) -> Affine {
     view.with_translation(view.translation().round())
 }
 
-fn target(canvas: Vec2, view: Affine, max_side: usize) -> Target {
+fn target_with_bias(canvas: Vec2, view: Affine, pan_delta: Vec2, max_side: usize) -> Target {
     let max_side = u32::try_from(max_side).unwrap_or(u32::MAX);
-    let side = |pixels: f32| (pixels.round() as u32 + 2 * MARGIN).min(max_side);
+    let axis = |pixels: f32, delta: f32| {
+        let visible = (pixels.round().max(1.0) as u32).min(max_side);
+        let total_margin = max_side.saturating_sub(visible).min(2 * MARGIN);
+        let half = total_margin / 2;
+        // Positive pan delta shifts the page right/down, exposing the left/top edge first.
+        let margin_min = if delta > 0.5 {
+            (half + PAN_BIAS).min(total_margin)
+        } else if delta < -0.5 {
+            half.saturating_sub(PAN_BIAS)
+        } else {
+            half
+        };
+        (visible + total_margin, margin_min)
+    };
+    let (width, margin_x) = axis(canvas.x, pan_delta.x);
+    let (height, margin_y) = axis(canvas.y, pan_delta.y);
     Target {
-        view: Affine::translate((MARGIN.into(), MARGIN.into())) * view,
-        size: [side(canvas.x), side(canvas.y)],
+        view: Affine::translate((margin_x.into(), margin_y.into())) * view,
+        size: [width, height],
     }
+}
+
+/// Whether we can let the GPU smoothly scale `shown` during continuous zoom without
+/// triggering a heavy software re-render and texture upload on every scroll tick.
+fn should_defer_zoom(
+    shown: &Shown,
+    scene: &Arc<Scene>,
+    canvas: Vec2,
+    view: Affine,
+    now: f64,
+    last_zoom_change: Option<f64>,
+) -> bool {
+    let Some(changed) = last_zoom_change else {
+        return false;
+    };
+    can_defer_zoom(
+        &shown.target,
+        Arc::ptr_eq(&shown.scene, scene),
+        canvas,
+        view,
+        now - changed,
+    )
+}
+
+fn can_defer_zoom(
+    cached: &Target,
+    same_scene: bool,
+    canvas: Vec2,
+    view: Affine,
+    since_zoom: f64,
+) -> bool {
+    if !same_scene || since_zoom >= ZOOM_SETTLE_SECS || same_linear(cached.view, view) {
+        return false;
+    }
+    let ratio = linear_scale(view) / linear_scale(cached.view).max(1e-6);
+    if !(1.0 / ZOOM_DRIFT_LIMIT..=ZOOM_DRIFT_LIMIT).contains(&ratio) {
+        return false;
+    }
+    // Keep deferring only while the scaled cached texture still fills the visible viewport.
+    let pixels = position(cached, view);
+    pixels.min.x <= 0.0
+        && pixels.min.y <= 0.0
+        && pixels.max.x >= canvas.x
+        && pixels.max.y >= canvas.y
+}
+
+fn linear_scale(view: Affine) -> f64 {
+    let [a, b, _, _, _, _] = view.as_coeffs();
+    a.hypot(b)
+}
+
+/// Whether `cached` has the same zoom/orientation as `view` and still covers the visible
+/// canvas with enough margin to keep panning smoothly without blank edges.
+fn covers(cached: &Target, canvas: Vec2, view: Affine, max_side: usize) -> bool {
+    if !same_linear(cached.view, view) {
+        return false;
+    }
+    let max_side = u32::try_from(max_side).unwrap_or(u32::MAX) as f32;
+    let want_x = ((max_side - canvas.x) * 0.5).clamp(0.0, REPAINT_MARGIN);
+    let want_y = ((max_side - canvas.y) * 0.5).clamp(0.0, REPAINT_MARGIN);
+    let pixels = position(cached, view);
+    pixels.min.x <= -want_x
+        && pixels.min.y <= -want_y
+        && pixels.max.x >= canvas.x + want_x
+        && pixels.max.y >= canvas.y + want_y
+}
+
+fn same_linear(a: Affine, b: Affine) -> bool {
+    let [a0, a1, a2, a3, _, _] = a.as_coeffs();
+    let [b0, b1, b2, b3, _, _] = b.as_coeffs();
+    (a0 - b0).abs() <= 1e-6
+        && (a1 - b1).abs() <= 1e-6
+        && (a2 - b2).abs() <= 1e-6
+        && (a3 - b3).abs() <= 1e-6
 }
 
 /// Where a picture belongs on the canvas, in pixels. While a newer one is being drawn,
@@ -119,18 +278,109 @@ mod tests {
     #[test]
     fn an_old_picture_follows_the_view() {
         let view = Affine::translate((10.0, 20.0)) * Affine::scale(2.0);
-        let target = target(vec2(300.0, 200.0), view, 4096);
-        assert_eq!(target.size, [556, 456]);
+        let target = target_with_bias(vec2(300.0, 200.0), view, Vec2::ZERO, 4096);
+        assert_eq!(target.size, [812, 712]);
 
         let same = position(&target, view);
-        assert_eq!(same.min, pos2(-128.0, -128.0));
-        assert_eq!(same.max, pos2(428.0, 328.0));
+        assert_eq!(same.min, pos2(-256.0, -256.0));
+        assert_eq!(same.max, pos2(556.0, 456.0));
 
         let panned = position(&target, Affine::translate((5.0, 0.0)) * view);
         assert_eq!(panned, same.translate(vec2(5.0, 0.0)));
 
         let zoomed = position(&target, Affine::scale(2.0) * view);
-        assert_eq!(zoomed.min, pos2(-256.0, -256.0));
-        assert_eq!(zoomed.max, pos2(856.0, 656.0));
+        assert_eq!(zoomed.min, pos2(-512.0, -512.0));
+        assert_eq!(zoomed.max, pos2(1112.0, 912.0));
+    }
+
+    #[test]
+    fn panning_within_margin_reuses_the_cached_target() {
+        let canvas = vec2(800.0, 600.0);
+        let view = Affine::translate((10.0, 20.0)) * Affine::scale(1.5);
+        let cached = target_with_bias(canvas, view, Vec2::ZERO, 4096);
+
+        // Small pans stay inside the pre-rendered buffer — no re-render needed.
+        assert!(covers(&cached, canvas, view, 4096));
+        assert!(covers(
+            &cached,
+            canvas,
+            Affine::translate((120.0, -100.0)) * view,
+            4096
+        ));
+
+        // Panning within REPAINT_MARGIN of the edge triggers a fresh background tile.
+        assert!(!covers(
+            &cached,
+            canvas,
+            Affine::translate((200.0, 0.0)) * view,
+            4096
+        ));
+
+        // Zooming always triggers a crisp re-render.
+        assert!(!covers(&cached, canvas, Affine::scale(1.1) * view, 4096));
+
+        // Growing the viewport beyond the cached margin triggers a re-render.
+        assert!(!covers(&cached, vec2(1250.0, 600.0), view, 4096));
+    }
+
+    #[test]
+    fn directional_pan_bias_extends_runway_without_growing_texture() {
+        let canvas = vec2(800.0, 600.0);
+        let view = Affine::scale(1.0);
+        // Dragging right exposes the left edge, so bias puts 384px on the left and 128px on the right.
+        let biased = target_with_bias(canvas, view, vec2(20.0, 0.0), 4096);
+        assert_eq!(biased.size, [1312, 1112]);
+        assert!(covers(
+            &biased,
+            canvas,
+            Affine::translate((300.0, 0.0)) * view,
+            4096
+        ));
+        assert!(!covers(
+            &biased,
+            canvas,
+            Affine::translate((330.0, 0.0)) * view,
+            4096
+        ));
+    }
+
+    #[test]
+    fn continuous_zoom_defers_raster_until_settled_or_edges_exposed() {
+        let canvas = vec2(800.0, 600.0);
+        let view = Affine::scale(1.0);
+        let cached = target_with_bias(canvas, view, Vec2::ZERO, 4096);
+
+        // Mild zoom in while scrolling stays GPU-scaled until zoom settles.
+        assert!(can_defer_zoom(
+            &cached,
+            true,
+            canvas,
+            Affine::scale(1.25) * view,
+            0.02
+        ));
+        // Once settled, rasterize crisply.
+        assert!(!can_defer_zoom(
+            &cached,
+            true,
+            canvas,
+            Affine::scale(1.25) * view,
+            ZOOM_SETTLE_SECS
+        ));
+        // Scene edits never defer.
+        assert!(!can_defer_zoom(
+            &cached,
+            false,
+            canvas,
+            Affine::scale(1.25) * view,
+            0.01
+        ));
+        // Zooming past ZOOM_DRIFT_LIMIT refreshes mid-gesture.
+        assert!(!can_defer_zoom(
+            &cached,
+            true,
+            canvas,
+            Affine::scale(2.5) * view,
+            0.01
+        ));
     }
 }

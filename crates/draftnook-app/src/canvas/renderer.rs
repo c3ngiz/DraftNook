@@ -27,6 +27,7 @@ pub struct Target {
 pub struct Picture {
     pub image: ColorImage,
     pub target: Target,
+    pub scene: Arc<Scene>,
 }
 
 pub struct Renderer {
@@ -79,6 +80,7 @@ fn draw(request: &Request) -> Option<Picture> {
     Some(Picture {
         image: image(&pixmap),
         target,
+        scene: Arc::clone(&request.scene),
     })
 }
 
