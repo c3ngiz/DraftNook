@@ -61,11 +61,16 @@ fn main() -> eframe::Result {
     };
     let icon = eframe::icon_data::from_png_bytes(include_bytes!("../assets/icon.png"));
     let icon = icon.expect("the icon is a valid picture");
+    let wgpu_options = eframe::egui_wgpu::WgpuConfiguration {
+        surface: eframe::egui_wgpu::SurfaceConfig::LOW_LATENCY,
+        ..Default::default()
+    };
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size([1280.0, 800.0])
             .with_min_inner_size([960.0, 600.0])
             .with_icon(icon),
+        wgpu_options,
         ..Default::default()
     };
     eframe::run_native(
