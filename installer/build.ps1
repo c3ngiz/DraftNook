@@ -4,43 +4,6 @@ $PSNativeCommandUseErrorActionPreference = $false
 
 $root = Split-Path -Parent $PSScriptRoot
 
-function Invoke-Native {
-    param(
-        [Parameter(Mandatory = $true)]
-        [scriptblock]$Command,
-        [Parameter(Mandatory = $true)]
-        [string]$FailureMessage
-    )
-    $previousErrorAction = $ErrorActionPreference
-    $ErrorActionPreference = 'Continue'
-    try {
-        $global:LASTEXITCODE = 0
-        & $Command
-        $exitCode = $LASTEXITCODE
-    } finally {
-        $ErrorActionPreference = $previousErrorAction
-    }
-    if ($exitCode -ne 0) {
-        throw "$FailureMessage (exit code $exitCode)"
-    }
-}
-
-function Find-InnoSetupCompiler {
-    $fromPath = Get-Command ISCC.exe -ErrorAction SilentlyContinue
-    if ($fromPath) {
-        return $fromPath.Source
-    }
-    $roots = @(
-        ${env:ProgramFiles(x86)},
-        $env:ProgramFiles,
-        $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA 'Programs' })
-    ) | Where-Object { $_ }
-    $roots |
-        ForEach-Object { Join-Path $_ 'Inno Setup 6\ISCC.exe' } |
-        Where-Object { Test-Path $_ } |
-        Select-Object -First 1
-}
-
 function Ensure-NasmInPath {
     if (Get-Command nasm -ErrorAction SilentlyContinue) {
         return
@@ -63,13 +26,14 @@ function Ensure-NasmInPath {
     }
 }
 
-if (-not (Get-Command cargo -ErrorAction SilentlyContinue)) {
+$cargo = Get-Command cargo.exe -ErrorAction SilentlyContinue
+if (-not $cargo) {
     throw 'Cargo is missing. Install Rust from https://rustup.rs'
 }
 
-$compiler = Find-InnoSetupCompiler
-if (-not $compiler) {
-    throw 'Inno Setup 6 is missing. Install it with: winget install JRSoftware.InnoSetup'
+$iexpress = Join-Path $env:SystemRoot 'System32\iexpress.exe'
+if (-not (Test-Path -LiteralPath $iexpress)) {
+    throw 'Windows IExpress is missing. Build the installer on Windows 10 or later.'
 }
 
 $envBackups = @{
@@ -109,15 +73,31 @@ try {
         $env:RUSTFLAGS = "$previousRustflags $crtFlag"
     }
 
-    Invoke-Native -FailureMessage 'The program could not be built.' -Command {
-        cargo build --release --locked --bin draftnook
+    # Windows PowerShell can treat Cargo's progress on stderr as a terminating error.
+    $ErrorActionPreference = 'Continue'
+    try {
+        & $cargo.Source build --release --locked --bin draftnook
+        if ($LASTEXITCODE -ne 0) { throw "Cargo build failed (exit code $LASTEXITCODE)." }
+    } finally {
+        $ErrorActionPreference = 'Stop'
     }
 
-    Invoke-Native -FailureMessage 'The installer could not be built.' -Command {
-        & $compiler /Qp installer\draftnook.iss
+    $version = (Get-Item target\release\draftnook.exe).VersionInfo.ProductVersion
+    if (-not $version) {
+        throw 'Could not read the version of target\release\draftnook.exe.'
     }
 
-    Get-Item target\installer\*.exe
+    $output = New-Item -ItemType Directory -Force -Path target\installer
+    $package = Join-Path $output.FullName 'DraftNook-setup.exe'
+    $setup = Join-Path $output.FullName "DraftNook-$version-setup.exe"
+    # IExpress resolves the paths in the SED file from its working directory.
+    $arguments = '/N /Q installer\draftnook.sed'
+    $process = Start-Process $iexpress -WorkingDirectory $root -ArgumentList $arguments -Wait -PassThru
+    if ($process.ExitCode -ne 0 -or -not (Test-Path -LiteralPath $package)) {
+        throw "IExpress could not build the installer (exit code $($process.ExitCode)). Check the files in installer\draftnook.sed."
+    }
+    Move-Item -LiteralPath $package -Destination $setup -Force
+    Get-Item -LiteralPath $setup
 } finally {
     foreach ($entry in $envBackups.GetEnumerator()) {
         [Environment]::SetEnvironmentVariable($entry.Key, $entry.Value, 'Process')

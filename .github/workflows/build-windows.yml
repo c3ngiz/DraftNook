@@ -1,4 +1,4 @@
-# Builds DraftNook for Windows (x64): standalone .exe and Inno Setup installer .exe.
+# Builds DraftNook for Windows (x64): standalone .exe and IExpress installer .exe.
 name: Build Windows
 
 on:
@@ -41,19 +41,6 @@ jobs:
             }
           }
 
-      - name: Ensure Inno Setup 6 is installed
-        shell: pwsh
-        run: |
-          $fromPath = Get-Command ISCC.exe -ErrorAction SilentlyContinue
-          $compiler = if ($fromPath) { $fromPath.Source }
-          if (-not $compiler) {
-            $places = "${env:ProgramFiles(x86)}\Inno Setup 6", "$env:ProgramFiles\Inno Setup 6", "$env:LOCALAPPDATA\Programs\Inno Setup 6"
-            $compiler = $places | ForEach-Object { "$_\ISCC.exe" } | Where-Object { Test-Path $_ } | Select-Object -First 1
-          }
-          if (-not $compiler) {
-            choco install innosetup -y --no-progress
-          }
-
       - name: Install Rust toolchain
         run: |
           rustup toolchain install stable --profile minimal
@@ -81,6 +68,41 @@ jobs:
           Copy-Item $setup.FullName "$outDir\DraftNook-$version-windows-x64-setup.exe"
 
           Get-ChildItem $outDir
+
+      - name: Test per-user installation, update and removal
+        shell: powershell
+        run: |
+          $setup = Get-Item dist\windows\*-setup.exe
+          $folder = Join-Path $env:LOCALAPPDATA 'Programs\DraftNook'
+          $menu = Join-Path ([Environment]::GetFolderPath('Programs')) 'DraftNook.lnk'
+          $entry = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\DraftNook'
+          $classes = 'HKCU:\Software\Classes'
+          $app = Join-Path $folder 'draftnook.exe'
+          $design = Join-Path $folder 'Keep me.dnk'
+
+          Start-Process $setup.FullName -ArgumentList '/Q' -Wait
+          Copy-Item examples\marlow.dnk $design
+          Remove-Item "$folder\THIRD_PARTY.md"
+          Start-Process $setup.FullName -ArgumentList '/Q' -Wait
+          if ((Get-FileHash $app).Hash -ne (Get-FileHash target\release\draftnook.exe).Hash) {
+            throw 'The installed program differs from the release build.'
+          }
+          Get-Item $menu, "$folder\LICENSE-MIT", "$folder\LICENSE-APACHE", "$folder\THIRD_PARTY.md"
+          if ((Get-Item "$classes\.dnk").GetValue('') -ne 'DraftNook.Design' -or
+              (Get-Item "$classes\DraftNook.Design\shell\open\command").GetValue('') -ne ('"{0}" "%1"' -f $app)) {
+            throw 'The .dnk association is missing or incorrect.'
+          }
+
+          $uninstall = (Get-ItemProperty $entry).QuietUninstallString
+          $shell = New-Object -ComObject WScript.Shell
+          if ($shell.Run($uninstall, 0, $true) -ne 0) { throw 'Uninstall failed.' }
+          foreach ($path in $menu, $entry, "$classes\.dnk", "$classes\DraftNook.Design") {
+            if (Test-Path -LiteralPath $path) { throw "Uninstall left $path behind." }
+          }
+          if ((Get-ChildItem $folder -Force).Count -ne 1 -or
+              (Get-FileHash $design).Hash -ne (Get-FileHash examples\marlow.dnk).Hash) {
+            throw 'Uninstall should leave only the original design.'
+          }
 
       - name: Upload Windows artifacts
         uses: actions/upload-artifact@v4
