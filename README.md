@@ -28,13 +28,17 @@ The connection listens only on this computer. Turn the switch off when you want 
 
 ## Make a Windows installer
 
+Packaging uses IExpress and Windows PowerShell, both included with Windows. The x64 build of DraftNook also needs [NASM](https://www.nasm.us/) for AVIF images. Install it once with `winget install NASM.NASM`.
+
+From the repository directory, run the following command.
+
 ```powershell
 powershell -ExecutionPolicy Bypass -File installer\build.ps1
 ```
 
-This needs [Inno Setup 6](https://jrsoftware.org/isinfo.php) (`winget install JRSoftware.InnoSetup`) and, on Windows x64, [NASM](https://www.nasm.us/) (`winget install NASM.NASM`). The installer is written to `target\installer`. It installs for the current user without an administrator, and a double click on a `.dnk` file then opens DraftNook. Uninstalling keeps designs and settings.
+Run `target\installer\DraftNook-<version>-setup.exe` to install for your account without administrator rights. Windows may warn you because the installer is unsigned. Setup adds a Start menu shortcut, offers a desktop shortcut and registers DraftNook for `.dnk` files.
 
-The installer is not signed, so Windows shows a warning at the first start: choose "More info", then "Run anyway".
+Run setup again to update. If you have the old Inno Setup version, uninstall it first in **Settings → Apps**. Removing DraftNook keeps your designs and settings.
 
 ## Work on it
 
