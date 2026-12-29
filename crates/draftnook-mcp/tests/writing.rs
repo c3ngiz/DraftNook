@@ -54,6 +54,66 @@ fn a_row_is_created_changed_and_undone_in_one_step() {
 }
 
 #[test]
+fn ids_only_follows_the_tree_through_the_requested_depth() {
+    let layers = json!([
+        { "kind": "frame", "children": [row(), { "kind": "star" }] },
+        { "kind": "line" }
+    ]);
+    let create = |mut request: Value| {
+        request["layers"] = layers.clone();
+        let mut reply = Value::Null;
+        let editor = with_server(Editor::new(Document::new()), |client| {
+            reply = client
+                .call("create_layers", request)
+                .expect("create layers");
+        });
+        (reply, editor)
+    };
+    let (full, original) = create(json!({}));
+    assert!(full[0]["box"].is_array());
+    assert_eq!(create(json!({ "ids_only": false })).0, full);
+    let frame = &full[0]["id"];
+    let line = &full[1]["id"];
+    let row = &full[0]["children"][0];
+    let star = &full[0]["children"][1]["id"];
+    let circle = &row["children"][0]["id"];
+    let text = &row["children"][1]["id"];
+    for (depth, expected) in [
+        (Some(0), json!([frame, line])),
+        (Some(1), json!([frame, row["id"], star, line])),
+        (None, json!([frame, row["id"], circle, text, star, line])),
+    ] {
+        let mut request = json!({ "ids_only": true });
+        if let Some(depth) = depth {
+            request["depth"] = depth.into();
+        }
+        let (reply, editor) = create(request);
+        assert_eq!(reply, json!({ "ids": expected }));
+        assert_eq!(editor.source(), original.source());
+    }
+}
+
+#[test]
+fn ids_only_keeps_font_warnings_for_returned_layers() {
+    with_server(Editor::new(Document::new()), |client| {
+        let mut layer = row();
+        layer["children"][1]["props"]["font"] = "Nonsense Sans".into();
+        let mut request = json!({ "layers": [layer], "ids_only": true });
+        let reply = client
+            .call("create_layers", request.clone())
+            .expect("create row");
+        let text = reply["ids"][2].as_str().expect("text ID");
+        let warning = reply["warnings"][text]
+            .as_str()
+            .expect("missing font warning");
+        assert!(warning.contains("Nonsense Sans"), "{warning}");
+        request["depth"] = 0.into();
+        let root = client.call("create_layers", request).expect("create row");
+        assert!(root.get("warnings").is_none());
+    });
+}
+
+#[test]
 fn layers_accept_what_was_read() {
     with_server(Editor::new(Document::new()), |client| {
         let layers = client.call("create_layers", json!({ "layers": [row()] }));

@@ -81,6 +81,11 @@ impl Server {
         format!("http://{}/mcp", self.address)
     }
 
+    /// The compact catalog for new client connections.
+    pub fn agent_url(&self) -> String {
+        format!("{}/agent", self.url())
+    }
+
     /// Does what agents have asked for. Returns the changes, or `None` if nobody has asked.
     pub fn answer(&self, mut design: Option<Design>) -> Option<Vec<Change>> {
         let count = self.jobs.try_iter().map(|job| job(design.as_mut())).count();
@@ -106,14 +111,19 @@ fn router(queue: Queue, token: &str) -> Router {
         .with_max_request_body_bytes(MAX_REQUEST_BYTES)
         // Off by default. It keeps out the websites in the browser of the user.
         .enforce_origin_validation();
-    let service = StreamableHttpService::new(
-        move || Ok(Tools::new(queue.clone())),
-        Arc::new(NeverSessionManager::default()),
-        config,
-    );
+    let tools = Tools::new(queue);
+    let serve = |tools: Tools| {
+        StreamableHttpService::new(
+            move || Ok(tools.clone()),
+            Arc::new(NeverSessionManager::default()),
+            config.clone(),
+        )
+    };
     let expected: Arc<str> = format!("Bearer {token}").into();
     Router::new()
-        .route_service("/mcp", service)
+        .route_service("/mcp/agent", serve(tools.agents()))
+        .route_service("/mcp/scene", serve(tools.scenes()))
+        .route_service("/mcp", serve(tools))
         .layer(middleware::from_fn_with_state(expected, check_token))
 }
 

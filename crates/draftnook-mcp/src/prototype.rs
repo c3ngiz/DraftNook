@@ -470,7 +470,7 @@ pub(crate) fn set_interactions(
     check_instance(design, id, "interactions", &prop)?;
     let ops = vec![Op::Set { node: id, prop }];
     commit(design, ops, "Changed a prototype".to_owned(), &[id])?;
-    crate::read::layers(design, Some(&new.id), 0, 0)
+    crate::read::layers(design, Some(&new.id), 0, 0, false)
 }
 
 fn read(design: &Design, page: PageId, props: &InteractionProps) -> Result<Interaction, String> {

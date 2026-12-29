@@ -33,6 +33,10 @@ The first build can take several minutes and use several gigabytes of disk space
 
 The connection listens only on this computer. Turn the switch off when you want to stop agent access. If you choose **New token**, set up each client again and reload it.
 
+New connections use `/mcp/agent`. It lists every operation with a one-line summary and short argument schemas. Agents can call `describe_tool` for one complete definition. Existing `/mcp` connections keep full schemas and detailed replies when you refresh the token. To switch, change the URL suffix from `/mcp` to `/mcp/agent` and reload the client.
+
+For building a screen, `create_scene` accepts shared styles, repeated rows and local artwork in one undo step. The smallest catalog at `/mcp/scene` offers five tools for creating and checking screens. All three endpoints use the same token. See the [request example and token benchmark](examples/mcp-benchmark/README.md).
+
 ## Make a Windows installer
 
 Packaging uses IExpress and Windows PowerShell, both included with Windows. The x64 build of DraftNook also needs [NASM](https://www.nasm.us/) for AVIF images. Install it once with `winget install NASM.NASM`.
