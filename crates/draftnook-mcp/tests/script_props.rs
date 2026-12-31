@@ -228,7 +228,7 @@ fn every_interaction_is_the_same() {
             let native = json!({ "id": a, "interactions": native });
             call(client, "set_interactions", native);
             let words = named(case[1].as_str().unwrap(), a);
-            client.edit(&format!("on {b} {words}"));
+            client.edit(&format!("on {b} none\non {b} {words}"));
             assert_eq!(actions(b), actions(a), "{words}");
 
             let lines = client.look(&format!("tree {b}"));

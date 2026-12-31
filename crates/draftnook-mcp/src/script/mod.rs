@@ -3,7 +3,7 @@
 //!
 //! `parse` splits a script into lines and words, `props` gives the words a meaning, `layers`
 //! and `commands` change the design, `files` reads files before that, `look` answers questions,
-//! `lines` writes layers in the same words, and `help` has the texts for agents.
+//! `lines` writes layers in the same words, `fold` puts similar ones together, and `help` has the texts for agents.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -15,14 +15,15 @@ use serde_json::Value;
 use self::files::Files;
 use self::layers::creates_layer;
 use self::lines::ranges;
-use self::parse::{Fault, Line, Read, parse, words};
-use self::props::{Context, Keys, Styles};
+use self::parse::{Fault, Line, Parsed, Read, parse, words};
+use self::props::{Context, Keys, Styles, shorter};
 use crate::ids;
 use crate::queue::Design;
 use crate::read::{self, find};
 
 mod commands;
 mod files;
+mod fold;
 pub(crate) mod help;
 mod layers;
 mod lines;
@@ -48,29 +49,29 @@ fn request<T: DeserializeOwned>(value: Value) -> Result<T, String> {
 
 /// A script with all its files, before the app has anything to do with it.
 pub(crate) struct Prepared {
-    lines: Read<Vec<Line>>,
+    script: Read<Parsed>,
     files: Files,
 }
 
 impl Prepared {
     /// Can take a while. `folder` has the files that the script names.
     pub fn read(script: &str, folder: Option<&Path>) -> Self {
-        let lines = parse(script);
-        let files = match &lines {
-            Ok(lines) => Files::read(lines, folder),
+        let script = parse(script);
+        let files = match &script {
+            Ok(script) => Files::read(&script.lines, folder),
             Err(_) => Files::default(),
         };
-        Self { lines, files }
+        Self { script, files }
     }
 
     /// One undo step for the user, however many lines there are.
     pub fn run(self, design: &mut Design) -> Answer {
-        let lines = match self.lines {
-            Ok(lines) => lines,
+        let Parsed { lines, notes } = match self.script {
+            Ok(script) => script,
             Err(fault) => {
-                let line = fault.line.unwrap_or(1);
+                let line = fault.line.map_or(1, |line| line.row.unwrap_or(line.number));
                 return Answer {
-                    text: format!("nothing applied\nline {line} failed: {}", fault.text),
+                    text: format!("nothing applied\nline {line}: {}", fault.text),
                     is_error: true,
                     ..Answer::default()
                 };
@@ -84,7 +85,10 @@ impl Prepared {
             design,
             files: &self.files,
             styles: Styles::new(),
-            state: State::default(),
+            state: State {
+                notes,
+                ..State::default()
+            },
             start: start_position,
             is_atomic,
             started: Instant::now(),
@@ -93,7 +97,8 @@ impl Prepared {
             failed: vec![],
         };
         script.run(&lines);
-        let is_undone = script.done == 0 || is_atomic && !script.failed.is_empty();
+        let has_faults = !script.failed.is_empty() || !script.state.faults.is_empty();
+        let is_undone = script.done == 0 || is_atomic && has_faults;
         let answer = script.answer(is_undone);
         if is_undone {
             design.editor.rewind_agent(&start);
@@ -148,21 +153,29 @@ struct Script<'a, 'd> {
 #[derive(Default)]
 struct State {
     keys: Keys,
-    /// All `on` lines of each layer until now.
-    interactions: BTreeMap<String, Vec<Value>>,
+    /// Everything that each layer with an `on` line does, and whether this script says so.
+    interactions: BTreeMap<String, Vec<(Value, bool)>>,
     /// The new layers in the order of the script.
     made: Vec<String>,
     /// The layers that came out of files.
     contents: Vec<String>,
     touched: Vec<String>,
+    /// Those that only got other interactions.
+    linked: Vec<String>,
     notes: Vec<String>,
     pictures: Vec<Vec<u8>>,
+    /// Words that were left out. The rest of their lines has worked.
+    faults: Vec<Fault>,
+    /// Which layer a line has made, by the place of the line.
+    places: BTreeMap<usize, String>,
 }
 
+/// A line that was left out.
 struct Failure {
-    line: usize,
-    text: String,
-    help: Option<&'static str>,
+    fault: Fault,
+    /// The place of the line around it, and how many layers are before it in there.
+    around: Option<(usize, usize)>,
+    help: Option<String>,
 }
 
 /// What can happen together, in one step.
@@ -180,8 +193,8 @@ impl Sort {
         let mut letters = word.chars();
         match letters.next() {
             Some('.') if letters.next().is_some_and(char::is_alphabetic) => Self::Style,
-            Some('@' | '0'..='9') => Self::Change,
-            _ if creates_layer(word) => Self::Layer,
+            _ if creates_layer(line) => Self::Layer,
+            Some('@' | '\'' | '"' | '0'..='9') => Self::Change,
             _ => Self::Command,
         }
     }
@@ -191,7 +204,7 @@ impl Script<'_, '_> {
     fn run(&mut self, lines: &[Line]) {
         let lines: Vec<_> = lines
             .iter()
-            .filter(|line| line.text != ATOMIC)
+            .filter(|line| line.text != ATOMIC && line.first_word() != "dir")
             .cloned()
             .collect();
         for group in lines.chunk_by(|a, b| {
@@ -209,22 +222,15 @@ impl Script<'_, '_> {
     /// in both halves.
     fn parts(&mut self, sort: Sort, lines: &[Line]) {
         let [first, others @ ..] = lines else { return };
-        if self.is_stopped {
-            return;
-        }
-        if self.started.elapsed() > PATIENCE {
-            let text = "the script takes too long, so nothing from this line on has happened; send \
-                        the rest as another script";
-            self.failed.push(failure(first, text.into()));
-            self.is_stopped = true;
+        if self.is_stopped || self.is_too_late(first) {
             return;
         }
         match self.attempt(|script| script.group(sort, lines)) {
             Ok(()) if sort != Sort::Style => self.done += lines.len(),
             Ok(()) => {}
             Err(fault) if others.is_empty() => {
-                self.failed.push(failure(first, fault));
-                self.is_stopped = self.is_atomic;
+                self.repair(sort, first, fault);
+                self.is_stopped |= self.is_atomic;
             }
             Err(_) => {
                 let (first, second) = lines.split_at(lines.len() / 2);
@@ -232,12 +238,86 @@ impl Script<'_, '_> {
                 self.parts(sort, second);
             }
         }
-        // Its properties are indented, but parts of their own.
+        self.is_stopped |= self.is_atomic && !self.state.faults.is_empty();
+        // Its properties are inside, but parts of their own.
         if first.first_word() == "component" {
             for inside in first.inside.chunks(1) {
                 self.parts(Sort::Command, inside);
             }
         }
+    }
+
+    fn is_too_late(&mut self, line: &Line) -> bool {
+        if self.started.elapsed() <= PATIENCE {
+            return false;
+        }
+        let text = "the script takes too long, so nothing from this line on has happened; send \
+                    the rest as another script";
+        self.failed.push(failure(line, line, text.into()));
+        self.is_stopped = true;
+        true
+    }
+
+    /// Does the line without those lines inside that have a mistake. So one wrong word does not
+    /// cost a whole screen.
+    fn repair(&mut self, sort: Sort, whole: &Line, mut fault: Fault) {
+        let can_lose = sort == Sort::Layer || matches!(whole.first_word(), "in" | "vars");
+        let mut line = whole.clone();
+        let mut lost: Vec<Fault> = vec![];
+        loop {
+            let is_known = |place: &parse::Place| line.find(place.order).is_some();
+            let place = fault.line.filter(is_known).map(|place| place.order);
+            let place = match place {
+                Some(order) => order,
+                None if can_lose && !line.inside.is_empty() => self.blame(sort, &line),
+                None => line.order,
+            };
+            let found = line.find(place).unwrap_or(&line);
+            fault = fault_at(fault, found);
+            let is_whole = place == line.order;
+            lost.push(fault);
+            if is_whole || !can_lose || self.is_atomic {
+                break;
+            }
+            line = line.without(place);
+            // Without its lines, such a command does nothing.
+            if sort == Sort::Command && line.inside.is_empty() {
+                break;
+            }
+            if self.is_too_late(whole) {
+                return;
+            }
+            match self.attempt(|script| script.group(sort, std::slice::from_ref(&line))) {
+                Ok(()) => {
+                    self.done += 1;
+                    break;
+                }
+                Err(next) => fault = next,
+            }
+        }
+        self.failed
+            .extend(lost.into_iter().map(|fault| failure(whole, &line, fault)));
+    }
+
+    /// The first line that makes the whole fail. An error of the document does not say which
+    /// one it means.
+    fn blame(&mut self, sort: Sort, line: &Line) -> usize {
+        let orders = line.orders();
+        let (mut good, mut bad) = (None, orders.len() - 1);
+        while good.map_or(0, |good| good + 1) < bad {
+            let middle = good.map_or(0, |good: usize| good + 1).midpoint(bad);
+            let part = line.until(orders[middle]);
+            let works = || Fault::from("");
+            let tried = self.attempt(|script| {
+                script.group(sort, std::slice::from_ref(&part))?;
+                Err(works())
+            });
+            match tried == Err(works()) {
+                true => good = Some(middle),
+                false => bad = middle,
+            }
+        }
+        orders[bad]
     }
 
     /// Does everything, or leaves no trace.
@@ -248,9 +328,15 @@ impl Script<'_, '_> {
         let interactions = self.state.interactions.clone();
         let state = &self.state;
         // The lists only grow, and can be long.
-        let [made, contents, touched, notes] =
-            [&state.made, &state.contents, &state.touched, &state.notes].map(Vec::len);
-        let pictures = state.pictures.len();
+        let [made, contents, touched, linked, notes] = [
+            &state.made,
+            &state.contents,
+            &state.touched,
+            &state.linked,
+            &state.notes,
+        ]
+        .map(Vec::len);
+        let (pictures, faults) = (state.pictures.len(), state.faults.len());
         work(self).map_err(|mut fault| {
             fault.text = self.with_names(&without_tools(&fault.text));
             self.design.editor.rewind_agent(&mark);
@@ -260,6 +346,8 @@ impl Script<'_, '_> {
             state.made.truncate(made);
             state.contents.truncate(contents);
             state.touched.truncate(touched);
+            state.linked.truncate(linked);
+            state.faults.truncate(faults);
             state.notes.truncate(notes);
             state.pictures.truncate(pictures);
             fault
@@ -267,8 +355,11 @@ impl Script<'_, '_> {
     }
 
     fn group(&mut self, sort: Sort, lines: &[Line]) -> Read<()> {
+        if let Some(fault) = lines.iter().find_map(Line::first_fault) {
+            return Err(fault);
+        }
         match sort {
-            Sort::Layer => self.create(lines, None, None),
+            Sort::Layer => self.create_placed(lines),
             Sort::Change => self.change(lines),
             Sort::Style => lines.iter().try_for_each(|line| self.style(line)),
             Sort::Command => lines.iter().try_for_each(|line| self.command(line)),
@@ -280,10 +371,17 @@ impl Script<'_, '_> {
             return Err(Fault::from("a style takes no indented lines").at(inside));
         }
         let words = words(&line.text)?;
-        let style = self.context().read(&words[1..])?;
-        style.check_no_values()?;
+        let (mut style, mut faults) = self.context().read_some(&words[1..]);
+        faults.extend(style.drop_values());
+        self.leave_out(line, faults);
         self.styles.insert(words[0][1..].to_owned(), style);
         Ok(())
+    }
+
+    /// Remembers what is wrong with some words of a line.
+    fn leave_out(&mut self, line: &Line, faults: Vec<String>) {
+        let faults = faults.into_iter().map(|text| Fault::from(text).at(line));
+        self.state.faults.extend(faults);
     }
 
     fn context(&self) -> Context<'_> {
@@ -348,102 +446,164 @@ impl Script<'_, '_> {
 
     /// With `is_undone`, the design is as before.
     fn answer(mut self, is_undone: bool) -> Answer {
-        let mut lines: Vec<_> = self
-            .failed
-            .iter()
-            .map(|failure| format!("line {} failed: {}", failure.line, failure.text))
-            .collect();
+        let mut lines = self.mistakes(is_undone);
         let is_error = !lines.is_empty();
         let mut pictures = vec![];
-        let keys = self.state.keys.ids.iter();
-        let keys: String = keys.map(|(name, id)| format!(" @{name}={id}")).collect();
         if is_undone && is_error {
             lines.insert(0, "nothing applied".to_owned());
         } else {
-            if is_error {
-                let ids = if keys.is_empty() {
-                    ""
-                } else {
-                    " (IDs instead of @keys)"
-                };
-                lines.push(format!(
-                    "all other lines applied; send only the corrected ones{ids}"
-                ));
-            }
-            let mut done = "ok".to_owned();
+            let keys = self.state.keys.ids.iter();
+            let keys: String = keys.map(|(name, id)| format!(" @{name}={id}")).collect();
             // A later line can have deleted some of them.
-            let exists = |id: &String| find(self.design, id).is_ok();
-            let made: Vec<_> = self
-                .state
-                .made
-                .iter()
-                .filter(|id| exists(id))
-                .cloned()
-                .collect();
+            let exists = |id: &&String| find(self.design, id).is_ok();
+            let made: Vec<_> = self.state.made.iter().filter(exists).cloned().collect();
+            let mut done = "ok".to_owned();
             if !made.is_empty() {
                 done += &format!(" {}", ranges(&made));
             }
             if !self.state.contents.is_empty() {
-                done += &format!("; file contents {}", ranges(&self.state.contents));
+                done += &format!(", files {}", ranges(&self.state.contents));
             }
-            lines.push(done + &keys);
+            done += &keys;
+            if is_error {
+                done = format!("all else {done}; send only what is missing");
+                if !keys.is_empty() {
+                    done += ", with IDs instead of @names";
+                }
+            }
+            lines.push(done);
             lines.append(&mut self.state.notes);
-            let touched = self.state.touched.iter();
-            let touched = touched
-                .filter_map(|id| find(self.design, id).ok())
-                .collect();
+            let layers = |ids: &[String]| -> BTreeSet<_> {
+                let ids = ids.iter().filter_map(|id| find(self.design, id).ok());
+                ids.collect()
+            };
+            let touched = layers(&self.state.touched);
+            let linked = layers(&self.state.linked);
+            let problems = look::new_problems(self.design, &touched, &linked);
             // A "check" in the script has already named some of them.
-            let mut problems = look::new_problems(self.design, &touched);
-            problems.retain(|problem| {
-                !lines
-                    .iter()
-                    .any(|text| text.lines().any(|line| line == problem))
-            });
+            let is_new = |problem: &String| {
+                let mut known = lines.iter().flat_map(|text| text.lines());
+                !known.any(|line| line == problem)
+            };
+            let problems: Vec<_> = problems.into_iter().filter(is_new).collect();
             lines.extend(problems);
             pictures = self.state.pictures;
         }
-        let mut topics = vec![];
-        for topic in self.failed.iter().filter_map(|failure| failure.help) {
-            if !topics.contains(&topic) {
-                topics.push(topic);
-            }
-        }
-        lines.extend(topics.into_iter().map(str::to_owned));
         Answer {
             text: lines.join("\n"),
             pictures,
             is_error,
         }
     }
+
+    /// One line for each mistake, and below them how to write these commands.
+    fn mistakes(&self, is_undone: bool) -> Vec<String> {
+        let faults = self.state.faults.iter().map(|fault| {
+            let place = fault.line;
+            let layer = place.and_then(|place| self.state.places.get(&place.order));
+            let layer = layer.filter(|_| !is_undone);
+            let layer = layer.map_or(String::new(), |id| format!(" (layer {id})"));
+            let done = if is_undone { "" } else { " done, but" };
+            (place, format!("{layer}{done} {}", fault.text))
+        });
+        let failed = self.failed.iter().map(|failure| {
+            let mut text = format!(" skipped: {}", failure.fault.text);
+            let around = failure.around.filter(|_| !is_undone);
+            let parent = around.and_then(|(order, index)| {
+                let id = self.state.places.get(&order)?;
+                Some(format!("; its place is: in {id} {index}"))
+            });
+            text += &parent.unwrap_or_default();
+            (failure.fault.line, text)
+        });
+        // All rows of a block have the same mistake if it is in the block.
+        let mut all: Vec<(Option<parse::Place>, String, usize)> = vec![];
+        for (place, text) in faults.chain(failed) {
+            let number = |place: Option<parse::Place>| place.map(|place| place.number);
+            let start = |text: &str| {
+                let text = text.split("; its place is").next().unwrap_or_default();
+                let text = text
+                    .split_once(") done, but")
+                    .map_or(text, |(_, text)| text);
+                text.trim_start_matches(" done, but").to_owned()
+            };
+            let same = all.iter_mut().find(|(other, known, _)| {
+                number(*other) == number(place) && start(known) == start(&text)
+            });
+            match same {
+                Some((_, _, count)) => *count += 1,
+                None => all.push((place, text, 1)),
+            }
+        }
+        all.sort_by_key(|(place, ..)| place.map(|place| place.order));
+        let lines = all.into_iter().map(|(place, text, count)| {
+            let line = place.map_or(1, |place| match count {
+                1 => place.row.unwrap_or(place.number),
+                _ => place.number,
+            });
+            let times = if count > 1 {
+                format!(" ({count} times)")
+            } else {
+                String::new()
+            };
+            format!("line {line}{text}{times}")
+        });
+        let mut lines: Vec<_> = lines.collect();
+        for help in self
+            .failed
+            .iter()
+            .filter_map(|failure| failure.help.clone())
+        {
+            if !lines.contains(&help) {
+                lines.push(help);
+            }
+        }
+        lines
+    }
 }
 
-fn failure(part: &Line, fault: Fault) -> Failure {
-    let line = fault.line.unwrap_or(part.number);
-    let mut text = fault.text;
-    let is_block = creates_layer(part.first_word()) || matches!(part.first_word(), "in" | "vars");
-    if is_block && !part.inside.is_empty() {
-        let end = part.end();
-        text += &format!("; send the block of lines {}-{end} again", part.number);
-    }
-    let command = line_in(part, line).unwrap_or(part).first_word();
-    // The help says nothing about a wrong ID.
-    let help = match text.starts_with("There is no layer") || text.contains("not defined above") {
-        true => None,
-        false => help::about(command),
-    };
-    Failure { line, text, help }
+fn fault_at(mut fault: Fault, line: &Line) -> Fault {
+    fault.line = Some(line.place());
+    fault
 }
 
-fn line_in(part: &Line, number: usize) -> Option<&Line> {
-    if part.number == number {
-        return Some(part);
+/// `rest` is what remains of `whole` without the lines that were left out.
+fn failure(whole: &Line, rest: &Line, fault: Fault) -> Failure {
+    let fault = fault.at(whole);
+    let order = fault.line.map_or(whole.order, |line| line.order);
+    let around = whole.around(order).and_then(|around| {
+        let rest = rest.find(around.order)?;
+        let before = rest.inside.iter().filter(|line| line.order < order);
+        let layers = before.filter(|line| line.first_word() != "on");
+        Some((around.order, layers.count()))
+    });
+    let command = whole.find(order).unwrap_or(whole).first_word();
+    // Other mistakes already say what is wrong. Only a wrong form needs an explanation.
+    const FORMS: [&str; 7] = [
+        "cannot read",
+        "is missing",
+        "at least",
+        "missing field",
+        "unknown",
+        "there is no command",
+        "use: ",
+    ];
+    let is_form = FORMS.iter().any(|form| fault.text.contains(form));
+    let help = is_form.then(|| help::about(command)).flatten();
+    Failure {
+        fault,
+        around,
+        help,
     }
-    part.inside.iter().find_map(|line| line_in(line, number))
 }
 
 /// The single tools name each other in their errors. Here, they are commands.
 fn without_tools(text: &str) -> String {
-    const WORDS: [(&str, &str); 11] = [
+    const WORDS: [(&str, &str); 12] = [
+        (
+            "the ID of a color variable, or none",
+            "$variable, linear(180,#FFF,#000) or none",
+        ),
         ("Nothing was changed. ", ""),
         ("Nothing was created. ", ""),
         ("Nothing was undone. ", ""),
@@ -459,7 +619,11 @@ fn without_tools(text: &str) -> String {
         ("Use list_styles.", "Look at the styles."),
         ("use import_svg for an SVG", "use svg or file for an SVG"),
     ];
-    let start = text.to_owned();
+    let unknown = text.strip_prefix("unknown variant `");
+    let start = match unknown.and_then(|text| text.split_once('`')) {
+        Some((word, _)) => format!("{word}: {}", shorter(text)),
+        None => text.to_owned(),
+    };
     WORDS
         .iter()
         .fold(start, |text, (from, to)| text.replace(from, to))
@@ -518,7 +682,7 @@ mod tests {
         editor.run(Command::Undo);
         for script in [
             "all_or_nothing\nrect : B\nrect : C\nfrme",
-            "rect : B\n rect : C",
+            "all_or_nothing\nrect : B\n rect : C",
             "rect\n* 1\n  rect",
             "check",
         ] {
@@ -535,16 +699,16 @@ mod tests {
     fn a_long_script_with_mistakes_is_still_fast() {
         let mut editor = Editor::new(Document::new());
         let mut lines = vec!["rect 1,2,3,4 #FFF : R"; 2000];
-        lines[700] = "rect 1,2,3,4 nonsense";
-        lines[1500] = "rect 1,2,3,4 .no";
+        lines[700] = "nonsense";
+        lines[1500] = "move 1";
         let (answer, changes) = run(&mut editor, &lines.join("\n"));
         assert!(
-            answer.text.starts_with("line 701 failed"),
+            answer.text.starts_with("line 701 skipped"),
             "{}",
             answer.text
         );
         assert!(
-            answer.text.contains("\nline 1501 failed"),
+            answer.text.contains("\nline 1501 skipped"),
             "{}",
             answer.text
         );
@@ -558,16 +722,10 @@ mod tests {
             &mut editor,
             "text @label : A\n@label #FFF\nprop @label text B",
         );
-        let id = answer
-            .text
-            .split("@label=")
-            .nth(1)
-            .unwrap()
-            .lines()
-            .next()
-            .unwrap();
+        let id = answer.text.split("@label=").nth(1).unwrap();
+        let id = id.split([';', '\n']).next().unwrap();
         let (answer, _) = run(&mut editor, &format!("rect @x : A\nmove @x {id}"));
-        assert!(answer.text.contains("line 2 failed"), "{}", answer.text);
+        assert!(answer.text.contains("line 2 skipped"), "{}", answer.text);
         let (answer, _) = run(
             &mut editor,
             "all_or_nothing\nframe @card : Card\n@card points=5",

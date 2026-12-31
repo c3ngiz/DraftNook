@@ -1,14 +1,14 @@
 //! Layers as lines, in the words that a script uses. So an agent can change such a line and
 //! send it back.
 
-use std::collections::BTreeMap;
-
-use draftnook_doc::Document;
+use draftnook_doc::{Document, Node, NodeId, NodeKind, PropertyKind};
 use serde_json::{Map, Value};
 
-use super::parse::{escaped, quoted};
-use super::props::{find_variable, is_taken};
-use crate::ids;
+use super::fold::{self, Layer};
+use super::parse::{Read, escaped, quoted};
+use super::props::{find_variable, is_taken, is_weight, number as number_of};
+use crate::queue::Design;
+use crate::{ids, read};
 
 type Fields = Map<String, Value>;
 
@@ -69,20 +69,13 @@ pub(super) fn ranges(ids: &[String]) -> String {
     ranges.collect::<Vec<_>>().join(" ")
 }
 
-/// A line whose look can be replaced by a style that several lines share.
-#[derive(Default)]
-struct Row {
-    before: String,
-    look: String,
-    after: String,
-}
-
-impl Row {
-    fn text(&self, look: &str) -> String {
-        let words = [&self.before, look, &self.after];
-        let words: Vec<_> = words.into_iter().filter(|word| !word.is_empty()).collect();
-        words.join(" ")
-    }
+/// What a tree shows on request.
+#[derive(Clone, Copy, Default)]
+pub(super) struct Shown {
+    /// The single parts of drawings, which nobody changes one by one.
+    pub paths: bool,
+    /// How large the layers are that follow their content.
+    pub sizes: bool,
 }
 
 pub(super) struct Writer<'a> {
@@ -127,31 +120,168 @@ impl Writer<'_> {
         format!("{}({})", text(fill, "gradient"), parts.join(","))
     }
 
-    /// A single layer.
-    pub fn line(&self, layer: &Value) -> String {
-        let row = self.row(layer, None, "");
-        row.text(&row.look)
+    /// What is where on the page: only IDs, names and texts. Enough to change most things, and
+    /// a third of a tree.
+    pub fn outline(&self, design: &Design) -> String {
+        /// A page of a design system can have thousands.
+        const MOST: usize = 400;
+        let shown = design.editor.page();
+        let mut lines = vec![];
+        for page in self.document.pages() {
+            let count = page.children.len();
+            let about = match page.id == shown {
+                true => String::new(),
+                false => format!(" ({count} layers)"),
+            };
+            lines.push(format!("{} : {}{about}", ids::page(page.id), page.name));
+            if page.id == shown {
+                let mut rest = MOST;
+                self.outline_of(&page.children, 0, &mut rest, &mut lines);
+            }
+        }
+        lines.join("\n")
     }
 
-    /// `parent` is the layer around it. `inside` says what is inside, if the lines below do not.
-    fn row(&self, layer: &Value, parent: Option<&Value>, inside: &str) -> Row {
+    /// The layer with its properties, and what is in it as an outline.
+    pub fn outline_in(&self, design: &Design, id: &str) -> Read<String> {
+        const MOST: usize = 400;
+        /// Of what instances show, only a real tree tells what is different.
+        const DEPTH: u32 = 2;
+        let layer = ids::read_layer(id);
+        let node = layer.and_then(|id| Some((id, self.document.node(id)?)));
+        let Some((layer, node)) = node.filter(|(id, _)| self.document.origin(*id).is_none()) else {
+            let layers = read::layers(design, Some(id), DEPTH, 0, false)?;
+            return Ok(self.tree(design, &layers, 0, Shown::default()));
+        };
+        let inside = self.outlined(layer, node);
+        let depth = if inside.is_empty() { DEPTH } else { 0 };
+        let mut own = read::layers(design, Some(id), depth, 0, false)?;
+        if let Some(own) = own.as_object_mut().filter(|_| !inside.is_empty()) {
+            own.remove("child_count");
+        }
+        let mut lines = vec![self.tree(design, &own, 0, Shown::default())];
+        self.outline_of(inside, 1, &mut MOST.clone(), &mut lines);
+        Ok(lines.join("\n"))
+    }
+
+    fn outline_of(&self, all: &[NodeId], depth: usize, rest: &mut usize, lines: &mut Vec<String>) {
+        let indent = " ".repeat(depth);
+        let mut single: Vec<String> = vec![];
+        for (index, id) in all.iter().enumerate() {
+            let Some(node) = self.document.node(*id) else {
+                continue;
+            };
+            let Some(less) = rest.checked_sub(1) else {
+                single.push(format!("{} more", all.len() - index));
+                break;
+            };
+            *rest = less;
+            let inside = self.outlined(*id, node);
+            if inside.is_empty() {
+                single.push(self.outline_line(*id, node));
+                continue;
+            }
+            if !single.is_empty() {
+                lines.push(format!("{indent}{}", single.join(" | ")));
+                single.clear();
+            }
+            let line = format!("{indent}{}", self.outline_line(*id, node));
+            let nodes = inside.iter();
+            let nodes = nodes.filter_map(|id| Some((*id, self.document.node(*id)?)));
+            let mut others = nodes.clone();
+            let is_flat = others.all(|(id, node)| self.outlined(id, node).is_empty());
+            if is_flat && inside.len() <= *rest {
+                *rest -= inside.len();
+                let parts = nodes.map(|(id, node)| self.outline_line(id, node));
+                lines.push(format!(
+                    "{line} ({})",
+                    parts.collect::<Vec<_>>().join(" | ")
+                ));
+            } else {
+                lines.push(line);
+                self.outline_of(inside, depth + 1, rest, lines);
+            }
+        }
+        if !single.is_empty() {
+            lines.push(format!("{indent}{}", single.join(" | ")));
+        }
+    }
+
+    /// The layers in it that the outline shows. Instances and drawings are one thing.
+    fn outlined<'a>(&self, id: NodeId, node: &'a Node) -> &'a [NodeId] {
+        let inside = node
+            .children
+            .iter()
+            .filter_map(|id| self.document.node(*id));
+        let is_drawing = {
+            let mut inside = inside;
+            inside.all(|node| matches!(node.kind, NodeKind::Path(..)))
+        };
+        match self.document.instance(id).is_some() || is_drawing {
+            true => &[],
+            false => &node.children,
+        }
+    }
+
+    fn outline_line(&self, id: NodeId, node: &Node) -> String {
+        const MOST: usize = 30;
+        let kind = match (&node.component, self.document.instance(id)) {
+            (Some(_), _) => " component",
+            (_, Some(_)) => " instance",
+            _ => "",
+        };
+        let id = ids::layer(id);
+        let texts = node.kind.texts();
+        let content = match &node.kind {
+            NodeKind::Text(_) => texts.first().map_or("", |content| content.text.as_str()),
+            _ => &node.name,
+        };
+        let mut start = escaped(&content.chars().take(MOST).collect::<String>());
+        if content.chars().count() > MOST {
+            start.push('…');
+        }
+        format!("{id}{kind} {start}")
+    }
+
+    /// A single layer.
+    pub fn line(&self, layer: &Value) -> String {
+        self.layer(layer, None, Shown::default()).text()
+    }
+
+    /// The short ID of a layer: `130/117` is layer 117 of the component in the instance 130.
+    pub fn id(&self, id: &str) -> String {
+        let origin = ids::read_layer(id).and_then(|id| self.document.origin(id));
+        let Some(origin) = origin.filter(|origin| !origin.path.is_empty()) else {
+            return id.to_owned();
+        };
+        let path = origin.path.iter().map(|id| ids::layer(*id));
+        let all: Vec<_> = [ids::layer(origin.instance)]
+            .into_iter()
+            .chain(path)
+            .collect();
+        all.join("/")
+    }
+
+    /// Without the layers inside. `parent` is the layer around it.
+    fn layer(&self, layer: &Value, parent: Option<&Value>, shown: Shown) -> Layer {
         let mut props = layer["props"].as_object().cloned().unwrap_or_default();
         let empty = Map::new();
         let bindings = layer["bindings"].as_object().unwrap_or(&empty);
         let is_bound = |name: &str| bindings.contains_key(name);
-        let mut before: Vec<String> = vec![];
         let kind = text(layer, "kind");
-        let shown = if kind == "rectangle" { "rect" } else { kind };
-        for part in [text(layer, "id"), shown, text(layer, "component")] {
-            before.extend((!part.is_empty()).then(|| part.to_owned()));
-        }
         let is_text = kind == "text";
-        before.extend(place(&mut props, parent, is_text));
+        let kind = match (kind, text(layer, "component")) {
+            ("rectangle", _) => "rect".to_owned(),
+            (kind, "") => kind.to_owned(),
+            (kind, component) => format!("{kind} {component}"),
+        };
+        let mut parts = place(&mut props, parent, is_text, shown.sizes);
+        let mut add = |name: &str, text: String| parts.push((name.to_owned(), text));
 
         let mut look = vec![];
-        let is_shape = matches!(kind, "rectangle" | "ellipse" | "star" | "polygon" | "text");
+        let is_shape = matches!(&*kind, "rect" | "ellipse" | "star" | "polygon" | "text");
         let also = layer["also"].as_array().into_iter().flatten();
-        let also: Vec<_> = also.filter_map(Value::as_str).collect();
+        let mut also: Vec<_> = also.filter_map(Value::as_str).map(str::to_owned).collect();
         match props.remove("fill") {
             Some(fill) => look.push(self.paint(&fill)),
             None if is_shape && !also.iter().any(|also| also.contains("fill")) => {
@@ -163,6 +293,13 @@ impl Writer<'_> {
         let weight = weight.as_ref().map_or("400".to_owned(), word);
         match props.remove("font_size") {
             Some(_) if is_bound("font_size") => look.push(format!("font_weight={weight}")),
+            Some(size)
+                if weight == "400"
+                    && number_of(&word(&size)).is_some_and(|size| is_weight(&size)) =>
+            {
+                look.push(format!("font_size={}", word(&size)));
+            }
+            Some(size) if weight == "400" => look.push(word(&size)),
             Some(size) => look.push(format!("{}/{weight}", word(&size))),
             None => {}
         }
@@ -172,13 +309,25 @@ impl Writer<'_> {
         if let Some(spacing) = props.remove("letter_spacing") {
             look.push(format!("{}%", word(&spacing)));
         }
+        look.extend(self.stroke(&mut props));
+        if !look.is_empty() {
+            add("look", look.join(" "));
+        }
+        for (name, value) in self.edges(&mut props) {
+            add(&name, format!("{name}={value}"));
+        }
 
-        let mut after = self.edges(&mut props);
         // Without a gap, unless a grid has others.
         if props.get("gap").and_then(Value::as_f64) == Some(0.0)
             && props.get("layout").is_none_or(|layout| layout != "grid")
         {
             props.remove("gap");
+        }
+        if props
+            .get("row_gap")
+            .is_some_and(|gap| props.get("gap") == Some(gap))
+        {
+            props.remove("row_gap");
         }
         // Frames clip unless they say something else.
         if props.get("clip") == Some(&true.into()) {
@@ -189,20 +338,23 @@ impl Writer<'_> {
         let content = props.remove("text").unwrap_or_default();
         let content = content.as_str().filter(|_| is_text);
         for (name, value) in props.iter().filter(|(name, _)| !is_bound(name)) {
-            after.push(match value {
-                Value::Bool(true) => name.clone(),
-                value => format!("{name}={}", word(value)),
-            });
+            add(
+                name,
+                match value {
+                    Value::Bool(true) => name.clone(),
+                    value => format!("{name}={}", word(value)),
+                },
+            );
         }
         for (property, variable) in bindings {
             if property != "fill" && property != "stroke" {
                 let variable = self.variable(variable.as_str().unwrap_or_default());
-                after.push(format!("{property}={variable}"));
+                add(property, format!("{property}={variable}"));
             }
         }
         for (name, value) in layer["values"].as_object().unwrap_or(&empty) {
             // Such a property could also be one of the layer itself.
-            let name = match is_taken(name) {
+            let shown = match is_taken(name) {
                 true => format!("\"{name}\""),
                 false => quoted(name),
             };
@@ -210,59 +362,81 @@ impl Writer<'_> {
                 Some(text @ ("true" | "false")) => format!("\"{text}\""),
                 _ => word(value),
             };
-            after.push(format!("{name}={value}"));
+            add(&format!("value {name}"), format!("{shown}={value}"));
         }
-        after.extend(modes(layer));
+        for mode in modes(layer) {
+            let collection = mode.split(':').next().unwrap_or_default().to_owned();
+            add(&collection, mode);
+        }
+        also.extend(self.properties(text(layer, "id")));
         if !also.is_empty() {
-            after.push(format!("(also {})", also.join("; ")));
+            add("also", format!("({})", also.join("; ")));
         }
-        if !inside.is_empty() {
-            after.push(inside.to_owned());
-        } else if let Some(count) = layer["child_count"].as_u64() {
-            after.push(format!("({count} children)"));
+        if let Some(count) = layer["child_count"].as_u64() {
+            add("inside", format!("({count} children)"));
         }
         match content {
             Some(content) => {
                 let start = name.strip_suffix('…').unwrap_or(name);
                 if !name.is_empty() && !content.starts_with(start) {
-                    after.push(format!("name={}", quoted(name)));
+                    add("name", format!("name={}", quoted(name)));
                 }
-                after.push(format!(": {}", escaped(content)));
+                add("tail", escaped(content));
             }
-            None if !name.is_empty() => after.push(format!(": {}", escaped(name))),
+            None if !name.is_empty() => add("tail", escaped(name)),
             None => {}
         }
-        // Only texts have looks that repeat often enough.
-        if !is_text {
-            before.append(&mut look);
-        }
-        Row {
-            before: before.join(" "),
-            look: look.join(" "),
-            after: after.join(" "),
+        Layer {
+            id: self.id(text(layer, "id")),
+            kind,
+            parts,
+            links: vec![],
+            inside: vec![],
         }
     }
 
-    /// Stroke, effects and padding.
-    fn edges(&self, props: &mut Fields) -> Vec<String> {
-        let mut all = vec![];
+    /// `text=Label` if this property of the component changes the layer.
+    fn properties(&self, id: &str) -> Vec<String> {
+        let id = ids::read_layer(id).filter(|id| !self.document.is_inside_instance(*id));
+        let Some((id, node)) = id.and_then(|id| Some((id, self.document.node(id)?))) else {
+            return vec![];
+        };
+        let all = node.links.iter().filter_map(|(kind, link)| {
+            let mut around = self.document.with_parents(id);
+            let property = around.find_map(|id| {
+                let mut all = self.document.properties(id).iter();
+                all.find(|property| property.id == *link)
+            })?;
+            let kind = match kind {
+                PropertyKind::Text => "text",
+                PropertyKind::Visible => "visible",
+                PropertyKind::Component => "component",
+            };
+            Some(format!("{kind}={}", quoted(&property.name)))
+        });
+        all.collect()
+    }
+
+    fn stroke(&self, props: &mut Fields) -> Option<String> {
         let width = props.remove("stroke_width");
         let position = props.remove("stroke_position");
-        match (props.remove("stroke"), width) {
-            (Some(stroke), width) => {
-                let mut stroke = self.color(stroke.as_str().unwrap_or_default());
-                let width = width.unwrap_or_else(|| 1.into());
-                if width.as_f64() != Some(1.0) || position.is_some() {
-                    stroke += &format!(",{}", word(&width));
-                }
-                if let Some(position) = &position {
-                    stroke += &format!(",{}", word(position));
-                }
-                all.push(format!("stroke={stroke}"));
-            }
-            (None, Some(width)) => all.push(format!("stroke_width={}", word(&width))),
-            (None, None) => {}
+        let Some(stroke) = props.remove("stroke") else {
+            return width.map(|width| format!("stroke_width={}", word(&width)));
+        };
+        let mut stroke = self.color(stroke.as_str().unwrap_or_default());
+        let width = width.unwrap_or_else(|| 1.into());
+        if width.as_f64() != Some(1.0) || position.is_some() {
+            stroke += &format!(",{}", word(&width));
         }
+        if let Some(position) = &position {
+            stroke += &format!(",{}", word(position));
+        }
+        Some(format!("stroke={stroke}"))
+    }
+
+    /// Effects and padding.
+    fn edges(&self, props: &mut Fields) -> Vec<(String, String)> {
+        let mut all = vec![];
         let effects = props.remove("effects").unwrap_or_default();
         let effects = effects.as_array().into_iter().flatten();
         let mut kinds: Vec<(&str, Vec<String>)> = vec![];
@@ -289,7 +463,7 @@ impl Writer<'_> {
             }
         }
         let effects = kinds.into_iter();
-        all.extend(effects.map(|(kind, values)| format!("{kind}={}", values.join(";"))));
+        all.extend(effects.map(|(kind, values)| (kind.to_owned(), values.join(";"))));
         if let Some(Value::Array(sides)) = props.remove("padding") {
             let sides: Vec<_> = sides.iter().map(word).collect();
             let short = match &sides[..] {
@@ -301,77 +475,137 @@ impl Writer<'_> {
                 }
                 sides => sides,
             };
-            all.push(format!("padding={}", short.join(",")));
+            all.push(("padding".to_owned(), short.join(",")));
         }
         all
     }
 
-    /// A layer or a page with everything in it, one line each. With `paths`, also the single
-    /// parts of drawings, which nobody changes one by one.
-    pub fn tree(&self, root: &Value, skip: usize, paths: bool) -> String {
-        let mut rows = vec![];
-        self.add(root, None, 0, skip, paths, &mut rows);
-        let mut counts: Vec<(&str, usize)> = vec![];
-        for (_, row) in &rows {
-            // One word is as short as the name of a style.
-            if row.look.contains(' ') {
-                match counts.iter_mut().find(|(look, _)| *look == row.look) {
-                    Some((_, count)) => *count += 1,
-                    None => counts.push((&row.look, 1)),
-                }
-            }
-        }
-        counts.retain(|(_, count)| *count >= 3);
-        counts.sort_by_key(|(_, count)| std::cmp::Reverse(*count));
-        let names = counts.iter().enumerate();
-        let names = names.map(|(index, (look, _))| (*look, format!(".t{}", index + 1)));
-        let names: Vec<_> = names.collect();
-        let mut lines: Vec<_> = names
-            .iter()
-            .map(|(look, name)| format!("{name} {look}"))
-            .collect();
-        let by_look: BTreeMap<_, _> = names.into_iter().collect();
-        for (depth, row) in &rows {
-            let look = by_look.get(row.look.as_str()).unwrap_or(&row.look);
-            lines.push(" ".repeat(*depth) + &row.text(look));
-        }
-        lines.join("\n")
+    /// A layer or a page with everything in it.
+    pub fn tree(&self, design: &Design, root: &Value, skip: usize, shown: Shown) -> String {
+        fold::tree(&self.with_inside(design, root, None, skip, shown))
     }
 
-    fn add(
+    fn with_inside(
         &self,
+        design: &Design,
         layer: &Value,
         parent: Option<&Value>,
-        depth: usize,
         skip: usize,
-        paths: bool,
-        rows: &mut Vec<(usize, Row)>,
-    ) {
-        let is_folded = parent.is_some() && !paths && is_drawing(layer) && count_paths(layer) > 1;
-        if is_folded {
-            let inside = format!("({} paths)", count_paths(layer));
-            rows.push((depth, self.row(layer, parent, &inside)));
-            return;
+        shown: Shown,
+    ) -> Layer {
+        let mut new = self.layer(layer, parent, shown);
+        if parent.is_some() && !shown.paths && is_drawing(layer) {
+            let about = match &paths(layer)[..] {
+                [path] => {
+                    let path = self.layer(path, Some(layer), shown);
+                    format!("(path {} {})", path.id, path.part("look"))
+                }
+                paths => format!("({} paths)", paths.len()),
+            };
+            new.parts.push(("inside".to_owned(), about));
+            return new;
         }
-        rows.push((depth, self.row(layer, parent, "")));
-        let plain = |before: String| Row {
-            before,
-            ..Row::default()
-        };
-        for interaction in layer["interactions"].as_array().into_iter().flatten() {
-            rows.push((depth + 1, plain(self.interaction(interaction))));
+        let interactions = layer["interactions"].as_array().into_iter().flatten();
+        new.links = interactions.map(|one| self.interaction(one)).collect();
+        // Its layers are those of the component. Whoever asks for one instance sees all of them.
+        if parent.is_some() && layer["component"].is_string() {
+            self.fold_instance(design, layer, &mut new, shown);
+            return new;
         }
         let children = layer["children"].as_array().map_or(&[][..], |all| all);
         for child in children {
-            self.add(child, Some(layer), depth + 1, 0, paths, rows);
+            let child = self.with_inside(design, child, Some(layer), 0, shown);
+            new.inside.push(child);
         }
         if layer["next"].is_string() {
             let end = skip + children.len();
             let of = match parent {
-                Some(_) => format!("tree {} ", text(layer, "id")),
+                Some(_) => format!("tree {} ", new.id),
                 None => String::new(),
             };
-            rows.push((depth + 1, plain(format!("more: {of}skip={end}"))));
+            new.inside
+                .push(Layer::note(format!("more: {of}skip={end}")));
+        }
+        new
+    }
+
+    /// Leaves only what is different from the component, or not said by the properties.
+    fn fold_instance(&self, design: &Design, layer: &Value, new: &mut Layer, shown: Shown) {
+        const DEPTH: u32 = 12;
+        let read = |id: &str| read::layers(design, Some(id), DEPTH, 0, false);
+        let both = (read(text(layer, "id")), read(text(layer, "component")));
+        let (Ok(instance), Ok(component)) = both else {
+            return;
+        };
+        let is_own = |name: &str| {
+            matches!(
+                name,
+                "place" | "size" | "w" | "h" | "name" | "tail" | "inside" | "also"
+            ) || name.starts_with("value ")
+        };
+        let same = self.layer(&component, None, shown);
+        for (name, text) in &same.parts {
+            if is_own(name) {
+                continue;
+            }
+            match new.parts.iter().position(|(other, _)| other == name) {
+                Some(at) if new.parts[at].1 == *text => {
+                    new.parts.remove(at);
+                }
+                Some(_) => {}
+                None => new.parts.push((name.clone(), nothing(name))),
+            }
+        }
+        new.parts.retain(|(name, _)| name != "inside");
+        let values = layer["values"].as_object().into_iter().flatten();
+        let values: Vec<_> = values.map(|(_, value)| value).collect();
+        self.differences(&instance, &component, &values, shown, &mut new.inside);
+        if is_cut(&instance) {
+            let text = format!("only partly compared, see tree {}", new.id);
+            new.inside.push(Layer::note(text));
+        }
+    }
+
+    fn differences(
+        &self,
+        instance: &Value,
+        component: &Value,
+        values: &[&Value],
+        shown: Shown,
+        found: &mut Vec<Layer>,
+    ) {
+        let [own, originals] = [instance, component]
+            .map(|layer| layer["children"].as_array().map_or(&[][..], |all| all));
+        for (own_layer, original) in own.iter().zip(originals) {
+            let mut new = self.layer(own_layer, Some(instance), shown);
+            let old = self.layer(original, Some(component), shown);
+            let has =
+                |layer: &Layer, name: &str| layer.parts.iter().any(|(other, _)| other == name);
+            // Which one is said by the instance.
+            let is_value = |name: &str| match name {
+                "tail" => values.contains(&&own_layer["props"]["text"]),
+                "visible" => {
+                    let visible = own_layer["props"].get("visible");
+                    values.contains(&visible.unwrap_or(&Value::Bool(true)))
+                }
+                _ => false,
+            };
+            let is_same_name = own_layer["props"]["name"] == original["props"]["name"];
+            let gone = old.parts.iter().filter(|(name, _)| {
+                !has(&new, name) && !is_value(name) && !matches!(&**name, "name" | "also")
+            });
+            let gone: Vec<_> = gone
+                .map(|(name, _)| (name.clone(), nothing(name)))
+                .collect();
+            new.parts.retain(|(name, text)| {
+                old.part(name) != text && !is_value(name) && !(name == "name" && is_same_name)
+            });
+            new.parts.extend(gone);
+            if !new.parts.is_empty() {
+                new.kind.clear();
+                found.push(new);
+            }
+            self.differences(own_layer, original, values, shown, found);
         }
     }
 
@@ -418,18 +652,34 @@ impl Writer<'_> {
             words.extend(from.map(|from| format!("from={from}")));
             words.push(format!("{}ms", word(&transition["duration"])));
             let easing = &transition["easing"];
-            words.push(match easing.as_object().and_then(|all| all.iter().next()) {
-                Some((kind, numbers)) => format!("easing={kind}({})", word(numbers)),
-                None => format!("easing={}", easing.as_str().unwrap_or_default()),
-            });
+            match easing.as_object().and_then(|all| all.iter().next()) {
+                Some((kind, numbers)) => words.push(format!("easing={kind}({})", word(numbers))),
+                // As without the word.
+                None if easing == "in_out" => {}
+                None => words.push(format!("easing={}", easing.as_str().unwrap_or_default())),
+            }
         }
         words.join(" ")
     }
 }
 
-/// The words for the place and the size. A layer in a layout has no place of its own, and a
-/// size that follows from the content is in brackets.
-fn place(props: &mut Fields, parent: Option<&Value>, is_text: bool) -> Vec<String> {
+/// What a script says to take back a property.
+fn nothing(name: &str) -> String {
+    match name {
+        "look" => "none".to_owned(),
+        "visible" | "locked" => format!("{name}=true"),
+        _ => format!("{name}=none"),
+    }
+}
+
+/// The place and the size. A layer in a layout has no place of its own. Without a width or a
+/// height, it follows from the content, as in a script.
+fn place(
+    props: &mut Fields,
+    parent: Option<&Value>,
+    is_text: bool,
+    with_sizes: bool,
+) -> Vec<(String, String)> {
     let has_layout = |props: &Value| props["layout"].as_str().is_some_and(|name| name != "none");
     let is_absolute = props.get("absolute") == Some(&true.into());
     let is_arranged = !is_absolute && parent.is_some_and(|parent| has_layout(&parent["props"]));
@@ -442,30 +692,34 @@ fn place(props: &mut Fields, parent: Option<&Value>, is_text: bool) -> Vec<Strin
         return vec![];
     };
     let (width, height) = (word(&width), word(&height));
-    let at = (!is_arranged).then(|| format!("{x},{y}"));
     let layout = props.get("layout").and_then(Value::as_str);
-    let layout = layout.filter(|name| *name != "none");
-    let hugs = |mode: &Option<String>| mode.as_deref() == Some("hug");
-    if modes.iter().all(hugs) && (is_text || layout.is_some()) {
-        return at
-            .into_iter()
-            .chain([format!("({width}x{height})")])
-            .collect();
+    let can_hug = is_text || layout.is_some_and(|name| name != "none");
+    let mut parts = vec![];
+    let mut add = |name: &str, text: String| parts.push((name.to_owned(), text));
+    if modes.iter().all(Option::is_none) {
+        add(
+            "place",
+            match is_arranged {
+                true => format!("{width}x{height}"),
+                false => format!("{x},{y},{width},{height}"),
+            },
+        );
+        return parts;
     }
-    if is_text && modes[0].is_none() && hugs(&modes[1]) {
-        return vec![match at {
-            Some(at) => format!("{at},{width}"),
-            None => format!("w={width}"),
-        }];
+    if !is_arranged {
+        add("place", format!("{x},{y}"));
     }
-    let mut words = vec![match at {
-        Some(at) => format!("{at},{width},{height}"),
-        None => format!("{width}x{height}"),
-    }];
-    for (name, mode) in ["w", "h"].into_iter().zip(modes) {
-        words.extend(mode.map(|mode| format!("{name}={mode}")));
+    if with_sizes {
+        add("size", format!("({width}x{height})"));
     }
-    words
+    for (name, mode, size) in [("w", &modes[0], width), ("h", &modes[1], height)] {
+        match mode.as_deref() {
+            Some("hug") if can_hug => {}
+            Some(mode) => add(name, format!("{name}={mode}")),
+            None => add(name, format!("{name}={size}")),
+        }
+    }
+    parts
 }
 
 /// ` mode=Theme:Dark` for each collection.
@@ -490,7 +744,18 @@ fn is_drawing(layer: &Value) -> bool {
     is_plain(layer) && !children.is_empty() && children.iter().all(is_part)
 }
 
-fn count_paths(layer: &Value) -> usize {
+fn paths(layer: &Value) -> Vec<&Value> {
+    if text(layer, "kind") == "path" {
+        return vec![layer];
+    }
     let children = layer["children"].as_array().into_iter().flatten();
-    usize::from(text(layer, "kind") == "path") + children.map(count_paths).sum::<usize>()
+    children.flat_map(paths).collect()
+}
+
+/// Whether some of the layers are missing because there are too many.
+fn is_cut(layer: &Value) -> bool {
+    let children = layer["children"].as_array();
+    layer["next"].is_string()
+        || !layer["child_count"].is_null()
+        || children.is_some_and(|all| all.iter().any(is_cut))
 }

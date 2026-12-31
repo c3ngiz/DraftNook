@@ -1,0 +1,73 @@
+== props
+Fill: #hex, $variable, none or linear(180,#FFF@0,#000@1) (180 = downwards; also radial angular diamond)
+Size: x,y,w,h or w= h= with a number, fill or hug; min_width max_width min_height max_height. Texts and layout frames hug by default, others are 100x100. Leave out x,y in a layout. Without one, fill = the frame's size minus x (or y) at both sides
+Text: 16 or 16/600 is size/weight, -2% letter spacing; font line_height=px text_align=left|center|right|justified max_lines text_style paragraph_spacing list=none|bullets|numbers text_case=original|upper|lower|title tabular_numbers underline italic; \n in a text is a line break
+stroke=#hex,width,inside|center|outside or #hex,t,r,b,l; stroke_dashes=4,2; radius=8 or tl,tr,br,bl; shadow=x,y,blur,spread,#hex; inner_shadow= the same; blur=8 backdrop_blur=8 (several: join with ;); opacity=0..1 rotation visible locked blend=multiply.. mask=none|alpha|outline|brightness points=5 (star, polygon)
+A bare word is true: clip visible=false (frames clip and are transparent by default)
+== layout grid pin scroll
+layout=none|row|column|grid gap padding=8 or v,h or t,r,b,l align_x=start|center|end align_y=start|center|end|baseline spread wrap; center = both ways
+layout=grid columns=1fr,200,hug rows=.. row_gap; child cell=col,row,colspan,rowspan from 0
+In a layout: absolute keeps x,y; pin_x pin_y=start|end|both|center|scale when a parent without layout resizes
+scroll=none|vertical|horizontal|both; child when_scrolled=moves|fixed|sticks
+== component prop
+component 104 Label=105 Icon=106.visible description="..." : New name
+(104 keeps its ID; 105 and 106 are layers in it; before instances use the properties)
+prop 105 text Label (adds one later; kind text|visible|component; several layers may share a name)
+== variants
+variants : Toggle
+ 12 State=On
+ 13 State=Off
+(turns the layers 12 and 13 into the variants of one set)
+== instance
+instance 104 8,16 opacity=0.5 Label=Save State=On
+ 105 #F00 : Text
+(Label= sets a property, State= picks a variant; the indented line changes layer 105 inside this instance)
+50 Label=value changes an existing instance, 50/105 #F00 a layer in it. Quote a name with spaces: "Show icon"=true
+== vars mode apply
+vars Theme Light,Dark bind_colors=12
+ bg #FFF|#000
+ space/card 16|12
+(one value per mode: #hex, number, true/false, text, or $other as alias. Without modes: one mode, or those it has. bind_colors: colors in 12 equal to a first value follow the variable)
+Use as $bg for any color, or key=$name for width height gap padding radius stroke_width opacity font_size text visible, padding_top.., top_left_radius..; key=none unbinds. mode=Theme:Dark is a prop of frames, instances and pages (Theme:none resets)
+== textstyle rename
+textstyle 16/600 font=Inter line_height=24 -1% : name (creates or changes; use as text_style=name)
+rename $old : new (or v3, s4)
+.big 36/700 #132E45 is a style for this script only: then write big, or .big, in its lines. .text is for all its texts
+== on flow
+on LAYER TRIGGER ACTION [KIND from=SIDE 300ms easing=E] [then ACTION ...]
+Replaces what the layer did on this trigger; on LAYER none clears all
+TRIGGER click drag hover press mouse_enter mouse_leave key=Escape delay=800
+ACTION navigate ID, scroll_to ID, swap_overlay ID, change_to VARIANT_ID, open_overlay ID place=center|top|bottom|left|right|below dims=false closes_outside=false, back, close_overlay, open_link URL, set_variable $name "count + 1", set_mode COLLECTION:MODE
+KIND instant dissolve move push slide smart; from= the side the new screen comes from; E linear in out in_out curve(a,b,c,d) spring(0..1)
+flow SCREEN : name marks a start; without a name it is removed
+== page
+page [index=0] [#hex] : name creates; p2 [index=0] [#hex] [mode=C:M] [: name] changes
+== chart
+chart line|area|bars x,y,w,h #hex values=3,5,8 [min=0] [max=9] [smooth] [in=ID] [index=0] : name (no axes; w=fill h=200 in a layout)
+== svg image
+svg x,y name=N [in=ID] [index=0] <svg ...> (markup on one line)
+image "/abs/path.png" x,y,w,h [in=ID] [index=0] : name (or data=BASE64)
+== file dir
+file "a b.svg" x,y : name (PNG JPG WebP SVG from the folder of the line dir /abs/path); without spaces a.svg x,y is enough
+== frame group section text rect ellipse line star polygon
+KIND x,y,w,h PROPS @key : name (of a text: its content). Later lines are in front. In a frame the kind can be left out: with lines inside it is a frame, with only a size a rect, else a text
+== delete undo all_or_nothing
+delete ID,ID or p2 v3 s4
+undo [n] takes back your last n scripts; it must be the first line of a script
+all_or_nothing as first line: change nothing if any line fails
+== move dup in
+in ID [index] puts the lines indented below it into ID; move ID,ID PARENT [index] (0 = first)
+dup ID x,y [in=ID] PROPS @new : name (x,y = offset); @new/12 is the copy of layer 12
+== replace
+replace OLD => NEW [in=ID] in every text (not in names); also props: replace #132E45 => $ink, replace font_size=14 => 15
+== * rows
+A block with $1..$9 is repeated by the "* a|b" lines right below it, at the indentation of its first line. 40+28 is 28 more in each row. In one line, a|b makes one layer for each value: rect 0|50,0,40,40 : A|B or 0,0|50,9 : A|B
+== tree
+tree: outline of the page. tree ID [depth=2] [skip=n]: layers as edit lines with ID, without w or h = hugs; "sizes" adds these sizes, "paths" the parts of drawings. 130/117 is layer 117 in instance 130
+== find
+find WORDS [name=] [kind=] [component=ID] [variable=$x] [in=ID] [page=ID], or by props: find #132E45 font_size=14
+== check
+check [ID]: low contrast (212-214 4.3<4.5 = has 4.3, needs 4.5), cut-off text, dead links, colors without variable (check ID colors lists them)
+== shot css export
+shot [ID] [x,y,w,h] [scale=1]: picture, reduced when large; use an area to read details. In a script, shot alone shows what has changed
+svg ID [pictures=false]; css ID

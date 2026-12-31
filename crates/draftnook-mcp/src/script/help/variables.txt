@@ -1,8 +1,0 @@
-vars Theme Light,Dark (without modes: one mode, or those it has)
- bg #FFF|#000
- space/card 16|12
-(one value per mode; #hex, number, true/false, text, or $other as alias)
-Creates or changes. Use as $bg for any color, or key=$name for width height gap padding radius stroke_width opacity font_size text visible, padding_top.., top_left_radius..; key=none unbinds.
-mode=COLLECTION:MODE is a prop of frames, instances and pages (COLLECTION:none resets)
-textstyle 16/600 font=Inter line_height=24 -1% : name (creates or changes; use as text_style=name)
-rename $old : new (or v3, s4)

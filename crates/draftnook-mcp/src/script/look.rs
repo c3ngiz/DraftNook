@@ -2,11 +2,11 @@
 
 use std::collections::BTreeSet;
 
-use draftnook_doc::{Color, NodeId};
-use serde_json::{Value, json};
+use draftnook_doc::{Color, Node, NodeId, VariableValue};
+use serde_json::{Map, Value, json};
 
 use super::help;
-use super::lines::{Writer, modes, number, others, text};
+use super::lines::{Shown, Writer, modes, number, others, ranges, text};
 use super::parse::{Read, plain, quoted, split, words};
 use super::props::{Context, Keys, Styles, Words, find_variable, numbers};
 use super::{Answer, request, without_tools};
@@ -20,9 +20,11 @@ pub(crate) fn look(design: &Design, questions: &str) -> Answer {
     let mut answer = Answer::default();
     let mut texts = vec![];
     for line in questions.lines().filter(|line| !line.trim().is_empty()) {
-        match one(design, line.trim()) {
+        match one(design, line.trim(), &Keys::default()) {
             Ok((text, picture)) => {
-                texts.push(text);
+                // Several words can have the same help.
+                let is_new = !text.is_empty() && !texts.contains(&text);
+                texts.extend(is_new.then_some(text));
                 answer.pictures.extend(picture);
             }
             Err(fault) => {
@@ -84,6 +86,24 @@ impl Question {
         }
     }
 
+    /// `shot Show ticket` needs no quotes, because nothing else has several words.
+    fn join_name(&mut self) {
+        const OWN: [&str; 3] = ["paths", "sizes", "colors"];
+        let is_name = |word: &str| {
+            word.starts_with(char::is_alphabetic)
+                && !OWN.contains(&word)
+                && ids::read_page(word).is_none()
+        };
+        let Some(start) = self.places.iter().position(|place| is_name(place)) else {
+            return;
+        };
+        let rest = self.places.split_off(start);
+        let is_other = |word: &String| OWN.contains(&word.as_str()) || word.contains(',');
+        let (others, name): (Vec<_>, Vec<_>) = rest.into_iter().partition(is_other);
+        self.places.push(format!("'{}'", name.join(" ")));
+        self.places.extend(others);
+    }
+
     fn check_options(&self) -> Read<()> {
         match self.options.first() {
             Some((name, _)) => Err(format!("unknown option {}", start(name)).into()),
@@ -95,12 +115,35 @@ impl Question {
 type Seen = (String, Option<Vec<u8>>);
 
 /// Also for the lines of a script that only look.
-pub(super) fn one(design: &Design, line: &str) -> Read<Seen> {
+pub(super) fn one(design: &Design, line: &str, keys: &Keys) -> Read<Seen> {
     let query = line.split(' ').next().unwrap_or_default();
-    if query == "find" {
-        return Ok((layers(design, line)?, None));
-    }
     let mut question = Question::read(line)?;
+    let styles = Styles::default();
+    let context = Context {
+        document: design.editor.document(),
+        keys,
+        styles: &styles,
+    };
+    let is_name = |word: &str| word.starts_with(['@', '\'', '"']) || word.contains('/');
+    for (option, value) in &mut question.options {
+        if matches!(option.as_str(), "in" | "component") && is_name(value) {
+            *value = context.id(value)?;
+        }
+    }
+    if query == "find" {
+        return Ok((layers(design, question)?, None));
+    }
+    if matches!(query, "tree" | "check" | "shot" | "svg" | "css") {
+        question.join_name();
+    }
+    let is_id = |word: &str| !word.contains(',') && word.starts_with(|c: char| c.is_ascii_digit());
+    let mut places = question.places.iter_mut();
+    for place in places
+        .by_ref()
+        .filter(|place| is_name(place) || is_id(place))
+    {
+        *place = context.shown(place)?;
+    }
     let skip = question.take_number("skip")?.unwrap_or_default();
     let writer = Writer {
         document: design.editor.document(),
@@ -117,11 +160,20 @@ pub(super) fn one(design: &Design, line: &str) -> Read<Seen> {
             let lines = list(&selected["items"], |layer| writer.line(layer));
             or(lines, "nothing selected")
         }
+        "tree" | "outline" if question.places.is_empty() && question.options.is_empty() => {
+            writer.outline(design)
+        }
+        "tree" if question.places.len() == 1 && question.options.is_empty() && skip == 0 => {
+            writer.outline_in(design, &question.places[0])?
+        }
         "tree" => {
             let depth = question.take_number("depth")?.unwrap_or(2);
-            let paths = question.take_word("paths");
+            let shown = Shown {
+                paths: question.take_word("paths"),
+                sizes: question.take_word("sizes"),
+            };
             let layers = read::layers(design, question.place()?, depth, skip, false)?;
-            writer.tree(&layers, skip, paths)
+            writer.tree(design, &layers, skip, shown)
         }
         "components" => {
             let found = read::components(design, skip);
@@ -175,8 +227,9 @@ pub(super) fn one(design: &Design, line: &str) -> Read<Seen> {
             all
         }
         "help" => {
+            // A topic is no layer.
             let topic = question.place()?.unwrap_or_default();
-            help::topic(topic).map_or_else(help::topics, str::to_owned)
+            help::topic(topic).unwrap_or_else(help::topics)
         }
         _ => {
             let text = "Use status pages selection tree find components vars styles check shot svg \
@@ -288,65 +341,173 @@ fn problems(
 ) -> Read<String> {
     let wanted = request(json!({ "id": id, "skip": skip }))?;
     let found = check::check(design, &wanted, lists_colors)?;
-    let lines = list(&found["items"], |problem| {
-        if problem["problem"] != "color_without_variable" {
-            return describe_problem(problem);
-        }
-        if let Some(count) = problem["colors"].as_u64() {
-            let id = id.map(|id| format!("{id} ")).unwrap_or_default();
-            return format!("{count} colors without a variable (list: check {id}colors)");
-        }
-        let layers = problem["layers"].as_array().into_iter().flatten();
-        let layers: Vec<_> = layers.filter_map(Value::as_str).collect();
-        let color = writer.color(text(problem, "color"));
-        let count = &problem["count"];
-        format!("{color} without variable x{count}: {}", layers.join(" "))
-    });
-    Ok(or(lines, "no problems") + &more(&found, skip))
+    let items = found["items"].as_array().map_or(&[][..], |all| all);
+    let is_color = |problem: &&Value| problem["problem"] == "color_without_variable";
+    let (colors, others): (Vec<_>, Vec<_>) = items.iter().partition(is_color);
+    let mut lines = describe_problems(writer, &others);
+    if let Some(count) = colors.first().and_then(|first| first["colors"].as_u64()) {
+        let id = id.map(|id| format!("{id} ")).unwrap_or_default();
+        lines.push(format!(
+            "{count} colors without a variable (check {id}colors)"
+        ));
+    } else if !colors.is_empty() {
+        lines.push("colors without a variable:".to_owned());
+        lines.push(describe_colors(design, writer, &colors));
+    }
+    Ok(or(lines.join("\n"), "no problems") + &more(&found, skip))
 }
 
-fn describe_problem(problem: &Value) -> String {
-    let (id, name) = (text(problem, "id"), text(problem, "name"));
-    if problem["problem"] == "low_contrast" {
-        let (contrast, needed) = (text(problem, "contrast"), text(problem, "needed"));
-        return format!("{id} contrast {contrast} needs {needed} : {name}");
+/// `#132E45 x17 = $ink`, where a variable has the same value.
+fn describe_colors(design: &Design, writer: &Writer, colors: &[&Value]) -> String {
+    let all = design.editor.document().collections().iter();
+    let variables: Vec<_> = all.flat_map(|all| &all.variables).collect();
+    let mut same = vec![];
+    let mut others = vec![];
+    for color in colors {
+        let layers = color["layers"].as_array().into_iter().flatten();
+        let layers: Vec<_> = layers
+            .filter_map(Value::as_str)
+            .map(str::to_owned)
+            .collect();
+        let mut line = writer.color(text(color, "color"));
+        let count = color["count"].as_u64().unwrap_or_default() as usize;
+        line += &match count == layers.len() && count < 3 {
+            true => format!(" {}", ranges(&layers)),
+            false => format!(" x{count}"),
+        };
+        let value = text(color, "color");
+        let variable = variables.iter().find(|variable| {
+            let mut values = variable.values.values();
+            values.any(|other| matches!(other, VariableValue::Color(c) if c.to_string() == value))
+        });
+        match variable {
+            Some(variable) => {
+                let name = writer.variable(&ids::variable(variable.id));
+                same.push(format!("{line} = {name}"));
+            }
+            None => others.push(line),
+        }
     }
+    let lines = [same.join(", "), others.join(", ")];
+    let lines = lines.into_iter().filter(|line| !line.is_empty());
+    lines.collect::<Vec<_>>().join("\n")
+}
+
+/// One line for each kind of problem.
+fn describe_problems(writer: &Writer, problems: &[&Value]) -> Vec<String> {
+    // The same problem, with the layers that have it.
+    let mut others: Vec<(String, Vec<&Value>)> = vec![];
+    // For large texts, less is enough.
+    let mut weak: Vec<(String, Vec<String>)> = vec![];
+    for problem in problems {
+        if problem["problem"] != "low_contrast" {
+            let kind = describe_kind(problem);
+            match others.iter_mut().find(|(other, _)| *other == kind) {
+                Some((_, all)) => all.push(problem),
+                None => others.push((kind, vec![problem])),
+            }
+            continue;
+        }
+        let about = |field| text(problem, field).trim_end_matches(".0").to_owned();
+        let limits = format!("{}<{}", about("contrast"), about("needed"));
+        // The same layer of a component in several instances is one problem.
+        let part = |id: &str| id.split_once('/').map(|(_, part)| part.to_owned());
+        let known = |ids: &[String], id: &str| {
+            let part_of = part(id);
+            let mut parts = ids
+                .iter()
+                .map(|other| part(other).unwrap_or_else(|| other.clone()));
+            part_of.is_some_and(|part| parts.any(|other| other == part))
+        };
+        let id = writer.id(text(problem, "id"));
+        match weak.iter_mut().find(|(other, _)| *other == limits) {
+            Some((_, ids)) if known(ids, &id) => {}
+            Some((_, ids)) => ids.push(id),
+            None => weak.push((limits, vec![id])),
+        }
+    }
+    let id = |problem: &Value| writer.id(text(problem, "id"));
+    let others = others.into_iter().map(|(kind, all)| match all[..] {
+        [one] => format!("{} {kind} : {}", id(one), text(one, "name")),
+        _ => {
+            let ids: Vec<_> = all.iter().map(|problem| id(problem)).collect();
+            format!("{} {kind}", ranges(&ids))
+        }
+    });
+    let mut lines: Vec<_> = others.collect();
+    if !weak.is_empty() {
+        let weak = weak.into_iter().map(|(limits, mut ids)| {
+            ids.sort_by_key(|id| id.parse::<u64>().ok());
+            format!("{} {limits}", ranges(&ids))
+        });
+        let weak: Vec<_> = weak.collect();
+        lines.insert(0, format!("low contrast: {}", weak.join(", ")));
+    }
+    lines
+}
+
+/// What it is, without the layer.
+fn describe_kind(problem: &Value) -> String {
     let mut rest = problem.as_object().cloned().unwrap_or_default();
     rest.retain(|field, _| !matches!(field.as_str(), "problem" | "id" | "name"));
-    let kind = text(problem, "problem");
-    format!("{id} {kind}{} : {name}", others(&rest))
+    format!("{}{}", text(problem, "problem"), others(&rest))
 }
 
 /// What is wrong with these layers after a script. Colors without a variable are no mistake
-/// while somebody is still working.
-pub(super) fn new_problems(design: &Design, layers: &BTreeSet<NodeId>) -> Vec<String> {
+/// while somebody is still working. Those in `linked` only got interactions.
+pub(super) fn new_problems(
+    design: &Design,
+    layers: &BTreeSet<NodeId>,
+    linked: &BTreeSet<NodeId>,
+) -> Vec<String> {
     /// A script that touches more than this is checked in its first parts only.
     const MAX_PLACES: usize = 12;
-    const MAX_LINES: usize = 20;
+    const MAX_PROBLEMS: usize = 40;
     let document = design.editor.document();
-    let is_top = |id: &&NodeId| {
-        let mut around = document.with_parents(**id).skip(1);
-        !around.any(|id| layers.contains(&id))
-    };
-    let mut lines: Vec<String> = vec![];
-    for id in layers.iter().filter(is_top).take(MAX_PLACES) {
-        let wanted = request(json!({ "id": ids::layer(*id) }));
-        let found = wanted.and_then(|wanted| check::check(design, &wanted, false));
-        // Too many layers to check them after each script.
-        let Ok(found) = found else { continue };
-        for problem in found["items"].as_array().into_iter().flatten() {
-            let line = describe_problem(problem);
-            if problem["problem"] != "color_without_variable" && !lines.contains(&line) {
-                lines.push(line);
+    let mut found: Vec<Value> = vec![];
+    for (all, only_links) in [(layers, false), (linked, true)] {
+        let is_top = |id: &&NodeId| {
+            let mut around = document.with_parents(**id).skip(1);
+            !around.any(|id| all.contains(&id))
+        };
+        for id in all.iter().filter(is_top).take(MAX_PLACES) {
+            let wanted = request(json!({ "id": ids::layer(*id) }));
+            let new = wanted.and_then(|wanted| check::check(design, &wanted, false));
+            // Too many layers to check them after each script.
+            let Ok(new) = new else { continue };
+            for problem in new["items"].as_array().into_iter().flatten() {
+                let is_link = problem["problem"] == "link_without_target";
+                let is_wanted = problem["problem"] != "color_without_variable"
+                    && (is_link || !only_links)
+                    && !found.contains(problem);
+                found.extend(is_wanted.then(|| problem.clone()));
             }
         }
     }
-    if lines.len() > MAX_LINES {
-        let rest = lines.len() - MAX_LINES;
-        lines.truncate(MAX_LINES);
-        lines.push(format!("and {rest} more problems (list: check ID)"));
+    let rest = found.len().saturating_sub(MAX_PROBLEMS);
+    found.truncate(MAX_PROBLEMS);
+    let writer = Writer { document };
+    let mut lines = describe_problems(&writer, &found.iter().collect::<Vec<_>>());
+    if rest > 0 {
+        lines.push(format!("and {rest} more problems (check ID)"));
     }
     lines
+}
+
+/// The layers that a script has changed, with a little around them.
+pub(super) fn shot_of(design: &Design, layers: &[String]) -> Read<Seen> {
+    let layers = layers.iter().filter_map(|id| read::find(design, id).ok());
+    let (png, about) = screenshot::changes(design, &layers.collect())?;
+    Ok((describe_shot(&about), Some(png)))
+}
+
+/// Only what is not as expected: a picture without a word is complete and in full size.
+fn describe_shot(about: &Value) -> String {
+    let scale = about["scale"].as_f64().unwrap_or(1.0);
+    match scale < 1.0 {
+        true => format!("scale {}", number(scale)),
+        false => String::new(),
+    }
 }
 
 fn shot(design: &Design, mut question: Question) -> Read<Seen> {
@@ -359,18 +520,14 @@ fn shot(design: &Design, mut question: Question) -> Read<Seen> {
         let read: Vec<_> = read.iter().filter_map(Value::as_f64).collect();
         <[f64; 4]>::try_from(read).map_err(|_| format!("{area}: use x,y,width,height"))
     });
-    let (png, about) = screenshot::png(design, question.place()?, area.transpose()?, scale)?;
-    let numbers = about["area"].as_array().into_iter().flatten();
-    let numbers = numbers.map(|side| number(side.as_f64().unwrap_or_default()));
-    let numbers: Vec<_> = numbers.collect();
-    let scale = number(about["scale"].as_f64().unwrap_or_default());
-    let text = format!("shot {} scale {scale}", numbers.join(","));
-    Ok((text, Some(png)))
+    let limit = screenshot::Limit::Patches;
+    let area = area.transpose()?;
+    let (png, about) = screenshot::png(design, question.place()?, area, scale, limit)?;
+    Ok((describe_shot(&about), Some(png)))
 }
 
 /// `find WORDS`, and with properties `find #132E45 in=12`.
-fn layers(design: &Design, line: &str) -> Read<String> {
-    let mut question = Question::read(line)?;
+fn layers(design: &Design, mut question: Question) -> Read<String> {
     let skip: usize = question.take_number("skip")?.unwrap_or_default();
     let mut wanted = json!({ "skip": skip });
     for (option, field) in [
@@ -401,32 +558,53 @@ fn layers(design: &Design, line: &str) -> Read<String> {
         .into_iter()
         .partition(|place| place.starts_with(['#', '$']));
     looks.extend(colors);
+    let mut words = String::new();
     if !texts.is_empty() {
-        let texts: Vec<_> = texts.iter().map(|text| plain(text)).collect();
-        wanted["text"] = texts.join(" ").into();
+        words = texts
+            .iter()
+            .map(|text| plain(text))
+            .collect::<Vec<_>>()
+            .join(" ");
     }
     let mut wanted: search::FindLayers = request(wanted)?;
-    if !looks.is_empty() {
+    let document = design.editor.document();
+    if !looks.is_empty() || !words.is_empty() {
         let look = Look::read(design, &looks)?;
-        let document = design.editor.document();
-        let all = document.nodes().map(|(id, _)| id);
-        wanted.among = Some(all.filter(|id| look.fits(design, *id)).collect());
+        let words = words.to_lowercase();
+        wanted.in_instances = !words.is_empty();
+        // In a text, or in a name. Names in an instance are those of its component.
+        let says = |id: NodeId, node: &Node| {
+            let contents = node.kind.texts();
+            let mut contents = contents.iter().map(|content| &content.text);
+            words.is_empty()
+                || !document.is_inside_instance(id) && node.name.to_lowercase().contains(&words)
+                || contents.any(|text| text.to_lowercase().contains(&words))
+        };
+        let all = document.nodes().filter(|(id, node)| says(*id, node));
+        let all = all
+            .map(|(id, _)| id)
+            .filter(|id| looks.is_empty() || look.fits(design, *id));
+        wanted.among = Some(all.collect());
     }
+    let writer = Writer { document };
     let found = search::layers(design, &wanted)?;
     let items = found["items"].as_array().map_or(&[][..], |all| all);
     let pages: BTreeSet<_> = items.iter().map(|layer| text(layer, "page")).collect();
     let lines = list(&found["items"], |layer| {
-        let mut words = vec![text(layer, "id").to_owned()];
+        let mut words = vec![writer.id(text(layer, "id"))];
         words.push(text(layer, "kind").replace("rectangle", "rect"));
         words.extend(
             layer["parent"]
                 .as_str()
-                .map(|parent| format!("in {parent}")),
+                .map(|parent| format!("in {}", writer.id(parent))),
         );
         words.extend((pages.len() > 1).then(|| text(layer, "page").to_owned()));
-        words.push(format!(": {}", text(layer, "name")));
-        let says = layer["text"].as_str().filter(|says| *says != layer["name"]);
-        words.extend(says.map(|says| format!("= {}", super::parse::escaped(says))));
+        let name = text(layer, "name");
+        let says = layer["text"].as_str().filter(|says| *says != name);
+        words.push(match says {
+            Some(says) => format!("name={} : {}", quoted(name), super::parse::escaped(says)),
+            None => format!(": {name}"),
+        });
         words.join(" ")
     });
     Ok(or(lines, "nothing found") + &more(&found, skip))
@@ -472,17 +650,29 @@ impl Look {
             && self.fits_words(design, id, &props)
     }
 
-    /// Where the color is: `fill`, `stroke` or both.
-    pub fn places(&self, design: &Design, id: NodeId) -> Vec<&'static str> {
-        self.places_in(&shown(design, id))
+    /// The properties with the color, and with `new` in its place. Also in gradients and shadows.
+    pub fn recolored(&self, design: &Design, id: NodeId, new: &str) -> Map<String, Value> {
+        let mut props = shown(design, id);
+        let places = self.places_in(&props);
+        let changed = places.into_iter().map(|name| {
+            let mut value = props[name].take();
+            if let Some(old) = &self.color {
+                recolor(&mut value, old, new);
+            }
+            (name.to_owned(), value)
+        });
+        changed.collect()
     }
 
     fn places_in(&self, props: &Value) -> Vec<&'static str> {
         let has_color = |name: &&str| {
-            let shown = props[*name].as_str().map(full);
-            shown.is_some() && shown == self.color
+            let old = self.color.as_deref();
+            old.is_some_and(|old| recolor(&mut props[*name].clone(), old, old))
         };
-        ["fill", "stroke"].into_iter().filter(has_color).collect()
+        ["fill", "stroke", "effects"]
+            .into_iter()
+            .filter(has_color)
+            .collect()
     }
 
     fn fits_words(&self, design: &Design, id: NodeId, props: &Value) -> bool {
@@ -505,10 +695,28 @@ impl Look {
     }
 }
 
-fn shown(design: &Design, id: NodeId) -> Value {
+pub(super) fn shown(design: &Design, id: NodeId) -> Value {
     let node = design.editor.document().measured(id);
     let props = node.map(|node| serde_json::to_value(Props::of(&node, true)));
     props.and_then(Result::ok).unwrap_or_default()
+}
+
+/// Replaces each place with the color. Whether there was one.
+fn recolor(value: &mut Value, old: &str, new: &str) -> bool {
+    let inside: Vec<&mut Value> = match value {
+        Value::String(text) if full(text) == old => {
+            *text = new.to_owned();
+            return true;
+        }
+        Value::Array(all) => all.iter_mut().collect(),
+        Value::Object(all) => all.values_mut().collect(),
+        _ => vec![],
+    };
+    let mut found = false;
+    for value in inside {
+        found |= recolor(value, old, new);
+    }
+    found
 }
 
 /// `#fff` in a request is the same as `#FFFFFFFF` in a layer.

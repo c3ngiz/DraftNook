@@ -86,7 +86,7 @@ const COMPONENTS: &str = "frame layout=row padding=8 @a : A
 frame layout=row padding=8 @b : B
  text @bt : Two
 frame layout=row gap=4 @row : Row
-component @a : First
+component @a description=First
 component @b
 variants : Toggle
  @a State=On
@@ -154,7 +154,7 @@ fn components_have_variants_properties_and_instances() {
         let found = client.look(&format!("find component={b}"));
         assert_eq!(found.matches(" instance ").count(), 4, "{found}");
         let lines = client.look("components");
-        contains(&lines, "variant of Toggle : State=On - First");
+        contains(&lines, "variant of Toggle : State=On");
         contains(&lines, "Label:text=One");
     });
 }
@@ -336,7 +336,7 @@ fn files_go_anywhere_and_together_with_instances() {
         assert_eq!(children(&shown, "/props/name"), ["r", "M", "I"]);
         assert_eq!(shown["children"][1]["props"]["x"], 5.0);
         assert_eq!(shown["children"][1]["id"], *made.key("m"));
-        contains(&made.text, "; file contents ");
+        contains(&made.text, ", files ");
         // At a place, next to other new layers.
         client.edit(&format!(
             "in {} 1\n rect : s\n file Mark.svg : N",
@@ -353,9 +353,9 @@ fn files_go_anywhere_and_together_with_instances() {
         );
         // A file that is not there only stops its own lines.
         let text = client.wrong("rect : fine\nframe : G\n file Nothing.svg");
-        contains(&text, "line 3 failed: ");
-        contains(&text, "send the block of lines 2-3 again");
-        contains(&text, "ok ");
+        contains(&text, "line 3 skipped: ");
+        contains(&text, "its place is: in ");
+        contains(&text, "all else ok ");
     });
 }
 
@@ -383,10 +383,7 @@ fn layers_are_moved_copied_and_found() {
         );
         assert_eq!(copy["modes"], json!({ "Theme": "Dark" }));
         assert_eq!(copy["children"][1]["props"]["font_size"], 20.0);
-        contains(
-            &made.text,
-            &format!("copy {} of {f}; ID inside = old + ", made.key("copy")),
-        );
+        contains(&made.text, "\n@copy: IDs +");
 
         let made = client.edit("replace Big => Bigger");
         contains(&made.text, "replaced in ");
@@ -467,10 +464,10 @@ fn look_answers_every_question() {
              file Mark.svg\n  file Mark.svg\n text 10,50 14 : Zeile\\neins",
         );
         let f = made.key("f");
-        contains(&made.text, "contrast 1.");
+        contains(&made.text, "low contrast: 2 1.2<4.5");
         let checked = client.edit(&format!("{} opacity=0.9\ncheck {f}", made.made()[1]));
         assert_eq!(
-            checked.text.matches(": weak").count(),
+            checked.text.matches("low contrast").count(),
             1,
             "{}",
             checked.text
@@ -484,10 +481,10 @@ fn look_answers_every_question() {
         contains(&client.look(&format!("css {f}")), "width");
         contains(&client.look("status"), "DraftNook ");
         assert_eq!(client.look("selection"), "nothing selected");
-        contains(
-            &client.look("help"),
-            "topics: components variables prototype more",
-        );
+        contains(&client.look("help"), "component prop variants instance");
+        contains(&client.look("help chart"), "chart line|area|bars");
+        contains(&client.look("help padding"), "gap padding=8 or v,h");
+        contains(&client.look("help nonsense"), "help WORD: ");
         contains(
             &client.look("help variables\nstatus"),
             "vars Theme Light,Dark",
@@ -502,7 +499,7 @@ fn look_answers_every_question() {
         contains(&tree, "(2 paths) : Drawing");
         contains(&tree, ": Zeile\\neins");
         contains(&client.look(&format!("tree {f} depth=5 paths")), " path ");
-        contains(&client.look(&format!("check {f}")), "contrast");
+        contains(&client.look(&format!("check {f}")), "low contrast: ");
 
         for question in [
             "shot",
@@ -534,10 +531,11 @@ fn look_answers_every_question() {
 fn long_lists_say_how_to_go_on() {
     blank(|client| {
         let rows = |count: usize| "* 1\n".repeat(count);
-        client.edit(&format!("rect $1,0 : R\n{}", rows(200)));
-        let first = client.look("tree");
+        client.edit(&format!("rect 1,0 : R\n{}", rows(200).replace('1', "")));
+        let first = client.look("tree p0 depth=1");
         assert_eq!(first.lines().last(), Some(" more: skip=150"));
-        assert_eq!(client.look("tree skip=150").lines().count(), 51);
+        // One line for the page, one that all have, one for each, and one that explains them.
+        assert_eq!(client.look("tree p0 skip=150").lines().count(), 53);
         let found = client.look("find kind=rect");
         assert_eq!(found.lines().last(), Some("more: skip=150"));
         assert_eq!(client.look("find kind=rect skip=150").lines().count(), 50);
@@ -550,14 +548,170 @@ fn looks_that_repeat_are_written_once() {
         let made = client.edit(
             "frame 0,0,300,200 @f : F\n text 1,$1 14/500 #52647A : $2\n * 1|a\n * 20|b\n * 40|c",
         );
-        let tree = client.look(&format!("tree {}", made.key("f")));
-        assert_eq!(tree.lines().next(), Some(".t1 #52647A 14/500"));
-        assert_eq!(tree.matches(" .t1 : ").count(), 3);
-        // The answer is a script again.
-        let line = tree.lines().nth(2).unwrap().trim();
-        let style = tree.lines().next().unwrap();
-        client.edit(&format!("{style}\n{line} and more"));
-        contains(&client.look("find more"), "a and more");
+        let f = made.key("f");
+        assert_eq!(
+            client.look(&format!("tree {f} depth=2")),
+            format!(
+                "(rows below a block: 2|a|b = layer 2, $1=a, $2=b)\n{f} frame 0,0,300,200 : F\n \
+                     text 1,$1 #52647A 14/500 : $2\n2|1|a\n3|20|b\n4|40|c"
+            )
+        );
+        // Different ones use styles, and are a script again.
+        client.edit(&format!(
+            "in {f}\n ellipse 5,5,9,9 #52647A stroke=#132E45,2\n text 9,9 20/700 #52647A \
+             font=Arial : Long\n rect 9,5,9,9 #52647A stroke=#132E45,2\n text 9,40 20/700 \
+             #52647A font=Arial : Longer\n star 9,5,9,9 #52647A stroke=#132E45,2\n text 20,40 \
+             20/700 #52647A font=Arial : Longest"
+        ));
+        let tree = client.look(&format!("tree {f} depth=2"));
+        let styles: Vec<_> = tree.lines().filter(|line| line.starts_with('.')).collect();
+        assert!(!styles.is_empty(), "{tree}");
+        let line = tree
+            .lines()
+            .find(|line| line.ends_with(": Longer"))
+            .unwrap()
+            .trim();
+        client.edit(&format!("{}\n{line} and more", styles.join("\n")));
+        contains(&client.look("find more"), "Longer and more");
+    });
+}
+
+/// Agents only read what is different from the component, and can still name each layer.
+#[test]
+fn instances_are_short_and_can_be_changed_inside() {
+    blank(|client| {
+        let made = client.edit(
+            "frame layout=row padding=8 #FFF @c : Button\n text @t #000 : Go\n rect @r 9x9 #F00\n\
+             component @c Label=@t\nframe 0,200 layout=row @f : Row\n instance @c Label=One\n \
+             instance @c Label=Two\n  @r #0F0",
+        );
+        let [c, t, r, f] = ["c", "t", "r", "f"].map(|name| made.key(name));
+        let tree = client.look(&format!("tree {f} depth=5"));
+        let second = client.layer(&f)["children"][1]["id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        assert_eq!(tree.lines().count(), 4, "{tree}");
+        contains(&tree, &format!("\n {second} instance {c} Label=Two"));
+        contains(&tree, &format!("\n  {second}/{r} #0F0"));
+        contains(
+            &client.look(&format!("tree {c} depth=2")),
+            "(text=Label) : Go",
+        );
+        // The same short ID works everywhere.
+        client.edit(&format!("{second}/{t} 20/700"));
+        contains(
+            &client.look(&format!("tree {f} depth=5")),
+            &format!("{second}/{t} "),
+        );
+        contains(&client.look(&format!("tree {second}/{t}")), "20/700");
+        contains(
+            &client.look(&format!("tree {second} depth=2")),
+            &format!("{second}/{r} rect"),
+        );
+        contains(&client.look("find One"), &format!("/{t} text in "));
+    });
+}
+
+/// One wrong word costs this word, and one wrong line this line.
+#[test]
+fn mistakes_cost_as_little_as_possible() {
+    blank(|client| {
+        let answer = client.wrong(
+            "frame 0,0,300,300 @f : F\n text 1,1 12 : a\n text 1,20 fnt=x 14 : b\n frame 9,9 : G\n  \
+             rect 1,2,3,4\n   text : no\n  rect 1,2,3,4 : c\n text w=fill 1,40 : d",
+        );
+        let f = client.layer("1");
+        assert_eq!(children(&f, "/props/name"), ["a", "b", "G", "d"]);
+        assert_eq!(f["children"][1]["props"]["font_size"], 14.0);
+        // Without a layout, it fills the frame around it.
+        assert_eq!(f["children"][3]["props"]["width"], 298.0);
+        contains(&answer, "line 3 (layer 3) done, but ");
+        contains(
+            &answer,
+            "line 6 skipped: a rect cannot contain layers; its place is: in 5 0",
+        );
+        // All rows of a block have the same mistake.
+        let answer = client.wrong("text 9,$1 fnt=x : A$1\n* 1\n* 2\n* 3");
+        assert_eq!(answer.matches("fnt").count(), 1, "{answer}");
+        contains(&answer, "(3 times)");
+    });
+}
+
+#[test]
+fn changes_keep_what_they_do_not_name() {
+    blank(|client| {
+        let made = client.edit(
+            "frame 0,0,200,200 #F00 shadow=0,4,8,0,#0004 @f : F\nframe 300,0 : Two\n\
+             frame 600,0 linear(0,#F00,#00F) @g : G",
+        );
+        let [f, g] = ["f", "g"].map(|name| made.key(name));
+        client.edit(&format!("{f} blur=2"));
+        let effects = client.layer(&f)["props"]["effects"].clone();
+        assert_eq!(effects.as_array().unwrap().len(), 2, "{effects}");
+        // Another trigger does not replace the first one.
+        client.edit(&format!("on {f} click navigate {g}"));
+        client.edit(&format!("on {f} key=Escape back"));
+        assert_eq!(
+            client.layer(&f)["interactions"].as_array().unwrap().len(),
+            2
+        );
+        client.edit(&format!("on {f} click back"));
+        let all = client.layer(&f)["interactions"].clone();
+        assert_eq!(all.as_array().unwrap().len(), 2, "{all}");
+        // A color is also in gradients.
+        // A variant is no screen.
+        let made = client.edit(
+            "frame 900,0 @a : A\nframe 900,200 @b : B\nvariants : S\n @a On=1\n @b On=2\n\
+             on @a click @b",
+        );
+        let action = client.layer(&made.key("a"))["interactions"][0]["actions"][0].clone();
+        assert_eq!(action["action"], "change_to");
+        client.edit("replace #F00 => #0F0");
+        assert_eq!(client.look("find #F00"), "nothing found");
+        contains(&client.look(&format!("tree {g}")), "#0F0@0");
+        contains(&client.look("find G"), " : G");
+    });
+}
+
+#[test]
+fn equal_colors_follow_new_variables() {
+    blank(|client| {
+        let made = client.edit(
+            "frame 0,0,200,200 #FFF @f : F\n text 9,9 #123 : a\n text 9,40 #456 : b\n\
+             frame 300,0,20,20 #FFF : Other\nvars Theme Light,Dark apply=@f\n bg #FFF|#000\n \
+             ink #123|#EEE",
+        );
+        contains(&made.text, "2 colors bound");
+        let tree = client.look("tree depth=3");
+        assert_eq!(
+            (tree.matches("$bg").count(), tree.matches("$ink").count()),
+            (1, 1),
+            "{tree}"
+        );
+    });
+}
+
+#[test]
+fn layers_have_names_and_ranges() {
+    blank(|client| {
+        client.edit(
+            "frame layout=column : Stops\n text : $1\n * Stop 1\n * Stop 2\n * Stop 3\n * Stop 4",
+        );
+        client.edit("'Stop 1'..'Stop 3' 20/700\n'Stop 4' : End\n2..3 opacity=0.5");
+        let all = client.layer("1");
+        assert_eq!(children(&all, "/props/font_size")[..3], [20.0, 20.0, 20.0]);
+        assert_eq!(all["children"][3]["props"]["text"], "End");
+        client.edit("'Stop 1' : Same\n'Stop 2' : Same");
+        contains(&client.wrong("Same #FFF"), "no command or kind");
+        contains(
+            &client.wrong("'Same' #FFF"),
+            "2 layers are called \"Same\": 2 3",
+        );
+        contains(
+            &client.wrong("'None' #FFF"),
+            "There is no layer or text \"None\"",
+        );
     });
 }
 
@@ -571,28 +725,27 @@ fn one_mistake_stops_nothing_else() {
             (&props["font_size"], &props["opacity"]),
             (&json!(20.0), &json!(0.5))
         );
-        contains(&answer, "line 2 failed: There is no layer \"999999\"");
-        contains(
-            &answer,
-            "all other lines applied; send only the corrected ones\nok",
-        );
+        contains(&answer, "line 2 skipped: There is no layer \"999999\"");
+        contains(&answer, "all else ok; send only what is missing");
 
         let answer = client.wrong(
             "frame @z : Z\n text : ok\nrect 1,2 : A\n rect : b\nrect 5,5 : fine\nshot @z\n rect : q",
         );
         contains(
             &answer,
-            "line 4 failed: rect cannot contain layers; check the indentation",
+            "line 4 skipped: a rect cannot contain layers; its place is: in ",
         );
-        contains(&answer, "send the block of lines 3-4 again");
-        contains(&answer, "line 7 failed: \"shot\" takes no indented lines");
-        contains(&answer, "(IDs instead of @keys)");
+        contains(&answer, "line 7 skipped: \"shot\" takes no indented lines");
+        contains(&answer, ", with IDs instead of @names");
         client.edit("undo 1");
         assert_eq!(client.look("find kind=rect"), "nothing found");
 
         // The names of the agent, and no names of tools that it does not have.
         let answer = client.wrong("frame @card : Card\nvariants : X\n @card A=1");
-        contains(&answer, "line 2 failed: variants: a set needs at least two");
+        contains(
+            &answer,
+            "line 2 skipped: variants: a set needs at least two",
+        );
         contains(
             &answer,
             "turns the layers 12 and 13 into the variants of one set",
@@ -607,13 +760,14 @@ fn all_or_nothing_means_it() {
     blank(|client| {
         let frame = client.edit("frame 0,0,9,9 : F").made().remove(0);
         let before = client.layer(&frame);
-        let script = format!("all_or_nothing\n{frame} #00F\nrect : x\n{frame} align_x=middle");
+        let script =
+            format!("all_or_nothing\n{frame} #00F\nrect : x\n{frame} layout=row align_x=over");
         let answer = client.wrong(&script);
         assert!(
-            answer.starts_with("nothing applied\nline 4 failed: align_x=middle: "),
+            answer.starts_with("nothing applied\nline 4 align_x=over: "),
             "{answer}"
         );
-        contains(&answer, "`start`, `center`, `end`");
+        contains(&answer, "use start|center|end");
         assert_eq!(client.layer(&frame), before);
         assert_eq!(client.look("find kind=rect"), "nothing found");
     });
@@ -629,7 +783,10 @@ fn mistakes_change_nothing_and_are_explained() {
             ("rect 1,2,3,4 roundness=3 : q", "unknown prop roundness"),
             ("frme 1,2 : q", "there is no command or kind \"frme\""),
             ("1 $nope", "there is no variable $nope. Known: $ink"),
-            ("rect : a\n rect : b", "rect cannot contain layers"),
+            (
+                "all_or_nothing\nrect : a\n rect : b",
+                "a rect cannot contain layers",
+            ),
             ("1 : a\n text : b", "to add layers inside, use \"in ID\""),
             ("component 999999", "There is no layer \"999999\""),
             ("text .zz : a", "there is no style .zz"),
@@ -653,15 +810,14 @@ fn mistakes_change_nothing_and_are_explained() {
             ("move 1", "use: move ID,ID PARENT [index]"),
             ("delete", "use: delete ID,ID"),
             ("undo x", "use: undo [n]"),
-            ("rect : a\nundo", "undo takes back earlier scripts"),
+            ("rect : a\nundo", "undo takes back a whole earlier script"),
             ("replace a", "use: replace OLD => NEW"),
-            ("replace a => b", "no text contains \"a\""),
+            ("replace zz => b", "no text contains \"zz\""),
             ("replace #F00 => #0F0", "nothing has #F00"),
             ("vars Theme\n a 1|2", "2 values but 1 modes"),
             ("vars Theme\n a", "a variable needs a value"),
-            ("on 1 click nowhere", "unknown variant `nowhere`"),
+            ("on 1 click nowhere", "nowhere: use navigate|back|"),
             ("on 1 click navigate", "navigate: something is missing"),
-            ("chart line 0,0 values=1,2", "a chart needs a color"),
             ("page #FFF", "a new page needs \" : name\""),
             ("p0 rotation=3", "a page only takes"),
             ("svg 0,0 nothing", "use: svg x,y name=N <svg ...>"),
@@ -671,10 +827,16 @@ fn mistakes_change_nothing_and_are_explained() {
             let answer = client.wrong(&format!("{script}\n"));
             contains(&answer, expected);
             contains(&answer, "line ");
+            // Some of them had good lines or words.
+            if answer.contains("all else ok") {
+                client.edit("undo 1");
+            }
+            assert_eq!(
+                client.look("tree\nvars\npages"),
+                before,
+                "{script}\n{answer}"
+            );
         }
-        // One of them had a good line.
-        client.edit("undo 1");
-        assert_eq!(client.look("tree\nvars\npages"), before);
     });
 }
 
@@ -740,18 +902,12 @@ fn agents_see_two_small_tools() {
         for tool in tools {
             // Clients cut longer ones.
             assert!(tool["inputSchema"].to_string().len() < 5000);
-            let fields = tool["inputSchema"]["properties"].as_object().unwrap();
-            let texts = fields
-                .values()
-                .chain([tool])
-                .map(|field| &field["description"]);
-            assert!(
-                texts
-                    .into_iter()
-                    .all(|text| text.as_str().unwrap().len() < 4096)
-            );
+            assert!(tool["description"].as_str().unwrap().len() < 4096);
         }
-        assert_eq!(tools[0]["annotations"]["destructiveHint"], true);
+        assert!(
+            tools[0]["annotations"].is_null(),
+            "the default is that it can destroy something"
+        );
         assert_eq!(tools[1]["annotations"]["readOnlyHint"], true);
         for path in ["/mcp", "/mcp/agent", "/mcp/scene"] {
             let others = client.rpc(path, "tools/list", &json!({}));
@@ -773,23 +929,291 @@ fn agents_see_two_small_tools() {
 /// The example in the description is the first thing that an agent copies.
 #[test]
 fn the_examples_in_the_texts_work() {
-    blank(|client| {
+    let example = |client: &Client| {
         let tools = client.rpc("/mcp/script", "tools/list", &json!({}));
-        let text = tools["tools"][0]["inputSchema"]["properties"]["script"]["description"].clone();
-        let text = text.as_str().unwrap();
-        let example = text
-            .split("Example:\n")
-            .nth(1)
-            .unwrap()
-            .split("\n12,13 ")
-            .next()
-            .unwrap();
-        let made = client.edit(example);
-        assert_eq!(made.made().len(), 9);
+        let text = tools["tools"][0]["description"].as_str().unwrap();
+        let example = text.split("Example:\n").nth(1).unwrap();
+        let example = example.split("\nLayers: ID").next().unwrap();
+        // The folder is not a real one.
+        let (new, changes) = example.split_once("\n13,").unwrap();
+        let new = new.split_once('\n').unwrap().1;
+        (new.replace("Logo", "Mark"), format!("13,{changes}"))
+    };
+    blank(|client| {
+        let made = client.edit(&example(client).0);
+        assert_eq!(made.made().len(), 8);
+        assert_eq!(client.look("find 08:33").lines().count(), 1);
+    });
+    blank(|client| {
+        // With the same IDs as in the example.
+        client.edit(&format!(
+            "{}frame : Card\n text : Rome\n text 14 : b\nframe layout=column : Stops\n \
+             text : $1\n * Stop 1\n * Stop 2\n * Stop 3\nrect : R\nframe layout=row : Row\n\
+             frame : On\nframe : Off",
+            "rect : R\n".repeat(11)
+        ));
+        let made = client.edit(&example(client).1);
+        let buttons = client.layer("20");
+        assert_eq!(children(&buttons, "/values/Label"), ["Save", "Cancel"]);
+        assert_eq!(made.made().len(), 2, "{}", made.text);
+        assert_eq!(client.layer("17")["props"]["font_size"], 18.0);
+        assert_eq!(
+            client.layer("12")["interactions"][0]["actions"][0]["target"],
+            made.key("new")
+        );
         // Those for the variables build on each other as well.
         let help = client.look("help variables");
         let example: Vec<_> = help.lines().skip(1).take(2).collect();
         client.edit(&format!("vars Theme Light,Dark\n{}", example.join("\n")));
         contains(&client.look("vars"), "space/card 16|12");
+    });
+}
+
+#[test]
+fn places_and_names_can_be_written_in_other_ways() {
+    blank(|client| {
+        let made = client.edit(
+            "frame 0,0,300,200 @box : Box\nrect 0,0,9,9 : First\nframe 1,2,30,40 in=box @a : A\n \
+             0,0 : Stop 1\nrect 0,0,9,9 : Last\nreplace 'Stop 1' => New stop\nframe 0,0 in=p0 @b : B",
+        );
+        let shown = client.layer(&made.key("box"));
+        assert_eq!(children(&shown, "/props/name"), ["A"]);
+        let outline = client.look("tree");
+        let places = ["Box", "First", "Last", "6 B"].map(|name| outline.find(name).unwrap());
+        assert!(places.is_sorted(), "{outline}");
+        contains(&outline, "New stop");
+        contains(&client.wrong("frame 0,0 in=99 : C"), "99");
+    });
+}
+
+/// Half of the agents write this for a centered text.
+#[test]
+fn filling_works_without_a_layout() {
+    blank(|client| {
+        let made = client.edit(
+            "frame 0,0,320,200 #FFF @f : F\n 0,88 w=fill align=center @a : Saved\n \
+             24,20 w=fill h=40 #DDD @b : B\n  4,4 w=fill h=fill #EEE @c : C\nrect 5,5,9,9 @r : R",
+        );
+        let size = |key: &str| {
+            let props = client.layer(&made.key(key))["props"].take();
+            [&props["width"], &props["height"]].map(|side| side.as_f64().unwrap_or(-1.0))
+        };
+        assert_eq!(size("a")[0], 320.0);
+        assert_eq!((size("b"), size("c")), ([272.0, 40.0], [264.0, 32.0]));
+        client.edit(&format!("{} w=fill", made.key("c")));
+        client.edit(&format!("{} x=30 w=fill", made.key("b")));
+        assert_eq!((size("c")[0], size("b")[0]), (264.0, 260.0));
+        contains(
+            &client.wrong(&format!("{} w=fill", made.key("r"))),
+            "no layout",
+        );
+
+        let copy = client.edit(&format!(
+            "dup {} +400,0 @g : G\nrename {} Two words",
+            made.key("f"),
+            made.key("r")
+        ));
+        assert_eq!(client.layer(&copy.key("g"))["props"]["x"], 400.0);
+        assert_eq!(client.layer(&made.key("r"))["props"]["name"], "Two words");
+    });
+}
+
+#[test]
+fn the_same_problem_is_told_once() {
+    blank(|client| {
+        let made =
+            client.edit("frame 0,0,60,300 #FFF @f : F\n 40,0+30 : Long text $1\n * a\n * b\n * c");
+        let id: u64 = made.key("f").parse().unwrap();
+        let wanted = format!("{}-{} text_cut_off by={id}", id + 1, id + 3);
+        assert_eq!(
+            made.text.matches("text_cut_off").count(),
+            1,
+            "{}",
+            made.text
+        );
+        contains(&made.text, &wanted);
+    });
+}
+
+#[test]
+fn charts_can_be_written_in_many_ways() {
+    blank(|client| {
+        let made = client.edit(
+            "frame 0,0,400,900 @f : Two words\n 16,20,300,80 chart line 3,8,5 @a : A\n \
+             chart line 16,120,300,80 : 3,8,5\n chart in=1 bars 16,220,300,80 type=bars data=3,8,5\n \
+             chart 16,320,300,80 3,8,5\n chart 3,8,5,12,9,14\n 24,500 svg <svg width=\"9\" \
+             height=\"9\"><path d=\"M0 0h9v9z\"/></svg>",
+        );
+        assert!(made.text.starts_with("ok"), "{}", made.text);
+        let frame = client.layer(&made.key("f"));
+        assert_eq!(frame["children"].as_array().unwrap().len(), 6);
+        let a = client.layer(&made.key("a"));
+        assert_eq!(a["props"]["name"], "A");
+        assert_eq!(a["props"]["y"], 20.0);
+        contains(&client.wrong("chart line 0,0,90,90"), "values are missing");
+
+        // A name with spaces after `in=`, and the same words as a part of the new text.
+        client.edit("in 'Two words'\n 0,0 14 : old one");
+        client.edit("replace old one => new one in='Two words'");
+        assert!(client.look("find new one").contains("new one"));
+        client.edit("replace new one => is in=no layer");
+        contains(&client.look("find no layer"), "is in=no layer");
+        client.edit("frame 500,0,9,9 #123456 @a : X\nframe 600,0,9,9 #123456 @b : Y");
+        let ids = client.look("find #123456");
+        let ids: Vec<_> = ids
+            .lines()
+            .map(|line| line.split(' ').next().unwrap())
+            .collect();
+        let bound = client.edit(&format!(
+            "vars Theme Light bind_colors={}\n bg #123456",
+            ids.join(",")
+        ));
+        assert_eq!(
+            bound.text.matches("1 colors bound").count(),
+            2,
+            "{}",
+            bound.text
+        );
+    });
+}
+
+/// Blind tests have shown these: agents write them without reading any help.
+#[test]
+fn hasty_words_are_understood() {
+    blank(|client| {
+        let made = client.edit(
+            "frame 0,0,300,200 layout=col gap=8 @a : A\n w=fill layout=col padding=4 : B\n  \
+             text 14 lh=20 : Hello\ncomponent @a Value='Hello'\npage Drafts\nframe 400,0 @c : C",
+        );
+        let (a, c) = (made.key("a"), made.key("c"));
+        assert_eq!(client.layer(&a)["props"]["layout"], "column");
+
+        let changed = client.edit(&format!(
+            "in {c}\n instance {a} 0|50,0 Value=10 %|4\nmove {c} Drafts\nhelp delete"
+        ));
+        assert!(changed.text.contains("delete ID,ID"), "{}", changed.text);
+        let tree = client.look(&format!("tree {c} depth=3"));
+        assert!(tree.contains("\"10 %\"") && tree.contains("|4"), "{tree}");
+
+        let outline = client.look("tree");
+        assert!(outline.contains("p0 : "), "{outline}");
+        assert!(outline.contains(&format!("{a} component A")), "{outline}");
+        assert!(outline.contains(" : Drafts (1 layers)"), "{outline}");
+        // The name of a layer needs no quotes, and a layer comes before its own text.
+        client.edit("frame 0,900,90,30 : Show ticket\n 0,0 : Show ticket");
+        assert!(
+            client
+                .look("tree Show ticket")
+                .contains("frame 0,900,90,30")
+        );
+        let made = client.edit(&format!("in {a}\n w=fill,3 #DDD @line : Line"));
+        let line = client.layer(&made.key("line"));
+        assert_eq!(line["kind"], "rectangle");
+        assert_eq!(
+            (&line["props"]["width_mode"], &line["props"]["height"]),
+            (&json!("fill"), &json!(3.0))
+        );
+        client.edit(&format!("component {c}\n{a} opacity=90"));
+        assert_eq!(client.layer(&a)["props"]["opacity"], 0.9);
+        let two = client.edit(&format!("instance {c} 14,52|26,53"));
+        let places = two.made().into_iter().map(|id| {
+            let props = client.layer(&id)["props"].clone();
+            (props["x"].as_f64(), props["y"].as_f64())
+        });
+        assert_eq!(
+            places.collect::<Vec<_>>(),
+            [(Some(14.0), Some(52.0)), (Some(26.0), Some(53.0))]
+        );
+        let kinds = client.wrong(&format!("on {a} click {c} slide/push right 300ms"));
+        contains(&kinds, "use one of slide, push, move, dissolve");
+        // The names of a script come before those of the kinds.
+        let made = client.edit(".line #112233\nframe 0,1200 @f : F\n 0,5,9,1 line @own");
+        assert_eq!(client.layer(&made.key("own"))["kind"], "rectangle");
+        // Two pairs are a place and a size, a kind can come late, and 700 is bold.
+        let made = client.edit(&format!(
+            "in @{c}\n 1,2 30,40 #FFF @one\n 3,4 frame 50,60 @two : Two\n 5,6 700 @bold : B"
+        ));
+        let one = client.layer(&made.key("one"))["props"].clone();
+        assert_eq!((&one["x"], &one["width"]), (&json!(1.0), &json!(30.0)));
+        let two = client.layer(&made.key("two"));
+        assert_eq!(
+            (&two["kind"], &two["props"]["height"]),
+            (&json!("frame"), &json!(60.0))
+        );
+        let bold = client.layer(&made.key("bold"));
+        assert_eq!(bold["props"]["font_weight"], 700);
+        let odd = client.wrong(&format!(
+            "in {c}\n label 16/600 #FFF : Sign in\n{c} fill=gradient"
+        ));
+        contains(&odd, "cannot read \"label\"");
+        contains(&odd, "linear(180,#FFF,#000)");
+        client.edit("vars Space space/card=16");
+        contains(&client.look("vars"), "space/card 16");
+        let copy = client.edit(&format!(
+            "dup {c} 0,300 @copy\n@copy/'Sign in' /700 Inter : New\n\
+             textstyle Inter 16/500 lh=24 : Body\nchart 0,900,90,40 line 3,5,8,2,9 : T"
+        ));
+        let new = client.look(&format!("tree {}", copy.key("copy")));
+        assert!(new.contains(" New"), "{new}");
+        // The description does not show these, because agents know them from CSS.
+        let wanted = "linear(180,#FFF,#E8F3EE) shadow=0,8,24,0,#00000022";
+        for css in [
+            wanted,
+            "fill=linear-gradient(180deg,#FFF,#E8F3EE) box-shadow=0 8px 24px #00000022",
+            "linear-gradient(180deg, #FFF 0%, #E8F3EE 100%) shadow=0,8,24,#00000022",
+            "linear-gradient(to bottom, #FFF, #E8F3EE) drop-shadow=0,8,24,#00000022",
+            "linear(#FFF,#E8F3EE) shadow=0,8,24,0,#00000022",
+        ] {
+            client.edit(&format!("{a} #F00 shadow=none"));
+            client.edit(&format!("{a} {css}"));
+            let props = client.layer(&a)["props"].clone();
+            client.edit(&format!("{a} {wanted}"));
+            assert_eq!(props, client.layer(&a)["props"], "{css}");
+        }
+        client.edit(&format!("{} font_size=400 400", made.key("bold")));
+        assert!(
+            client
+                .look(&format!("tree {}", made.key("bold")))
+                .contains("font_size=400")
+        );
+
+        let first = client.edit(&format!(
+            "svg 0,0 in={a} <svg width=\"9\" height=\"9\"><path d=\"M1 1v5h5z\"/></svg>"
+        ));
+        assert!(
+            first.text.contains("index=0 puts it first"),
+            "{}",
+            first.text
+        );
+        assert_eq!(
+            client
+                .look("help stroke\nhelp stroke\nhelp radius")
+                .lines()
+                .count(),
+            1
+        );
+        client.edit(&format!("dup {c} page=Drafts\ndel {c}"));
+        assert!(client.look("tree").contains(" : Drafts (2 layers)"));
+    });
+}
+
+#[test]
+fn the_outline_has_every_id_and_no_properties() {
+    blank(|client| {
+        let made = client.edit(
+            "frame 0,0,300,200 #FFF @card : Card\n 8,8 16/600 : Title | more\n \
+             frame 0,40,300,20 @row : Row\n  0,0 : Left\n  60,0 : Right\n rect 0,90,9,9 : Dot",
+        );
+        let id: u64 = made.key("card").parse().expect("an ID");
+        let [title, row, left, right, dot] = [1, 2, 3, 4, 5].map(|step| id + step);
+        assert_eq!(
+            client.look("tree").lines().skip(1).collect::<Vec<_>>(),
+            [
+                format!("{id} Card"),
+                format!(" {title} Title | more"),
+                format!(" {row} Row ({left} Left | {right} Right)"),
+                format!(" {dot} Dot"),
+            ]
+        );
     });
 }
