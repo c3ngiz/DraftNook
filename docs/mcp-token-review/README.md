@@ -6,7 +6,8 @@ real server at 3f647f1.
 
 **All steps of the [plan](#plan) are done.** `/mcp/script` is part of DraftNook and the default for new
 connections, see [Result of steps 4 to 7](#result-of-steps-4-to-7). `/mcp/agent` itself became 35 % cheaper,
-see [Result of steps 1 to 3](#result-of-steps-1-to-3). "Today" in this document means 3f647f1, before
+see [Result of steps 1 to 3](#result-of-steps-1-to-3). Afterwards, `/mcp/script` was **halved once more**, from
+3,495 to 1,747 text tokens, see [Halving /mcp/script](#halving-mcpscript). "Today" in this document means 3f647f1, before
 all of them, and "new interface" means the prototype.
 
 | Session of seven tasks (T1-T7) | Today, `/mcp/agent` | New interface | Change |
@@ -40,6 +41,7 @@ Every change is followed by a design check and a screenshot, except in T6 and T7
 - [Plan](#plan)
 - [Result of steps 1 to 3](#result-of-steps-1-to-3)
 - [Result of steps 4 to 7](#result-of-steps-4-to-7)
+- [Halving /mcp/script](#halving-mcpscript)
 - [Limits of this review](#limits-of-this-review)
 
 ## What changed since the first review
@@ -313,13 +315,95 @@ Where it differs from the prototype:
 - A script stops after 5 seconds, because the window waits for it. The answer names the first line that is
   missing.
 
+## Halving /mcp/script
+
+The same session T1-T7 on the real endpoint, before and after this work:
+
+| T1-T7 | Result of steps 4 to 7 | Now | Change |
+| --- | ---: | ---: | ---: |
+| Calls | 13 | 7 | -46 % |
+| Tool definitions and instructions | 1,067 | 585 | -45 % |
+| Requests | 1,368 | 1,088 | -20 % |
+| Replies | 1,060 | 74 | -93 % |
+| **Text tokens** | **3,495** | **1,747** | **-50 %** |
+| Screenshot tokens | 2,244 | 1,013 | -55 % |
+| Reading the whole Alto screen | 1,933 | 1,137 | -41 % |
+
+All 103 layers have the same properties as before. Their order in the file differs in T1, because the
+shorter script writes equal layers as a list. The scene of the [benchmark](../../examples/mcp-benchmark/README.md)
+keeps the order and gives the same file, byte for byte. It now needs 1,481 instead of 2,119 tokens.
+
+The bill falls less. With the model from [Cost](#cost) and 20,000 tokens of other context, the session costs
+about 23 % less, and without other context about 41 %. More than half of the
+first number comes from the fewer calls.
+
+What made the difference:
+
+- **One example instead of rules.** The description of `edit` is one script that uses almost every command. It
+  replaces the help topics, which cost a call and up to 324 tokens each. Help now
+  comes with an error, or when it is asked for.
+- **A script can look as well.** `shot`, `check` and `tree` are also lines in `edit`, so a change and its picture
+  are one call. The picture shows only what changed.
+- **"ok" is the whole answer** if nothing is unclear. New IDs come as ranges, and only when a name was used.
+- **Lists.** `Label=Save|Cancel|Delete` makes three layers, `56+40` counts on, and `'Stop 1'..'Stop 3'` needs no IDs.
+- **An outline for finding things.** `tree` alone gives all IDs of a page in about 500 tokens for the test document. Properties
+  come with `tree 12`.
+- **Wrong words cost one line.** The rest of the script stays, and the answer names the line and what to write.
+  Spellings that agents tried again and again are now accepted.
+
+### Blind tests of this work
+
+Eight rounds, as before with fresh models that saw only the tool definitions. A third task set was added. It
+gives names instead of IDs, so that the agents have to search. Round 8 is the final text.
+
+| Average per run | Runs | Tasks solved | Calls | Text tokens |
+| --- | ---: | ---: | ---: | ---: |
+| Steps 4 to 7, Haiku, sets 1, 2 and 3 | 6 | 60 of 60 | 7 | 4,707 |
+| **Round 8, Haiku**, sets 1, 2 and 3 | 12 | 118 of 120 | 7 | **2,049** |
+| Steps 4 to 7, Sonnet, sets 1 and 2 | 2 | 20 of 20 | 4 | 3,811 |
+| **Round 8, Sonnet**, sets 1, 2 and 3 | 3 | 30 of 30 | 3 | **1,682** |
+
+By task set, Haiku needs 1,668 instead of 2,660 tokens for the first one, 2,113 instead of 4,726 for the second
+one, and 2,365 instead of 6,734 for the third one. Single runs of round 8 are between 1,122 and 3,080 tokens.
+
+- **Reading back was the largest waste.** In round 7, 58 % of all reply tokens were reads after the first
+  outline, mostly of what had just been written. They led to a correction of none of the five mistakes. The averages were 2,489 (Haiku) and 2,512 (Sonnet).
+  For round 8 the description got "reading back wastes tokens", and `w=fill` works without a layout.
+- **An example is copied literally.** In round 6 all four Haiku runs used the transition of the example, `slide`,
+  where the task asked for a push. The example now uses neither.
+- **The two misses of round 8** are an icon behind the text instead of in front of it (the answer says "comes last"),
+  and a variable `actions` instead of `space/actions`. The earlier version missed nothing in its 80
+  tasks. With so few runs, the difference can be chance.
+- Round 6 ran while a build slowed the computer down. One of its runs built a screen twice after a call had hung.
+  It is in the data with a note. Two more runs are left out: one of round 4, whose
+  server was stopped too early by mistake, and one of round 5, which waited for a permission.
+- After round 8, three more spellings were accepted that had been errors: `in=12` on the line of a new layer,
+  `in=card` for `in=@card`, and quotes around the old text of `replace`. The texts did not change.
+
+Every run is in [results.json](blind-tests/results.json), as "halving 1" to "halving 8".
+
+### Mistakes that were found on the way
+
+These were in the version of steps 4 to 7 and are fixed:
+
+- Texts that hug their content kept the old width after a change. This was on all endpoints.
+- `component 104 : Button` set the description instead of the name, and `blur=` deleted the shadows of a layer.
+- A later `on` deleted earlier interactions with another trigger.
+- `w=fill` without a layout made a text 0 wide.
+- One wrong word deep in a block dropped the whole block, and one wrong line in `vars` also those that
+  build on it.
+- `find Card` did not find names, and `replace #hex` left out gradients and shadows.
+- `vars Space space/gap=12` in one line created nothing and did not say so.
+
 ## Limits of this review
 
 - Tokens are `o200k_base` over minified JSON, without the fixed overhead of a client. The counter of
   Claude is not public offline, so the numbers for Claude are estimates.
 - The tables before the plan were measured with a prototype, a JavaScript layer in front of the server.
 - The blind tests are few and used two Claude models. GPT and Gemini models were not tested.
-- T1 to T7 and both task sets were written for this review. Only Alto is a real screen. The prototype was
+- The texts of `/mcp/script` were improved with the same three task sets that measure them. Other tasks can
+  cost more.
+- T1 to T7 and all task sets were written for this review. Only Alto is a real screen. The prototype was
   improved after the first set, and once more after the second.
 - Figures in "State of the art" that are not marked as checked come from research notes and were not read
   a second time. The same goes for the 4,096 character limit in the plan. Many are statements of vendors
