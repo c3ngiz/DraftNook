@@ -8,7 +8,7 @@ mkdirSync('runs', { recursive: true })
 const run = mkdtempSync('runs/comparison-')
 const results = []
 let expected
-for (const mode of ['default', 'shallow', 'ids', 'agent', 'compact']) {
+for (const mode of ['default', 'shallow', 'ids', 'agent', 'compact', 'script']) {
   const dir = run + '/' + mode
   const child = spawnSync(
     'cargo',
@@ -39,10 +39,10 @@ for (const mode of ['default', 'shallow', 'ids', 'agent', 'compact']) {
   deepStrictEqual(hashes['live.png'], hashes['reopened.png'])
   expected ??= hashes
   deepStrictEqual(hashes, expected, mode + ' changed the design')
-  deepStrictEqual(report.check.items, [])
+  deepStrictEqual(report.check, mode === 'script' ? 'no problems' : { items: [] })
   results.push(report)
 }
-ok(results.at(-1).writes < results[2].writes)
+for (const short of results.slice(3)) ok(short.writes < results[2].writes)
 const nodes = Object.values(JSON.parse(readFileSync(run + '/compact/layers.json')).nodes)
 const enc = get_encoding('o200k_base')
 const source = (file) => enc.encode_ordinary(readFileSync(file, 'utf8')).length
@@ -52,7 +52,7 @@ const artwork = readdirSync('assets')
 const report = {
   layers: nodes.length,
   text: nodes.filter((node) => node.kind.Text).length,
-  source: { artwork, scene: source('scene.json') },
+  source: { artwork, scene: source('scene.json'), script: source('scene.txt') },
   hashes: expected,
   results,
 }

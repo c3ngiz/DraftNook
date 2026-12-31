@@ -3,10 +3,11 @@
   "text": 41,
   "source": {
     "artwork": 1517,
-    "scene": 1238
+    "scene": 1238,
+    "script": 946
   },
   "hashes": {
-    "design.dnk": "057629fa329a0edae797ccfc94052494b93ca6aa3bfd0dcf5aa37160b8b45ec8",
+    "design.dnk": "69928ccdcabdaeb7dfc28b6a9e6a90ddc0d65f59e996f595c59dfa481e97e4e4",
     "live.png": "838b4decffdd7db57c9068ff9493e78ab2aa2c052fb88b819eabdc5f870be942",
     "reopened.png": "838b4decffdd7db57c9068ff9493e78ab2aa2c052fb88b819eabdc5f870be942",
     "layers.json": "1ac8eebddc331b6fefa7ba7c3605f75c45f63fe091cda5af9251e342a356ffcc"
@@ -17,9 +18,9 @@
       "endpoint": "/mcp",
       "instructions": 120,
       "writes": 7660,
-      "catalog": 13672,
-      "verification": 74,
-      "total": 21406,
+      "catalog": 13829,
+      "verification": 78,
+      "total": 21567,
       "check": {
         "items": []
       },
@@ -83,9 +84,9 @@
         {
           "name": "get_screenshot",
           "verify": true,
-          "sent": 13,
+          "sent": 17,
           "received": 45,
-          "wireRequest": 33,
+          "wireRequest": 37,
           "wireReply": null
         }
       ]
@@ -95,9 +96,9 @@
       "endpoint": "/mcp",
       "instructions": 120,
       "writes": 6263,
-      "catalog": 13672,
-      "verification": 74,
-      "total": 20009,
+      "catalog": 13829,
+      "verification": 78,
+      "total": 20170,
       "check": {
         "items": []
       },
@@ -161,9 +162,9 @@
         {
           "name": "get_screenshot",
           "verify": true,
-          "sent": 13,
+          "sent": 17,
           "received": 45,
-          "wireRequest": 33,
+          "wireRequest": 37,
           "wireReply": null
         }
       ]
@@ -173,9 +174,9 @@
       "endpoint": "/mcp",
       "instructions": 120,
       "writes": 4987,
-      "catalog": 13672,
-      "verification": 74,
-      "total": 18733,
+      "catalog": 13829,
+      "verification": 78,
+      "total": 18894,
       "check": {
         "items": []
       },
@@ -239,9 +240,9 @@
         {
           "name": "get_screenshot",
           "verify": true,
-          "sent": 13,
+          "sent": 17,
           "received": 45,
-          "wireRequest": 33,
+          "wireRequest": 37,
           "wireReply": null
         }
       ]
@@ -249,11 +250,11 @@
     {
       "mode": "agent",
       "endpoint": "/mcp/agent",
-      "instructions": 184,
+      "instructions": 99,
       "writes": 1180,
-      "catalog": 3936,
-      "verification": 74,
-      "total": 5190,
+      "catalog": 4090,
+      "verification": 60,
+      "total": 5330,
       "check": {
         "items": []
       },
@@ -277,9 +278,9 @@
         {
           "name": "get_screenshot",
           "verify": true,
-          "sent": 13,
-          "received": 45,
-          "wireRequest": 33,
+          "sent": 17,
+          "received": 27,
+          "wireRequest": 37,
           "wireReply": null
         }
       ]
@@ -289,9 +290,9 @@
       "endpoint": "/mcp/scene",
       "instructions": 69,
       "writes": 1180,
-      "catalog": 1453,
-      "verification": 74,
-      "total": 2707,
+      "catalog": 1502,
+      "verification": 78,
+      "total": 2760,
       "check": {
         "items": []
       },
@@ -315,9 +316,45 @@
         {
           "name": "get_screenshot",
           "verify": true,
-          "sent": 13,
+          "sent": 17,
           "received": 45,
+          "wireRequest": 37,
+          "wireReply": null
+        }
+      ]
+    },
+    {
+      "mode": "script",
+      "endpoint": "/mcp/script",
+      "instructions": 24,
+      "writes": 987,
+      "catalog": 1088,
+      "verification": 44,
+      "total": 2119,
+      "check": "no problems",
+      "calls": [
+        {
+          "name": "edit",
+          "verify": false,
+          "sent": 975,
+          "received": 12,
+          "wireRequest": 995,
+          "wireReply": 42
+        },
+        {
+          "name": "look",
+          "verify": true,
+          "sent": 13,
+          "received": 2,
           "wireRequest": 33,
+          "wireReply": 32
+        },
+        {
+          "name": "look",
+          "verify": true,
+          "sent": 16,
+          "received": 13,
+          "wireRequest": 36,
           "wireReply": null
         }
       ]
