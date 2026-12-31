@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use draftnook_doc::NodeId;
+use draftnook_doc::{Node, NodeId, NodeKind};
 use serde_json::{Map, Value, json};
 
 use super::files::{image_parts, image_request, key, svg_parts};
@@ -45,7 +45,7 @@ impl Rest {
     }
 }
 
-fn is_page(id: &str) -> bool {
+pub(super) fn is_page(id: &str) -> bool {
     ids::read_page(id).is_some()
 }
 
@@ -60,8 +60,8 @@ impl Script<'_, '_> {
             "in" => self.create_in(line),
             "replace" => self.replace(line),
             "move" => self.move_layers(line),
-            "dup" => self.duplicate(line),
-            "delete" => self.delete(line),
+            "dup" | "copy" | "duplicate" => self.duplicate(line),
+            "delete" | "del" | "remove" => self.delete(line),
             "undo" => self.undo(line),
             "component" => self.make_component(line),
             "prop" => self.make_property(line),
@@ -75,7 +75,7 @@ impl Script<'_, '_> {
             "chart" => self.chart(line),
             "svg" => self.svg(line),
             "image" => self.image(line),
-            "shot" | "check" | "tree" | "find" => self.look(line),
+            "shot" | "check" | "tree" | "find" | "help" => self.look(line),
             // As in the answers of `pages`.
             _ if is_page(command) => {
                 let changes = cut(&line.text);
@@ -94,8 +94,9 @@ impl Script<'_, '_> {
             index: None,
         };
         for word in words {
-            if let Some(parent) = word.strip_prefix("in=") {
-                rest.parent = Some(self.state.keys.id(parent)?);
+            let parent = word.strip_prefix("in=");
+            if let Some(parent) = parent.or_else(|| word.strip_prefix("page=")) {
+                rest.parent = Some(self.context().id(parent)?);
             } else if let Some(index) = word.strip_prefix("index=") {
                 let index = index.parse().map_err(|_| format!("{word}: use a number"))?;
                 rest.index = Some(index);
@@ -111,6 +112,17 @@ impl Script<'_, '_> {
         self.rest(words(head)?, text)
     }
 
+    /// `page Archive` means `page : Archive`.
+    fn late_name(rest: &mut Vec<String>, name: Option<String>) -> Option<String> {
+        name.or_else(|| {
+            let is_name = |word: &String| {
+                has_quotes(word) || word.chars().all(|c| c.is_alphabetic() || c == '_')
+            };
+            let at = rest.iter().position(is_name)?;
+            Some(unescaped(&plain(&rest.remove(at))))
+        })
+    }
+
     /// Later lines can use the new ID.
     fn name(&mut self, keys: Vec<String>, id: &str) {
         for key in keys {
@@ -121,7 +133,7 @@ impl Script<'_, '_> {
     fn create_in(&mut self, line: &Line) -> Read<()> {
         const USAGE: &str = "in ID [index], and the new layers indented below it";
         let mut rest = self.read(line)?;
-        let parent = self.state.keys.id(&rest.first(USAGE)?)?;
+        let parent = self.context().id(&rest.first(USAGE)?)?;
         let index = match rest.words.pop() {
             Some(index) => {
                 let read = index.parse();
@@ -141,7 +153,11 @@ impl Script<'_, '_> {
     fn replace(&mut self, line: &Line) -> Read<()> {
         const USAGE: &str = "use: replace OLD => NEW [in=ID]";
         let (rest, scope) = match line.rest().rsplit_once(" in=") {
-            Some((rest, id)) if !id.contains(' ') => (rest, Some(self.state.keys.id(id)?)),
+            Some((rest, id)) if !id.contains(' ') => (rest, Some(self.context().id(id)?)),
+            // A name with spaces. If there is no such layer, all of it is the new text.
+            Some((rest, name)) if self.context().id(name).is_ok() => {
+                (rest, Some(self.context().id(name)?))
+            }
             _ => (line.rest(), None),
         };
         let (old, new) = rest.split_once(" => ").ok_or(USAGE)?;
@@ -226,11 +242,9 @@ impl Script<'_, '_> {
         let found: Vec<_> = found.copied().collect();
         if look.is_color() {
             let color = self.context().color(new)?;
-            let updates = found.iter().map(|id| {
-                let places = look.places(self.design, *id).into_iter();
-                let props = places.map(|place| (place.to_owned(), color.as_str().into()));
-                (ids::layer(*id), props.collect())
-            });
+            let updates = found
+                .iter()
+                .map(|id| (ids::layer(*id), look.recolored(self.design, *id, &color)));
             return self.update_all(updates.collect(), in_instances);
         }
         let words = self.context().read(&words(new)?)?;
@@ -262,7 +276,7 @@ impl Script<'_, '_> {
                 .map(|text| (ids::layer(*id), text))
         };
         let texts: Vec<_> = all.iter().filter_map(content).collect();
-        let is_quoted = has_quotes(old) && has_quotes(new);
+        let is_quoted = has_quotes(old);
         let is_literal = !is_quoted || texts.iter().any(|(_, text)| text.contains(old));
         let clean = |text: &str| match is_literal {
             true => unescaped(text),
@@ -307,10 +321,15 @@ impl Script<'_, '_> {
     fn move_layers(&mut self, line: &Line) -> Read<()> {
         const USAGE: &str = "move ID,ID PARENT [index]";
         let mut rest = self.read(line)?;
-        let layers = self.state.keys.ids(&rest.first(USAGE)?)?;
+        rest.words
+            .retain(|word| !matches!(&**word, "into" | "to" | "in" | "last"));
+        if let Some(last) = rest.words.last_mut().filter(|last| *last == "first") {
+            *last = "0".to_owned();
+        }
+        let layers = self.context().ids(&rest.first(USAGE)?)?;
         let parent = match rest.parent.take() {
             Some(parent) => parent,
-            None => self.state.keys.id(&rest.first(USAGE)?)?,
+            None => self.context().id(&rest.first(USAGE)?)?,
         };
         let index = match rest.words.pop() {
             Some(index) => Some(index.parse().map_err(|_| format!("use: {USAGE}"))?),
@@ -332,7 +351,7 @@ impl Script<'_, '_> {
         let source = all.remove(0);
         let (all, keys) = without_keys(all);
         let mut rest = self.rest(all, text_after)?;
-        let sources = self.state.keys.ids(&source)?;
+        let sources = self.context().ids(&source)?;
         let offset = rest.words.first().and_then(|word| numbers(word));
         let offset = match offset.as_deref() {
             Some([x, y]) => {
@@ -357,7 +376,8 @@ impl Script<'_, '_> {
             let inside = copy["inside"].as_object().into_iter().flatten();
             let inside = inside.map(|(from, id)| (from.as_str(), id.as_str().unwrap_or_default()));
             let pairs: Vec<_> = [(from, id)].into_iter().chain(inside).collect();
-            self.state.notes.push(describe_copy(&pairs));
+            let note = describe_copy(&pairs, keys.first());
+            self.state.notes.extend((!note.is_empty()).then_some(note));
             map.extend(
                 pairs
                     .iter()
@@ -404,7 +424,7 @@ impl Script<'_, '_> {
                     tokens.push(find_variable(self.design.editor.document(), name)?);
                 } else if is_key(part) || part.starts_with(|c: char| c.is_ascii_digit() || c == '@')
                 {
-                    for id in self.state.keys.ids(part)? {
+                    for id in self.context().ids(part)? {
                         match id.as_bytes().first() {
                             Some(b'p') => pages.push(id),
                             Some(b's' | b'v') => tokens.push(id),
@@ -457,8 +477,9 @@ impl Script<'_, '_> {
         };
         rest.check_empty()?;
         if self.has_changed() || self.is_atomic {
-            let text = "undo takes back earlier scripts, so it has to be the first line, and \
-                        without all_or_nothing";
+            let text = "undo takes back a whole earlier script, so it must be the first line. \
+                        Sent now, it takes back all of this one. To take back one line, change \
+                        the layer again";
             return Err(text.into());
         }
         for done in 0..count {
@@ -475,15 +496,54 @@ impl Script<'_, '_> {
         Ok(())
     }
 
+    /// `component 104 Label=105 Icon=106.visible : Name`
     fn make_component(&mut self, line: &Line) -> Read<()> {
         let mut rest = self.read(line)?;
-        let layers = self
-            .state
-            .keys
-            .ids(&rest.first("component ID : description")?)?;
-        rest.check_empty()?;
-        let description = rest.text.unwrap_or_default();
-        self.make_components(&layers, &description)
+        let layers = rest.first("component ID Label=LAYER : name")?;
+        let layers = self.context().ids(&layers)?;
+        let mut description = String::new();
+        let mut properties = vec![];
+        for word in &rest.words {
+            let parts = split(word, '=');
+            let [name, value] = parts[..] else {
+                return Err(format!("cannot read \"{}\"", start(word)).into());
+            };
+            if name == "description" {
+                description = unescaped(&plain(value));
+                continue;
+            }
+            let (value, kind) = match value.rsplit_once('.') {
+                Some((value, kind @ ("text" | "visible" | "component"))) => (value, Some(kind)),
+                _ => (value, None),
+            };
+            let layer = self.context().id(value)?;
+            let id = find(self.design, &layer)?;
+            let document = self.design.editor.document();
+            let is_text = || {
+                let node = document.node(id);
+                node.is_some_and(|node| matches!(node.kind, NodeKind::Text(_)))
+            };
+            let kind = match kind {
+                Some(kind) => kind,
+                None if document.instance(id).is_some() => "component",
+                None if is_text() => "text",
+                None => "visible",
+            };
+            let name = unescaped(&plain(name));
+            properties.push(request(
+                json!({ "layer": layer, "kind": kind, "name": name }),
+            )?);
+        }
+        self.make_components(&layers, &description)?;
+        if !properties.is_empty() {
+            components::create_properties(self.design, &properties)?;
+        }
+        if let Some(name) = rest.text {
+            let props = Map::from_iter([("name".to_owned(), name.into())]);
+            let updates = layers.into_iter().map(|id| (id, props.clone()));
+            self.update_all(updates.collect(), false)?;
+        }
+        Ok(())
     }
 
     fn make_components(&mut self, layers: &[String], description: &str) -> Read<()> {
@@ -497,7 +557,7 @@ impl Script<'_, '_> {
     fn make_property(&mut self, line: &Line) -> Read<()> {
         const USAGE: &str = "prop LAYER text|visible|component NAME";
         let mut rest = self.read(line)?;
-        let layers = self.state.keys.ids(&rest.first(USAGE)?)?;
+        let layers = self.context().ids(&rest.first(USAGE)?)?;
         let kind = rest.first(USAGE)?;
         let name = match rest.text.take() {
             Some(name) => name,
@@ -516,14 +576,15 @@ impl Script<'_, '_> {
     }
 
     fn make_variants(&mut self, line: &Line) -> Read<()> {
-        let rest = self.read(line)?;
+        let mut rest = self.read(line)?;
+        rest.text = Self::late_name(&mut rest.words, rest.text);
         rest.check_empty()?;
         let mut variants = vec![];
         let mut plain_frames = vec![];
         for line in &line.inside {
             let read = || -> Read<(String, Map<String, Value>)> {
                 let mut words = words(&line.text)?.into_iter();
-                let id = self.state.keys.id(&words.next().unwrap_or_default())?;
+                let id = self.context().id(&words.next().unwrap_or_default())?;
                 let values = words.map(|word| {
                     let parts = split(&word, '=');
                     let [name, value] = parts[..] else {
@@ -552,7 +613,21 @@ impl Script<'_, '_> {
     }
 
     fn set_variables(&mut self, line: &Line) -> Read<()> {
+        const BINDS: [&str; 3] = ["bind_colors=", "bind=", "apply="];
         let mut rest = self.read(line)?;
+        let users = rest
+            .words
+            .iter()
+            .position(|word| BINDS.iter().any(|bind| word.starts_with(bind)));
+        let users = users.map(|at| rest.words.remove(at));
+        // `vars Space space/card=16` has its variable in the same line.
+        let (single, others) = rest.words.into_iter().partition(|word| word.contains('='));
+        rest.words = others;
+        let single: Vec<String> = single;
+        let single = single
+            .iter()
+            .map(|word| line.alone(word.replacen('=', " ", 1)));
+        let inside: Vec<_> = single.chain(line.inside.iter().cloned()).collect();
         let name = plain(&rest.first("vars COLLECTION MODE,MODE, and below it NAME VALUE|VALUE")?);
         let modes: Vec<_> = match rest.words.is_empty() {
             true => vec![],
@@ -567,10 +642,10 @@ impl Script<'_, '_> {
         };
         rest.check_empty()?;
         // The modes have to be there before anything can have a value in them.
-        let set = |script: &mut Self, all: Vec<Value>| -> Read<Option<String>> {
+        let set = |script: &mut Self, all: Vec<Value>| -> Read<()> {
             let new = json!({ "collection": name, "modes": modes, "variables": all });
-            let made = variables::set_variables(script.design, &request(new)?)?;
-            Ok(made[0]["id"].as_str().map(str::to_owned))
+            variables::set_variables(script.design, &request(new)?)?;
+            Ok(())
         };
         set(self, vec![])?;
         let collections = self.design.editor.document().collections();
@@ -583,19 +658,52 @@ impl Script<'_, '_> {
                 .collect(),
             _ => modes.clone(),
         };
-        let mut made = vec![];
-        for line in &line.inside {
+        for line in &inside {
             if let Some(inside) = line.inside.first() {
                 return Err(Fault::from("a variable takes no indented lines").at(inside));
             }
             // One after the other, so that each one can follow those above it.
             let new = self.variable(line, &name, &all_modes);
             let done = new.and_then(|new| set(self, vec![new]));
-            made.extend(done.map_err(|fault| fault.at(line))?);
+            done.map_err(|fault| fault.at(line))?;
         }
-        if !made.is_empty() {
-            self.state.notes.push(ranges(&made));
+        if let Some(users) = users {
+            let users = users.split_once('=').map_or("", |(_, users)| users);
+            // `ids` knows no pages.
+            let ids = match self.context().id(users) {
+                Ok(id) => vec![id],
+                Err(fault) => match users.contains(',') {
+                    true => self.context().ids(users)?,
+                    false => return Err(fault),
+                },
+            };
+            for id in ids {
+                self.apply_colors(&inside, &id)?;
+            }
         }
+        Ok(())
+    }
+
+    /// Lets the colors in a layer follow those of the new variables that are equal now.
+    fn apply_colors(&mut self, variables: &[Line], id: &str) -> Read<()> {
+        let mut count = 0;
+        for line in variables {
+            let words = split(&line.text, ' ');
+            let value = words.get(1).map_or("", |value| split(value, '|')[0]);
+            if !value.starts_with('#') {
+                continue;
+            }
+            let look = Look::read(self.design, &[value.to_owned()])?;
+            let new = format!("${}", words[0]);
+            for in_instances in [false, true] {
+                let all = self.replaceable(Some(id), in_instances)?;
+                count += self.replace_look(&look, &new, &all, in_instances)?.len();
+            }
+        }
+        self.state.notes.push(match count {
+            0 => format!("no color in {id} is equal to one of these"),
+            _ => format!("{count} colors bound"),
+        });
         Ok(())
     }
 
@@ -653,17 +761,17 @@ impl Script<'_, '_> {
 
     fn set_text_style(&mut self, line: &Line) -> Read<()> {
         let (head, name) = cut(line.rest());
-        let (words, keys) = without_keys(words(head)?);
+        let (mut words, keys) = without_keys(words(head)?);
+        let name = Self::late_name(&mut words, name);
         let mut new = self.context().read(&words)?;
         new.check_no_values()?;
         let name = name.ok_or("use: textstyle 16/600 line_height=24 : name")?;
         new.props.insert("name".to_owned(), name.into());
         let set = styles::set_text(self.design, &request(json!({ "styles": [new.props] }))?)?;
         let id = text(&set[0], "id").to_owned();
-        self.state.notes.push(match set[0]["warning"].as_str() {
-            Some(warning) => format!("{id}: {warning}"),
-            None => id.clone(),
-        });
+        if let Some(warning) = set[0]["warning"].as_str() {
+            self.state.notes.push(format!("{id}: {warning}"));
+        }
         self.name(keys, &id);
         Ok(())
     }
@@ -672,10 +780,16 @@ impl Script<'_, '_> {
         const USAGE: &str = "rename $old : new";
         let mut rest = self.read(line)?;
         let old = rest.first(USAGE)?;
+        // `rename 12 Checkout`
+        if rest.text.is_none() && !rest.words.is_empty() {
+            let name = rest.words.join(" ");
+            rest.words.clear();
+            rest.text = Some(unescaped(&plain(&name)));
+        }
         rest.check_empty()?;
         let id = match old.strip_prefix('$') {
             Some(name) => find_variable(self.design.editor.document(), name)?,
-            None => self.state.keys.id(&old)?,
+            None => self.context().id(&old)?,
         };
         let name = rest.text.ok_or_else(|| format!("use: {USAGE}"))?;
         // Layers have names as well.
@@ -689,32 +803,70 @@ impl Script<'_, '_> {
         Ok(())
     }
 
-    /// Several lines for one layer belong together, and replace what it had before the script.
+    /// Replaces what the layer did before the script on the same trigger. The rest stays.
     fn set_interaction(&mut self, line: &Line) -> Read<()> {
         const USAGE: &str = "on LAYER TRIGGER ACTION";
-        let mut words = words(line.rest())?.into_iter();
-        let id = self.state.keys.id(&words.next().unwrap_or_default())?;
-        let trigger = words.next().ok_or_else(|| format!("use: {USAGE}"))?;
-        let all = self.state.interactions.entry(id.clone()).or_default();
+        let mut words = words(line.rest())?.into_iter().peekable();
+        let id = self.context().id(&words.next().unwrap_or_default())?;
+        let mut trigger = words.next().ok_or_else(|| format!("use: {USAGE}"))?;
+        // `key Escape` and `delay 800`.
+        if matches!(&*trigger, "key" | "delay") {
+            let about = words.next().unwrap_or_default();
+            trigger += &format!("={about}");
+        }
+        let mut all = match self.state.interactions.get(&id) {
+            Some(all) => all.clone(),
+            None => {
+                let shown = find(self.design, &id)?;
+                let document = self.design.editor.document();
+                let old = document
+                    .node(shown)
+                    .map_or(&[][..], |node| &node.interactions);
+                // What cannot be described stops the change below, with a reason.
+                let old = prototype::describe(document, old).unwrap_or_default();
+                let old = serde_json::to_value(old).unwrap_or_default();
+                let old = old.as_array().cloned().unwrap_or_default();
+                old.into_iter().map(|old| (old, false)).collect()
+            }
+        };
         if trigger == "none" {
             all.clear();
         } else {
             let words: Vec<_> = words.collect();
             let new = self.interaction(&trigger, &words)?;
-            self.state
-                .interactions
-                .entry(id.clone())
-                .or_default()
-                .push(new);
+            let is_same = |old: &Value| {
+                let fields = ["trigger", "key", "delay"];
+                fields
+                    .iter()
+                    .all(|field| match (&old[*field], &new[*field]) {
+                        (Value::Number(a), Value::Number(b)) => a.as_f64() == b.as_f64(),
+                        (a, b) => a == b,
+                    })
+            };
+            all.retain(|(old, is_new)| *is_new || !is_same(old));
+            all.push((new, true));
         }
-        let new = json!({ "id": id, "interactions": self.state.interactions[&id] });
+        let interactions: Vec<_> = all.iter().map(|(one, _)| one).collect();
+        let new = json!({ "id": id, "interactions": interactions });
         prototype::set_interactions(self.design, &request(new)?, true)?;
-        self.state.touched.push(id);
+        self.state.interactions.insert(id.clone(), all);
+        self.state.linked.push(id);
         Ok(())
     }
 
     fn interaction(&self, trigger: &str, words: &[String]) -> Read<Value> {
         let (trigger, about) = trigger.split_once('=').unwrap_or((trigger, ""));
+        let trigger = match trigger {
+            "tap" | "on_click" => "click",
+            "mouseenter" => "mouse_enter",
+            "mouseleave" => "mouse_leave",
+            "after" => "delay",
+            trigger => trigger,
+        };
+        if !about.is_empty() && !matches!(trigger, "key" | "delay") {
+            return Err(format!("{trigger} takes no value").into());
+        }
+        let about = if about == "Esc" { "Escape" } else { about };
         let mut new = json!({ "trigger": trigger });
         match trigger {
             "key" => new["key"] = plain(about).into(),
@@ -728,19 +880,37 @@ impl Script<'_, '_> {
     }
 
     fn action(&self, words: &[String]) -> Read<Value> {
-        let mut words = words.iter();
-        let action = words
-            .next()
-            .ok_or("an action is missing, such as navigate ID")?;
+        let first = words.first();
+        let first = first.ok_or("an action is missing, such as navigate ID")?;
+        let action = match &*first.replace('-', "_") {
+            // Only an ID is the screen to go to.
+            _ if self.context().id(first).is_ok() => "navigate".to_owned(),
+            "navigate" if words[1..].iter().any(|word| word == "overlay") => {
+                "open_overlay".to_owned()
+            }
+            "goto" | "go_to" | "go" | "link" => "navigate".to_owned(),
+            "variant" | "swap" | "set_variant" | "change_variant" => "change_to".to_owned(),
+            "overlay" | "open" | "show_overlay" => "open_overlay".to_owned(),
+            "close" => "close_overlay".to_owned(),
+            "go_back" => "back".to_owned(),
+            own => own.to_owned(),
+        };
+        let skipped = usize::from(self.context().id(first).is_err());
+        let mut words = words[skipped..].iter().filter(|word| *word != "overlay");
+        let is_overlay = action == "open_overlay";
         let mut new = json!({ "action": action });
         let missing = || Fault::from(format!("{action}: something is missing"));
         match action.as_str() {
             "navigate" | "scroll_to" | "swap_overlay" | "change_to" | "open_overlay" => {
-                new["target"] = self
-                    .state
-                    .keys
-                    .id(words.next().ok_or_else(missing)?)?
-                    .into();
+                let target = self.context().id(words.next().ok_or_else(missing)?)?;
+                let document = self.design.editor.document();
+                let set = find(self.design, &target).ok();
+                let set = set.and_then(|target| document.set_of(target));
+                // A variant is no screen, so there is only one thing that this can mean.
+                if action == "navigate" && set.is_some() {
+                    new["action"] = "change_to".into();
+                }
+                new["target"] = target.into();
             }
             "open_link" => new["url"] = plain(words.next().ok_or_else(missing)?).into(),
             "set_variable" => {
@@ -760,10 +930,38 @@ impl Script<'_, '_> {
             }
             _ => {}
         }
+        let words = words.map(|word| match word.split_once('/') {
+            Some(("slide" | "push" | "move" | "dissolve", _)) => {
+                Err(format!("{word}: use one of slide, push, move, dissolve"))
+            }
+            _ => Ok(word),
+        });
+        let words = words.collect::<Result<Vec<_>, _>>()?;
+        let words = words.into_iter();
         let mut transition = Map::new();
+        let all_words: Vec<_> = words.clone().collect();
         for word in words {
-            let duration = word.strip_suffix("ms").and_then(number);
+            let duration = word.strip_prefix("duration=").unwrap_or(word);
+            let seconds = duration.strip_suffix('s').and_then(number);
+            let seconds = seconds.and_then(|seconds| seconds.as_f64());
+            let duration = duration.strip_suffix("ms").and_then(number);
+            let duration = duration.or_else(|| seconds.map(|seconds| json!(seconds * 1000.0)));
             let (name, value) = word.split_once('=').unwrap_or((word, "true"));
+            // A side alone is where the screen comes from, or where an overlay is.
+            let is_side = matches!(
+                word.as_str(),
+                "left" | "right" | "top" | "bottom" | "center"
+            );
+            let slides = transition
+                .get("kind")
+                .is_some_and(|kind| matches!(kind.as_str(), Some("move" | "push" | "slide")));
+            let (name, value) = match name {
+                _ if is_side && is_overlay && !slides => ("place", word.as_str()),
+                _ if is_side => ("from", word.as_str()),
+                "from" if is_overlay && words_have_no_move(&all_words) => ("place", value),
+                "position" => ("place", value),
+                name => (name, value),
+            };
             match name {
                 _ if duration.is_some() => {
                     transition.insert("duration".to_owned(), duration.into());
@@ -786,7 +984,8 @@ impl Script<'_, '_> {
 
     fn set_flow(&mut self, line: &Line) -> Read<()> {
         let mut rest = self.read(line)?;
-        let screen = self.state.keys.id(&rest.first("flow SCREEN : name")?)?;
+        let screen = self.context().id(&rest.first("flow SCREEN : name")?)?;
+        rest.text = Self::late_name(&mut rest.words, rest.text);
         rest.check_empty()?;
         let new = json!({ "screen": screen, "name": rest.text });
         prototype::set_flow(self.design, &request(new)?)?;
@@ -806,12 +1005,15 @@ impl Script<'_, '_> {
         }
         let keys;
         (words, keys) = without_keys(words);
+        let name = Self::late_name(&mut words, name);
         let mut rest = self.rest(words, name)?;
         let name = rest.text.take().ok_or("a new page needs \" : name\"")?;
         let new = json!({ "name": name, "index": rest.index.take() });
         let page = pages::create(self.design, &request(new)?)?;
         let id = text(&page, "id").to_owned();
-        self.state.notes.push(id.clone());
+        if keys.is_empty() {
+            self.state.notes.push(id.clone());
+        }
         self.name(keys, &id);
         if !rest.words.is_empty() {
             rest.words.insert(0, id);
@@ -822,7 +1024,7 @@ impl Script<'_, '_> {
 
     /// The first word is the page.
     fn change_page(&mut self, mut rest: Rest) -> Read<()> {
-        let id = self.state.keys.id(&rest.first("p2 : name")?)?;
+        let id = self.context().id(&rest.first("p2 : name")?)?;
         let mut words = self.context().read(&rest.words)?;
         let mut new = json!({ "id": id, "name": rest.text, "index": rest.index });
         if let Some(color) = words.props.remove("fill") {
@@ -841,14 +1043,56 @@ impl Script<'_, '_> {
         let (head, name) = cut(line.rest());
         let (words, keys) = without_keys(words(head)?);
         let mut rest = self.rest(words, name)?;
-        let kind = rest.first("chart line|area|bars x,y,w,h #hex values=3,5,8 : name")?;
+        // It can also come after the place.
+        let kind_of = |word: &String| {
+            let word = word.strip_prefix("type=").unwrap_or(word);
+            let word = word.strip_prefix("kind=").unwrap_or(word);
+            let kinds = ["line", "area", "bars"].into_iter();
+            kinds.chain(["bar"]).find(|kind| *kind == word)
+        };
+        let kind = match rest.words.iter().find_map(kind_of) {
+            Some("bar") => "bars",
+            Some(kind) => kind,
+            None => "line",
+        };
+        rest.words.retain(|word| kind_of(word).is_none());
+        // `chart line : 3,8,5` has the values where others have a name.
+        let has_values = |word: &String| {
+            word.starts_with("values=")
+                || word.starts_with("data=")
+                || numbers(word).is_some_and(|all| all.len() > 4)
+        };
+        if let Some(text) = rest
+            .text
+            .take_if(|text| numbers(text).is_some_and(|all| all.len() > 1))
+        {
+            match rest.words.iter().any(has_values) {
+                true => rest.text = Some(text),
+                false => rest.words.push(format!("values={text}")),
+            }
+        }
+        // After a place, or instead of one, a second list can only be the values.
+        let is_list = |word: &String| numbers(word).is_some_and(|all| all.len() > 1);
+        let lists: Vec<_> = (0..rest.words.len())
+            .filter(|at| is_list(&rest.words[*at]))
+            .collect();
+        if !rest.words.iter().any(has_values) {
+            match lists[..] {
+                [_, last] => rest.words[last] = format!("values={}", rest.words[last]),
+                // Neither a place nor a place with a size.
+                [one] if numbers(&rest.words[one]).is_some_and(|all| all.len() == 3) => {
+                    rest.words[one] = format!("values={}", rest.words[one]);
+                }
+                _ => return Err("the values are missing".into()),
+            }
+        }
         let mut new = json!({
             "kind": kind, "name": rest.text, "parent": rest.parent, "index": rest.index,
         });
         let mut others = vec![];
         for word in rest.words {
             match word.split_once('=').unwrap_or((&word, "")) {
-                ("values", values) => {
+                ("values" | "data", values) => {
                     let values = numbers(values);
                     new["values"] = values.ok_or("values: use numbers, as in 3,5,8")?.into();
                 }
@@ -857,12 +1101,16 @@ impl Script<'_, '_> {
                     new[name] = value.ok_or_else(|| format!("{name}: use a number"))?;
                 }
                 ("smooth", value) => new["smooth"] = (value != "false").into(),
+                // More than a place and a size.
+                _ if numbers(&word).is_some_and(|all| all.len() > 4) => {
+                    new["values"] = numbers(&word).unwrap_or_default().into();
+                }
                 _ => others.push(word),
             }
         }
         let mut others = self.context().read(&others)?;
         let color = others.props.remove("fill");
-        new["color"] = color.ok_or("a chart needs a color, such as #1F6F8B")?;
+        new["color"] = color.unwrap_or_else(|| "#107758".into());
         for (name, default) in [("x", 0), ("y", 0), ("width", 300), ("height", 150)] {
             let value = others.props.remove(name);
             new[name] = value.unwrap_or_else(|| default.into());
@@ -881,7 +1129,9 @@ impl Script<'_, '_> {
         let missing = made["missing"].as_array().into_iter().flatten();
         let missing = missing.filter_map(|text| text.as_str().map(str::to_owned));
         self.note_missing(missing.collect());
-        self.finish(text(&made["layers"][0], "id"), keys, others)
+        let id = text(&made["layers"][0], "id");
+        self.tell_order(id);
+        self.finish(id, keys, others)
     }
 
     fn image(&mut self, line: &Line) -> Read<()> {
@@ -897,11 +1147,19 @@ impl Script<'_, '_> {
             }
         }
         let made = imports::image(self.design, &request(new)?, import)?;
-        self.finish(text(&made[0], "id"), keys, others)
+        let id = text(&made[0], "id");
+        self.tell_order(id);
+        self.finish(id, keys, others)
     }
 
     /// Adds the place to the request. The other properties are set later.
-    fn imported(&self, mut new: Value, words: Vec<String>) -> Read<(Value, Words)> {
+    fn imported(&self, mut new: Value, mut words: Vec<String>) -> Read<(Value, Words)> {
+        // `svg 12 <svg ...>` can only mean the layer that it goes into.
+        if let Some(first) = words.first_mut()
+            && first.bytes().all(|b| b.is_ascii_digit())
+        {
+            *first = format!("in={first}");
+        }
         let rest = self.rest(words, None)?;
         let mut others = self.context().read(&rest.words)?;
         new["parent"] = rest.parent.into();
@@ -910,6 +1168,23 @@ impl Script<'_, '_> {
             new[name] = others.props.remove(name).unwrap_or_else(|| 0.into());
         }
         Ok((new, others))
+    }
+
+    /// Where a new layer comes is easy to miss when a layout ignores its place.
+    fn tell_order(&mut self, id: &str) {
+        let document = self.design.editor.document();
+        let Some(node) = ids::read_layer(id).and_then(|id| document.node(id)) else {
+            return;
+        };
+        let around = node.parent.node().and_then(|around| document.node(around));
+        let around = around.filter(|around| around.layout.is_some() && around.children.len() > 1);
+        let is_last = |around: &&Node| around.children.last() == ids::read_layer(id).as_ref();
+        if let Some(around) = around.filter(is_last) {
+            let first = ids::layer(around.children[0]);
+            self.state.notes.push(format!(
+                "{id} comes last, after {first}; index=0 puts it first"
+            ));
+        }
     }
 
     /// The new layer of a command gets its name for later lines, and its other properties.
@@ -925,22 +1200,29 @@ impl Script<'_, '_> {
     }
 
     fn look(&mut self, line: &Line) -> Read<()> {
-        let mut all = vec![];
-        for word in words(&line.text)? {
-            let (option, id) = match word.split_once('=') {
-                Some((option, id)) if is_key(id) => (format!("{option}="), id),
-                _ => (String::new(), word.as_str()),
-            };
-            all.push(match id.starts_with('@') {
-                true => option + &self.state.keys.id(id)?,
-                false => word,
-            });
+        let (mut text, picture) = match line.text.as_str() {
+            "shot" => {
+                let touched = [&self.state.touched[..], &self.state.linked].concat();
+                look::shot_of(self.design, &touched)?
+            }
+            text => look::one(self.design, text, &self.state.keys)?,
+        };
+        // The picture only shows the result here, and nobody measures in it.
+        if picture.is_some() {
+            text.clear();
         }
-        let (text, picture) = look::one(self.design, &all.join(" "))?;
-        self.state.notes.push(text);
+        if !text.is_empty() && !self.state.notes.contains(&text) {
+            self.state.notes.push(text);
+        }
         self.state.pictures.extend(picture);
         Ok(())
     }
+}
+
+/// Without one of these, an overlay does not come from a side.
+fn words_have_no_move(words: &[&String]) -> bool {
+    let moves = |word: &&String| matches!(word.as_str(), "move" | "push" | "slide");
+    !words.iter().any(moves)
 }
 
 /// `curve(0.2,0,0,1)`, `spring(0.5)` or a name.
@@ -956,10 +1238,11 @@ fn easing(word: &str) -> Value {
     }
 }
 
-/// How the IDs in a copy follow from the old ones, starting with the copy itself.
-fn describe_copy(pairs: &[(&str, &str)]) -> String {
-    let (from, id) = pairs[0];
-    let start = format!("copy {id} of {from}");
+/// How the IDs in a copy follow from the old ones, starting with the copy itself. `key` is its
+/// `@name`, which the answer explains anyway.
+fn describe_copy(pairs: &[(&str, &str)], key: Option<&String>) -> String {
+    let (_, id) = pairs[0];
+    let start = key.map_or_else(|| format!("copy {id}"), |key| format!("@{key}"));
     let distance = |from: &str, id: &str| {
         let [from, id] = [from, id].map(|id| id.parse::<i64>().ok());
         id?.checked_sub(from?)
@@ -970,23 +1253,21 @@ fn describe_copy(pairs: &[(&str, &str)]) -> String {
         same.push((*from).to_owned());
     }
     let rule = |distance: i64| match distance {
-        ..0 => format!("old - {}", -distance),
-        _ => format!("old + {distance}"),
+        ..0 => format!("{distance}"),
+        _ => format!("+{distance}"),
     };
     let known: BTreeSet<_> = distances.keys().copied().collect();
     match known.into_iter().collect::<Vec<_>>()[..] {
+        [] if key.is_some() => String::new(),
         [] => start,
-        [Some(distance)] => format!("{start}; ID inside = {}", rule(distance)),
+        [Some(distance)] => format!("{start}: IDs {}", rule(distance)),
         _ => {
             let parts = distances.into_iter().map(|(distance, mut ids)| {
                 ids.sort_by_key(|id| id.parse::<u64>().ok());
                 let rule = distance.map_or("read it with tree".to_owned(), rule);
                 format!("{}: {rule}", ranges(&ids))
             });
-            format!(
-                "{start}; ID inside = {}",
-                parts.collect::<Vec<_>>().join(", ")
-            )
+            format!("{start}: IDs {}", parts.collect::<Vec<_>>().join(", "))
         }
     }
 }

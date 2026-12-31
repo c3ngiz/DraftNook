@@ -134,9 +134,12 @@ impl Reply {
     /// The line with the new IDs.
     fn done(&self) -> &str {
         let mut lines = self.text.lines();
-        let done =
-            lines.find(|line| *line == "ok" || line.starts_with("ok") && !line.contains(':'));
-        done.unwrap_or_else(|| panic!("nothing is done: {}", self.text))
+        let done = lines.find(|line| line.starts_with("ok") || line.starts_with("all else ok"));
+        let done = done.unwrap_or_else(|| panic!("nothing is done: {}", self.text));
+        done.trim_start_matches("all else ")
+            .split(';')
+            .next()
+            .unwrap()
     }
 
     /// The ID that a script has named with `@name`.
@@ -153,7 +156,7 @@ impl Reply {
         let ids = self
             .done()
             .trim_start_matches("ok")
-            .split([';', '@'])
+            .split([',', '@'])
             .next();
         let ranges = ids.unwrap_or_default().split_whitespace();
         let ids = ranges.flat_map(|range| {

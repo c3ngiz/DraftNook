@@ -208,13 +208,12 @@ impl Tools {
             let schema = Arc::make_mut(&mut tool.input_schema);
             schema.retain(|key, _| matches!(key.as_str(), "properties" | "type" | "required"));
             let fields = schema.get_mut("properties").and_then(Value::as_object_mut);
-            for (name, field) in fields.into_iter().flatten() {
-                let text = match name.as_str() {
-                    "q" => help::QUESTIONS,
-                    "script" => help::SCRIPT,
-                    _ => help::FOLDER,
-                };
-                *field = json!({ "type": "string", "description": text });
+            if let Some(fields) = fields {
+                // Still works, but a line in the script is shorter to explain.
+                fields.remove("dir");
+                for field in fields.values_mut() {
+                    *field = json!({ "type": "string" });
+                }
             }
         }
         Self {
@@ -349,7 +348,14 @@ impl Tools {
         Parameters(wanted): Parameters<GetScreenshot>,
     ) -> CallToolResult {
         let answer = self.queue.ask(move |design| {
-            screenshot::png(design, wanted.id.as_deref(), wanted.area, wanted.scale)
+            let limit = screenshot::Limit::Pixels;
+            screenshot::png(
+                design,
+                wanted.id.as_deref(),
+                wanted.area,
+                wanted.scale,
+                limit,
+            )
         });
         match answer.await {
             Ok((png, mut about)) => {
@@ -751,7 +757,8 @@ impl Tools {
         lines(answer.await)
     }
 
-    #[tool(description = help::EDIT, annotations(destructive_hint = true))]
+    /// Without a hint, clients expect that a tool can destroy something. So this needs no words.
+    #[tool(description = help::EDIT)]
     async fn edit(&self, Parameters(new): Parameters<Edit>) -> CallToolResult {
         let prepared = in_background(move || Ok(Prepared::read(&new.script, new.dir.as_deref())));
         match prepared.await {

@@ -35,6 +35,8 @@ pub(crate) struct FindLayers {
     skip: usize,
     /// Only these. A script looks for properties first, and for the rest here.
     #[serde(skip)]
+    pub in_instances: bool,
+    #[serde(skip)]
     pub among: Option<BTreeSet<NodeId>>,
 }
 
@@ -91,7 +93,8 @@ pub(crate) fn layers(design: &Design, wanted: &FindLayers) -> Result<Value, Stri
             });
             let says = says.next();
             let layer_kind = kind_of(document, id);
-            let is_wanted = (text.is_none() && !is_part || text.is_some() && says.is_some())
+            let is_wanted = (text.is_none() && (!is_part || wanted.in_instances)
+                || text.is_some() && says.is_some())
                 && name
                     .as_ref()
                     .is_none_or(|name| node.name.to_lowercase().contains(name))

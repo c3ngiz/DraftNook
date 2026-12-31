@@ -6,7 +6,7 @@ Measures the MCP token cost of building an editable desktop screen from scratch 
 
 ## How to use it
 
-- **`/mcp/script`** (default for new connections): Two tools. `edit` runs a script with one line per layer or command, and `look` answers queries such as `tree`, `find`, `check` and `shot`. `look` with `help` explains components, variables, prototypes and the rest.
+- **`/mcp/script`** (default for new connections): Two tools. `edit` runs a script with one line per layer or command, and `look` answers queries such as `tree`, `find`, `check` and `shot`. `edit` can end with `shot` as well. An error says what to write instead, and `look` with `help` explains the rest.
 - **`/mcp/agent`**: Lists all 42 tools with one-sentence summaries and compact schemas that name the fields of nested objects. `describe_tool` fetches any full schema on demand. Replies are short:
   - `create_layers` and `update_layers` answer with IDs and warnings (pass `ids_only: false` for boxes). `create_components`, `create_instances`, `set_mode` and `set_interactions` do the same, and `depth` adds the boxes of new instances.
   - `get_layers` defaults to `compact: true`. It leaves out `x=0`, `y=0`, the font Inter, `font_weight=400` and names that repeat the text. Layers that hug their content have a measured `size` instead of `width` and `height`. Pass `compact: false` for all fields.
@@ -58,17 +58,17 @@ Each run starts with a blank DraftNook editor. All six strategies produce byte-i
 | Also request only IDs for the tree (`/mcp`) | 6 | 4,987 | 13,829 | 78 | 18,894 |
 | One compact scene on `/mcp/agent` | 1 | 1,180 | 4,090 | 60 | 5,330 |
 | One compact scene on `/mcp/scene` | 1 | 1,180 | 1,502 | 78 | 2,760 |
-| **One script on `/mcp/script`** | **1** | **987** | **1,088** | **44** | **2,119** |
+| **One script on `/mcp/script`** | **1** | **875** | **575** | **31** | **1,481** |
 
-The totals exclude startup instructions from `initialize`, which add 99 tokens on `/mcp/agent`, 120 on `/mcp`, 69 on `/mcp/scene` and 24 on `/mcp/script`.
+The totals exclude startup instructions from `initialize`, which add 99 tokens on `/mcp/agent`, 120 on `/mcp`, 69 on `/mcp/scene` and 12 on `/mcp/script`.
 
 The compact write uses 1,174 request tokens and 6 reply tokens — an **84.6%** reduction in write tokens over the standard tree + SVG imports. Including one catalog load and verification, `/mcp/agent` cuts total tokens by **75.3%** and `/mcp/scene` cuts them by **87.2%**.
 
-The script needs 87.1% fewer write tokens and 90.2% fewer tokens in total. It also covers everything that `/mcp/agent` can do, unlike `/mcp/scene`.
+The script needs 88.6% fewer write tokens and 93.1% fewer tokens in total. It also covers everything that `/mcp/agent` can do, unlike `/mcp/scene`.
 
 ## From-scratch authoring
 
-The scene JSON measures 1,238 tokens and the five SVG sources measure 1,517, for **2,755 source tokens**. The script says the same as the scene JSON in 946 tokens. These overlap with the request data, so they are reported separately.
+The scene JSON measures 1,238 tokens and the five SVG sources measure 1,517, for **2,755 source tokens**. The script says the same as the scene JSON in 835 tokens. These overlap with the request data, so they are reported separately.
 
 Counts use `tiktoken` (`o200k_base`) over minified tool names, arguments, reply text, one `tools/list` result, `check_design` and `get_screenshot` metadata. They exclude image input charges, protocol envelopes, prompts, reasoning and retries. Local paths can slightly change counts.
 

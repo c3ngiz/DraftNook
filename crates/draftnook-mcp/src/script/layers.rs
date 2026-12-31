@@ -1,13 +1,13 @@
 //! The lines of a script that create and change layers.
 
-use draftnook_doc::NodeKind;
 use draftnook_doc::kurbo::Point;
+use draftnook_doc::{NodeId, NodeKind};
 use serde_json::{Map, Value, json};
 
-use super::files::{file_parts, key};
-use super::parse::{Fault, Line, Read, cut, is_key, words};
-use super::props::Words;
-use super::{Script, request};
+use super::files::{file_parts, is_file, key};
+use super::parse::{Fault, Line, Place, Read, cut, is_key, words};
+use super::props::{Words, numbers};
+use super::{Script, look, request};
 use crate::commit::{find_holder, index_in};
 use crate::read::{find, start};
 use crate::write::{self, NewLayer, Update};
@@ -17,14 +17,21 @@ use crate::{ids, instances, scene, variables};
 fn kind(word: &str) -> Option<&str> {
     Some(match word {
         "rect" => "rectangle",
+        "circle" => "ellipse",
         "frame" | "group" | "section" | "text" | "rectangle" | "ellipse" | "line" | "star"
         | "polygon" | "instance" => word,
         _ => return None,
     })
 }
 
-pub(super) fn creates_layer(word: &str) -> bool {
-    kind(word).is_some() || word == "file"
+pub(super) fn creates_layer(line: &Line) -> bool {
+    kind(line.first_word()).is_some() || is_file(line) || is_box(line)
+}
+
+/// `0,0,360,200 { ... }` can only be a new frame, because a change has nothing inside.
+fn is_box(line: &Line) -> bool {
+    let has_place = numbers(line.first_word()).is_some_and(|all| all.len() == 4);
+    has_place && (line.has_braces || !line.inside.is_empty())
 }
 
 /// These need a finished parent, so they come after it, at their place among its children.
@@ -34,6 +41,8 @@ fn comes_later(word: &str) -> bool {
 
 /// What remains to be done for a new layer once it has an ID.
 struct Planned<'a> {
+    /// The place of its line.
+    order: usize,
     keys: Vec<String>,
     words: Words,
     /// The lines inside that come later, and their place among the children.
@@ -42,7 +51,7 @@ struct Planned<'a> {
 
 struct PlannedFile {
     /// Where the script names it.
-    line: usize,
+    line: Place,
     keys: Vec<String>,
     parent: Option<usize>,
     index: usize,
@@ -56,9 +65,45 @@ struct PlannedFile {
 struct Plan<'a> {
     layers: Vec<Planned<'a>>,
     files: Vec<PlannedFile>,
+    /// Words that were left out.
+    faults: Vec<Fault>,
+}
+
+/// What new layers find around them.
+#[derive(Clone, Copy)]
+struct Around {
+    has_layout: bool,
+    /// Its width and height, if they do not depend on what is inside.
+    size: [Option<f64>; 2],
 }
 
 impl Script<'_, '_> {
+    /// The same as `create`, but `frame 0,0 in=12` names the layer around it.
+    pub fn create_placed(&mut self, lines: &[Line]) -> Read<()> {
+        let mut open = 0;
+        for (at, line) in lines.iter().enumerate() {
+            let (head, _) = cut(&line.text);
+            let mut all = words(head)?;
+            let Some(place) = all.iter().position(|word| word.starts_with("in=")) else {
+                continue;
+            };
+            if open < at {
+                self.create(&lines[open..at], None, None)?;
+            }
+            open = at + 1;
+            let parent = all.remove(place);
+            let parent = self.context().id(&parent["in=".len()..]);
+            let parent = parent.map_err(|fault| fault.at(line))?;
+            let mut line = line.clone();
+            line.text = all.join(" ") + &line.text[head.len()..];
+            self.create(&[line], Some(&parent), None)?;
+        }
+        match open < lines.len() {
+            true => self.create(&lines[open..], None, None),
+            false => Ok(()),
+        }
+    }
+
     /// Creates the layers of these lines as one step.
     pub fn create(
         &mut self,
@@ -68,11 +113,13 @@ impl Script<'_, '_> {
     ) -> Read<()> {
         let mut plan = Plan::default();
         let mut later = vec![];
-        let layers = self.siblings(lines, None, &mut plan, &mut later)?;
         let holder = match parent {
             Some(parent) => parent.to_owned(),
             None => ids::page(self.design.editor.page()),
         };
+        let around = self.around(find(self.design, &holder).ok());
+        let layers = self.siblings(lines, None, around, &mut plan, &mut later)?;
+        self.state.faults.append(&mut plan.faults);
         let first = match index {
             Some(index) => index,
             None => {
@@ -123,6 +170,7 @@ impl Script<'_, '_> {
             for key in &new.keys {
                 self.state.keys.ids.insert(key.clone(), id.clone());
             }
+            self.state.places.insert(new.order, id.clone());
             self.state.touched.push(id.clone());
             self.state.made.push(id.clone());
         }
@@ -151,11 +199,28 @@ impl Script<'_, '_> {
         })
     }
 
+    fn has_layout(&self, id: NodeId) -> bool {
+        let node = self.design.editor.document().node(id);
+        node.is_some_and(|node| node.layout.is_some())
+    }
+
+    fn around(&self, id: Option<NodeId>) -> Around {
+        let node = id.and_then(|id| self.design.editor.document().node(id));
+        // A group is as large as its layers.
+        let frame = node.filter(|node| !node.kind.is_group());
+        let size = frame.map(|node| [node.size.width, node.size.height]);
+        Around {
+            has_layout: node.is_some_and(|node| node.layout.is_some()),
+            size: size.map_or([None; 2], |size| size.map(Some)),
+        }
+    }
+
     /// Reads lines that become the children of one layer, or of `parent` in `create`.
     fn siblings<'a>(
         &self,
         lines: &'a [Line],
         parent: Option<usize>,
+        around: Around,
         plan: &mut Plan<'a>,
         later: &mut Vec<(&'a Line, usize)>,
     ) -> Read<Vec<NewLayer>> {
@@ -171,11 +236,11 @@ impl Script<'_, '_> {
                 continue;
             }
             place += 1;
-            if word == "file" {
+            if is_file(line) {
                 let file = self.file(line, parent, count);
                 plan.files.push(file.map_err(|fault| fault.at(line))?);
             } else {
-                let layer = self.layer(line, plan);
+                let layer = self.layer(line, around, plan);
                 layers.push(layer.map_err(|fault| fault.at(line))?);
             }
             count += 1;
@@ -184,15 +249,20 @@ impl Script<'_, '_> {
     }
 
     fn file(&self, line: &Line, parent: Option<usize>, index: usize) -> Read<PlannedFile> {
-        let (words, keys) = without_keys(words(cut(line.rest()).0)?);
         let (file, name) = file_parts(line)?;
-        let words = self.context().read(&words[1..])?;
+        let (mut words, keys) = without_keys(words(cut(&line.text).0)?);
+        words.drain(
+            ..words
+                .len()
+                .min(1 + usize::from(line.first_word() == "file")),
+        );
+        let words = self.context().read(&words)?;
         let at = [words.number("x"), words.number("y")].map(Option::unwrap_or_default);
         if words.props.keys().any(|name| name != "x" && name != "y") || words.props.len() > 2 {
             return Err("a file takes only x,y : name".into());
         }
         Ok(PlannedFile {
-            line: line.number,
+            line: line.place(),
             keys,
             parent,
             index,
@@ -202,43 +272,123 @@ impl Script<'_, '_> {
         })
     }
 
-    fn layer<'a>(&self, line: &'a Line, plan: &mut Plan<'a>) -> Read<NewLayer> {
+    /// What the layer of a line without a kind is. `read` is what its words say.
+    fn guess(&self, line: &Line, words: &[String], read: &Words) -> Read<&'static str> {
+        const TEXTS: [&str; 16] = [
+            "text",
+            "text_style",
+            "font",
+            "font_size",
+            "font_weight",
+            "line_height",
+            "text_align",
+            "letter_spacing",
+            "italic",
+            "underline",
+            "strikethrough",
+            "tabular_numbers",
+            "text_case",
+            "max_lines",
+            "list",
+            "paragraph_spacing",
+        ];
+        // A wrong command would silently become a text, unless it has the look of one.
+        let has_size = read.props.contains_key("font_size") && line.text.contains(" : ");
+        if let Some(first) = words.first().filter(|_| !line.has_braces && !has_size)
+            && first.bytes().all(|b| b.is_ascii_alphabetic())
+            && self.context().read(std::slice::from_ref(first)).is_err()
+        {
+            return Err(format!("there is no command or kind \"{}\"", start(first)).into());
+        }
+        let has = |names: &[&str]| names.iter().any(|name| read.props.contains_key(*name));
+        let has_layers = line.inside.iter().any(|line| line.first_word() != "on");
+        Ok(if has_layers || line.has_braces || has(&["layout"]) {
+            "frame"
+        } else if has(&TEXTS) {
+            "text"
+        } else if has(&["width", "height", "width_mode", "height_mode"]) {
+            "rectangle"
+        } else {
+            "text"
+        })
+    }
+
+    fn layer<'a>(&self, line: &'a Line, around: Around, plan: &mut Plan<'a>) -> Read<NewLayer> {
         let (head, text) = cut(&line.text);
         let mut words = words(head)?;
-        let word = words.remove(0);
-        let kind = kind(&word)
-            .ok_or_else(|| format!("there is no command or kind \"{}\"", start(&word)))?;
-        let is_instance = kind == "instance";
-        // A component can have such a name as well.
+        // `16,56 frame 328,32` has the kind behind the place.
+        if let [first, second, ..] = &words[..]
+            && first.starts_with(|c: char| c.is_ascii_digit())
+            && kind(second).is_some()
+            && !self.styles.contains_key(second)
+        {
+            words.swap(0, 1);
+        }
+        let word = words.first().cloned().unwrap_or_default();
+        let named = kind(&word).map(str::to_owned);
+        if named.is_some() {
+            words.remove(0);
+        }
+        let is_instance = named.as_deref() == Some("instance");
         let component = match is_instance {
             true if words.is_empty() => return Err("use: instance COMPONENT x,y : name".into()),
-            true => Some(self.state.keys.id(&words.remove(0))?),
+            true => Some(self.context().id(&words.remove(0))?),
             false => None,
         };
         let (words, keys) = without_keys(words);
+        let (mut own, mut faults) = self.context().read_some(&words);
+        let kind = match &named {
+            Some(kind) => kind.as_str(),
+            None => self.guess(line, &words, &own)?,
+        };
+        if word == "circle"
+            && let Some(width) = own.props.get("width").cloned()
+        {
+            own.props.entry("height").or_insert(width);
+        }
         let mut read = Words::default();
         if kind == "text"
             && let Some(all_texts) = self.styles.get("text")
         {
             read.add(all_texts.clone());
         }
-        read.add(self.context().read(&words)?);
+        read.add(own);
+        if !is_instance {
+            faults.extend(read.drop_values());
+        }
+        let is_absolute = read.props.get("absolute") == Some(&true.into());
+        if !around.has_layout || is_absolute {
+            faults.extend(read.fill_frame(around.size, [0.0; 2]));
+        }
+        read.complete(kind == "text", is_instance || read.has_layout(), &[]);
         if let Some(text) = text {
             let name = if kind == "text" { "text" } else { "name" };
             read.props.insert(name.to_owned(), text.into());
         } else if kind == "text" && !read.props.contains_key("text") {
-            return Err("a text needs \" : content\"".into());
+            // One of the wrong words can be the text.
+            let mut text = "a text needs \" : content\"".to_owned();
+            faults
+                .iter()
+                .for_each(|fault| text += &format!("; {fault}"));
+            return Err(text.into());
         }
+        let inside = Around {
+            has_layout: read.has_layout(),
+            size: ["width", "height"].map(|side| read.number(side).filter(|_| kind != "group")),
+        };
+        let faults = faults.into_iter();
+        let faults = faults.map(|text| Fault::from(text).at(line));
+        plan.faults.extend(faults);
         let mut new = json!({ "kind": kind, "props": read.props });
         if let Some(component) = component {
             new["component"] = component.into();
             new["values"] = Value::Object(std::mem::take(&mut read.values));
             new["inside"] = self.inside_instance(&line.inside)?.into();
         }
-        read.check_no_values()?;
         let mut layer: NewLayer = request(new)?;
         let number = plan.layers.len();
         plan.layers.push(Planned {
+            order: line.order,
             keys,
             words: read,
             later: vec![],
@@ -253,12 +403,15 @@ impl Script<'_, '_> {
         if let Some(inside) = line.inside.iter().find(|line| !is_interaction(line))
             && !can_hold
         {
-            let text = format!("{word} cannot contain layers; check the indentation");
+            let text = format!(
+                "a {} cannot contain layers",
+                kind.replace("rectangle", "rect")
+            );
             return Err(Fault::from(text).at(inside));
         }
         let mut later = vec![];
         let files = plan.files.len();
-        layer.children = self.siblings(&line.inside, Some(number), plan, &mut later)?;
+        layer.children = self.siblings(&line.inside, Some(number), inside, plan, &mut later)?;
         layer.has_assets = plan.files.len() > files;
         plan.layers[number].later = later;
         Ok(layer)
@@ -271,9 +424,10 @@ impl Script<'_, '_> {
             let read = || -> Read<Value> {
                 let (head, text) = cut(&line.text);
                 let mut words = words(head)?;
-                let id = self.state.keys.id(&words.remove(0))?;
+                let id = self.context().id(&words.remove(0))?;
                 let mut read = self.context().read(&words)?;
                 read.check_no_values()?;
+                read.complete(false, true, &[]);
                 if !read.bindings.is_empty() || !read.modes.is_empty() {
                     let text = "variables and modes of a layer in an instance need its own ID: \
                                 create the instance first, and look at it with tree";
@@ -295,14 +449,27 @@ impl Script<'_, '_> {
     /// Changes the layers of these lines as one step.
     pub fn change(&mut self, lines: &[Line]) -> Read<()> {
         let mut all = vec![];
+        let mut faults = vec![];
         for line in lines {
-            all.extend(self.changes(line).map_err(|fault| fault.at(line))?);
+            let new = self.changes(line, lines, &mut faults);
+            all.extend(new.map_err(|fault| fault.at(line))?);
         }
+        self.state.faults.extend(faults);
         self.apply(all)
     }
 
     /// Gives each layer what these words say.
-    pub fn apply(&mut self, all: Vec<(String, Words)>) -> Read<()> {
+    pub fn apply(&mut self, mut all: Vec<(String, Words)>) -> Read<()> {
+        for (id, words) in &mut all {
+            let Ok(layer) = find(self.design, id) else {
+                continue;
+            };
+            let node = self.design.editor.document().node(layer);
+            let is_text = node.is_some_and(|node| matches!(node.kind, NodeKind::Text(_)));
+            let shown = look::shown(self.design, layer);
+            let effects = shown["effects"].as_array().map_or(&[][..], |all| all);
+            words.complete(is_text, self.has_layout(layer), effects);
+        }
         let mut updates: Vec<(&str, Map<String, Value>)> = vec![];
         for (id, words) in all.iter().filter(|(_, words)| !words.props.is_empty()) {
             // Two updates of one layer in a request would take back each other.
@@ -339,10 +506,16 @@ impl Script<'_, '_> {
         Ok((name.to_owned(), content.into()))
     }
 
-    fn changes(&self, line: &Line) -> Read<Vec<(String, Words)>> {
+    /// `lines` are all that change something in this step.
+    fn changes(
+        &self,
+        line: &Line,
+        lines: &[Line],
+        faults: &mut Vec<Fault>,
+    ) -> Read<Vec<(String, Words)>> {
         let (head, text) = cut(&line.text);
         let mut words = words(head)?;
-        let ids = self.state.keys.ids(&words.remove(0))?;
+        let ids = self.context().ids(&words.remove(0))?;
         // A line from `tree` also says the kind, and the component of an instance.
         if words.first().is_some_and(|word| is_shown_kind(word)) {
             let kind = words.remove(0);
@@ -352,14 +525,23 @@ impl Script<'_, '_> {
             }
         }
         if let Some(inside) = line.inside.first() {
-            let text = "to add layers inside, use \"in ID\" and indent them below";
+            let text = "to add layers inside, use \"in ID\" with them below";
             return Err(Fault::from(text).at(inside));
         }
-        let read = self.context().read(&words)?;
+        let (read, mut wrong) = self.context().read_some(&words);
         if read.is_empty() && text.is_none() {
-            return Err("nothing to change".into());
+            return Err(match wrong.is_empty() {
+                true => "nothing to change".into(),
+                false => wrong.join("; ").into(),
+            });
         }
         let document = self.design.editor.document();
+        // Another line can give the layer around it a layout.
+        let sets_layout = |line: &Line| {
+            let words = ["layout", "row", "column", "grid", "center"];
+            words.iter().any(|word| line.text.contains(word))
+        };
+        let sets_layout = lines.iter().any(sets_layout);
         let mut all = vec![];
         for id in ids {
             let layer = find(self.design, &id)?;
@@ -368,10 +550,23 @@ impl Script<'_, '_> {
                 words.props.extend([self.content(&id, text)?]);
             }
             if document.instance(layer).is_none() {
-                words.check_no_values()?;
+                wrong.extend(words.drop_values());
+            }
+            let node = document.node(layer);
+            let around = self.around(node.and_then(|node| node.parent.node()));
+            if !sets_layout && !around.has_layout {
+                let place = node.map(|node| node.transform.position).unwrap_or_default();
+                let place = [place.x, place.y];
+                wrong.extend(words.fill_frame(around.size, place));
+            }
+            if words.is_empty() {
+                return Err(wrong.join("; ").into());
             }
             all.push((id, words));
         }
+        wrong.sort();
+        wrong.dedup();
+        faults.extend(wrong.into_iter().map(|text| Fault::from(text).at(line)));
         Ok(all)
     }
 

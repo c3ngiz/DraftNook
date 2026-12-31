@@ -4,7 +4,7 @@
   "source": {
     "artwork": 1517,
     "scene": 1238,
-    "script": 946
+    "script": 835
   },
   "hashes": {
     "design.dnk": "69928ccdcabdaeb7dfc28b6a9e6a90ddc0d65f59e996f595c59dfa481e97e4e4",
@@ -326,20 +326,20 @@
     {
       "mode": "script",
       "endpoint": "/mcp/script",
-      "instructions": 24,
-      "writes": 987,
-      "catalog": 1088,
-      "verification": 44,
-      "total": 2119,
+      "instructions": 12,
+      "writes": 875,
+      "catalog": 575,
+      "verification": 31,
+      "total": 1481,
       "check": "no problems",
       "calls": [
         {
           "name": "edit",
           "verify": false,
-          "sent": 975,
-          "received": 12,
-          "wireRequest": 995,
-          "wireReply": 42
+          "sent": 864,
+          "received": 11,
+          "wireRequest": 884,
+          "wireReply": 41
         },
         {
           "name": "look",
@@ -353,7 +353,7 @@
           "name": "look",
           "verify": true,
           "sent": 16,
-          "received": 13,
+          "received": 0,
           "wireRequest": 36,
           "wireReply": null
         }
