@@ -5,7 +5,7 @@ import { get_encoding } from 'tiktoken'
 const mode = process.argv[2]
 const { DRAFTNOOK_TOKEN: token, DRAFTNOOK_URL: url, DRAFTNOOK_OUTPUT: output } = process.env
 if (!token || !url || !output) throw Error('Start the client through npm run benchmark.')
-const endpoint = mode === 'agent' ? '/agent' : mode === 'compact' ? '/scene' : ''
+const endpoint = { agent: '/agent', compact: '/scene', script: '/script' }[mode] ?? ''
 const calls = []
 const enc = get_encoding('o200k_base')
 function count(item) {
@@ -37,8 +37,9 @@ async function call(name, args, verify = false) {
   const params = { name, arguments: args }
   const { request, reply } = await rpc('tools/call', params)
   const { content } = reply.result
-  const txt = content.find((c) => c.type === 'text').text
-  const result = JSON.parse(txt)
+  const txt = content.find((c) => c.type === 'text')?.text ?? ''
+  // Scripts are answered with lines instead of JSON.
+  const result = mode === 'script' ? txt : JSON.parse(txt)
   const img = content.find((c) => c.type === 'image')
   if (img) fs.writeFileSync(resolve(output, 'live.png'), Buffer.from(img.data, 'base64'))
   if (result.missing) throw Error(JSON.stringify(result.missing))

@@ -10,7 +10,7 @@ use draftnook_doc::{
 use draftnook_editor::{NEW_FILL, SECTION_FILL, name_of_text};
 use rmcp::schemars::{self, JsonSchema};
 use serde::Deserialize;
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 
 use crate::commit::{
     STRUCTURE, can_hold, check_count, check_has_pages, check_instance, check_once, commit,
@@ -437,12 +437,17 @@ pub(crate) fn move_layers(
     Ok(outcome(design, &layers, 0))
 }
 
-/// Copies layers, or one page.
-pub(crate) fn duplicate(design: &mut Design, new: &DuplicateLayers) -> Result<Value, String> {
+/// Copies layers, or one page. With `is_brief`, the IDs inside are only listed if they are not
+/// all equally far from the old ones.
+pub(crate) fn duplicate(
+    design: &mut Design,
+    new: &DuplicateLayers,
+    is_brief: bool,
+) -> Result<Value, String> {
     if let [id] = &new.ids[..]
         && id.starts_with('p')
     {
-        return duplicate_page(design, id, new);
+        return duplicate_page(design, id, new, is_brief);
     }
     let layers = find_all(design, &new.ids)?;
     let document = design.editor.document();
@@ -469,12 +474,18 @@ pub(crate) fn duplicate(design: &mut Design, new: &DuplicateLayers) -> Result<Va
     let document = design.editor.document();
     for (copy, (from, id)) in answer.as_array_mut().into_iter().flatten().zip(ids) {
         copy["from"] = ids::layer(from).into();
-        copy["inside"] = copied_inside(document, Parent::Node(from), Parent::Node(id));
+        let inside = copied_inside(document, Parent::Node(from), Parent::Node(id));
+        add_inside(copy, &inside, is_brief);
     }
     Ok(answer)
 }
 
-fn duplicate_page(design: &mut Design, page: &str, new: &DuplicateLayers) -> Result<Value, String> {
+fn duplicate_page(
+    design: &mut Design,
+    page: &str,
+    new: &DuplicateLayers,
+    is_brief: bool,
+) -> Result<Value, String> {
     if new.parent.is_some() || new.x != 0.0 || new.y != 0.0 {
         return Err("parent, x and y: only for layers, not for a page".to_owned());
     }
@@ -487,7 +498,8 @@ fn duplicate_page(design: &mut Design, page: &str, new: &DuplicateLayers) -> Res
     let mut answer = read::page(design, id);
     answer["from"] = page.into();
     let document = design.editor.document();
-    answer["inside"] = copied_inside(document, Parent::Page(from), Parent::Page(id));
+    let inside = copied_inside(document, Parent::Page(from), Parent::Page(id));
+    add_inside(&mut answer, &inside, is_brief);
     Ok(json!([answer]))
 }
 
@@ -505,8 +517,8 @@ fn check_inserted(ops: &[Op]) -> Result<(), String> {
 
 /// The old and the new ID of each layer inside, so that an agent can go on with a copy
 /// without reading it. What instances show is left out, because it belongs to them.
-fn copied_inside(document: &Document, from: Parent, copy: Parent) -> Value {
-    let mut ids = Map::new();
+fn copied_inside(document: &Document, from: Parent, copy: Parent) -> Vec<(NodeId, NodeId)> {
+    let mut ids = vec![];
     let mut waiting = vec![(from, copy)];
     while let Some((from, copy)) = waiting.pop() {
         if copy.node().is_some_and(|id| document.origin(id).is_some()) {
@@ -514,11 +526,30 @@ fn copied_inside(document: &Document, from: Parent, copy: Parent) -> Value {
         }
         let [from, copy] = [from, copy].map(|parent| document.children(parent).unwrap_or_default());
         for (from, copy) in from.iter().zip(copy) {
-            ids.insert(ids::layer(*from), ids::layer(*copy).into());
+            ids.push((*from, *copy));
             waiting.push((Parent::Node(*from), Parent::Node(*copy)));
         }
     }
-    Value::Object(ids)
+    ids
+}
+
+fn add_inside(answer: &mut Value, inside: &[(NodeId, NodeId)], is_brief: bool) {
+    let mut distances = inside
+        .iter()
+        .map(|(from, copy)| ids::distance(*from, *copy));
+    let first = distances.next().flatten();
+    if is_brief && inside.is_empty() {
+        return;
+    }
+    if let Some(first) = first.filter(|_| is_brief)
+        && distances.all(|distance| distance == Some(first))
+    {
+        answer["inside_offset"] = first.into();
+        return;
+    }
+    let pairs = inside.iter();
+    let pairs = pairs.map(|(from, copy)| (ids::layer(*from), ids::layer(*copy).into()));
+    answer["inside"] = Value::Object(pairs.collect());
 }
 
 pub(crate) fn delete(design: &mut Design, ids: &[String]) -> Result<Value, String> {

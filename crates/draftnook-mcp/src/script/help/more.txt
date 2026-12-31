@@ -1,0 +1,10 @@
+page [index=0] [#hex] : name creates; p2 [index=0] [#hex] [mode=C:M] [: name] changes
+chart line|area|bars x,y,w,h #hex values=3,5,8 [min=0] [max=9] [smooth] [in=ID] [index=0] : name (no axes; x,y,w,h or w=fill h=200 in a layout)
+svg x,y name=N [in=ID] [index=0] <svg ...> (markup on one line)
+image "/abs/path.png" x,y,w,h [in=ID] [index=0] : name (or data=BASE64)
+Grid: layout=grid columns=1fr,200,hug rows=.. row_gap; child cell=col,row,colspan,rowspan from 0
+In a layout: absolute keeps x,y; pin_x pin_y=start|end|both|center|scale when a parent without layout resizes
+scroll=none|vertical|horizontal|both; child when_scrolled=moves|fixed|sticks
+mask=none|alpha|outline|brightness blend=multiply.. points=5 (star, polygon) stroke_dashes=4,2 stroke=#hex,t,r,b,l per side
+inner_shadow=x,y,blur,spread,#hex blur=8 backdrop_blur=8 (several: join with ;)
+list=none|bullets|numbers paragraph_spacing text_case=original|upper|lower|title tabular_numbers underline italic locked

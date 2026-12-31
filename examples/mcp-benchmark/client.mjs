@@ -13,6 +13,11 @@ if (mode === 'compact' || mode === 'agent') {
   const result = await call('create_scene', request)
   if (result.warnings) throw Error(JSON.stringify(result))
   root = result.ids[0]
+} else if (mode === 'script') {
+  const result = await call('edit', { script: readFileSync('scene.txt', 'utf8'), dir })
+  // Without mistakes, the answer only has the new IDs.
+  root = /^ok (\d+)/.exec(result)?.[1]
+  if (!root) throw Error(result)
 } else {
   const assets = []
   function expand(items, parent = []) {
@@ -73,8 +78,15 @@ if (mode === 'compact' || mode === 'agent') {
     })
   }
 }
-const check = await call('check_design', { id: root }, true)
-await call('get_screenshot', { id: root }, true)
+// The picture is in full size, because the benchmark compares it with one of the saved file.
+let check
+if (mode === 'script') {
+  check = await call('look', { q: `check ${root}` }, true)
+  await call('look', { q: `shot ${root} scale=1` }, true)
+} else {
+  check = await call('check_design', { id: root }, true)
+  await call('get_screenshot', { id: root, scale: 1 }, true)
+}
 const total = (filter) => calls.filter(filter).reduce((s, c) => s + c.sent + c.received, 0)
 const writes = total((c) => !c.verify)
 const verification = total((c) => c.verify)

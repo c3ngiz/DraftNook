@@ -188,7 +188,7 @@ impl Agents {
 
     /// What the user types in a terminal, so that Claude Code knows this app.
     pub fn setup(&self, settings: &Settings) -> Option<String> {
-        let (url, token) = (self.server.as_ref()?.agent_url(), settings.token.as_ref()?);
+        let (url, token) = (self.server.as_ref()?.script_url(), settings.token.as_ref()?);
         Some(format!(
             "claude mcp add --transport http draftnook {url} --header \"Authorization: Bearer {token}\""
         ))
@@ -198,6 +198,6 @@ impl Agents {
         let connection = self.server.as_ref().zip(settings.token.as_deref());
         let (server, token) = connection
             .ok_or_else(|| std::io::Error::other("The DraftNook connection is still starting."))?;
-        client.setup(&server.agent_url(), token)
+        client.setup(&server.script_url(), token)
     }
 }

@@ -25,7 +25,7 @@ mod variables;
 pub use document::{Document, NodeId, Page, PageId, RulerLines};
 pub use export::{ExportFormat, ExportScale, ExportSetting, InvalidScale};
 pub use handoff::{Annotation, Ready, Topic};
-pub use history::History;
+pub use history::{History, Mark};
 pub use id::FileId;
 pub use node::{BooleanOperation, LineEnd, MAX_LENGTH, MaskMode, Node, NodeKind, Parent};
 pub use op::{Op, OpError, PageProp, Prop, Subtree};

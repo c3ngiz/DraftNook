@@ -81,9 +81,10 @@ impl Server {
         format!("http://{}/mcp", self.address)
     }
 
-    /// The compact catalog for new client connections.
-    pub fn agent_url(&self) -> String {
-        format!("{}/agent", self.url())
+    /// The one for new connections. Its two tools can do the same as all those of `url`, and
+    /// need the fewest tokens.
+    pub fn script_url(&self) -> String {
+        format!("{}/script", self.url())
     }
 
     /// Does what agents have asked for. Returns the changes, or `None` if nobody has asked.
@@ -123,6 +124,7 @@ fn router(queue: Queue, token: &str) -> Router {
     Router::new()
         .route_service("/mcp/agent", serve(tools.agents()))
         .route_service("/mcp/scene", serve(tools.scenes()))
+        .route_service("/mcp/script", serve(tools.scripts()))
         .route_service("/mcp", serve(tools))
         .layer(middleware::from_fn_with_state(expected, check_token))
 }

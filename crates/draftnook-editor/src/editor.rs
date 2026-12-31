@@ -5,8 +5,8 @@ use std::sync::Arc;
 
 use draftnook_doc::kurbo::{Point, Rect, Size};
 use draftnook_doc::{
-    CollectionId, Color, Document, DocumentKind, FileId, History, ModeId, Node, NodeId, NodeKind,
-    Op, OpError, PageId, Prop, Stroke, StyleId, VariableId,
+    CollectionId, Color, Document, DocumentKind, FileId, History, Mark, ModeId, Node, NodeId,
+    NodeKind, Op, OpError, PageId, Prop, Stroke, StyleId, VariableId,
 };
 use draftnook_scene::{Scene, SceneItem};
 use draftnook_text::Fonts;
@@ -324,6 +324,39 @@ impl Editor {
     pub fn undo_for_agent(&mut self) -> bool {
         self.finish_typing();
         self.undo_agents_to(self.position())
+    }
+
+    /// Where a longer piece of work of an agent begins. See `rewind_agent` and `join_agent`.
+    pub fn mark(&mut self) -> Mark {
+        // A text that the user is still typing is a step of the user.
+        self.finish_typing();
+        self.history.mark()
+    }
+
+    /// Takes back what an agent has done since the mark, as if it had never happened.
+    pub fn rewind_agent(&mut self, mark: &Mark) {
+        let before = self.position();
+        self.history.rewind(&mut self.source, mark);
+        if self.position() != before {
+            self.forget_steps_since(self.position());
+            self.refresh();
+        }
+    }
+
+    /// Makes one undo step of what an agent has done since the mark.
+    pub fn join_agent(&mut self, mark: &Mark) {
+        let end = self.position();
+        self.history.join_since(mark);
+        if self.history.undos_to(end) == Some(1) && self.agent_steps.contains(&end) {
+            let start = self.history.steps().nth(1).unwrap_or_default();
+            self.forget_steps_since(start);
+            self.agent_steps.insert(end);
+        }
+    }
+
+    fn forget_steps_since(&mut self, position: u64) {
+        self.agent_steps.split_off(&(position + 1));
+        self.selections.split_off(&(position + 1));
     }
 
     /// See `Document::file_id`.

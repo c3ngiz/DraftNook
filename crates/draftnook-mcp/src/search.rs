@@ -33,6 +33,9 @@ pub(crate) struct FindLayers {
     /// Leaves out this many layers, if there are too many for one answer.
     #[serde(default)]
     skip: usize,
+    /// Only these. A script looks for properties first, and for the rest here.
+    #[serde(skip)]
+    pub among: Option<BTreeSet<NodeId>>,
 }
 
 pub(crate) fn layers(design: &Design, wanted: &FindLayers) -> Result<Value, String> {
@@ -56,6 +59,7 @@ pub(crate) fn layers(design: &Design, wanted: &FindLayers) -> Result<Value, Stri
         && component.is_none()
         && users.is_none()
         && parent.is_none()
+        && wanted.among.is_none()
     {
         return Err(
             "Say what to find: name, text, kind, component, variable or parent.".to_owned(),
@@ -96,7 +100,11 @@ pub(crate) fn layers(design: &Design, wanted: &FindLayers) -> Result<Value, Stri
                     let shown = document.instance(id);
                     shown.is_some_and(|shown| shown.component == component)
                 })
-                && users.as_ref().is_none_or(|users| users.contains(&id));
+                && users.as_ref().is_none_or(|users| users.contains(&id))
+                && wanted
+                    .among
+                    .as_ref()
+                    .is_none_or(|among| among.contains(&id));
             if !is_wanted {
                 continue;
             }

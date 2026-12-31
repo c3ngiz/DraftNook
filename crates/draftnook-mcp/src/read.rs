@@ -49,7 +49,7 @@ pub(crate) fn page(design: &Design, id: PageId) -> Value {
 }
 
 /// The chosen mode of each collection, by name.
-fn modes(document: &Document, modes: &Modes) -> Value {
+pub(crate) fn modes(document: &Document, modes: &Modes) -> Value {
     let named = document.collections().iter().filter_map(|collection| {
         let chosen = modes.get(&collection.id)?;
         let mode = collection.modes.iter().find(|mode| mode.id == *chosen)?;
@@ -235,9 +235,12 @@ impl Reader<'_> {
         }
         let mut props = Props::of(&node, is_complete);
         if self.compact {
-            props.x = props.x.filter(|x| *x != 0.0);
-            props.y = props.y.filter(|y| *y != 0.0);
-            props.font_weight = props.font_weight.filter(|weight| *weight != 400);
+            let is_instance = self.document.instance(id).is_some();
+            let (rest, size) = props.without_defaults(&node, is_instance);
+            props = rest;
+            if let Some(size) = size {
+                answer.insert("size".into(), json!(size));
+            }
         }
         let props = serde_json::to_value(props);
         answer.insert("props".into(), props.unwrap_or_default());
@@ -412,7 +415,7 @@ pub(crate) fn variables(design: &Design, skip: usize) -> Value {
     paged(variables.collect(), skip)
 }
 
-fn variable_kind(kind: VariableKind) -> &'static str {
+pub(crate) fn variable_kind(kind: VariableKind) -> &'static str {
     match kind {
         VariableKind::Color => "color",
         VariableKind::Number => "number",

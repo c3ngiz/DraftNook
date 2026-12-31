@@ -1,0 +1,6 @@
+on LAYER TRIGGER ACTION [KIND from=SIDE 300ms easing=E] [then ACTION ...]
+All "on" lines of a layer in one script replace its old ones; on LAYER none clears.
+TRIGGER click drag hover press mouse_enter mouse_leave key=Escape delay=800
+ACTION navigate ID, scroll_to ID, swap_overlay ID, change_to VARIANT_ID, open_overlay ID place=center|top|bottom|left|right|below dims=false closes_outside=false, back, close_overlay, open_link URL, set_variable $name "count + 1", set_mode COLLECTION:MODE
+KIND instant dissolve move push slide smart; from= the side the new screen comes from; E linear in out in_out curve(a,b,c,d) spring(0..1)
+flow SCREEN : name marks a start; without a name it is removed

@@ -11,6 +11,9 @@ use crate::read::find_parent;
 
 /// In pixels. More would only cost the agent time.
 const MAX_SIDE: f64 = 2000.0;
+/// How many pixels a picture has if nobody asks for a scale. Agents pay for each part of it, and
+/// this is enough to judge a layout.
+const PIXELS: f64 = 500_000.0;
 
 /// The same picture as an export, but a page has its background. The second value tells
 /// the agent what it sees. `area` is x, y, width and height, in the coordinates of the
@@ -19,9 +22,9 @@ pub(crate) fn png(
     design: &Design,
     id: Option<&str>,
     area: Option<[f64; 4]>,
-    scale: f64,
+    scale: Option<f64>,
 ) -> Result<(Vec<u8>, Value), String> {
-    if scale.is_nan() || scale <= 0.0 {
+    if scale.is_some_and(|scale| scale.is_nan() || scale <= 0.0) {
         return Err("scale: must be larger than 0".to_owned());
     }
     let document = design.editor.document();
@@ -51,6 +54,7 @@ pub(crate) fn png(
             shown
         }
     };
+    let scale = scale.unwrap_or_else(|| (PIXELS / shown.area()).sqrt().min(1.0));
     let scale = scale.min(MAX_SIDE / shown.width().max(shown.height()));
     let png = draftnook_export::png_of(&scene, shown, scale).map_err(|error| error.to_string())?;
     let numbers = |area| numbers(to_page.inverse().transform_rect_bbox(area));

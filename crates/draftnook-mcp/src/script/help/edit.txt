@@ -1,0 +1,28 @@
+One command per line; indent children by one space. Put everything into one script: it is one undo step, and only lines with an error are left out and reported.
+A line that starts with a kind creates a layer: kind x,y,w,h props : name (for text: its content, \n for a line break). A line that starts with IDs changes those layers.
+Example:
+.label 14/500 #52647A
+frame 0,0,360,200 #FFF radius=12 stroke=#E1E6E9 layout=column gap=8 padding=16 @card : Card
+ text 21/650 #132E45 : Your route
+ rect w=fill h=1 #E1E6E9 : Divider
+ frame layout=row gap=8 w=fill : $1
+  text .label : $1
+  text .label : $2
+ * Zürich|08:33
+ * Milano|11:50
+12,13 #107758
+14 18/700 : New text
+dup 108 400,0 mode=Theme:Dark @new : Card 2
+@new/12 : Text in the copy
+Kinds: frame group section text rect ellipse line star polygon, instance COMPONENT, chart, svg, image (see help), file "a.svg" x,y : name (PNG JPG WebP SVG from dir). Back to front. Without w,h: texts and layout frames hug, others are 100x100. Leave out x,y in a layout. Frames clip and are transparent by default.
+.name props is a style for this script; .text applies to all texts. A block with $1..$9 is repeated by the "* a|b" lines right below it. @name at a new layer, copy, page or text style lets later lines use it; @new/12 above is the copy of layer 12.
+Props: #hex, $variable, none or linear(180,#FFF@0,#000@1) (180 = downwards; also radial angular diamond) is the fill; 16 or 16/600 font size/weight; -2% letter spacing; else key=value, a bare key is true:
+w h=number|fill|hug min_width max_width min_height max_height; stroke=#hex,width,inside|center|outside; radius=8 or tl,tr,br,bl; shadow=x,y,blur,spread,#hex; opacity=0..1 rotation visible clip
+layout=none|row|column|grid gap padding=8 or v,h or t,r,b,l align_x=start|center|end align_y=start|center|end|baseline spread wrap
+font line_height=px text_align=left|center|right|justified max_lines text_style
+Commands: in ID [index] puts the lines indented below it into ID
+replace OLD => NEW [in=ID] in every text (not in names), no search needed; also for props: replace #132E45 => $ink, replace font_size=14 => 15 in=1
+move ID,ID PARENT [index] (0 = first) · delete ID,ID or p2 v3 s4 · undo [n] (earlier scripts, as first line) · dup ID x,y [in=ID] props [: name] (x,y = offset)
+all_or_nothing as first line: change nothing if any line fails
+check ID and shot ID also work here as last lines
+More, read look "help TOPIC" before first use: components (component prop variants instance), variables (vars mode textstyle), prototype (on flow), more (page chart svg image grid pins scroll effects blend lists)

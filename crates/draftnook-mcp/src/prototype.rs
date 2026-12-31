@@ -11,7 +11,7 @@ use serde_json::Value;
 use crate::commit::{check_instance, check_name, commit};
 use crate::ids;
 use crate::queue::Design;
-use crate::read::{find, page, start};
+use crate::read::{find, layers, outcome_ids, page, start};
 use crate::variables::find_mode;
 
 #[derive(Deserialize, JsonSchema)]
@@ -445,6 +445,7 @@ impl TransitionProps {
 pub(crate) fn set_interactions(
     design: &mut Design,
     new: &SetInteractions,
+    ids_only: bool,
 ) -> Result<Value, String> {
     let id = find(design, &new.id)?;
     let document = design.editor.document();
@@ -470,7 +471,10 @@ pub(crate) fn set_interactions(
     check_instance(design, id, "interactions", &prop)?;
     let ops = vec![Op::Set { node: id, prop }];
     commit(design, ops, "Changed a prototype".to_owned(), &[id])?;
-    crate::read::layers(design, Some(&new.id), 0, 0, false)
+    if ids_only {
+        return Ok(outcome_ids(design, &[id], 0));
+    }
+    layers(design, Some(&new.id), 0, 0, false)
 }
 
 fn read(design: &Design, page: PageId, props: &InteractionProps) -> Result<Interaction, String> {
