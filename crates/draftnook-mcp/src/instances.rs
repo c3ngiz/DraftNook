@@ -13,7 +13,7 @@ use crate::commit::{check_count, check_once, commit, find_holder, index_in, laye
 use crate::ids;
 use crate::props::{Props, short_schema};
 use crate::queue::Design;
-use crate::read::{find, outcome, start};
+use crate::read::{find, outcome, outcome_ids, start};
 use crate::write::{Update, prop_ops};
 
 /// How many levels of an instance an answer shows. An agent knows the component already.
@@ -46,7 +46,8 @@ pub(crate) struct NewInstance {
     /// are several of these, name the instance as well: `12/34`.
     #[serde(default)]
     inside: Vec<Update>,
-    /// How many levels of layers inside are in the answer. The default is 1.
+    /// How many levels of layers inside are in the answer. The default is 1. On /mcp/agent, the
+    /// answer without it only has IDs.
     depth: Option<u32>,
 }
 
@@ -66,7 +67,12 @@ pub(crate) struct CreateInstances {
     pub instances: Vec<NewInstance>,
 }
 
-pub(crate) fn create(design: &mut Design, instances: &[NewInstance]) -> Result<Value, String> {
+/// With `ids_only`, there are boxes only if one of them has a `depth`.
+pub(crate) fn create(
+    design: &mut Design,
+    instances: &[NewInstance],
+    ids_only: bool,
+) -> Result<Value, String> {
     check_count(instances.len())?;
     let mut inserts = vec![];
     let mut fillings = vec![];
@@ -91,6 +97,9 @@ pub(crate) fn create(design: &mut Design, instances: &[NewInstance]) -> Result<V
         count => format!("Added {} from components", layers_text(count)),
     };
     commit(design, inserts, text, &layers)?;
+    if ids_only && instances.iter().all(|new| new.depth.is_none()) {
+        return Ok(outcome_ids(design, &layers, 0));
+    }
     let answers = instances.iter().zip(&layers);
     let answers = answers.map(|(new, id)| {
         let depth = new.depth.unwrap_or(DEPTH);

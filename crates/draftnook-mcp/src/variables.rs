@@ -15,7 +15,7 @@ use crate::commit::{check_count, check_instance, check_name, commit, is_name, la
 use crate::ids;
 use crate::props::read_color;
 use crate::queue::Design;
-use crate::read::{find, find_page, outcome, page, start};
+use crate::read::{find, find_page, outcome, outcome_ids, page, start};
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -445,7 +445,11 @@ pub(crate) fn find_mode(
     Ok((collection.id, found.id))
 }
 
-pub(crate) fn set_mode(design: &mut Design, new: &SetMode) -> Result<Value, String> {
+pub(crate) fn set_mode(
+    design: &mut Design,
+    new: &SetMode,
+    ids_only: bool,
+) -> Result<Value, String> {
     let document = design.editor.document();
     let (collection, mode) = match &new.mode {
         None => (find_collection(document, &new.collection)?.id, None),
@@ -472,5 +476,8 @@ pub(crate) fn set_mode(design: &mut Design, new: &SetMode) -> Result<Value, Stri
     }
     let prop = Prop::Mode(collection, mode);
     commit(design, vec![Op::Set { node: id, prop }], text, &[id])?;
+    if ids_only {
+        return Ok(outcome_ids(design, &[id], 0));
+    }
     Ok(outcome(design, &[id], 0))
 }

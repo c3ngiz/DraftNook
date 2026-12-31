@@ -235,9 +235,12 @@ impl Reader<'_> {
         }
         let mut props = Props::of(&node, is_complete);
         if self.compact {
-            props.x = props.x.filter(|x| *x != 0.0);
-            props.y = props.y.filter(|y| *y != 0.0);
-            props.font_weight = props.font_weight.filter(|weight| *weight != 400);
+            let is_instance = self.document.instance(id).is_some();
+            let (rest, size) = props.without_defaults(&node, is_instance);
+            props = rest;
+            if let Some(size) = size {
+                answer.insert("size".into(), json!(size));
+            }
         }
         let props = serde_json::to_value(props);
         answer.insert("props".into(), props.unwrap_or_default());

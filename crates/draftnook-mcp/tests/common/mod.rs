@@ -91,13 +91,17 @@ impl Client {
 
     /// Calls a tool. An error is what the agent would read.
     pub fn call(&self, tool: &str, arguments: Value) -> Result<Value, String> {
+        self.call_at("/mcp", tool, arguments)
+    }
+
+    pub fn call_at(&self, path: &str, tool: &str, arguments: Value) -> Result<Value, String> {
         let body = json!({
             "jsonrpc": "2.0",
             "id": 1,
             "method": "tools/call",
             "params": { "name": tool, "arguments": arguments },
         });
-        let answer = self.post(&self.headers(), body.to_string().as_bytes());
+        let answer = self.post_to(path, &self.headers(), body.to_string().as_bytes());
         assert_eq!(answer.status, 200, "{}", answer.body);
         let answer: Value = serde_json::from_str(&answer.body).unwrap();
         if let Some(error) = answer.get("error") {
