@@ -12,6 +12,13 @@ pub struct History {
     last_number: u64,
 }
 
+/// A state that `History::rewind` can go back to.
+#[derive(Debug, Clone)]
+pub struct Mark {
+    position: u64,
+    undone: Vec<Step>,
+}
+
 #[derive(Debug, Clone)]
 struct Step {
     /// Never used twice, so it identifies the state after this step.
@@ -87,6 +94,38 @@ impl History {
     /// Takes back the last step as if it had never happened.
     pub fn revert(&mut self, document: &mut Document) {
         step(document, &mut self.done, &mut vec![]);
+    }
+
+    pub fn mark(&self) -> Mark {
+        Mark {
+            position: self.position(),
+            undone: self.undone.clone(),
+        }
+    }
+
+    /// Goes back to the mark as if nothing had happened since. Even redo works again.
+    pub fn rewind(&mut self, document: &mut Document, mark: &Mark) {
+        // After an undo there is nothing to take back.
+        if self.position() <= mark.position {
+            return;
+        }
+        while self.position() > mark.position {
+            self.revert(document);
+        }
+        self.undone.clone_from(&mark.undone);
+    }
+
+    /// Makes one step of all since the mark. The state stays the same, and so does its number.
+    pub fn join_since(&mut self, mark: &Mark) {
+        let first = self
+            .done
+            .partition_point(|step| step.number <= mark.position);
+        let steps = self.done.split_off(first);
+        if let Some(number) = steps.last().map(|step| step.number) {
+            // The last step has to be taken back first.
+            let ops = steps.into_iter().rev().flat_map(|step| step.ops).collect();
+            self.done.push(Step { number, ops });
+        }
     }
 
     pub fn redo(&mut self, document: &mut Document) {
@@ -223,6 +262,45 @@ mod tests {
         assert!(history.commit(&mut document, ops).is_err());
         assert_eq!(document, before);
         assert!(!history.can_undo());
+    }
+
+    #[test]
+    fn joined_steps_are_undone_together_and_rewound_ones_never_happened() {
+        let mut document = sample::cards(60);
+        let mut history = History::default();
+        let mut numbers = Numbers(7);
+        let mut change = |document: &mut Document, history: &mut History, count: usize| {
+            let end = history.position() + count as u64;
+            while history.position() < end {
+                let op = random_op(document, &mut numbers);
+                let _ = history.commit(document, vec![op]);
+            }
+        };
+        change(&mut document, &mut history, 5);
+        history.undo(&mut document);
+        let start = document.clone();
+        let mark = history.mark();
+        change(&mut document, &mut history, 20);
+        history.rewind(&mut document, &mark);
+        assert_eq!(document.nodes, start.nodes);
+        assert_eq!(document.pages(), start.pages());
+        assert_eq!(history.position(), mark.position);
+        assert!(history.can_redo(), "a rewind brings redo back");
+
+        change(&mut document, &mut history, 20);
+        let (end, position) = (document.clone(), history.position());
+        history.join_since(&mark);
+        assert_eq!(history.position(), position);
+        assert_eq!(history.undos_to(position), Some(1));
+        history.undo(&mut document);
+        assert_eq!(document.nodes, start.nodes);
+        assert_eq!(document.pages(), start.pages());
+        history.redo(&mut document);
+        assert_eq!(document, end);
+        // Nothing since the mark is nothing to join.
+        let mark = history.mark();
+        history.join_since(&mark);
+        assert_eq!(history.position(), position);
     }
 
     #[test]
