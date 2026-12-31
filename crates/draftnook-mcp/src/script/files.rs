@@ -2,13 +2,13 @@
 //! this can take a while.
 
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use draftnook_import::Import;
 use serde_json::json;
 
 use super::layers::without_keys;
-use super::parse::{Line, Read, cut, has_quotes, plain, words};
+use super::parse::{Line, Read, cut, has_quotes, plain, split, words};
 use super::request;
 use crate::imports::{AddImage, ImportSvg};
 use crate::scene::read_asset;
@@ -23,9 +23,12 @@ pub(super) fn key(name: &str, source: &str) -> String {
 
 impl Files {
     /// An error belongs to its line, and the others still work. So it is kept until then.
+    /// A line `dir /abs/path` names the folder as well.
     pub fn read(lines: &[Line], folder: Option<&Path>) -> Self {
         let mut files = Self::default();
-        files.add(lines, folder, &mut 0);
+        let own = lines.iter().find(|line| line.first_word() == "dir");
+        let own = own.map(|line| PathBuf::from(plain(line.rest())));
+        files.add(lines, own.as_deref().or(folder), &mut 0);
         files
     }
 
@@ -33,7 +36,7 @@ impl Files {
         for line in lines {
             // Whatever is wrong with the line itself is found again when it runs.
             match line.first_word() {
-                "file" => {
+                _ if is_file(line) => {
                     if let Ok((file, name)) = file_parts(line) {
                         self.insert(key(&name, &file), || {
                             read_asset(folder, &file, &name, bytes)
@@ -69,10 +72,25 @@ impl Files {
     }
 }
 
+/// `file "a.svg" 0,0`, or only `a.svg 0,0`.
+pub(super) fn is_file(line: &Line) -> bool {
+    let word = split(&line.text, ' ')[0];
+    let ending = plain(word).to_lowercase();
+    let ending = ending.rsplit_once('.').map(|(_, ending)| ending.to_owned());
+    let is_name = !word.contains(['=', ',', '#']) || has_quotes(word);
+    line.first_word() == "file"
+        || is_name
+            && ending
+                .is_some_and(|ending| matches!(&*ending, "svg" | "png" | "jpg" | "jpeg" | "webp"))
+}
+
 /// `file "a.svg" 0,0 : name`. Without a name, it is that of the file.
 pub(super) fn file_parts(line: &Line) -> Read<(String, String)> {
-    let (head, name) = cut(line.rest());
-    let (words, _) = without_keys(words(head)?);
+    let (head, name) = cut(&line.text);
+    let (mut words, _) = without_keys(words(head)?);
+    if line.first_word() == "file" {
+        words.remove(0);
+    }
     let file = plain(words.first().ok_or("use: file \"a.svg\" x,y : name")?);
     let stem = file
         .rsplit_once('.')
