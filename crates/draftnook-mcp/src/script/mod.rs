@@ -496,59 +496,184 @@ impl Script<'_, '_> {
         }
     }
 
-    /// One line for each mistake, and below them how to write these commands.
+    /// One line for each distinct mistake (grouping repeated causes), and below them how to write
+    /// these commands.
     fn mistakes(&self, is_undone: bool) -> Vec<String> {
+        #[derive(Clone, Copy, PartialEq, Eq)]
+        enum Outcome {
+            Undone,
+            DoneBut,
+            Skipped,
+        }
+
+        struct Entry {
+            place: Option<parse::Place>,
+            outcome: Outcome,
+            cause: String,
+            layer: Option<String>,
+            around: Option<(String, usize)>,
+            count: usize,
+        }
+
         let faults = self.state.faults.iter().map(|fault| {
             let place = fault.line;
-            let layer = place.and_then(|place| self.state.places.get(&place.order));
-            let layer = layer.filter(|_| !is_undone);
-            let layer = layer.map_or(String::new(), |id| format!(" (layer {id})"));
-            let done = if is_undone { "" } else { " done, but" };
-            (place, format!("{layer}{done} {}", fault.text))
+            let layer = place
+                .filter(|_| !is_undone)
+                .and_then(|place| self.state.places.get(&place.order))
+                .cloned();
+            let outcome = if is_undone {
+                Outcome::Undone
+            } else {
+                Outcome::DoneBut
+            };
+            Entry {
+                place,
+                outcome,
+                cause: fault.text.clone(),
+                layer,
+                around: None,
+                count: 1,
+            }
         });
         let failed = self.failed.iter().map(|failure| {
-            let mut text = format!(" skipped: {}", failure.fault.text);
-            let around = failure.around.filter(|_| !is_undone);
-            let parent = around.and_then(|(order, index)| {
-                let id = self.state.places.get(&order)?;
-                Some(format!("; its place is: in {id} {index}"))
-            });
-            text += &parent.unwrap_or_default();
-            (failure.fault.line, text)
+            let around = failure
+                .around
+                .filter(|_| !is_undone)
+                .and_then(|(order, index)| {
+                    let id = self.state.places.get(&order)?;
+                    Some((id.clone(), index))
+                });
+            Entry {
+                place: failure.fault.line,
+                outcome: Outcome::Skipped,
+                cause: failure.fault.text.clone(),
+                layer: None,
+                around,
+                count: 1,
+            }
         });
-        // All rows of a block have the same mistake if it is in the block.
-        let mut all: Vec<(Option<parse::Place>, String, usize)> = vec![];
-        for (place, text) in faults.chain(failed) {
+
+        // First collapse repeated rows of the same `*` template block.
+        let mut collapsed: Vec<Entry> = vec![];
+        for entry in faults.chain(failed) {
             let number = |place: Option<parse::Place>| place.map(|place| place.number);
-            let start = |text: &str| {
-                let text = text.split("; its place is").next().unwrap_or_default();
-                let text = text
-                    .split_once(") done, but")
-                    .map_or(text, |(_, text)| text);
-                text.trim_start_matches(" done, but").to_owned()
-            };
-            let same = all.iter_mut().find(|(other, known, _)| {
-                number(*other) == number(place) && start(known) == start(&text)
+            let same = collapsed.iter_mut().find(|other| {
+                number(other.place) == number(entry.place)
+                    && other.outcome == entry.outcome
+                    && shared_cause(&other.cause) == shared_cause(&entry.cause)
             });
             match same {
-                Some((_, _, count)) => *count += 1,
-                None => all.push((place, text, 1)),
+                Some(other) => other.count += 1,
+                None => collapsed.push(entry),
             }
         }
-        all.sort_by_key(|(place, ..)| place.map(|place| place.order));
-        let lines = all.into_iter().map(|(place, text, count)| {
-            let line = place.map_or(1, |place| match count {
+        collapsed.sort_by_key(|entry| entry.place.map(|place| place.order));
+
+        // Then group distinct lines that failed with the exact same underlying cause.
+        let mut groups: Vec<(Outcome, String, Vec<Entry>)> = vec![];
+        for entry in collapsed {
+            let key = shared_cause(&entry.cause).to_owned();
+            let same = groups
+                .iter_mut()
+                .find(|(outcome, cause, _)| *outcome == entry.outcome && *cause == key);
+            match same {
+                Some((_, _, items)) => items.push(entry),
+                None => groups.push((entry.outcome, key, vec![entry])),
+            }
+        }
+
+        let line_of = |entry: &Entry| {
+            entry.place.map_or(1, |place| match entry.count {
                 1 => place.row.unwrap_or(place.number),
                 _ => place.number,
-            });
-            let times = if count > 1 {
-                format!(" ({count} times)")
-            } else {
-                String::new()
-            };
-            format!("line {line}{text}{times}")
-        });
-        let mut lines: Vec<_> = lines.collect();
+            })
+        };
+
+        let mut lines = vec![];
+        for (outcome, cause, items) in groups {
+            if let [entry] = &items[..] {
+                let line = line_of(entry);
+                let cause = if entry.count > 1 {
+                    cause.as_str()
+                } else {
+                    entry.cause.as_str()
+                };
+                let times = if entry.count > 1 {
+                    format!(" ({} times)", entry.count)
+                } else {
+                    String::new()
+                };
+                let text = match outcome {
+                    Outcome::Undone => format!("line {line} {cause}{times}"),
+                    Outcome::DoneBut => {
+                        let layer = entry
+                            .layer
+                            .as_ref()
+                            .map_or(String::new(), |id| format!(" (layer {id})"));
+                        format!("line {line}{layer} done, but {cause}{times}")
+                    }
+                    Outcome::Skipped => {
+                        let around = entry.around.as_ref().map_or(String::new(), |(id, index)| {
+                            format!("; its place is: in {id} {index}")
+                        });
+                        format!("line {line} skipped: {cause}{around}{times}")
+                    }
+                };
+                lines.push(text);
+                continue;
+            }
+
+            let line_list = format_line_numbers(
+                &items
+                    .iter()
+                    .map(|entry| (line_of(entry), entry.count))
+                    .collect::<Vec<_>>(),
+            );
+            match outcome {
+                Outcome::Undone => lines.push(format!("lines {line_list}: {cause}")),
+                Outcome::DoneBut => {
+                    let layer_ids: Vec<_> = items
+                        .iter()
+                        .filter_map(|entry| entry.layer.clone())
+                        .collect();
+                    let layers = if layer_ids.is_empty() {
+                        String::new()
+                    } else {
+                        format!(" (layers {})", ranges(&layer_ids))
+                    };
+                    lines.push(format!("lines {line_list}{layers} done, but {cause}"));
+                }
+                Outcome::Skipped => {
+                    let places: Vec<_> = items
+                        .iter()
+                        .filter_map(|entry| {
+                            let (id, index) = entry.around.as_ref()?;
+                            Some((line_of(entry), id.as_str(), *index))
+                        })
+                        .collect();
+                    let all_same_place = places.len() == items.len()
+                        && places.first().is_some_and(|(_, id, idx)| {
+                            places
+                                .iter()
+                                .all(|(_, o_id, o_idx)| o_id == id && o_idx == idx)
+                        });
+                    if all_same_place && let Some((_, id, index)) = places.first() {
+                        lines.push(format!(
+                            "lines {line_list} skipped: {cause}; its place is: in {id} {index}"
+                        ));
+                    } else {
+                        lines.push(format!("lines {line_list} skipped: {cause}"));
+                        if !places.is_empty() {
+                            let summary: Vec<_> = places
+                                .into_iter()
+                                .map(|(line, id, index)| format!("line {line}: in {id} {index}"))
+                                .collect();
+                            lines.push(format!(" places: {}", summary.join("; ")));
+                        }
+                    }
+                }
+            }
+        }
         for help in self
             .failed
             .iter()
@@ -560,6 +685,44 @@ impl Script<'_, '_> {
         }
         lines
     }
+}
+
+/// Strips a leading `"Layer Name": ` prefix added by `write::prepare` so identical mistakes on
+/// differently named layers still group together.
+fn shared_cause(cause: &str) -> &str {
+    cause
+        .strip_prefix('"')
+        .and_then(|rest| rest.split_once("\": "))
+        .filter(|(name, _)| !name.contains('\n'))
+        .map_or(cause, |(_, tail)| tail)
+}
+
+/// Formats script line numbers compactly, collapsing contiguous runs of 3+ plain numbers.
+fn format_line_numbers(items: &[(usize, usize)]) -> String {
+    let mut parts = vec![];
+    let mut i = 0;
+    while i < items.len() {
+        let (start, count) = items[i];
+        if count > 1 {
+            parts.push(format!("{start} ({count} times)"));
+            i += 1;
+            continue;
+        }
+        let mut end = start;
+        let mut j = i + 1;
+        while j < items.len() && items[j].1 == 1 && items[j].0 == end + 1 {
+            end = items[j].0;
+            j += 1;
+        }
+        if j - i >= 3 {
+            parts.push(format!("{start}..{end}"));
+            i = j;
+        } else {
+            parts.push(start.to_string());
+            i += 1;
+        }
+    }
+    parts.join(", ")
 }
 
 fn fault_at(mut fault: Fault, line: &Line) -> Fault {

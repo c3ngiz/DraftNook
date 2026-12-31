@@ -1217,3 +1217,216 @@ fn the_outline_has_every_id_and_no_properties() {
         );
     });
 }
+
+#[test]
+fn files_take_size_and_props() {
+    let dir = std::env::temp_dir().join(format!("draftnook-file-props-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let img = image::RgbaImage::from_pixel(4, 2, image::Rgba([20, 120, 200, 255]));
+    img.save(dir.join("cover.png")).unwrap();
+    img.save(dir.join("a b.png")).unwrap();
+
+    blank(|client| {
+        let dir_line = format!("dir \"{}\"", dir.display());
+        let made = client.edit(&format!(
+            "{dir_line}\n\
+             frame 0,0,200,100 @box : Box\n \
+              cover.png 0,0,84,48 opacity=0.75 radius=6 @thumb : Cover\n \
+              cover.png 10,20 w=40 @scaled\n \
+              file \"a b.png\" 0,0,60,30 opacity=0.5 @spaced : Spaced\n \
+              cover.png 10,10 w=fill h=40 @filled"
+        ));
+        let made_svg = client.edit("Mark.svg 5,6,32,32 opacity=0.8 @svg : Logo");
+
+        let thumb = &client.layer(&made.key("thumb"))["props"];
+        assert_eq!(
+            (
+                &thumb["width"],
+                &thumb["height"],
+                &thumb["opacity"],
+                &thumb["radius"]
+            ),
+            (&json!(84.0), &json!(48.0), &json!(0.75), &json!(6.0))
+        );
+
+        let scaled = &client.layer(&made.key("scaled"))["props"];
+        assert_eq!(
+            (
+                &scaled["x"],
+                &scaled["y"],
+                &scaled["width"],
+                &scaled["height"]
+            ),
+            (&json!(10.0), &json!(20.0), &json!(40.0), &json!(20.0))
+        );
+
+        let spaced = &client.layer(&made.key("spaced"))["props"];
+        assert_eq!(
+            (
+                &spaced["name"],
+                &spaced["width"],
+                &spaced["height"],
+                &spaced["opacity"]
+            ),
+            (&json!("Spaced"), &json!(60.0), &json!(30.0), &json!(0.5))
+        );
+
+        let filled = &client.layer(&made.key("filled"))["props"];
+        assert_eq!(
+            (&filled["width"], &filled["height"]),
+            (&json!(180.0), &json!(40.0))
+        );
+
+        let svg = &client.layer(&made_svg.key("svg"))["props"];
+        assert_eq!(
+            (
+                &svg["x"],
+                &svg["y"],
+                &svg["width"],
+                &svg["height"],
+                &svg["opacity"]
+            ),
+            (
+                &json!(5.0),
+                &json!(6.0),
+                &json!(32.0),
+                &json!(32.0),
+                &json!(0.8)
+            )
+        );
+
+        // Partial unknown prop keeps the placed file and names its layer.
+        let reply = client.wrong(&format!(
+            "{dir_line}\ncover.png 0,0,40,20 boguss=1 @partial"
+        ));
+        contains(&reply, "line 2 (layer ");
+        contains(&reply, ") done, but unknown prop boguss");
+        let partial_id = reply
+            .split("@partial=")
+            .nth(1)
+            .unwrap()
+            .split([';', '\n', ' '])
+            .next()
+            .unwrap();
+        assert_eq!(client.layer(partial_id)["props"]["width"], 40.0);
+
+        // A file cannot hold indented child layers.
+        let nested = client.wrong(&format!("{dir_line}\ncover.png 0,0\n rect : bad"));
+        contains(&nested, "a file cannot contain layers");
+    });
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn repeated_mistakes_across_lines_are_grouped() {
+    blank(|client| {
+        // Distinct lines with the same partial-prop fault print the cause once and keep all layer IDs.
+        let answer = client.wrong(
+            "frame 0,0,300,300 @f : F\n \
+             rect 0,0,10,10 roundness=4 : A\n \
+             rect 20,0,10,10 roundness=4 : B\n \
+             rect 40,0,10,10 roundness=4 : C",
+        );
+        assert_eq!(
+            answer.matches("unknown prop roundness").count(),
+            1,
+            "{answer}"
+        );
+        contains(&answer, "lines 2..4 (layers ");
+        contains(&answer, ") done, but unknown prop roundness");
+
+        // Distinct skipped lines across different parents print the cause once and list each place.
+        let answer = client.wrong(
+            "frame 0,0,100,100 @a : A\n \
+             rect 0,0,10,10 : r1\n  \
+              text : no1\n\
+             frame 200,0,100,100 @b : B\n \
+             rect 0,0,10,10 : r2\n  \
+              text : no2",
+        );
+        assert_eq!(
+            answer.matches("a rect cannot contain layers").count(),
+            1,
+            "{answer}"
+        );
+        contains(&answer, "lines 3, 6 skipped: a rect cannot contain layers");
+        contains(&answer, "\n places: line 3: in ");
+        contains(&answer, "; line 6: in ");
+
+        // Distinct skipped lines at the same parent/index collapse to one line with `its place is`.
+        let answer = client.wrong(
+            "frame 0,0,100,100 : F\n \
+             rect 0,0,10,10 : R\n  \
+              text : no1\n  \
+              text : no2",
+        );
+        assert_eq!(
+            answer.matches("a rect cannot contain layers").count(),
+            1,
+            "{answer}"
+        );
+        contains(
+            &answer,
+            "lines 3, 4 skipped: a rect cannot contain layers; its place is: in ",
+        );
+
+        // Undone (`all_or_nothing`) repeated faults also group cleanly.
+        let answer = client.wrong(
+            "all_or_nothing\n\
+             rect 0,0,10,10 roundness=4 : A\n\
+             rect 20,0,10,10 roundness=4 : B",
+        );
+        assert_eq!(
+            answer.matches("unknown prop roundness").count(),
+            1,
+            "{answer}"
+        );
+        contains(
+            &answer,
+            "nothing applied\nlines 2, 3: unknown prop roundness",
+        );
+
+        // Identical creation errors on differently named layers group across lines and `*` rows.
+        let answer = client.wrong(
+            "frame 0,0,100,100 : Hold\n \
+             frame 0,0,10,10 points=5 : First\n \
+             frame 20,0,10,10 points=5 : Second",
+        );
+        assert_eq!(answer.matches("points:").count(), 1, "{answer}");
+        contains(&answer, "lines 2, 3 skipped: points:");
+
+        let answer = client.wrong("frame 0,0,10,10 points=5 : $1\n* One\n* Two\n* Three");
+        assert_eq!(answer.matches("points:").count(), 1, "{answer}");
+        contains(&answer, "(3 times)");
+    });
+}
+
+#[test]
+fn layout_props_imply_a_row_layout_on_frames() {
+    blank(|client| {
+        let made = client.edit(
+            "frame #242424 radius=6 padding=2,8 @pill : Pill\n \
+              text 12/600 #EDEDED : 4\n\
+             frame 0,40,120,40 @plain : Plain",
+        );
+        let pill = &client.layer(&made.key("pill"))["props"];
+        assert_eq!(
+            (&pill["layout"], &pill["padding"]),
+            (&json!("row"), &json!([2.0, 8.0, 2.0, 8.0]))
+        );
+
+        let plain = made.key("plain");
+        client.edit(&format!("{plain} padding=6 gap=4"));
+        let updated = &client.layer(&plain)["props"];
+        assert_eq!(
+            (&updated["layout"], &updated["gap"]),
+            (&json!("row"), &json!(4.0))
+        );
+
+        // Explicit `layout=none` with padding is still rejected.
+        let rejected = client.wrong("frame layout=none padding=8 : Bad");
+        contains(&rejected, "need a layout");
+    });
+}

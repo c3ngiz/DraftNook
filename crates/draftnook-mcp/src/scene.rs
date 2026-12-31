@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Component, Path, PathBuf};
 
-use draftnook_doc::kurbo::Point;
+use draftnook_doc::kurbo::{Point, Size};
 use draftnook_doc::{NodeId, Op, Parent};
 use draftnook_import::Import;
 use rmcp::schemars::{self, JsonSchema};
@@ -359,6 +359,7 @@ impl Scene {
             parent: Some(place.parent),
             index: place.index,
             point: place.point,
+            size: None,
             import: &self.assets.files[&place.file],
             name: place.name,
         });
@@ -380,6 +381,8 @@ pub(crate) struct Place<'a> {
     pub parent: Option<usize>,
     pub index: usize,
     pub point: Point,
+    /// Or else its own.
+    pub size: Option<Size>,
     pub name: String,
     pub import: &'a Import,
 }
@@ -443,6 +446,9 @@ pub(crate) fn insert(
         let node = subtree.nodes.get_mut(&root).ok_or("asset: missing root")?;
         node.name = place.name;
         node.transform.position = place.point;
+        if let Some(size) = place.size {
+            node.size = size;
+        }
         shown.extend(is_next_to.then_some(root));
         let inside = subtree.nodes.keys().filter(|id| **id != root);
         files.push([root].into_iter().chain(inside.copied()).collect());
