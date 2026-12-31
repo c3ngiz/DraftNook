@@ -89,7 +89,7 @@ impl Editor {
                             touched.insert(*node);
                             resized.insert(*node);
                         }
-                        Prop::Kind(_) => _ = touched.insert(*node),
+                        Prop::Kind(_) | Prop::Text(_) => _ = touched.insert(*node),
                         _ => {}
                     },
                     Op::Insert { subtree, .. } => touched.extend(subtree.ids()),

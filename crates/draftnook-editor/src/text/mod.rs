@@ -174,6 +174,18 @@ mod tests {
     }
 
     #[test]
+    fn the_layer_follows_new_words() {
+        let (mut editor, id) = editor(TextContent::new("One"));
+        let small = editor.document().node(id).unwrap().size;
+        let (wide, sizing) = set(&mut editor, id, Prop::Text("One and two".to_owned()));
+        assert!(wide.width > 2.0 * small.width && wide.height == small.height);
+        assert_eq!(sizing, TextSizing::AutoWidth);
+        assert_eq!(editor.text(id).unwrap().text, "One and two");
+        editor.run(crate::Command::Undo);
+        assert_eq!(editor.document().node(id).unwrap().size, small);
+    }
+
+    #[test]
     fn a_new_size_changes_the_sizing() {
         let (mut editor, id) = editor(TextContent::new("One and two"));
         let old = editor.document().node(id).unwrap().size;
