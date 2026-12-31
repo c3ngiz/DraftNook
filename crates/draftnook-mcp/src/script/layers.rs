@@ -1,11 +1,12 @@
 //! The lines of a script that create and change layers.
 
-use draftnook_doc::kurbo::Point;
+use draftnook_doc::kurbo::{Point, Size};
 use draftnook_doc::{NodeId, NodeKind};
+use draftnook_import::Import;
 use serde_json::{Map, Value, json};
 
 use super::files::{file_parts, is_file, key};
-use super::parse::{Fault, Line, Place, Read, cut, is_key, words};
+use super::parse::{Fault, Line, Place, Read, cut, is_key, plain, words};
 use super::props::{Words, numbers};
 use super::{Script, look, request};
 use crate::commit::{find_holder, index_in};
@@ -49,7 +50,7 @@ struct Planned<'a> {
     later: Vec<(&'a Line, usize)>,
 }
 
-struct PlannedFile {
+struct PlannedFile<'a> {
     /// Where the script names it.
     line: Place,
     keys: Vec<String>,
@@ -59,12 +60,16 @@ struct PlannedFile {
     name: String,
     /// The key in `Files`.
     source: String,
+    /// Properties other than `x` and `y` (size, opacity, radius, bindings, etc.).
+    words: Words,
+    /// Interactions indented below the file.
+    later: Vec<&'a Line>,
 }
 
 #[derive(Default)]
 struct Plan<'a> {
     layers: Vec<Planned<'a>>,
-    files: Vec<PlannedFile>,
+    files: Vec<PlannedFile<'a>>,
     /// Words that were left out.
     faults: Vec<Fault>,
 }
@@ -128,7 +133,7 @@ impl Script<'_, '_> {
             }
         };
         if !layers.is_empty() || !plan.files.is_empty() {
-            self.insert(&layers, &plan, &holder, first)?;
+            self.insert(&layers, plan, &holder, first)?;
         }
         for (line, place) in later {
             self.later(line, &holder, first + place)
@@ -137,10 +142,20 @@ impl Script<'_, '_> {
         Ok(())
     }
 
-    fn insert(&mut self, layers: &[NewLayer], plan: &Plan, parent: &str, index: usize) -> Read<()> {
+    fn insert(
+        &mut self,
+        layers: &[NewLayer],
+        mut plan: Plan<'_>,
+        parent: &str,
+        index: usize,
+    ) -> Read<()> {
         let mut places = vec![];
-        for file in &plan.files {
+        for file in &mut plan.files {
             let import = self.files.get(&file.source).map_err(|text| Fault {
+                line: Some(file.line),
+                text,
+            })?;
+            let size = file_size(import, &mut file.words).map_err(|text| Fault {
                 line: Some(file.line),
                 text,
             })?;
@@ -148,6 +163,7 @@ impl Script<'_, '_> {
                 parent: file.parent,
                 index: file.index,
                 point: file.point,
+                size,
                 name: file.name.clone(),
                 import,
             });
@@ -157,12 +173,15 @@ impl Script<'_, '_> {
         if layer_ids.len() != plan.layers.len() {
             return Err("the new layers do not fit the script".into());
         }
+        let mut file_roots = vec![];
         for (file, ids) in plan.files.iter().zip(&new.files) {
             let ids: Vec<_> = ids.iter().map(|id| ids::layer(*id)).collect();
             for key in &file.keys {
                 self.state.keys.ids.insert(key.clone(), ids[0].clone());
             }
+            self.state.places.insert(file.line.order, ids[0].clone());
             self.state.touched.push(ids[0].clone());
+            file_roots.push(ids[0].clone());
             self.state.contents.extend(ids);
         }
         self.note_missing(new.missing.iter().map(|text| (*text).to_owned()).collect());
@@ -177,6 +196,18 @@ impl Script<'_, '_> {
         let ids = layer_ids.iter().zip(&plan.layers);
         self.follow(ids.clone().map(|(id, new)| (id.as_str(), &new.words)))?;
         self.warn_about_fonts(&layer_ids);
+        for (file, id) in plan.files.into_iter().zip(file_roots) {
+            if !file.words.is_empty() {
+                self.apply(vec![(id.clone(), file.words)])
+                    .map_err(|mut fault| {
+                        fault.line.get_or_insert(file.line);
+                        fault
+                    })?;
+            }
+            for line in file.later {
+                self.later(line, &id, 0).map_err(|fault| fault.at(line))?;
+            }
+        }
         for (id, new) in ids {
             for (line, place) in &new.later {
                 self.later(line, id, *place)
@@ -237,7 +268,7 @@ impl Script<'_, '_> {
             }
             place += 1;
             if is_file(line) {
-                let file = self.file(line, parent, count);
+                let file = self.file(line, parent, around, count, plan);
                 plan.files.push(file.map_err(|fault| fault.at(line))?);
             } else {
                 let layer = self.layer(line, around, plan);
@@ -248,19 +279,36 @@ impl Script<'_, '_> {
         Ok(layers)
     }
 
-    fn file(&self, line: &Line, parent: Option<usize>, index: usize) -> Read<PlannedFile> {
+    fn file<'a>(
+        &self,
+        line: &'a Line,
+        parent: Option<usize>,
+        around: Around,
+        index: usize,
+        plan: &mut Plan<'a>,
+    ) -> Read<PlannedFile<'a>> {
+        let is_interaction = |line: &&Line| line.first_word() == "on";
+        if let Some(inside) = line.inside.iter().find(|line| !is_interaction(line)) {
+            return Err(Fault::from("a file cannot contain layers").at(inside));
+        }
         let (file, name) = file_parts(line)?;
         let (mut words, keys) = without_keys(words(cut(&line.text).0)?);
-        words.drain(
-            ..words
-                .len()
-                .min(1 + usize::from(line.first_word() == "file")),
-        );
-        let words = self.context().read(&words)?;
-        let at = [words.number("x"), words.number("y")].map(Option::unwrap_or_default);
-        if words.props.keys().any(|name| name != "x" && name != "y") || words.props.len() > 2 {
-            return Err("a file takes only x,y : name".into());
+        if line.first_word() == "file" {
+            words.remove(0);
         }
+        if let Some(pos) = words.iter().position(|word| plain(word) == file) {
+            words.remove(pos);
+        }
+        let (mut read, mut faults) = self.context().read_some(&words);
+        faults.extend(read.drop_values());
+        let is_absolute = read.props.get("absolute") == Some(&true.into());
+        if !around.has_layout || is_absolute {
+            faults.extend(read.fill_frame(around.size, [0.0; 2]));
+        }
+        let at = [read.props.remove("x"), read.props.remove("y")]
+            .map(|value| value.and_then(|value| value.as_f64()).unwrap_or_default());
+        let faults = faults.into_iter().map(|text| Fault::from(text).at(line));
+        plan.faults.extend(faults);
         Ok(PlannedFile {
             line: line.place(),
             keys,
@@ -269,6 +317,8 @@ impl Script<'_, '_> {
             point: Point::new(at[0], at[1]),
             source: key(&name, &file),
             name,
+            words: read,
+            later: line.inside.iter().filter(is_interaction).collect(),
         })
     }
 
@@ -302,15 +352,18 @@ impl Script<'_, '_> {
         }
         let has = |names: &[&str]| names.iter().any(|name| read.props.contains_key(*name));
         let has_layers = line.inside.iter().any(|line| line.first_word() != "on");
-        Ok(if has_layers || line.has_braces || has(&["layout"]) {
-            "frame"
-        } else if has(&TEXTS) {
-            "text"
-        } else if has(&["width", "height", "width_mode", "height_mode"]) {
-            "rectangle"
-        } else {
-            "text"
-        })
+        Ok(
+            if has_layers || line.has_braces || has(&["layout", "padding", "gap", "spread", "wrap"])
+            {
+                "frame"
+            } else if has(&TEXTS) {
+                "text"
+            } else if has(&["width", "height", "width_mode", "height_mode"]) {
+                "rectangle"
+            } else {
+                "text"
+            },
+        )
     }
 
     fn layer<'a>(&self, line: &'a Line, around: Around, plan: &mut Plan<'a>) -> Read<NewLayer> {
@@ -360,7 +413,12 @@ impl Script<'_, '_> {
         if !around.has_layout || is_absolute {
             faults.extend(read.fill_frame(around.size, [0.0; 2]));
         }
-        read.complete(kind == "text", is_instance || read.has_layout(), &[]);
+        read.complete(
+            kind == "text",
+            kind == "frame",
+            is_instance || read.has_layout(),
+            &[],
+        );
         if let Some(text) = text {
             let name = if kind == "text" { "text" } else { "name" };
             read.props.insert(name.to_owned(), text.into());
@@ -427,7 +485,7 @@ impl Script<'_, '_> {
                 let id = self.context().id(&words.remove(0))?;
                 let mut read = self.context().read(&words)?;
                 read.check_no_values()?;
-                read.complete(false, true, &[]);
+                read.complete(false, false, true, &[]);
                 if !read.bindings.is_empty() || !read.modes.is_empty() {
                     let text = "variables and modes of a layer in an instance need its own ID: \
                                 create the instance first, and look at it with tree";
@@ -466,9 +524,10 @@ impl Script<'_, '_> {
             };
             let node = self.design.editor.document().node(layer);
             let is_text = node.is_some_and(|node| matches!(node.kind, NodeKind::Text(_)));
+            let is_frame = node.is_some_and(|node| matches!(node.kind, NodeKind::Frame { .. }));
             let shown = look::shown(self.design, layer);
             let effects = shown["effects"].as_array().map_or(&[][..], |all| all);
-            words.complete(is_text, self.has_layout(layer), effects);
+            words.complete(is_text, is_frame, self.has_layout(layer), effects);
         }
         let mut updates: Vec<(&str, Map<String, Value>)> = vec![];
         for (id, words) in all.iter().filter(|(_, words)| !words.props.is_empty()) {
@@ -538,7 +597,10 @@ impl Script<'_, '_> {
         let document = self.design.editor.document();
         // Another line can give the layer around it a layout.
         let sets_layout = |line: &Line| {
-            let words = ["layout", "row", "column", "grid", "center"];
+            let words = [
+                "layout", "row", "column", "grid", "center", "padding", "pad", "gap", "spread",
+                "wrap",
+            ];
             words.iter().any(|word| line.text.contains(word))
         };
         let sets_layout = lines.iter().any(sets_layout);
@@ -611,6 +673,47 @@ fn is_shown_kind(word: &str) -> bool {
                 | "table"
                 | "code"
         )
+}
+
+/// Computes the target size of an imported raster image, keeping aspect ratio when only one side
+/// is given (matching `image`). Static dimensions are removed from `words` so they apply before
+/// layout settling.
+fn file_size(import: &Import, words: &mut Words) -> Result<Option<Size>, String> {
+    let mut nodes = import.document.nodes();
+    let Some((_, node)) = nodes.next() else {
+        return Ok(None);
+    };
+    if nodes.next().is_some() || !matches!(node.kind, NodeKind::Rectangle) {
+        return Ok(None);
+    }
+    let width = words.number("width");
+    let height = words.number("height");
+    if width.is_none() && height.is_none() {
+        return Ok(None);
+    }
+    let own = node.size;
+    let has_w_other =
+        words.props.contains_key("width_mode") || words.bindings.contains_key("width");
+    let has_h_other =
+        words.props.contains_key("height_mode") || words.bindings.contains_key("height");
+    let size = match (width, height) {
+        (Some(w), Some(h)) => Size::new(w, h),
+        (Some(w), None) if !has_h_other && own.width > 0.0 => {
+            Size::new(w, own.height * w / own.width)
+        }
+        (None, Some(h)) if !has_w_other && own.height > 0.0 => {
+            Size::new(own.width * h / own.height, h)
+        }
+        (Some(w), None) => Size::new(w, own.height),
+        (None, Some(h)) => Size::new(own.width, h),
+        (None, None) => return Ok(None),
+    };
+    if size.width <= 0.0 || size.height <= 0.0 {
+        return Err("width and height: must be larger than 0".to_owned());
+    }
+    words.props.remove("width");
+    words.props.remove("height");
+    Ok(Some(size))
 }
 
 /// Takes the `@name` out of the words, without the `@`.

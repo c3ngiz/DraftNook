@@ -48,7 +48,7 @@ chart line|area|bars x,y,w,h #hex values=3,5,8 [min=0] [max=9] [smooth] [in=ID] 
 svg x,y name=N [in=ID] [index=0] <svg ...> (markup on one line)
 image "/abs/path.png" x,y,w,h [in=ID] [index=0] : name (or data=BASE64)
 == file dir
-file "a b.svg" x,y : name (PNG JPG WebP SVG from the folder of the line dir /abs/path); without spaces a.svg x,y is enough
+file "a b.svg" x,y,w,h PROPS : name (PNG JPG WebP SVG from dir /abs/path; w,h and props optional; without spaces a.svg x,y,w,h is enough)
 == frame group section text rect ellipse line star polygon
 KIND x,y,w,h PROPS @key : name (of a text: its content). Later lines are in front. In a frame the kind can be left out: with lines inside it is a frame, with only a size a rect, else a text
 == delete undo all_or_nothing

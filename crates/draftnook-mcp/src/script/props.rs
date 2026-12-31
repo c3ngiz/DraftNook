@@ -103,9 +103,9 @@ impl Words {
         }
     }
 
-    /// Finishes what depends on the layer. `effects` are those that it has, and `has_layout`
-    /// whether it arranges what is inside.
-    pub fn complete(&mut self, is_text: bool, has_layout: bool, effects: &[Value]) {
+    /// Finishes what depends on the layer. `effects` are those that it has, `is_frame` whether it
+    /// can hold a layout, and `has_layout` whether it already arranges what is inside.
+    pub fn complete(&mut self, is_text: bool, is_frame: bool, has_layout: bool, effects: &[Value]) {
         if !self.effects.is_empty() {
             let is_new = |kind: &Value| self.effects.iter().any(|(other, _)| kind == other);
             let kept = effects.iter().filter(|effect| !is_new(&effect["kind"]));
@@ -132,6 +132,25 @@ impl Words {
             }
             if !has_layout {
                 self.props.entry("layout").or_insert("column".into());
+            }
+        } else if is_frame && !has_layout && !self.props.contains_key("layout") {
+            const LAYOUT_PROPS: [&str; 10] = [
+                "padding",
+                "padding_top",
+                "padding_right",
+                "padding_bottom",
+                "padding_left",
+                "gap",
+                "spread",
+                "align_x",
+                "align_y",
+                "wrap",
+            ];
+            let uses_layout = LAYOUT_PROPS
+                .iter()
+                .any(|name| self.props.contains_key(*name) || self.bindings.contains_key(*name));
+            if uses_layout {
+                self.props.insert("layout".to_owned(), "row".into());
             }
         }
         self.is_centered = false;

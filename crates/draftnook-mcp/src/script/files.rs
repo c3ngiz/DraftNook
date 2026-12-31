@@ -84,14 +84,15 @@ pub(super) fn is_file(line: &Line) -> bool {
                 .is_some_and(|ending| matches!(&*ending, "svg" | "png" | "jpg" | "jpeg" | "webp"))
 }
 
-/// `file "a.svg" 0,0 : name`. Without a name, it is that of the file.
+/// `file "a.svg" 0,0,84,48 : name`. Without a name, it is that of the file.
 pub(super) fn file_parts(line: &Line) -> Read<(String, String)> {
     let (head, name) = cut(&line.text);
     let (mut words, _) = without_keys(words(head)?);
     if line.first_word() == "file" {
         words.remove(0);
     }
-    let file = plain(words.first().ok_or("use: file \"a.svg\" x,y : name")?);
+    let file = words.iter().find(|word| !word.starts_with("in="));
+    let file = plain(file.ok_or("use: file \"a.svg\" [x,y,w,h] : name")?);
     let stem = file
         .rsplit_once('.')
         .map_or(file.as_str(), |(stem, _)| stem);
