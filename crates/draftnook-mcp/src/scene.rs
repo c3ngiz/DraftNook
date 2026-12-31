@@ -11,7 +11,9 @@ use rmcp::schemars::{self, JsonSchema};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
-use crate::commit::{check_count, check_locks, check_name, commit, layers_text};
+use crate::commit::{
+    check_count, check_locks, check_name, commit, find_holder, index_in, layers_text,
+};
 use crate::imports::{MAX_IMAGE_BYTES, read_image_file};
 use crate::queue::Design;
 use crate::{ids, read, write};
@@ -312,28 +314,7 @@ impl Assets {
     fn push(&mut self, directory: Option<&Path>, place: Placement) -> Result<(), String> {
         check_name(&place.name)?;
         if !self.files.contains_key(&place.file) {
-            let dir = directory
-                .filter(|p| p.is_absolute())
-                .ok_or("dir: expected an absolute asset directory")?;
-            let mut parts = Path::new(&place.file).components();
-            if !matches!(parts.next(), Some(Component::Normal(_))) || parts.next().is_some() {
-                return Err("asset: use a filename within dir".into());
-            }
-            let dir = dir.canonicalize().map_err(|e| format!("dir: {e}"))?;
-            let path = dir
-                .join(&place.file)
-                .canonicalize()
-                .map_err(|e| format!("asset: {e}"))?;
-            if !path.starts_with(&dir) {
-                return Err("asset: file lies outside dir".into());
-            }
-            let bytes = read_image_file(path.to_str().ok_or("asset: invalid path")?)?;
-            self.bytes += bytes.len() as u64;
-            if self.bytes > MAX_IMAGE_BYTES {
-                return Err("assets: more than 10 MB in total".into());
-            }
-            let import =
-                draftnook_import::read(&place.name, bytes).map_err(|e| format!("asset: {e}"))?;
+            let import = read_asset(directory, &place.file, &place.name, &mut self.bytes)?;
             self.files.insert(place.file.clone(), import);
         }
         self.layers += self.files[&place.file].document.nodes().count();
@@ -342,61 +323,144 @@ impl Assets {
     }
 }
 
+/// Reads a file that lies directly in the folder. `bytes` is the size of all files until now.
+pub(crate) fn read_asset(
+    directory: Option<&Path>,
+    file: &str,
+    name: &str,
+    bytes: &mut u64,
+) -> Result<Import, String> {
+    let dir = directory
+        .filter(|p| p.is_absolute())
+        .ok_or("dir: expected an absolute asset directory")?;
+    let mut parts = Path::new(file).components();
+    if !matches!(parts.next(), Some(Component::Normal(_))) || parts.next().is_some() {
+        return Err("asset: use a filename within dir".into());
+    }
+    let dir = dir.canonicalize().map_err(|e| format!("dir: {e}"))?;
+    let path = dir
+        .join(file)
+        .canonicalize()
+        .map_err(|e| format!("asset: {e}"))?;
+    if !path.starts_with(&dir) {
+        return Err("asset: file lies outside dir".into());
+    }
+    let content = read_image_file(path.to_str().ok_or("asset: invalid path")?)?;
+    *bytes += content.len() as u64;
+    if *bytes > MAX_IMAGE_BYTES {
+        return Err("assets: more than 10 MB in total".into());
+    }
+    draftnook_import::read(name, content).map_err(|e| format!("asset: {e}"))
+}
+
 impl Scene {
     pub fn insert(self, design: &mut Design) -> Result<Value, String> {
-        let (mut ops, roots) = write::prepare(design, self.parent.as_deref(), None, &self.layers)?;
-        // Index native parents in the same preorder as Reader. Imported vector children
-        // must never change these indices, even when placed behind the first native child.
-        let mut native: Vec<NodeId> = vec![];
-        for op in &ops {
-            if let Op::Insert {
-                subtree, parent, ..
-            } = op
-            {
-                check_locks(design.editor.document(), parent.node())?;
-                let mut stack = vec![subtree.root];
-                while let Some(id) = stack.pop() {
-                    native.push(id);
-                    stack.extend(subtree.nodes[&id].children.iter().rev().copied());
-                }
-            }
-        }
-        let count = native.len() + self.assets.layers;
-        check_count(count)?;
-        let mut missing = BTreeSet::new();
-        for place in self.assets.places {
-            let parent = *native.get(place.parent).ok_or("asset: missing parent")?;
-            let file = &self.assets.files[&place.file];
-            missing.extend(file.unsupported.iter().copied());
-            let mut trees = design.editor.layers_from(&file.document);
-            let mut subtree = trees
-                .pop()
-                .filter(|_| trees.is_empty())
-                .ok_or("asset: expected one picture or SVG")?;
-            let node = subtree
-                .nodes
-                .get_mut(&subtree.root)
-                .ok_or("asset: missing root")?;
-            node.name = place.name;
-            node.transform.position = place.point;
-            ops.push(Op::Insert {
-                subtree,
-                parent: Parent::Node(parent),
-                index: place.index,
-            });
-        }
-        write::settle_sizes(design, &mut ops)?;
-        commit(
-            design,
-            ops,
-            format!("Created {}", layers_text(count)),
-            &roots,
-        )?;
-        let mut result = read::outcome_ids(design, &roots, u32::MAX);
-        result["ids"] = roots.into_iter().map(ids::layer).collect();
-        if !missing.is_empty() {
-            result["missing"] = missing.into_iter().collect();
+        let places = self.assets.places.into_iter().map(|place| Place {
+            parent: Some(place.parent),
+            index: place.index,
+            point: place.point,
+            import: &self.assets.files[&place.file],
+            name: place.name,
+        });
+        let places = places.collect();
+        let new = insert(design, self.parent.as_deref(), None, &self.layers, places)?;
+        let mut result = read::outcome_ids(design, &new.roots, u32::MAX);
+        result["ids"] = new.roots.into_iter().map(ids::layer).collect();
+        if !new.missing.is_empty() {
+            result["missing"] = new.missing.into_iter().collect();
         }
         Ok(result)
     }
+}
+
+/// Where a file goes.
+pub(crate) struct Place<'a> {
+    /// Which of the new layers holds it, counted from the first one down through its children.
+    /// Without it, it goes next to the new layers.
+    pub parent: Option<usize>,
+    pub index: usize,
+    pub point: Point,
+    pub name: String,
+    pub import: &'a Import,
+}
+
+pub(crate) struct Inserted {
+    pub roots: Vec<NodeId>,
+    /// All new layers from `layers`, in the order in which `Place::parent` counts them.
+    pub native: Vec<NodeId>,
+    /// For each file its layers. The first one contains the others.
+    pub files: Vec<Vec<NodeId>>,
+    /// What DraftNook does not know in the files.
+    pub missing: BTreeSet<&'static str>,
+}
+
+/// Creates layers together with files between them, as one undo step.
+pub(crate) fn insert(
+    design: &mut Design,
+    parent: Option<&str>,
+    index: Option<usize>,
+    layers: &[write::NewLayer],
+    places: Vec<Place>,
+) -> Result<Inserted, String> {
+    let (mut ops, roots) = match layers.is_empty() && !places.is_empty() {
+        true => (vec![], vec![]),
+        false => write::prepare(design, parent, index, layers)?,
+    };
+    let holder = find_holder(design, parent)?;
+    let first = index_in(design, holder, index)?;
+    check_locks(design.editor.document(), holder.node())?;
+    // Index native parents in the same preorder as Reader. Imported vector children
+    // must never change these indices, even when placed behind the first native child.
+    let mut native: Vec<NodeId> = vec![];
+    for op in &ops {
+        if let Op::Insert { subtree, .. } = op {
+            let mut stack = vec![subtree.root];
+            while let Some(id) = stack.pop() {
+                native.push(id);
+                stack.extend(subtree.nodes[&id].children.iter().rev().copied());
+            }
+        }
+    }
+    let mut missing = BTreeSet::new();
+    let mut files = vec![];
+    let mut shown = roots.clone();
+    for place in places {
+        let is_next_to = place.parent.is_none();
+        let (parent, index) = match place.parent {
+            Some(parent) => {
+                let parent = *native.get(parent).ok_or("asset: missing parent")?;
+                (Parent::Node(parent), place.index)
+            }
+            None => (holder, first + place.index),
+        };
+        missing.extend(place.import.unsupported.iter().copied());
+        let mut trees = design.editor.layers_from(&place.import.document);
+        let mut subtree = trees
+            .pop()
+            .filter(|_| trees.is_empty())
+            .ok_or("asset: expected one picture or SVG")?;
+        let root = subtree.root;
+        let node = subtree.nodes.get_mut(&root).ok_or("asset: missing root")?;
+        node.name = place.name;
+        node.transform.position = place.point;
+        shown.extend(is_next_to.then_some(root));
+        let inside = subtree.nodes.keys().filter(|id| **id != root);
+        files.push([root].into_iter().chain(inside.copied()).collect());
+        ops.push(Op::Insert {
+            subtree,
+            parent,
+            index,
+        });
+    }
+    let count = native.len() + files.iter().map(Vec::len).sum::<usize>();
+    check_count(count)?;
+    write::settle_sizes(design, &mut ops)?;
+    let text = format!("Created {}", layers_text(count));
+    commit(design, ops, text, &shown)?;
+    Ok(Inserted {
+        roots,
+        native,
+        files,
+        missing,
+    })
 }

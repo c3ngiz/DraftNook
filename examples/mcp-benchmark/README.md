@@ -1,16 +1,33 @@
 # MCP token benchmark — Alto
 
-[Editable design](alto.dnk) · [Saved preview](alto.png) · [Scene source](scene.json) · [Measurements](results.json)
+[Editable design](alto.dnk) · [Saved preview](alto.png) · [Scene source](scene.json) · [Script source](scene.txt) · [Measurements](results.json)
 
 Measures the MCP token cost of building an editable desktop screen from scratch across DraftNook's endpoints and payload strategies. The benchmark screen is **Alto**, an original rail journey interface with a fictional Zürich–Milan timetable, custom Alpine illustration, ticket card and seven-station route (103 editable layers, including 41 text layers and five SVG assets).
 
 ## How to use it
 
-- **`/mcp/agent`** (default for new connections): Lists all 42 tools with one-sentence summaries, compact schemas (preserving enum options and array element types) and `describe_tool` to fetch any full schema on demand. `create_layers` and `update_layers` default to `ids_only: true` (pass `ids_only: false` for boxes), and `get_layers` defaults to `compact: true` (omits `x=0`, `y=0` and `font_weight=400` independently; pass `compact: false` for all fields).
+- **`/mcp/script`** (default for new connections): Two tools. `edit` runs a script with one line per layer or command, and `look` answers queries such as `tree`, `find`, `check` and `shot`. `look` with `help` explains components, variables, prototypes and the rest.
+- **`/mcp/agent`**: Lists all 42 tools with one-sentence summaries and compact schemas that name the fields of nested objects. `describe_tool` fetches any full schema on demand. Replies are short:
+  - `create_layers` and `update_layers` answer with IDs and warnings (pass `ids_only: false` for boxes). `create_components`, `create_instances`, `set_mode` and `set_interactions` do the same, and `depth` adds the boxes of new instances.
+  - `get_layers` defaults to `compact: true`. It leaves out `x=0`, `y=0`, the font Inter, `font_weight=400` and names that repeat the text. Layers that hug their content have a measured `size` instead of `width` and `height`. Pass `compact: false` for all fields.
+  - `duplicate_layers` gives `inside_offset`, the distance from the old to the new IDs, and lists the IDs only if they are not equally far apart.
+  - `check_design` counts the colors without a variable (pass `colors: true` to list them).
 - **`/mcp/scene`**: Minimal 5-tool endpoint (`get_status`, `create_scene`, `check_design`, `get_screenshot`, `undo`) for building and verifying screens with the smallest catalog.
 - **`/mcp`**: Original full-schema endpoint with detailed replies by default.
 
-Here is a minimal `create_scene` argument object for two editable labels in one frame:
+On all of them, a screenshot has at most 500,000 pixels unless `scale` is set.
+
+Two editable labels in one frame, as a script for `edit`:
+
+```text
+.label 14 #132E45
+frame 0,0,320,96 #FFF : Stops
+ text 16,$2 .label : $1
+ * Zürich HB|16
+ * Milano Centrale|52
+```
+
+The same as arguments for `create_scene`:
 
 ```json
 {
@@ -32,23 +49,26 @@ Here is a minimal `create_scene` argument object for two editable labels in one 
 
 ## Token comparison
 
-Each run starts with a blank DraftNook editor. All five strategies produce byte-identical `.dnk` files, layer trees and live/reopened PNG renders, with zero `check_design` issues.
+Each run starts with a blank DraftNook editor. All six strategies produce byte-identical `.dnk` files, layer trees and live/reopened PNG renders, with zero `check_design` issues.
 
 | Method | Writes | Write tokens | Catalog | Checks | Total |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Standard layer tree and five SVG imports (`/mcp`) | 6 | 7,660 | 13,672 | 74 | 21,406 |
-| Limit reply depth (`/mcp`) | 6 | 6,263 | 13,672 | 74 | 20,009 |
-| Also request only IDs for the tree (`/mcp`) | 6 | 4,987 | 13,672 | 74 | 18,733 |
-| One compact scene on `/mcp/agent` | 1 | 1,180 | 3,936 | 74 | 5,190 |
-| **One compact scene on `/mcp/scene`** | **1** | **1,180** | **1,453** | **74** | **2,707** |
+| Standard layer tree and five SVG imports (`/mcp`) | 6 | 7,660 | 13,829 | 78 | 21,567 |
+| Limit reply depth (`/mcp`) | 6 | 6,263 | 13,829 | 78 | 20,170 |
+| Also request only IDs for the tree (`/mcp`) | 6 | 4,987 | 13,829 | 78 | 18,894 |
+| One compact scene on `/mcp/agent` | 1 | 1,180 | 4,090 | 60 | 5,330 |
+| One compact scene on `/mcp/scene` | 1 | 1,180 | 1,502 | 78 | 2,760 |
+| **One script on `/mcp/script`** | **1** | **987** | **1,088** | **44** | **2,119** |
 
-The totals exclude startup instructions from `initialize`, which add 184 tokens on `/mcp/agent`, 120 on `/mcp` and 69 on `/mcp/scene`.
+The totals exclude startup instructions from `initialize`, which add 99 tokens on `/mcp/agent`, 120 on `/mcp`, 69 on `/mcp/scene` and 24 on `/mcp/script`.
 
-The compact write uses 1,174 request tokens and 6 reply tokens — an **84.6%** reduction in write tokens over the standard tree + SVG imports. Including one catalog load and verification, `/mcp/agent` cuts total tokens by **75.8%** and `/mcp/scene` cuts them by **87.4%**.
+The compact write uses 1,174 request tokens and 6 reply tokens — an **84.6%** reduction in write tokens over the standard tree + SVG imports. Including one catalog load and verification, `/mcp/agent` cuts total tokens by **75.3%** and `/mcp/scene` cuts them by **87.2%**.
+
+The script needs 87.1% fewer write tokens and 90.2% fewer tokens in total. It also covers everything that `/mcp/agent` can do, unlike `/mcp/scene`.
 
 ## From-scratch authoring
 
-The scene JSON measures 1,238 tokens and the five SVG sources measure 1,517, for **2,755 source tokens**. These overlap with the request data, so they are reported separately.
+The scene JSON measures 1,238 tokens and the five SVG sources measure 1,517, for **2,755 source tokens**. The script says the same as the scene JSON in 946 tokens. These overlap with the request data, so they are reported separately.
 
 Counts use `tiktoken` (`o200k_base`) over minified tool names, arguments, reply text, one `tools/list` result, `check_design` and `get_screenshot` metadata. They exclude image input charges, protocol envelopes, prompts, reasoning and retries. Local paths can slightly change counts.
 

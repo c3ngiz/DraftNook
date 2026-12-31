@@ -2,9 +2,10 @@
 
 use draftnook_doc::{
     Align, BlendMode, Color, Constraint, Direction, Fill, Gap, MaskMode, Node, NodeKind, Paint,
-    Scroll, Sizing, StrokePosition, StyleKind, TextAlign, TextCase, TextList, Track, WhenScrolled,
-    sizing_of,
+    Scroll, Sizing, StrokePosition, StyleKind, TextAlign, TextCase, TextContent, TextList, Track,
+    WhenScrolled, sizing_of,
 };
+use draftnook_editor::name_of_text;
 use rmcp::schemars::{self, JsonSchema};
 use serde::{Deserialize, Serialize};
 
@@ -572,6 +573,36 @@ impl Props {
             props.paragraph_spacing = (spacing != 0.0).then_some(spacing);
         }
         props
+    }
+
+    /// Leaves out what a new layer has anyway, so what remains still creates the same layer.
+    /// Where a layer hugs its content, like all groups, it has no size of its own. The second
+    /// value is how large it is then.
+    pub fn without_defaults(mut self, node: &Node, is_instance: bool) -> (Self, Option<[f64; 2]>) {
+        self.x = self.x.filter(|x| *x != 0.0);
+        self.y = self.y.filter(|y| *y != 0.0);
+        // For a new instance, everything else comes from its component.
+        if is_instance {
+            return (self, None);
+        }
+        if let NodeKind::Text(content) = &node.kind {
+            self.font_weight = self.font_weight.filter(|weight| *weight != 400);
+            self.font = self.font.filter(|font| font != TextContent::DEFAULT_FAMILY);
+            if name_of_text(&content.text).as_ref() == Some(&node.name) {
+                self.name = None;
+            }
+        }
+        let is_group = matches!(node.kind, NodeKind::Group | NodeKind::Boolean { .. });
+        let [hugs_x, hugs_y] =
+            [self.width_mode, self.height_mode].map(|mode| is_group || mode == Some(SizeMode::Hug));
+        if hugs_x {
+            (self.width, self.width_mode) = (None, None);
+        }
+        if hugs_y {
+            (self.height, self.height_mode) = (None, None);
+        }
+        let size = [node.size.width, node.size.height].map(short);
+        (self, (hugs_x || hugs_y).then_some(size))
     }
 }
 

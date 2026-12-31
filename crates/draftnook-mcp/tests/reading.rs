@@ -95,7 +95,9 @@ fn a_large_board_is_seen_in_parts() {
         let id = board.unwrap()[0]["id"].clone();
         let see = |new: Value| client.call("get_screenshot", new);
         let all = see(json!({ "id": id })).unwrap()["about"].clone();
-        assert_eq!(all["scale"], 0.11);
+        assert_eq!(all["scale"], 0.09);
+        let largest = see(json!({ "id": id, "scale": 1 })).unwrap();
+        assert_eq!(largest["about"]["scale"], 0.11);
         assert_eq!(all["whole"], json!([0.0, 0.0, 3440.0, 17632.0]));
         // In the coordinates of the layers inside, and for the page in those of the page.
         let part = see(json!({ "id": id, "area": [1000, 9000, 50, 40], "scale": 2 }));

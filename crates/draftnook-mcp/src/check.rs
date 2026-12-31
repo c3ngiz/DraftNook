@@ -32,9 +32,15 @@ pub(crate) struct CheckDesign {
     /// Leaves out this many problems, if there are too many for one answer.
     #[serde(default)]
     skip: usize,
+    /// Lists the colors without a variable. On /mcp/agent, the default is to count them.
+    pub colors: Option<bool>,
 }
 
-pub(crate) fn check(design: &Design, wanted: &CheckDesign) -> Result<Value, String> {
+pub(crate) fn check(
+    design: &Design,
+    wanted: &CheckDesign,
+    lists_colors: bool,
+) -> Result<Value, String> {
     let document = design.editor.document();
     let parent = find_parent(design, wanted.id.as_deref())?;
     let (layers, page) = match parent {
@@ -63,7 +69,8 @@ pub(crate) fn check(design: &Design, wanted: &CheckDesign) -> Result<Value, Stri
     let mut problems = checker.problems;
     // Without color variables, nobody has decided to use them.
     let mut variables = document.collections().iter().flat_map(|all| &all.variables);
-    if variables.any(|variable| variable.kind == VariableKind::Color) {
+    let uses_variables = variables.any(|variable| variable.kind == VariableKind::Color);
+    if uses_variables && lists_colors {
         problems.extend(checker.colors.into_iter().map(|(color, layers)| {
             let examples = layers.iter().take(EXAMPLES).map(|id| ids::layer(*id));
             json!({
@@ -73,6 +80,9 @@ pub(crate) fn check(design: &Design, wanted: &CheckDesign) -> Result<Value, Stri
                 "layers": examples.collect::<Vec<_>>(),
             })
         }));
+    } else if uses_variables && !checker.colors.is_empty() {
+        let count = checker.colors.len();
+        problems.push(json!({ "problem": "color_without_variable", "colors": count }));
     }
     Ok(paged(problems, wanted.skip))
 }

@@ -33,9 +33,9 @@ The first build can take several minutes and use several gigabytes of disk space
 
 The connection listens only on this computer. Turn the switch off when you want to stop agent access. If you choose **New token**, set up each client again and reload it.
 
-New connections use `/mcp/agent`. It lists every operation with a one-line summary and short argument schemas. Agents can call `describe_tool` for one complete definition. Existing `/mcp` connections keep full schemas and detailed replies when you refresh the token. To switch, change the URL suffix from `/mcp` to `/mcp/agent` and reload the client.
+New connections use `/mcp/script`. It has two tools: `look` reads the design, and `edit` changes it with a short script, which is one undo step. This needs the fewest tokens. Existing connections keep their address when you refresh the token: `/mcp/agent` lists every operation as a tool of its own with short schemas and replies, and `/mcp` has full schemas and detailed replies. To switch, change the end of the URL to `/mcp/script` and reload the client.
 
-For building a screen, `create_scene` accepts shared styles, repeated rows and local artwork in one undo step. The smallest catalog at `/mcp/scene` offers five tools for creating and checking screens. All three endpoints use the same token. See the [request example and token benchmark](examples/mcp-benchmark/README.md).
+On the other endpoints, `create_scene` builds a screen with shared styles, repeated rows and local artwork in one undo step. `/mcp/scene` offers only five tools for creating and checking screens. All endpoints use the same token. See the [request example and token benchmark](examples/mcp-benchmark/README.md).
 
 ## Make a Windows installer
 

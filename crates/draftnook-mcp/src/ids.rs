@@ -19,6 +19,12 @@ pub(crate) fn layer(id: NodeId) -> String {
     write("", id)
 }
 
+/// How much larger the second ID is.
+pub(crate) fn distance(from: NodeId, to: NodeId) -> Option<i64> {
+    let [from, to] = [from, to].map(|id| layer(id).parse::<i64>().ok());
+    to?.checked_sub(from?)
+}
+
 pub(crate) fn page(id: PageId) -> String {
     write("p", id)
 }

@@ -1,0 +1,68 @@
+.text 14/500 #52647A
+.b 16/600 #132E45
+.big 36/700 -3% #132E45
+.h 21/650 #132E45
+.cap 12/650 7%
+.line #E1E6E9
+.card #FFF radius=20 stroke=#E1E6E9
+.end #FF562C stroke=#FFF,3,outside
+.mid #FFF stroke=#8191A0,2
+frame 0,0,1248,882 #F4F6F7 : Alto • Journey details
+ frame 0,0,1248,80 #FFF : Navigation
+  file Mark.svg 80,24
+  text 127,16 .big : alto
+  text 485,31 : Find trains
+  text 610,29 .b : My trips
+  text 724,31 : Help
+  rect 609,76,65,4 #FF562C : Current
+  ellipse 1126,19,42,42 #FFDFBC : Avatar
+  text 1135,29 .b : JM
+ file Arrow.svg 80,112 : Back
+ text 106,111 : All trips
+ text 80,144 .big 40/700 : Zürich to Milan
+ frame 375,155,110,30 #D9F3E7 radius=15 : Status
+  ellipse 13,11,8,8 #107758 : Dot
+  text 29,6 #14634E : Confirmed
+ text 1043,159 .b : Fri, 18 Sep 2026
+ frame 80,226,704,588 .card : Boarding pass
+  file Alps.svg 0,0
+  text 32,257 .big : 08:33
+  text 586,257 .big : 11:50
+  text 33,310 .b : Zürich HB
+  text 548,310 .b : Milano Centrale
+  rect 185,283,310,2 .line : Rail
+  ellipse 181,279,10,10 #FF562C : Origin
+  ellipse 491,279,10,10 #17334B : Destination
+  frame 315,263,50,42 #FFF : Service
+   file Train.svg 13,8
+  text 283,311 : 3h 17m   ·   Direct
+  rect 32,359,640,1 .line : Divider
+  frame $1,389,144,54 : $2
+   text 0,0 .cap : $3
+   text 0,27 .b : $4
+  * 32|Service|TRAIN|EuroCity 13
+  * 218|Class|CLASS|First class
+  * 405|Car|COACH|04
+  * 558|Seat|SEAT|62A
+  rect 32,470,640,1 .line : Divider
+  text 32,503 .cap : BOOKING CODE
+  text 32,526 .h : AL7K3P
+  frame 448,502,224,54 #132E45 radius=12 : Show ticket
+   file Ticket.svg 44,17
+   text 78,16 .b #FFF : Show ticket
+ frame 810,226,358,588 .card : Itinerary
+  text 28,27 .h : Your route
+  text 279,33 : 5 stops
+  rect 28,79,302,1 .line : Divider
+  rect 39,121,2,408 #B9C9D4 : Route
+  frame 25,$1,308,34 : $2
+   ellipse 8,10,14,14 $4 : Stop
+   text 36,6 $5 : $2
+   text 257,6 $5 : $3
+  * 104|Zürich HB|08:33|.end|.b
+  * 172|Zug|08:59|.mid
+  * 240|Arth-Goldau|09:18|.mid
+  * 308|Bellinzona|10:12|.mid
+  * 376|Lugano|10:32|.mid
+  * 444|Como S. Giovanni|11:08|.mid
+  * 512|Milano Centrale|11:50|.end|.b

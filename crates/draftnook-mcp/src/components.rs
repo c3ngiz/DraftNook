@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use crate::commit::{check_count, check_locks, check_name, commit, is_name};
 use crate::ids;
 use crate::queue::Design;
-use crate::read::{find, outcome, start};
+use crate::read::{find, outcome, outcome_ids, start};
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -33,6 +33,7 @@ pub(crate) struct CreateComponents {
 pub(crate) fn create_components(
     design: &mut Design,
     new: &[CreateComponent],
+    ids_only: bool,
 ) -> Result<Value, String> {
     check_count(new.len())?;
     let mut layers = vec![];
@@ -48,6 +49,9 @@ pub(crate) fn create_components(
         count => format!("Created {count} components"),
     };
     commit(design, ops, text, &layers)?;
+    if ids_only {
+        return Ok(outcome_ids(design, &layers, 0));
+    }
     Ok(outcome(design, &layers, 0))
 }
 
