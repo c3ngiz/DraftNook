@@ -98,7 +98,10 @@ fn update_config(path: &Path, client: Client, url: &str, token: &str) -> io::Res
 
 // Keep existing connections on their original catalog when refreshing credentials.
 fn matches_endpoint(existing: Option<&str>, url: &str) -> bool {
-    existing.is_some_and(|address| address == url || url.strip_suffix("/agent") == Some(address))
+    let base = url.strip_suffix("/script").unwrap_or(url);
+    existing.is_some_and(|address| {
+        [url, base].contains(&address) || address.strip_suffix("/agent") == Some(base)
+    })
 }
 
 fn edit_codex(text: &str, url: &str, token: &str) -> io::Result<String> {
@@ -274,14 +277,14 @@ mod tests {
     const URL: &str = "http://127.0.0.1:47800/mcp";
 
     #[test]
-    fn new_connections_use_agent_and_existing_connections_keep_their_url() {
-        let agent = format!("{URL}/agent");
+    fn new_connections_use_script_and_existing_connections_keep_their_url() {
+        let (agent, script) = (format!("{URL}/agent"), format!("{URL}/script"));
         for client in Client::ALL {
-            for initial in [URL, agent.as_str()] {
+            for initial in [URL, agent.as_str(), script.as_str()] {
                 let dir = tempfile::tempdir().unwrap();
                 let path = dir.path().join("config");
                 update_config(&path, client, initial, "first").unwrap();
-                update_config(&path, client, &agent, "second").unwrap();
+                update_config(&path, client, &script, "second").unwrap();
                 let text = fs::read_to_string(path).unwrap();
                 assert!(text.contains(&format!(r#""{initial}""#)));
                 assert!(text.contains("Bearer second"));
