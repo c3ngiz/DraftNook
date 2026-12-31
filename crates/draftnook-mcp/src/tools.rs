@@ -1,5 +1,6 @@
 //! The list of tools with the descriptions that agents read. The work is done elsewhere.
 
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use base64::Engine;
@@ -26,6 +27,7 @@ use crate::pages::{self, CreatePage, DeletePage, UpdatePage};
 use crate::prototype::{self, SetFlow, SetInteractions};
 use crate::queue::{Design, Queue};
 use crate::scene::CreateScene;
+use crate::script::{self, Prepared, help};
 use crate::search::{self, FindLayers};
 use crate::styles::{self, SetTextStyles};
 use crate::tokens::{self, DeleteTokens, RenameToken};
@@ -60,6 +62,7 @@ enum Endpoint {
     Full,
     Agent,
     Scene,
+    Script,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -194,6 +197,31 @@ impl Tools {
             routes: Arc::new(routes),
             full: None,
             endpoint: Endpoint::Scene,
+        }
+    }
+
+    /// Only `look` and `edit`, which nobody else has.
+    pub fn scripts(&self) -> Self {
+        let mut routes = Self::script_router();
+        for route in routes.map.values_mut() {
+            let tool = &mut route.attr;
+            let schema = Arc::make_mut(&mut tool.input_schema);
+            schema.retain(|key, _| matches!(key.as_str(), "properties" | "type" | "required"));
+            let fields = schema.get_mut("properties").and_then(Value::as_object_mut);
+            for (name, field) in fields.into_iter().flatten() {
+                let text = match name.as_str() {
+                    "q" => help::QUESTIONS,
+                    "script" => help::SCRIPT,
+                    _ => help::FOLDER,
+                };
+                *field = json!({ "type": "string", "description": text });
+            }
+        }
+        Self {
+            queue: self.queue.clone(),
+            routes: Arc::new(routes),
+            full: None,
+            endpoint: Endpoint::Script,
         }
     }
 
@@ -698,6 +726,44 @@ impl Tools {
     }
 }
 
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(crate = "schemars")]
+struct Look {
+    q: String,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(crate = "schemars")]
+struct Edit {
+    script: String,
+    dir: Option<PathBuf>,
+}
+
+#[tool_router(router = script_router)]
+impl Tools {
+    #[tool(description = help::LOOK, annotations(read_only_hint = true))]
+    async fn look(&self, Parameters(wanted): Parameters<Look>) -> CallToolResult {
+        let answer = self
+            .queue
+            .ask(move |design| Ok(script::look(design, &wanted.q)));
+        lines(answer.await)
+    }
+
+    #[tool(description = help::EDIT, annotations(destructive_hint = true))]
+    async fn edit(&self, Parameters(new): Parameters<Edit>) -> CallToolResult {
+        let prepared = in_background(move || Ok(Prepared::read(&new.script, new.dir.as_deref())));
+        match prepared.await {
+            Ok(prepared) => {
+                let answer = self.queue.ask(move |design| Ok(prepared.run(design)));
+                lines(answer.await)
+            }
+            Err(reason) => result(Err(reason)),
+        }
+    }
+}
+
 #[tool_handler(router = self.routes)]
 impl ServerHandler for Tools {
     fn get_info(&self) -> ServerConfig {
@@ -707,6 +773,7 @@ impl ServerHandler for Tools {
                 Endpoint::Full => INSTRUCTIONS.to_owned(),
                 Endpoint::Agent => AGENT_INSTRUCTIONS.to_owned(),
                 Endpoint::Scene => SCENE_INSTRUCTIONS.to_owned(),
+                Endpoint::Script => help::INSTRUCTIONS.to_owned(),
             })
     }
 }
@@ -839,6 +906,23 @@ fn is_object_def(def: &Value) -> bool {
         .or_else(|| map.get("anyOf"))
         .and_then(Value::as_array)
         .is_some_and(|variants| !variants.is_empty() && variants.iter().all(is_object_def))
+}
+
+/// Lines of text, and the pictures that belong to them.
+fn lines(answer: Result<script::Answer, String>) -> CallToolResult {
+    let answer = match answer {
+        Ok(answer) => answer,
+        Err(reason) => return result(Err(reason)),
+    };
+    let pictures = answer.pictures.iter();
+    let pictures = pictures.map(|png| ContentBlock::image(STANDARD.encode(png), "image/png"));
+    let content = [ContentBlock::text(answer.text)]
+        .into_iter()
+        .chain(pictures);
+    match answer.is_error {
+        true => CallToolResult::error(content.collect()),
+        false => CallToolResult::success(content.collect()),
+    }
 }
 
 /// An error is an answer as well, so that the agent can read it and try something else.

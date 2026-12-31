@@ -1,0 +1,8 @@
+One query per line:
+status | selection | pages | components | vars | styles
+tree [ID] [depth=2] [skip=n]: layers as edit lines with ID; (71x19) = size of a hugging layer; .t1 = style listed first; "paths" also lists drawings
+find WORDS [name=] [kind=] [component=ID] [variable=$x] [in=ID] [page=ID], or by props: find #132E45 font_size=14
+check [ID]: low contrast, cut-off text, dead links, colors without variable (check ID colors lists them)
+shot [ID] [x,y,w,h] [scale=1]: picture, reduced when large; use an area to read details
+svg ID [pictures=false] | css ID
+help components|variables|prototype|more: edit syntax

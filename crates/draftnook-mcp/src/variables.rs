@@ -8,6 +8,7 @@ use draftnook_doc::{
 };
 use draftnook_editor::keep_groups_together;
 use rmcp::schemars::{self, JsonSchema};
+use serde::de::value::StrDeserializer;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
@@ -248,6 +249,11 @@ enum BoundProperty {
     FontSize,
     Text,
     Visible,
+}
+
+/// Whether `bind_variable` knows a property with this name.
+pub(crate) fn can_follow(name: &str) -> bool {
+    BoundProperty::deserialize(StrDeserializer::<serde_json::Error>::new(name)).is_ok()
 }
 
 impl BoundProperty {

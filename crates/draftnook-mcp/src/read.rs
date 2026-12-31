@@ -49,7 +49,7 @@ pub(crate) fn page(design: &Design, id: PageId) -> Value {
 }
 
 /// The chosen mode of each collection, by name.
-fn modes(document: &Document, modes: &Modes) -> Value {
+pub(crate) fn modes(document: &Document, modes: &Modes) -> Value {
     let named = document.collections().iter().filter_map(|collection| {
         let chosen = modes.get(&collection.id)?;
         let mode = collection.modes.iter().find(|mode| mode.id == *chosen)?;
@@ -415,7 +415,7 @@ pub(crate) fn variables(design: &Design, skip: usize) -> Value {
     paged(variables.collect(), skip)
 }
 
-fn variable_kind(kind: VariableKind) -> &'static str {
+pub(crate) fn variable_kind(kind: VariableKind) -> &'static str {
     match kind {
         VariableKind::Color => "color",
         VariableKind::Number => "number",

@@ -123,6 +123,7 @@ fn router(queue: Queue, token: &str) -> Router {
     Router::new()
         .route_service("/mcp/agent", serve(tools.agents()))
         .route_service("/mcp/scene", serve(tools.scenes()))
+        .route_service("/mcp/script", serve(tools.scripts()))
         .route_service("/mcp", serve(tools))
         .layer(middleware::from_fn_with_state(expected, check_token))
 }

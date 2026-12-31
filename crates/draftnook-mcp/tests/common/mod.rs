@@ -122,3 +122,104 @@ impl Client {
         Ok(serde_json::from_str(text).unwrap())
     }
 }
+
+/// What `/mcp/script` answers.
+pub struct Reply {
+    pub text: String,
+    pub pictures: usize,
+    pub is_error: bool,
+}
+
+impl Reply {
+    /// The line with the new IDs.
+    fn done(&self) -> &str {
+        let mut lines = self.text.lines();
+        let done =
+            lines.find(|line| *line == "ok" || line.starts_with("ok") && !line.contains(':'));
+        done.unwrap_or_else(|| panic!("nothing is done: {}", self.text))
+    }
+
+    /// The ID that a script has named with `@name`.
+    pub fn key(&self, name: &str) -> String {
+        let start = format!("@{name}=");
+        let mut words = self.done().split(' ');
+        let id = words.find_map(|word| word.strip_prefix(&start));
+        id.unwrap_or_else(|| panic!("no @{name}: {}", self.text))
+            .to_owned()
+    }
+
+    /// The IDs of the new layers, without those from files.
+    pub fn made(&self) -> Vec<String> {
+        let ids = self
+            .done()
+            .trim_start_matches("ok")
+            .split([';', '@'])
+            .next();
+        let ranges = ids.unwrap_or_default().split_whitespace();
+        let ids = ranges.flat_map(|range| {
+            let (first, last) = range.split_once('-').unwrap_or((range, range));
+            first.parse::<u64>().unwrap()..=last.parse().unwrap()
+        });
+        ids.map(|id| id.to_string()).collect()
+    }
+}
+
+impl Client {
+    /// Calls `look` or `edit`.
+    pub fn script(&self, tool: &str, arguments: Value) -> Reply {
+        let result = self.rpc(
+            "/mcp/script",
+            "tools/call",
+            &json!({ "name": tool, "arguments": arguments }),
+        );
+        let content = result["content"].as_array().unwrap();
+        let texts = content.iter().filter_map(|part| part["text"].as_str());
+        Reply {
+            text: texts.collect::<Vec<_>>().join("\n"),
+            pictures: content
+                .iter()
+                .filter(|part| part["type"] == "image")
+                .count(),
+            is_error: result["isError"] == true,
+        }
+    }
+
+    /// A script without a mistake.
+    pub fn edit(&self, script: &str) -> Reply {
+        let folder = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../examples/mcp-benchmark/assets"
+        );
+        let reply = self.script("edit", json!({ "script": script, "dir": folder }));
+        assert!(!reply.is_error, "{script}\n{}", reply.text);
+        reply
+    }
+
+    /// A script with at least one mistake.
+    pub fn wrong(&self, script: &str) -> String {
+        let reply = self.script("edit", json!({ "script": script }));
+        assert!(reply.is_error, "{script}\n{}", reply.text);
+        reply.text
+    }
+
+    pub fn look(&self, question: &str) -> String {
+        let reply = self.script("look", json!({ "q": question }));
+        assert!(!reply.is_error, "{question}\n{}", reply.text);
+        reply.text
+    }
+
+    /// Everything about a layer, from the endpoint with the single tools.
+    pub fn layer(&self, id: &str) -> Value {
+        let wanted = json!({ "id": id, "depth": 20 });
+        self.call("get_layers", wanted).unwrap()
+    }
+
+    pub fn rpc(&self, path: &str, method: &str, params: &Value) -> Value {
+        let body = json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params });
+        let answer = self.post_to(path, &self.headers(), body.to_string().as_bytes());
+        assert_eq!(answer.status, 200, "{}", answer.body);
+        let mut answer: Value = serde_json::from_str(&answer.body).unwrap();
+        assert!(answer["error"].is_null(), "{}", answer["error"]);
+        answer["result"].take()
+    }
+}

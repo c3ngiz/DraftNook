@@ -1,0 +1,10 @@
+component 104 : description (104 keeps its ID)
+ prop 105 text Label (105 is a layer in it, kind text|visible|component; several layers may share a name; needed before instances use it)
+variants : Toggle
+ 12 State=On
+ 13 State=Off
+turns the layers 12 and 13 into the variants of one set
+instance 104 8,16 opacity=0.5 Label=Save State=On
+ 105 #F00 : Text
+(only the component is needed; Label= sets a property, State= picks a variant; the indented line changes layer 105 inside this instance)
+50 NAME=value changes an existing instance. Quote a NAME with spaces: "Show icon"=true
