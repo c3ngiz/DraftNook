@@ -1,0 +1,4 @@
+interface:
+  display_name: "DraftNook Auto-Updates"
+  short_description: "Check DraftNook releases and startup updates"
+  default_prompt: "Use $auto-updates to check a DraftNook release for compatibility with installed versions."

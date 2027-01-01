@@ -1,0 +1,248 @@
+use std::sync::mpsc::{self, Receiver, TryRecvError};
+use std::time::{Duration, Instant};
+
+use draftnook_ui::{Theme, fonts};
+use eframe::egui::{self, Align2, Rect, ViewportCommand, vec2};
+
+use super::{Progress, Result, VERSION, animation};
+use crate::settings::Settings;
+
+struct Splash {
+    start: Instant,
+    progress: Progress,
+    target: Option<String>,
+    mark: animation::Mark,
+    theme: &'static Theme,
+    reduced: bool,
+    events: Receiver<Progress>,
+    finished: bool,
+}
+
+impl Progress {
+    fn status(&self) -> (String, Option<f32>) {
+        match self {
+            Self::Checking | Self::Position(_) | Self::Target(_) | Self::Reduced => {
+                ("Checking for updates…".into(), None)
+            }
+            Self::Downloading(n, Some(size)) if *size > 0 => {
+                let fraction = *n as f32 / *size as f32;
+                (
+                    format!("Downloading update… {}%", 100 * n / size),
+                    Some(fraction),
+                )
+            }
+            Self::Downloading(..) => ("Downloading update…".into(), None),
+            Self::Verifying => ("Verifying update…".into(), None),
+            Self::Installing => ("Installing 1 of 1 updates…".into(), None),
+            Self::Starting => ("Starting DraftNook…".into(), Some(1.)),
+            Self::Failed => ("Update failed. Starting DraftNook…".into(), None),
+        }
+    }
+}
+
+// Native dragging needs the initial press rather than a drag threshold.
+fn drag_window(ctx: &egui::Context) {
+    if ctx.input(|i| i.pointer.primary_pressed()) {
+        ctx.send_viewport_cmd(ViewportCommand::StartDrag);
+    }
+}
+
+impl eframe::App for Splash {
+    fn clear_color(&self, _: &egui::Visuals) -> [f32; 4] {
+        [0.; 4]
+    }
+    fn ui(&mut self, ui: &mut egui::Ui, _: &mut eframe::Frame) {
+        let ctx = ui.ctx();
+        loop {
+            match self.events.try_recv() {
+                Ok(Progress::Position(reply)) => {
+                    let _ = reply.send(ctx.input(|i| i.viewport().outer_rect.map(|r| r.min)));
+                }
+                Ok(Progress::Target(v)) => self.target = Some(v),
+                Ok(Progress::Reduced) => self.reduced = true,
+                Ok(event) => self.progress = event,
+                Err(TryRecvError::Disconnected) => {
+                    self.finished = true;
+                    ctx.send_viewport_cmd(ViewportCommand::Close);
+                    break;
+                }
+                Err(TryRecvError::Empty) => break,
+            }
+        }
+        if !self.finished && ctx.input(|i| i.viewport().close_requested()) {
+            ctx.send_viewport_cmd(ViewportCommand::CancelClose);
+        }
+        ctx.request_repaint_after(Duration::from_millis(if self.reduced { 60 } else { 16 }));
+        let ms = if self.reduced {
+            0.
+        } else {
+            self.start.elapsed().as_secs_f32() * 1000.
+        };
+        let theme = self.theme;
+        let p = ui.painter();
+        let area = ui.max_rect();
+        let center = |y: f32| area.center() + vec2(0., y - 160.);
+        drag_window(ctx);
+        p.rect(
+            area,
+            20.,
+            theme.surface_app,
+            (1., theme.border_subtle),
+            egui::StrokeKind::Inside,
+        );
+        self.mark.paint(ui, theme, center(100.), ms);
+        let (status, fraction) = self.progress.status();
+        let version = match (&self.progress, &self.target) {
+            (Progress::Starting, Some(v)) => format!("v{v}"),
+            (Progress::Failed, _) | (_, None) => format!("v{VERSION}"),
+            (_, Some(v)) => format!("v{VERSION} → v{v}"),
+        };
+        p.text(
+            center(181.),
+            Align2::CENTER_CENTER,
+            "DraftNook",
+            fonts::semibold(23.),
+            theme.text_primary,
+        );
+        p.text(
+            center(220.),
+            Align2::CENTER_CENTER,
+            status,
+            fonts::medium(14.),
+            theme.text_primary,
+        );
+        let track = Rect::from_center_size(center(244.), vec2(204., 5.));
+        p.rect_filled(track, 3., theme.border_strong.gamma_multiply(0.35));
+        let (offset, width) = animation::bar(ms, fraction, self.reduced);
+        let fill = Rect::from_min_size(
+            track.min + vec2(offset * track.width(), 0.),
+            vec2(width * track.width(), track.height()),
+        );
+        p.rect_filled(fill, 3., theme.accent_line);
+        p.text(
+            center(274.),
+            Align2::CENTER_CENTER,
+            version,
+            fonts::medium(12.),
+            theme.text_muted,
+        );
+    }
+}
+
+// The worker owns all installation I/O. Disconnecting its channel closes this
+// window, so a quick check never has to wait for an animation cycle.
+pub(super) fn run<T: Send + 'static>(
+    start: Instant,
+    initial: Progress,
+    position: Option<egui::Pos2>,
+    work: impl FnOnce(&dyn Fn(Progress)) -> Result<T> + Send + 'static,
+) -> Result<T> {
+    let (tx, events) = mpsc::channel();
+    let worker = std::thread::spawn(move || {
+        let report = |e| {
+            let _ = tx.send(e);
+        };
+        let result = work(&report);
+        if result.is_err() {
+            report(Progress::Failed);
+            std::thread::sleep(Duration::from_millis(1300));
+        }
+        result
+    });
+    let theme = Settings::path()
+        .and_then(|path| Settings::load(&path).ok())
+        .unwrap_or_default()
+        .theme
+        .colors();
+    let mut options = eframe::NativeOptions {
+        centered: position.is_none(),
+        viewport: egui::ViewportBuilder::default()
+            .with_inner_size([360., 320.])
+            .with_resizable(false)
+            .with_transparent(true)
+            .with_has_shadow(false)
+            .with_decorations(false),
+        ..Default::default()
+    };
+    if let Some(pos) = position {
+        options.viewport = options.viewport.with_position(pos);
+    }
+    // The default DX12 HWND swapchain discards the transparent corners.
+    if let eframe::egui_wgpu::WgpuSetup::CreateNew(setup) = &mut options.wgpu_options.wgpu_setup {
+        setup
+            .instance_descriptor
+            .backend_options
+            .dx12
+            .presentation_system = eframe::egui_wgpu::wgpu::Dx12SwapchainKind::DxgiFromVisual;
+    }
+    let display = eframe::run_native(
+        "DraftNook Update",
+        options,
+        Box::new(move |cc| {
+            let ctx = &cc.egui_ctx;
+            draftnook_ui::apply(ctx, theme, draftnook_text::INTER);
+            Ok(Box::new(Splash {
+                start,
+                progress: initial,
+                target: None,
+                theme,
+                events,
+                mark: animation::Mark::new(ctx),
+                reduced: false,
+                finished: false,
+            }))
+        }),
+    );
+    if let Err(e) = display {
+        eprintln!("Could not display the startup window: {e}");
+    }
+    worker
+        .join()
+        .map_err(|_| "Update worker stopped unexpectedly")?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn drag_starts_only_on_the_primary_press_frame() {
+        let ctx = egui::Context::default();
+        let press = |button| egui::Event::PointerButton {
+            pos: egui::pos2(150., 100.),
+            button,
+            pressed: true,
+            modifiers: Default::default(),
+        };
+        let starts = |events| {
+            let input = egui::RawInput {
+                events,
+                ..Default::default()
+            };
+            let output = ctx.run_ui(input, |ui| drag_window(ui.ctx()));
+            let dragged = output.viewport_output[&egui::ViewportId::ROOT]
+                .commands
+                .iter()
+                .any(|c| matches!(c, ViewportCommand::StartDrag));
+            output.drop_without_applying_deltas();
+            dragged
+        };
+        assert!(!starts(vec![press(egui::PointerButton::Secondary)]));
+        assert!(starts(vec![press(egui::PointerButton::Primary)]));
+        assert!(!starts(vec![egui::Event::PointerMoved(egui::pos2(
+            200., 120.
+        ))]));
+    }
+
+    #[test]
+    fn show_only_measurable_progress() {
+        assert_eq!(
+            Progress::Downloading(64, Some(100)).status(),
+            ("Downloading update… 64%".into(), Some(0.64))
+        );
+        assert_eq!(Progress::Downloading(64, None).status().1, None);
+        assert_eq!(
+            Progress::Installing.status().0,
+            "Installing 1 of 1 updates…"
+        );
+    }
+}

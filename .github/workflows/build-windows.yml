@@ -4,6 +4,9 @@ name: Build Windows
 on:
   workflow_call:
     inputs:
+      auto_update:
+        type: boolean
+        default: false
       artifact_name:
         description: Artifact name for uploaded Windows binaries
         required: false
@@ -48,6 +51,8 @@ jobs:
 
       - name: Build Windows release and installer
         shell: pwsh
+        env:
+          DRAFTNOOK_AUTO_UPDATE: ${{ inputs.auto_update && '1' || '0' }}
         run: |
           powershell -ExecutionPolicy Bypass -File installer\build.ps1
 

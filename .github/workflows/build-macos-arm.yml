@@ -4,6 +4,9 @@ name: Build macOS (ARM)
 on:
   workflow_call:
     inputs:
+      auto_update:
+        type: boolean
+        default: false
       artifact_name:
         description: Artifact name for uploaded macOS ARM bundles
         required: false
@@ -35,6 +38,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
 
       - name: Build DraftNook.app (ARM64)
+        env:
+          DRAFTNOOK_AUTO_UPDATE: ${{ inputs.auto_update && '1' || '0' }}
         run: |
           chmod +x installer/macos/build-app.sh
           ./installer/macos/build-app.sh --no-install

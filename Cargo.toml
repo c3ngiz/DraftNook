@@ -4,7 +4,7 @@ default-members = ["crates/draftnook-app"]
 resolver = "3"
 
 [workspace.package]
-version = "0.2.2"
+version = "0.3.0"
 edition = "2024"
 rust-version = "1.100"
 license = "MIT OR Apache-2.0"
@@ -29,6 +29,8 @@ lucide-icons = "1.95"
 muda = { version = "0.22", default-features = false }
 rmcp = { version = "3.17", default-features = false, features = ["macros", "schemars", "server", "transport-streamable-http-server"] }
 rfd = { version = "0.18", default-features = false }
+ring = "0.17"
+semver = "1"
 sha2 = "0.11"
 serde = { version = "1", features = ["derive"] }
 # Design tokens keep the order of the variables.
@@ -70,3 +72,15 @@ opt-level = 2
 # The same goes for our own.
 [profile.dev.package.draftnook-render]
 opt-level = 2
+
+# Short edit/build cycles for UI work. Keep dev optimized for canvas testing.
+[profile.fast]
+inherits = "dev"
+debug = 0
+incremental = true
+
+[profile.fast.package."*"]
+opt-level = 0
+
+[profile.fast.package.draftnook-render]
+opt-level = 0

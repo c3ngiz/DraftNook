@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DraftNook · Startup motion study</title>
+<style>
+  @font-face { font-family: Inter; src: url(../../crates/draftnook-text/assets/InterVariable.ttf); }
+  :root {
+    color-scheme: dark;
+    --bg: #1b1a18; --fg: #f2f0ec; --muted: #a8a49c; --accent: #f2a33a;
+    --track: #393632; --dots: #efdcca2a; --glow: #f2a33a12;
+  }
+  :root.light {
+    color-scheme: light;
+    --bg: #eae7e1; --fg: #1f1d1a; --muted: #625c53; --accent: #ad4f08;
+    --track: #dfdad1; --dots: #625c5330; --glow: #f2a33a23;
+  }
+  body { margin: 0; min-height: 100dvh; display: grid; place-items: center; background: #090909;
+         font: 500 14px Inter, sans-serif; text-align: center; color: var(--fg); }
+  main { border-radius: 20px; overflow: hidden; box-shadow: inset 0 0 0 1px var(--track); background: var(--bg); position: relative; width: min(360px,100vw); height: 320px; }
+  .art { position: relative; height: 170px; background: radial-gradient(ellipse 114px 86px at 50% 59%,var(--glow),transparent); }
+  .art::before { content: ""; position: absolute; inset: 0;
+    background: radial-gradient(circle,var(--dots) 1px,transparent 1.15px) center / 14px 14px;
+    mask-image: radial-gradient(ellipse 148px 90px at 50% 57%, black 25%, transparent); }
+  svg { position: relative; overflow: visible; height: 100%; }
+  h1 { font-size: 23px; letter-spacing: -.9px; font-weight: 690; margin: -4px 0 0; line-height: 30px; }
+  #status { margin: 14px 0 12px; line-height: 20px; font-variant-numeric: tabular-nums; }
+  .bar, #fill { height: 5px; border-radius: 3px; overflow: hidden; }
+  .bar { width: 204px; background: var(--track); margin: auto; }
+  #fill { background: var(--accent); }
+  #version { color: var(--muted); font-size: 12px; margin-top: 20px; }
+</style>
+<main>
+  <div class="art">
+    <svg viewBox="-90 -100 180 170" aria-hidden="true">
+      <defs>
+        <linearGradient id="gold" x2=".8" y2="1">
+          <stop stop-color="#ffce83"/><stop offset=".52" stop-color="#f2a33a"/><stop offset="1" stop-color="#c57819"/>
+        </linearGradient>
+        <linearGradient id="paper" x2=".2" y2="1">
+          <stop stop-color="#fff"/><stop offset="1" stop-color="#eae6de"/>
+        </linearGradient>
+        <path id="square" d="M-36 -42 H36 Q42 -42 42 -36 V-32 Q42 -26 36 -26 H-20
+          Q-26 -26 -26 -20 V36 Q-26 42 -32 42 H-36 Q-42 42 -42 36 V-36 Q-42 -42 -36 -42Z"/>
+        <rect id="handle" width="4.7" height="4.7" rx="1" fill="white" stroke="#08665f" stroke-width="1.1"/>
+      </defs>
+      <g id="mark">
+        <path id="guide" stroke="#36a697" fill="none" d="M70 -52V54 M42 -34H70 M67 -34h6"/>
+        <g id="ruler">
+          <use href="#square" fill="url(#gold)" stroke="#ffdc99" stroke-width=".65"/>
+          <circle cx="-34" cy="-34" r="1.8" stroke="#ae611b" stroke-width=".9" fill="none"/>
+          <path id="ticks" stroke="#8f4b0d" stroke-width="1" opacity=".7" stroke-linecap="round"/>
+        </g>
+        <g id="card">
+          <rect x="-16" y="-13" width="58" height="58" rx="7" fill="#000" opacity=".18"/>
+          <rect x="-16" y="-17" width="58" height="58" rx="7" fill="url(#paper)" stroke="#fff"/>
+          <rect x="-10" y="-11" width="20" height="3.5" rx="1.75" fill="#cec7bd"/>
+          <circle cx="28" cy="-9.3" r="1.8" fill="#dbd6cd"/><circle cx="34" cy="-9.3" r="1.8" fill="#dbd6cd"/>
+          <rect x="-10" y="-2" width="46" height="20" rx=".8" stroke="#269f90" stroke-width="1.2" fill="#eae6de"/>
+          <use href="#handle" x="-12.35" y="-4.35"/><use href="#handle" x="33.65" y="-4.35"/>
+          <use href="#handle" x="-12.35" y="15.65"/><use href="#handle" x="33.65" y="15.65"/>
+          <rect x="-6" y="2" width="20" height="3.5" rx="1.75" fill="#4a4741"/>
+          <rect x="-6" y="7.5" width="29" height="2" rx="1" fill="#bcb5ab"/>
+          <rect x="-6" y="11.5" width="13" height="3.5" rx="1.75" fill="#efa43c"/>
+          <rect id="middle" x="16" y="23" height="11" rx="3" fill="#dfdad1"/>
+          <rect id="detail" x="20" y="27" height="2.5" rx="1" fill="#bcb5ab"/>
+          <path id="tiles" d="M-6 28H5 M20 28H31" stroke="#dfdad1" stroke-width="10" stroke-linecap="round"/>
+          <path id="details" d="M-6 27H1 M20 27H27" stroke="#bcb5ab" stroke-width="2.5" stroke-linecap="round"/>
+        </g>
+      </g>
+    </svg>
+  </div>
+  <h1>DraftNook</h1>
+  <div id="status">Checking for updates…</div>
+  <div class="bar" aria-hidden="true"><div id="fill"></div></div>
+  <div id="version"></div>
+</main>
+<script>
+  // Offline motion study. Real updater events replace the illustrative timeline.
+  const el = id => document.getElementById(id);
+  const theme = new URLSearchParams(location.search).get("theme");
+  document.documentElement.classList.toggle("light", theme === "light");
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+  el("ticks").setAttribute("d", Array.from({length: 16}, (_, i) => {
+    const p = i * 3.5 - 20, n = i % 4 === 0 ? 3.4 : 1.8;
+    return 'M' + p + ' -26v-' + n + 'M-26 ' + p + 'h-' + n;
+  }).join(""));
+  const unit = x => Math.max(0, Math.min(1, x));
+  const ease = x => (1 - Math.cos(Math.PI * unit(x))) / 2;
+  const widths = [...document.querySelectorAll('#card rect[width]')].map(node => [node, +node.getAttribute('width')]);
+  const right = document.querySelectorAll('#card circle, #card use[x="33.65"]');
+  function draw(ms) {
+    const t = ms % 9000;
+    const phase = reduced.matches ? 0 : t % 3000;
+    const dx = 28 * (ease((phase - 180)/760) - ease((phase - 1800)/800));
+    el('guide').setAttribute('opacity', ease((phase - 750)/190) - ease((phase - 1130)/420));
+    widths.forEach(([node,width]) => {
+      const row = +node.getAttribute('y');
+      const factor = row === 2 ? .4 : row === -11 || row === 11.5 ? 0 : 1;
+      node.setAttribute('width', width + factor * dx);
+    });
+    right.forEach(node => node.setAttribute('transform', 'translate(' + dx + ' 0)'));
+    el('tiles').setAttribute('d', 'M-6 28H5 M' + (21+dx) + ' 28h10');
+    el('details').setAttribute('d', 'M-6 27H1 M' + (20+dx) + ' 27h10');
+    el('middle').setAttribute('width', Math.max(0,dx-6));
+    el('detail').setAttribute('width', Math.max(0,dx-14));
+
+    let label, fraction;
+    if (t < 1500) label = "Checking for updates…";
+    else if (t < 4500) {
+      fraction = (t - 1500) / 3000;
+      label = "Downloading update… " + Math.floor(100 * fraction) + "%";
+    } else if (t < 5700) label = "Verifying update…";
+    else if (t < 7950) label = "Installing 1 of 1 updates…";
+    else { label = "Starting DraftNook…"; fraction = 1; }
+    el("status").textContent = label;
+    el("version").textContent = t < 1500 ? "v0.3.0" : t < 7950 ? "v0.3.0 → v0.3.1" : "v0.3.1";
+    const slide = reduced.matches ? .5 : ease(1 - Math.abs(t % 1400 / 700 - 1));
+    el("fill").style.width = fraction == null ? "32%" : fraction * 100 + "%";
+    el("fill").style.marginLeft = fraction == null ? slide * 68 + "%" : "0";
+  }
+  function frame(now) { draw(now); requestAnimationFrame(frame); }
+  requestAnimationFrame(frame);
+</script>
+</html>
