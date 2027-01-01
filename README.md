@@ -23,7 +23,9 @@ cargo run --locked
 
 On macOS, install the Xcode Command Line Tools with `xcode-select --install` if needed. Use Command for keyboard shortcuts shown as Ctrl.
 
-The first build can take several minutes and use several gigabytes of disk space. `cargo clean` frees the build space.
+For quick UI edits, run **`cargo fast`** from the repository root. This alias runs `cargo run --locked --profile fast`. To build without launching the app, use `cargo build --locked --profile fast`.
+
+The first build of each profile can take several minutes. Reuse the same profile to keep incremental builds quick. The fast profile skips debug symbols and dependency optimizations, so use the normal dev build to judge canvas responsiveness. `cargo clean` removes cached builds for all profiles.
 
 ## Connect an agent to an open design
 

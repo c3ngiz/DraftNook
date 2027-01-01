@@ -70,3 +70,15 @@ opt-level = 2
 # The same goes for our own.
 [profile.dev.package.draftnook-render]
 opt-level = 2
+
+# Short edit/build cycles for UI work. Keep dev optimized for canvas testing.
+[profile.fast]
+inherits = "dev"
+debug = 0
+incremental = true
+
+[profile.fast.package."*"]
+opt-level = 0
+
+[profile.fast.package.draftnook-render]
+opt-level = 0
