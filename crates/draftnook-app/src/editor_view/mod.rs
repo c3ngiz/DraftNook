@@ -100,6 +100,7 @@ pub struct EditorApp {
     updates_dialog: Option<UpdatesDialog>,
     tokens_dialog: Option<TokensDialog>,
     shortcuts_dialog: Option<ShortcutsDialog>,
+    about_dialog: bool,
     importer: Importer,
     exporter: Exporter,
     saver: Saver,
@@ -203,6 +204,7 @@ impl EditorApp {
             updates_dialog: None,
             tokens_dialog: None,
             shortcuts_dialog: None,
+            about_dialog: false,
             importer: Importer::new(),
             exporter: Exporter::default(),
             saver: Saver::new(ctx, Arc::clone(&fonts)),
@@ -564,7 +566,20 @@ impl eframe::App for EditorApp {
     }
 
     // Not called after a crash, so the recovery copy stays.
+    #[cfg(windows)]
+    fn on_exit(&mut self, _: Option<&eframe::glow::Context>) {
+        self.finish_exit();
+    }
+
+    // Not called after a crash, so the recovery copy stays.
+    #[cfg(not(windows))]
     fn on_exit(&mut self) {
+        self.finish_exit();
+    }
+}
+
+impl EditorApp {
+    fn finish_exit(&mut self) {
         self.saver.finish();
         if let Some(recovery) = self.recovery.take() {
             recovery.remove();

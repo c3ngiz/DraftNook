@@ -38,6 +38,9 @@ toml_edit = "0.25"
 ureq.workspace = true
 webbrowser.workspace = true
 
+[target.'cfg(windows)'.dependencies]
+eframe = { workspace = true, features = ["glow"] }
+
 [target.'cfg(target_os = "linux")'.dependencies]
 rfd = { workspace = true, features = ["xdg-portal"] }
 

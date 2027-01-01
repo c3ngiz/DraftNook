@@ -1,4 +1,5 @@
 use std::sync::mpsc::{self, Receiver, TryRecvError};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use draftnook_ui::{Theme, fonts};
@@ -16,6 +17,7 @@ struct Splash {
     reduced: bool,
     events: Receiver<Progress>,
     finished: bool,
+    transparent: bool,
 }
 
 impl Progress {
@@ -49,7 +51,11 @@ fn drag_window(ctx: &egui::Context) {
 
 impl eframe::App for Splash {
     fn clear_color(&self, _: &egui::Visuals) -> [f32; 4] {
-        [0.; 4]
+        if self.transparent {
+            [0.; 4]
+        } else {
+            egui::Rgba::from(self.theme.surface_app).to_array()
+        }
     }
     fn ui(&mut self, ui: &mut egui::Ui, _: &mut eframe::Frame) {
         let ctx = ui.ctx();
@@ -85,7 +91,7 @@ impl eframe::App for Splash {
         drag_window(ctx);
         p.rect(
             area,
-            20.,
+            if self.transparent { 20. } else { 0. },
             theme.surface_app,
             (1., theme.border_subtle),
             egui::StrokeKind::Inside,
@@ -154,12 +160,46 @@ pub(super) fn run<T: Send + 'static>(
         .unwrap_or_default()
         .theme
         .colors();
+    let slot = Arc::new(Mutex::new(Some((initial, events))));
+    // On Windows, wgpu's Vulkan surface is opaque and DX12's DxgiFromVisual places its
+    // DirectComposition visual behind the GDI redirection bitmap (which turns white without
+    // WS_EX_NOREDIRECTIONBITMAP). OpenGL (glow) renders directly into the DWM-transparent
+    // window surface; if OpenGL is unavailable, fall back to an opaque wgpu window.
+    #[cfg(windows)]
+    let display = show(start, position, theme, &slot, true, true).or_else(|error| {
+        if slot.lock().ok().is_some_and(|guard| guard.is_some()) {
+            eprintln!("Startup OpenGL window unavailable ({error}); retrying with wgpu.");
+            show(start, position, theme, &slot, false, false)
+        } else {
+            Err(error)
+        }
+    });
+    #[cfg(not(windows))]
+    let display = show(start, position, theme, &slot, true, false);
+    if let Err(e) = display {
+        eprintln!("Could not display the startup window: {e}");
+    }
+    worker
+        .join()
+        .map_err(|_| "Update worker stopped unexpectedly")?
+}
+
+type Slot = Arc<Mutex<Option<(Progress, Receiver<Progress>)>>>;
+
+fn show(
+    start: Instant,
+    position: Option<egui::Pos2>,
+    theme: &'static Theme,
+    slot: &Slot,
+    transparent: bool,
+    use_glow: bool,
+) -> eframe::Result {
     let mut options = eframe::NativeOptions {
         centered: position.is_none(),
         viewport: egui::ViewportBuilder::default()
             .with_inner_size([360., 320.])
             .with_resizable(false)
-            .with_transparent(true)
+            .with_transparent(transparent)
             .with_has_shadow(false)
             .with_decorations(false),
         ..Default::default()
@@ -167,38 +207,37 @@ pub(super) fn run<T: Send + 'static>(
     if let Some(pos) = position {
         options.viewport = options.viewport.with_position(pos);
     }
-    // The default DX12 HWND swapchain discards the transparent corners.
-    if let eframe::egui_wgpu::WgpuSetup::CreateNew(setup) = &mut options.wgpu_options.wgpu_setup {
-        setup
-            .instance_descriptor
-            .backend_options
-            .dx12
-            .presentation_system = eframe::egui_wgpu::wgpu::Dx12SwapchainKind::DxgiFromVisual;
+    #[cfg(windows)]
+    if use_glow {
+        options.renderer = eframe::Renderer::Glow;
     }
-    let display = eframe::run_native(
+    #[cfg(not(windows))]
+    let _ = use_glow;
+    let slot = Arc::clone(slot);
+    eframe::run_native(
         "DraftNook Update",
         options,
         Box::new(move |cc| {
+            let (progress, events) = slot
+                .lock()
+                .ok()
+                .and_then(|mut guard| guard.take())
+                .ok_or("Update progress channel unavailable")?;
             let ctx = &cc.egui_ctx;
             draftnook_ui::apply(ctx, theme, draftnook_text::INTER);
             Ok(Box::new(Splash {
                 start,
-                progress: initial,
+                progress,
                 target: None,
                 theme,
                 events,
                 mark: animation::Mark::new(ctx),
                 reduced: false,
                 finished: false,
+                transparent,
             }))
         }),
-    );
-    if let Err(e) = display {
-        eprintln!("Could not display the startup window: {e}");
-    }
-    worker
-        .join()
-        .map_err(|_| "Update worker stopped unexpectedly")?
+    )
 }
 
 #[cfg(test)]

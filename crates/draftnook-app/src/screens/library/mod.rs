@@ -61,6 +61,7 @@ pub enum Request {
     OpenInNewWindow(PathBuf),
     New(DocumentKind),
     NewInDrive(DocumentKind),
+    About,
     Settings,
     ToggleTheme,
     /// Asks for a file that can be anywhere.

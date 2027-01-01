@@ -191,6 +191,9 @@ impl EditorApp {
             self.missing_fonts = None;
         }
         let (theme, editor) = (&self.theme, &mut self.editor);
+        if self.about_dialog && crate::dialogs::about::show(ctx, theme) {
+            self.about_dialog = false;
+        }
         self.shortcuts_dialog
             .take_if(|dialog| dialog.show(ctx, theme));
         self.tokens_dialog
