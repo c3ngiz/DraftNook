@@ -50,6 +50,7 @@ use crate::importer::Importer;
 use crate::panels::agents::AgentsPanel;
 use crate::panels::assets;
 use crate::panels::dev_mode::DevPanel;
+use crate::panels::icons;
 use crate::panels::layers::LayerTree;
 use crate::panels::pages::PageList;
 use crate::panels::slides::{self, SlideList};
@@ -145,11 +146,14 @@ pub struct EditorApp {
     chosen: Option<Command>,
     left_panel: Option<LeftPanel>,
     assets: assets::Assets,
+    icons: icons::IconsPanel,
     previews: Previews,
     /// Replaces the canvas while it is open.
     variables: Option<VariablesScreen>,
     /// A component that was dropped, and where.
     dropped: Option<(NodeId, Pos2)>,
+    /// An icon that was dropped, and where.
+    dropped_icon: Option<(icons::PlacedIcon, Pos2)>,
     agents_panel: AgentsPanel,
     page_list: PageList,
     slide_list: SlideList,
@@ -241,9 +245,11 @@ impl EditorApp {
             chosen: None,
             left_panel: Some(LeftPanel::File),
             assets: assets::Assets::default(),
+            icons: icons::IconsPanel::default(),
             previews: Previews::default(),
             variables: None,
             dropped: None,
+            dropped_icon: None,
             agents_panel: AgentsPanel::default(),
             page_list: PageList::default(),
             slide_list: SlideList::default(),
@@ -540,6 +546,7 @@ impl eframe::App for EditorApp {
                     self.file_menu(ui);
                     match open {
                         LeftPanel::Assets => return self.assets(ui),
+                        LeftPanel::Icons => return self.icons(ui),
                         LeftPanel::Tools => {
                             return self.tools.show(ui, &self.theme, &mut self.editor);
                         }

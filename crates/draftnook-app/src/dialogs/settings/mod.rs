@@ -17,7 +17,7 @@ use crate::agent_config::Client;
 use crate::agents::Agents;
 use crate::google_drive::GoogleDrive;
 use crate::inspector::colors::rgba;
-use crate::settings::{SCALES, STEPS, Settings};
+use crate::settings::{IconSet, SCALES, STEPS, Settings};
 
 const SETTINGS_WIDTH: f32 = 500.0;
 const BODY_HEIGHT: f32 = 360.0;
@@ -216,6 +216,17 @@ impl SettingsDialog {
             .collect();
         if dropdown(ui, theme, "Size of the interface", &mut scale, &options) {
             settings.scale = scale.unwrap_or(settings.scale);
+        }
+        ui.add_space(space::L);
+        field_label(ui, theme, "Default icon set");
+        ui.add_space(space::XS);
+        let mut icon_set = Some(settings.icon_set);
+        let icon_options: Vec<_> = IconSet::ALL
+            .into_iter()
+            .map(|set| (set, set.name()))
+            .collect();
+        if dropdown(ui, theme, "Default icon set", &mut icon_set, &icon_options) {
+            settings.icon_set = icon_set.unwrap_or(settings.icon_set);
         }
     }
 }

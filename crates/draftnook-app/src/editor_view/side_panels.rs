@@ -17,13 +17,14 @@ use crate::dialogs::deleting::Deleting;
 use crate::dialogs::settings;
 use crate::google_drive::SyncStatus;
 use crate::inspector::{instance, styles};
-use crate::panels::assets;
+use crate::panels::{assets, icons};
 use crate::{inspector, menus};
 
-const FRAME_PRESETS: [(&str, f64, f64); 3] = [
+const FRAME_PRESETS: [(&str, f64, f64); 4] = [
     ("Phone", 390.0, 844.0),
     ("Tablet", 768.0, 1024.0),
     ("Desktop", 1440.0, 1024.0),
+    ("Desktop", 1920.0, 1440.0),
 ];
 
 /// The tabs of the inspector, play, zoom and more actions. Below this width, the zoom
@@ -45,6 +46,7 @@ const BOTTOM_BUTTONS: f32 = 3.0;
 pub(super) enum LeftPanel {
     File,
     Assets,
+    Icons,
     Tools,
     Agents,
 }
@@ -67,6 +69,7 @@ impl EditorApp {
             for (panel, icon, name) in [
                 (LeftPanel::File, Icon::File, "File"),
                 (LeftPanel::Assets, Icon::Component, "Assets"),
+                (LeftPanel::Icons, Icon::Sparkles, "Icons"),
                 (LeftPanel::Tools, Icon::Wrench, "Tools"),
             ] {
                 // Both exist to change something, and only a design has it.
@@ -184,6 +187,35 @@ impl EditorApp {
         let panel = &mut self.agents_panel;
         if panel.show(ui, &self.theme, &self.agents, &mut self.editor) {
             self.open_settings(settings::Tab::Agents);
+        }
+    }
+
+    pub(super) fn icons(&mut self, ui: &mut Ui) {
+        match self.icons.show(ui, &self.theme, self.settings.icon_set) {
+            Some(icons::Request::SelectSet(set)) => {
+                if self.settings.icon_set != set {
+                    self.settings.icon_set = set;
+                    self.save_settings();
+                }
+            }
+            Some(icons::Request::Place(icon, None)) => {
+                self.place_icon(icon, None);
+            }
+            Some(icons::Request::Place(icon, Some(at))) => {
+                self.dropped_icon = Some((icon, at));
+            }
+            None => {}
+        }
+    }
+
+    pub(super) fn place_icon(
+        &mut self,
+        icon: icons::PlacedIcon,
+        at: Option<draftnook_doc::kurbo::Point>,
+    ) {
+        if let Some(shape) = draftnook_text::icon(icon.font_bytes, icon.codepoint) {
+            self.editor
+                .place_icon(&icon.name, shape, icon.size, icon.color, at);
         }
     }
 
@@ -408,5 +440,15 @@ impl EditorApp {
                 self.editor.add_frame(name, Size::new(width, height));
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn frame_presets_include_1920x1440_desktop() {
+        assert!(FRAME_PRESETS.contains(&("Desktop", 1920.0, 1440.0)));
     }
 }

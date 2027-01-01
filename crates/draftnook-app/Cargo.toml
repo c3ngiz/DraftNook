@@ -25,6 +25,7 @@ draftnook-text.workspace = true
 draftnook-ui.workspace = true
 eframe.workspace = true
 getrandom.workspace = true
+iconflow.workspace = true
 jsonc-parser = { version = "0.35", features = ["cst"] }
 rfd.workspace = true
 resvg.workspace = true

@@ -4,6 +4,7 @@ pub mod agents;
 pub mod assets;
 pub mod dev_mode;
 pub mod handoff;
+pub mod icons;
 pub mod layers;
 pub mod pages;
 pub mod slides;

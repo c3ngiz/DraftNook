@@ -56,6 +56,19 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
+## Additional icon sets
+
+Bundled for the Icons panel via `iconflow` (MIT):
+
+- **Phosphor Icons** (MIT) — https://github.com/phosphor-icons/web
+- **Tabler Icons** (MIT) — https://github.com/tabler/tabler-icons
+- **Fluent UI System Icons** (MIT) — https://github.com/microsoft/fluentui-system-icons
+- **Remix Icon** (Apache-2.0) — https://github.com/Remix-Design/remixicon
+- **Bootstrap Icons** (MIT) — https://github.com/twbs/icons
+- **Heroicons** (MIT) — https://github.com/tailwindlabs/heroicons
+- **Octicons** (MIT) — https://github.com/primer/octicons
+- **Devicon** (MIT) — https://github.com/devicons/devicon
+
 ## Rust packages
 
 - MIT License: 291
@@ -4702,19 +4715,19 @@ SOFTWARE.
 
 ## MIT License
 
-- draftnook-app 0.3.2
-- draftnook-doc 0.3.2
-- draftnook-editor 0.3.2
-- draftnook-export 0.3.2
-- draftnook-file 0.3.2
-- draftnook-import 0.3.2
-- draftnook-library 0.3.2
-- draftnook-mcp 0.3.2
-- draftnook-render 0.3.2
-- draftnook-scene 0.3.2
-- draftnook-text 0.3.2
-- draftnook-ui 0.3.2
-- draftnook-vector 0.3.2
+- draftnook-app 0.4.0
+- draftnook-doc 0.4.0
+- draftnook-editor 0.4.0
+- draftnook-export 0.4.0
+- draftnook-file 0.4.0
+- draftnook-import 0.4.0
+- draftnook-library 0.4.0
+- draftnook-mcp 0.4.0
+- draftnook-render 0.4.0
+- draftnook-scene 0.4.0
+- draftnook-text 0.4.0
+- draftnook-ui 0.4.0
+- draftnook-vector 0.4.0
 - accesskit 0.25.2
 - accesskit_consumer 0.39.3
 - accesskit_windows 0.35.3

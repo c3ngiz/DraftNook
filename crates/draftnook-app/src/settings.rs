@@ -41,6 +41,53 @@ impl ThemeChoice {
     }
 }
 
+/// Which icon library opens by default in the left-rail Icons panel.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum IconSet {
+    Phosphor,
+    Tabler,
+    FluentUi,
+    Remix,
+    Bootstrap,
+    Heroicons,
+    Octicons,
+    Devicon,
+    /// Also for a name that only a newer version knows.
+    #[default]
+    #[serde(other)]
+    Lucide,
+}
+
+impl IconSet {
+    /// All icon sets in display order.
+    pub const ALL: [Self; 9] = [
+        Self::Lucide,
+        Self::Phosphor,
+        Self::Tabler,
+        Self::FluentUi,
+        Self::Remix,
+        Self::Bootstrap,
+        Self::Heroicons,
+        Self::Octicons,
+        Self::Devicon,
+    ];
+
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Lucide => "Lucide",
+            Self::Phosphor => "Phosphor",
+            Self::Tabler => "Tabler",
+            Self::FluentUi => "Fluent UI",
+            Self::Remix => "Remix Icon",
+            Self::Bootstrap => "Bootstrap Icons",
+            Self::Heroicons => "Heroicons",
+            Self::Octicons => "Octicons",
+            Self::Devicon => "Devicon",
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
@@ -56,6 +103,8 @@ pub struct Settings {
     pub canvas: Color,
     /// The size of the interface, in addition to the system scale.
     pub scale: f32,
+    /// The default icon library shown in the Icons panel.
+    pub icon_set: IconSet,
     /// Whether AI agents and scripts may work on the open design.
     pub agents: bool,
     /// What they need to get in. Created when it is needed first.
@@ -75,6 +124,7 @@ impl Default for Settings {
             large_step: 10.0,
             canvas: Color::hex(0xE4E2DD),
             scale: 1.0,
+            icon_set: IconSet::default(),
             agents: false,
             token: None,
             unknown: Map::new(),
@@ -184,6 +234,21 @@ mod tests {
         };
         let json = serde_json::to_string(&settings).unwrap();
         assert_eq!(theme(&json), ThemeChoice::Light);
+    }
+
+    #[test]
+    fn an_unknown_icon_set_is_lucide() {
+        let icon_set = |json: &str| serde_json::from_str::<Settings>(json).unwrap().icon_set;
+        assert_eq!(icon_set("{}"), IconSet::Lucide);
+        assert_eq!(icon_set(r#"{"icon_set": "future-pack"}"#), IconSet::Lucide);
+        for set in IconSet::ALL {
+            let settings = Settings {
+                icon_set: set,
+                ..Settings::default()
+            };
+            let json = serde_json::to_string(&settings).unwrap();
+            assert_eq!(icon_set(&json), set);
+        }
     }
 
     #[test]

@@ -1,9 +1,14 @@
 //! Putting imported files on the page.
 
-use draftnook_doc::kurbo::{Point, Size, Vec2};
-use draftnook_doc::{Document, Fill, Node, NodeId, Parent, Subtree};
+use std::collections::BTreeMap;
+
+use draftnook_doc::kurbo::{Affine, BezPath, Point, Rect, Shape, Size, Vec2};
+use draftnook_doc::{
+    Color, Constraint, Document, Fill, FillRule, Node, NodeId, NodeKind, Parent, Subtree,
+};
 
 use crate::clipboard::Copied;
+use crate::gesture::fitted;
 use crate::{Editor, PastePlace};
 
 /// Between several files that are placed together.
@@ -90,6 +95,63 @@ impl Editor {
             origin: Point::ZERO,
         };
         self.place_layers(vec![layer], width, parent, index, at);
+    }
+
+    /// Places a vector icon inside a `size × size` transparent frame so icons keep
+    /// uniform bounds in auto layout and scale cleanly when resized.
+    pub fn place_icon(
+        &mut self,
+        name: &str,
+        shape: BezPath,
+        size: f64,
+        color: Color,
+        at: Option<Point>,
+    ) {
+        if self.is_dragging() || self.dev_mode || !size.is_finite() || size <= 0.0 {
+            return;
+        }
+        let bounds = shape.bounding_box();
+        let max_dim = bounds.width().max(bounds.height());
+        if shape.elements().is_empty() || max_dim <= 0.0 {
+            return;
+        }
+        self.finish_typing();
+        let Some((parent, index)) = self.place_target(at) else {
+            return;
+        };
+        // Keep natural visual proportions within the 1 × 1 em-box, clamping oversized glyphs.
+        let scale = if max_dim > 1.0 { size / max_dim } else { size };
+        let (outline, area) = fitted(Affine::scale(scale) * shape, FillRule::NonZero);
+        if area.width() <= 0.0 && area.height() <= 0.0 {
+            return;
+        }
+        let frame_id = self.source.reserve_id();
+        let path_id = self.source.reserve_id();
+        let frame_rect = Rect::from_origin_size(Point::ZERO, Size::new(size, size));
+        let mut frame = Node::new(parent, name, frame_rect, NodeKind::Frame { clip: false });
+        frame.children = vec![path_id];
+
+        let offset = Point::new((size - area.width()) / 2.0, (size - area.height()) / 2.0);
+        let path_rect = Rect::from_origin_size(offset, area.size());
+        let mut vector = Node::shape(
+            Parent::Node(frame_id),
+            "Vector",
+            path_rect,
+            color,
+            NodeKind::Path(outline),
+        );
+        vector.constraints = [Constraint::Scale, Constraint::Scale];
+
+        let subtree = Subtree {
+            root: frame_id,
+            nodes: BTreeMap::from([(frame_id, frame), (path_id, vector)]),
+        };
+        let layer = Copied {
+            subtree,
+            plain: None,
+            origin: Point::ZERO,
+        };
+        self.place_layers(vec![layer], size, parent, index, at);
     }
 
     fn place_target(&self, at: Option<Point>) -> Option<(Parent, usize)> {
@@ -250,5 +312,51 @@ mod tests {
             target.paste(&text, PastePlace::Center);
             target.document.validate().unwrap();
         }
+    }
+
+    #[test]
+    fn icons_are_placed_in_square_frames_with_scaled_paths() {
+        let mut editor = editor();
+        let mut shape = BezPath::new();
+        shape.move_to((0.1, 0.2));
+        shape.line_to((0.9, 0.2));
+        shape.line_to((0.5, 0.8));
+        shape.close_path();
+
+        editor.place_icon(
+            "sparkles",
+            shape,
+            24.0,
+            Color::hex(0xF59E0B),
+            Some(Point::new(200.0, 150.0)),
+        );
+        assert_eq!(editor.selection().len(), 1);
+        let frame_id = editor.selection()[0];
+        let frame = editor.document.node(frame_id).unwrap();
+        assert_eq!(frame.name, "sparkles");
+        assert_eq!(frame.size, Size::new(24.0, 24.0));
+        assert!(frame.fills.is_empty());
+        assert_eq!(frame.children.len(), 1);
+        assert_eq!(
+            frame.transform.position,
+            Point::new(200.0 - 12.0, 150.0 - 12.0)
+        );
+
+        let vector = editor.document.node(frame.children[0]).unwrap();
+        assert_eq!(vector.parent, Parent::Node(frame_id));
+        assert_eq!(vector.constraints, [Constraint::Scale, Constraint::Scale]);
+        assert!(matches!(vector.kind, NodeKind::Path(_)));
+        assert_eq!(vector.fills, vec![Fill::solid(Color::hex(0xF59E0B))]);
+        assert!(vector.size.width <= 24.0 && vector.size.height <= 24.0);
+
+        editor.run(Command::Undo);
+        assert!(editor.scene().items.is_empty());
+    }
+
+    #[test]
+    fn empty_icon_shape_is_ignored() {
+        let mut editor = editor();
+        editor.place_icon("empty", BezPath::new(), 24.0, Color::hex(0xFFFFFF), None);
+        assert!(editor.scene().items.is_empty());
     }
 }

@@ -72,6 +72,12 @@ impl EditorApp {
             let at = overlay::canvas_point(ui, at);
             self.editor.place_component(component, Some(at));
         }
+        if let Some((icon, at)) = self.dropped_icon.take()
+            && ui.max_rect().contains(at)
+        {
+            let at = overlay::canvas_point(ui, at);
+            self.place_icon(icon, Some(at));
+        }
         let ready = match self.editor.is_dev_mode() {
             true => self.editor.ready_frames().to_vec(),
             false => vec![],
