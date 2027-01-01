@@ -128,8 +128,8 @@ impl LibraryScreen {
         });
         ui.add_space(space::XXS);
 
-        // Reserve space for the divider, spacing, and two footer rows at the bottom.
-        let bottom = 2.0 * space::S + 1.0 + 2.0 * NAV_ROW_HEIGHT + 5.0 * space::XXS + 8.0;
+        // Reserve space for the divider, spacing, and three footer rows at the bottom.
+        let bottom = 2.0 * space::S + 1.0 + 3.0 * NAV_ROW_HEIGHT + 6.0 * space::XXS + 8.0;
         let area = ScrollArea::vertical().auto_shrink(false);
         let area = area.max_height((ui.available_height() - bottom).max(0.0));
         area.show(ui, |ui| {
@@ -181,6 +181,14 @@ impl LibraryScreen {
             .clicked()
         {
             action = Some(Action::Ask(Request::ToggleTheme));
+        }
+        let about = nav_row(ui, theme, "About", Icon::Info, false, None, None);
+        if about
+            .response
+            .on_hover_text(concat!("DraftNook v", env!("CARGO_PKG_VERSION")))
+            .clicked()
+        {
+            action = Some(Action::Ask(Request::About));
         }
         let settings = nav_row(
             ui,

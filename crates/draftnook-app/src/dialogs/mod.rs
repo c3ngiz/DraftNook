@@ -1,5 +1,6 @@
 //! Windows in front of the editor that ask or show something.
 
+pub mod about;
 mod comparison;
 pub mod deleting;
 pub mod libraries;

@@ -91,6 +91,7 @@ impl EditorApp {
                 let dest = self.drive_workspace_dir();
                 self.google_drive.open_file(file, dest);
             }
+            Some(Request::About) => self.about_dialog = true,
             Some(Request::Settings) => self.run(ctx, Command::Settings),
             Some(Request::ToggleTheme) => self.run(ctx, Command::ToggleTheme),
             Some(Request::Tell(text)) => self.tell(text),
