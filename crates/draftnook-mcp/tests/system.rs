@@ -521,13 +521,17 @@ fn mask_fade_can_be_read_and_written_by_mcp_and_script() {
             json!([{ "kind": "mask_fade", "y": [{ "offset": 0.5, "alpha": -0.1 }] }]),
         ] {
             let err = set(bad).unwrap_err();
-            assert!(err.contains("mask_fade"), "expected mask_fade error, got: {err}");
+            assert!(
+                err.contains("mask_fade"),
+                "expected mask_fade error, got: {err}"
+            );
         }
 
         // 3. /mcp/script read (tree) + single-axis edit + clear preserving blur
         let tree = client.look(&format!("tree {id}"));
         assert!(
-            tree.contains("blur=6") && tree.contains("mask_fade=x:5%@0,45%@1,55%@1,95%@0;y:45%@1,95%@0"),
+            tree.contains("blur=6")
+                && tree.contains("mask_fade=x:5%@0,45%@1,55%@1,95%@0;y:45%@1,95%@0"),
             "unexpected tree:\n{tree}"
         );
 
@@ -540,7 +544,10 @@ fn mask_fade_can_be_read_and_written_by_mcp_and_script() {
 
         client.edit(&format!("{id} mask_fade=none"));
         let tree = client.look(&format!("tree {id}"));
-        assert!(tree.contains("blur=6") && !tree.contains("mask_fade="), "unexpected tree after clear:\n{tree}");
+        assert!(
+            tree.contains("blur=6") && !tree.contains("mask_fade="),
+            "unexpected tree after clear:\n{tree}"
+        );
     });
 }
 
