@@ -2,6 +2,7 @@
 
 pub mod agent_marks;
 pub mod board;
+mod drag;
 pub mod eyedropper;
 pub mod frame_names;
 pub mod grid_handles;
@@ -44,6 +45,7 @@ struct Shown {
 }
 
 pub struct Canvas {
+    drag: drag::Drag,
     renderer: Renderer,
     requested: Option<(Arc<Scene>, Target)>,
     rendering: bool,
@@ -55,6 +57,7 @@ pub struct Canvas {
 impl Canvas {
     pub fn new(ctx: &Context) -> Self {
         Self {
+            drag: drag::Drag::default(),
             renderer: Renderer::start(ctx.clone()),
             requested: None,
             rendering: false,
@@ -66,7 +69,17 @@ impl Canvas {
 
     /// Fills the available area. `view` converts page coordinates into points of the
     /// area, where (0, 0) is its top left corner.
-    pub fn show(&mut self, ui: &mut Ui, scene: &Arc<Scene>, view: Affine) {
+    pub fn show(
+        &mut self,
+        ui: &mut Ui,
+        scene: &Arc<Scene>,
+        view: Affine,
+        frame: Option<(
+            &Arc<Scene>,
+            draftnook_doc::NodeId,
+            draftnook_doc::kurbo::Vec2,
+        )>,
+    ) {
         // egui measures in points. At 150% Windows scaling, one point is 1.5 pixels.
         // The picture has one pixel for each pixel of the screen, so edges stay sharp.
         let scale = ui.pixels_per_point();
@@ -89,6 +102,18 @@ impl Canvas {
         let canvas_pixels = area.size() * scale;
         let max_side = ui.input(|i| i.max_texture_side);
         self.finish_render(ui.ctx());
+        let target = Target {
+            view,
+            size: [canvas_pixels.x, canvas_pixels.y]
+                .map(|n| (n.round() as u32).max(1).min(max_side as u32)),
+        };
+        let current = self.shown.as_ref().is_some_and(|shown| {
+            Arc::ptr_eq(&shown.scene, scene) && covers(&shown.target, canvas_pixels, view, max_side)
+        });
+        let preview = self.drag.show(ui, area, target, scene, frame, current);
+        if preview && frame.is_some_and(|(base, ..)| !Arc::ptr_eq(base, scene)) {
+            return;
+        }
         // The editor builds a new scene for every change, so comparing the address is enough.
         // Pure panning reuses the cached picture until the viewport nears its pre-rendered edge.
         let is_covered = self.requested.as_ref().is_some_and(|(requested, target)| {
@@ -130,7 +155,7 @@ impl Canvas {
             self.requested = Some((Arc::clone(scene), target));
         }
 
-        if let Some(shown) = &self.shown {
+        if !preview && let Some(shown) = &self.shown {
             let pixels = position(&shown.target, view);
             let rect = Rect::from_min_max(pixels.min / scale, pixels.max / scale);
             // egui multiplies the picture with a color, and white changes nothing.

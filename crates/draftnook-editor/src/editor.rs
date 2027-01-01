@@ -3,10 +3,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use draftnook_doc::kurbo::{Point, Rect, Size};
+use draftnook_doc::kurbo::{Affine, Point, Rect, Size, Vec2};
 use draftnook_doc::{
     CollectionId, Color, Document, DocumentKind, FileId, History, Mark, ModeId, Node, NodeId,
-    NodeKind, Op, OpError, PageId, Prop, Stroke, StyleId, VariableId,
+    NodeKind, Op, OpError, PageId, Parent, Prop, Stroke, StyleId, VariableId,
 };
 use draftnook_scene::{Scene, SceneItem};
 use draftnook_text::Fonts;
@@ -39,6 +39,7 @@ pub struct Editor {
     pub(crate) other_pages: OtherPages,
     /// The current state of the document, or during a gesture its preview.
     scene: Arc<Scene>,
+    translated_frame: Option<(NodeId, Vec2)>,
     /// The document that a preview shows.
     pub(crate) preview: Option<Document>,
     /// Whether the inspector shows a preview.
@@ -114,6 +115,7 @@ impl Editor {
             other_pages: OtherPages::default(),
             scene: Arc::default(),
             preview: None,
+            translated_frame: None,
             is_editing: false,
             view: View::default(),
             selection: vec![],
@@ -437,7 +439,11 @@ impl Editor {
             return;
         }
         match self.settle_with(ops, ignore_constraints) {
-            Ok((document, _)) => {
+            Ok((document, settled)) => {
+                self.translated_frame = None;
+                if self.preview_frame(&settled) {
+                    return;
+                }
                 let document = draftnook_scene::laid_out(&document, &self.fonts);
                 self.scene = self.build_scene(&document);
                 self.preview = Some(document);
@@ -447,11 +453,89 @@ impl Editor {
         }
     }
 
+    /// The canvas can prepare textures before the selected frame starts moving.
+    /// While dragging, identify the same original scene even as the preview changes.
+    pub fn frame_drag(&self) -> Option<(&Arc<Scene>, NodeId, Vec2)> {
+        if self.shows_outlines() || self.document.kind() != DocumentKind::Design {
+            return None;
+        }
+        if let Some((id, delta)) = self.translated_frame {
+            return Some((&self.gesture.as_ref()?.before, id, delta));
+        }
+        let &[id] = self.selection() else { return None };
+        let node = self.document.node(id)?;
+        (self.preview.is_none() && node.is_frame() && node.parent == Parent::Page(self.page))
+            .then_some((&self.scene, id, Vec2::ZERO))
+    }
+
+    /// A page-level translation leaves all layout inside the frame unchanged.
+    /// Use the settled operations so copies, reparenting and dependent edits fall back.
+    fn preview_frame(&mut self, ops: &[Op]) -> bool {
+        let [
+            Op::Set {
+                node,
+                prop: Prop::Transform(to),
+            },
+        ] = ops
+        else {
+            return false;
+        };
+        let Some(gesture) = &self.gesture else {
+            return false;
+        };
+        let Some(frame) = self.document.node(*node) else {
+            return false;
+        };
+        if !gesture.moves_frame(*node)
+            || self.document.kind() != DocumentKind::Design
+            || !frame.is_frame()
+            || frame.parent != Parent::Page(self.page)
+            || gesture
+                .before
+                .top_items()
+                .any(|(_, item)| item.mask.is_some())
+            || gesture.before.patterns.contains_key(node)
+            || frame.component.is_some()
+            || frame.component_set.is_some()
+            || self
+                .source
+                .node(*node)
+                .is_none_or(|n| n.transform != frame.transform)
+            || to.rotation != frame.transform.rotation
+            || to.flip_x != frame.transform.flip_x
+            || to.flip_y != frame.transform.flip_y
+        {
+            return false;
+        }
+        let Some((index, item)) = gesture
+            .before
+            .top_items()
+            .find(|(_, item)| item.node == *node)
+        else {
+            return false;
+        };
+        let delta = to.position - frame.transform.position;
+        let mut document = self.document.clone();
+        if document.apply(ops[0].clone()).is_err() {
+            return false;
+        }
+        let mut scene = (*gesture.before).clone();
+        for child in &mut scene.items[index..item.end] {
+            child.transform = Affine::translate(delta) * child.transform;
+            child.extent = child.extent + delta;
+        }
+        self.preview = Some(document);
+        self.scene = Arc::new(scene);
+        self.translated_frame = Some((*node, delta));
+        true
+    }
+
     /// Everything that depends on the document is updated here.
     pub(crate) fn refresh(&mut self) {
         self.document = draftnook_scene::laid_out(&self.source, &self.fonts);
         self.leave_missing_page();
         self.preview = None;
+        self.translated_frame = None;
         self.scene = self.build_scene(&self.document);
         // Undo, for example, can remove a selected layer.
         self.selection

@@ -127,7 +127,7 @@ impl Modifiers {
 pub(crate) struct Gesture {
     action: Action,
     /// The page before the gesture. What the canvas shows changes with every movement.
-    before: Arc<Scene>,
+    pub(crate) before: Arc<Scene>,
     /// Screen coordinates, like `now`.
     start: Point,
     prev_now: Point,
@@ -232,6 +232,12 @@ struct Moving {
     from: Point,
     /// Created when Alt is pressed for the first time.
     copies: Vec<(NodeId, Copied)>,
+}
+
+impl Gesture {
+    pub(crate) fn moves_frame(&self, id: NodeId) -> bool {
+        matches!(&self.action, Action::Move(moving) if moving.layers == [id] && !self.modifiers.alt)
+    }
 }
 
 impl Editor {
