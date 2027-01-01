@@ -199,30 +199,41 @@ impl Drawer<'_> {
         }
         parts.extend(self.behind(index, item));
         let blur = item.layer_blur();
+        let has_fade = item.mask_fades().next().is_some();
         let can_blur = self.can.blurs;
         let is_soft = |blur: &Blur| can_blur && blur.progress.is_none();
-        let inside = match blur {
-            Some(blur) if !is_soft(&blur) => {
-                self.notes.insert("blurred layers are pictures");
-                let picture = self.whole(index, item);
-                picture.map(Part::Picture).into_iter().collect()
-            }
-            _ => {
-                let mut inside = self.shadows(index, item);
-                inside.extend(self.own(item));
-                if !item.is_combined {
-                    inside.extend(self.content(index, item));
+        let inside = if has_fade {
+            self.notes.insert("layers with a mask fade are pictures");
+            let picture = self.whole(index, item);
+            picture.map(Part::Picture).into_iter().collect()
+        } else {
+            match blur {
+                Some(blur) if !is_soft(&blur) => {
+                    self.notes.insert("blurred layers are pictures");
+                    let picture = self.whole(index, item);
+                    picture.map(Part::Picture).into_iter().collect()
                 }
-                inside
+                _ => {
+                    let mut inside = self.shadows(index, item);
+                    inside.extend(self.own(item));
+                    if !item.is_combined {
+                        inside.extend(self.content(index, item));
+                    }
+                    inside
+                }
             }
         };
         if inside.is_empty() {
             return;
         }
-        let blur = blur.filter(is_soft).map(|blur| Softness {
-            deviation: blur.deviation(),
-            area: self.to_file.transform_rect_bbox(item.extent),
-        });
+        let blur = (!has_fade)
+            .then_some(blur)
+            .flatten()
+            .filter(is_soft)
+            .map(|blur| Softness {
+                deviation: blur.deviation(),
+                area: self.to_file.transform_rect_bbox(item.extent),
+            });
         parts.push(Part::Group(Group {
             name: item.name.clone(),
             opacity: item.opacity,
@@ -253,11 +264,14 @@ impl Drawer<'_> {
     /// nothing opaque is behind the layer. Cut a hole into the original if that matters.
     fn behind(&mut self, index: usize, item: &SceneItem) -> Option<Part> {
         let changes = |effect: &Effect| {
-            let kind = effect.kind;
-            effect.visible && matches!(kind, EffectKind::BackgroundBlur(_) | EffectKind::Glass(_))
+            effect.visible
+                && matches!(
+                    &effect.kind,
+                    EffectKind::BackgroundBlur(_) | EffectKind::Glass(_)
+                )
         };
         let blurs = item.effects.iter().filter(|effect| changes(effect));
-        let reach = blurs.filter_map(|effect| match effect.kind {
+        let reach = blurs.filter_map(|effect| match &effect.kind {
             EffectKind::BackgroundBlur(blur) | EffectKind::Glass(Glass { blur, .. }) => {
                 Some(blur.reach())
             }
@@ -469,7 +483,7 @@ impl Drawer<'_> {
             let mut only = item.clone();
             only.fills.clear();
             only.strokes.clear();
-            only.effects = vec![*effect];
+            only.effects = vec![effect.clone()];
             parts.extend(self.picture(only).map(Part::Picture));
         }
     }

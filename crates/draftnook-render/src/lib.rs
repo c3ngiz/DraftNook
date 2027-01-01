@@ -8,6 +8,7 @@ mod behind;
 mod blur;
 mod cache;
 mod contrast;
+mod fade;
 mod glass;
 mod gradient;
 mod grain;

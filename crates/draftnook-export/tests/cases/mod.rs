@@ -412,10 +412,11 @@ fn pictured_effects() -> Case {
         EffectKind::DropShadow(shadow(0.0)),
     ];
     for (index, kind) in kinds.into_iter().enumerate() {
+        let is_drop = matches!(kind, EffectKind::DropShadow(_));
         builder.shape(NodeKind::Rectangle, 70.0 * index as f64, |node| {
             node.effects = vec![Effect::new(kind)];
             node.strokes = vec![Stroke::solid(ORANGE, 2.0)];
-            if matches!(kind, EffectKind::DropShadow(_)) {
+            if is_drop {
                 node.fills.clear();
             }
         });

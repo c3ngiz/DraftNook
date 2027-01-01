@@ -4,9 +4,10 @@
 
 use draftnook_ui::tokens::{self, space};
 use draftnook_ui::{
-    ButtonKind, Card, ChipKind, ColorStop, Icon, MenuItem, MessageKind, MessageResult,
-    PaletteResult, Rgba, Theme, ValueRow, button, card, checkbox, chip, color_button,
-    color_swatches, dialog, dropdown, fonts, gradient_bar, icon_button, large_button, live_field,
+    AlphaStop, ButtonKind, Card, ChipKind, ColorStop, FadeAxis, FadePresetAction, FadePresetItem,
+    FadeSelection, Icon, MenuItem, MessageKind, MessageResult, PaletteResult, Rgba, Theme,
+    ValueRow, button, card, checkbox, chip, color_button, color_swatches, dialog, dropdown,
+    fade_button, fade_editor, fonts, gradient_bar, icon_button, large_button, live_field,
     menu_button, message, nine_places, number_field, palette, pins, search_dropdown,
     segmented_control, table_row, tabs, text_area, text_field, toggle, value_row,
 };
@@ -50,6 +51,11 @@ pub struct GalleryApp {
     color: Rgba,
     stops: Vec<ColorStop>,
     selected_stop: usize,
+    fade_x: Vec<AlphaStop>,
+    fade_y: Vec<AlphaStop>,
+    fade_selection: FadeSelection,
+    fade_mirror: bool,
+    fade_presets: Vec<(String, Vec<AlphaStop>, Vec<AlphaStop>)>,
     show_dialog: bool,
     show_message: bool,
     show_palette: bool,
@@ -85,6 +91,19 @@ impl GalleryApp {
                 },
             ],
             selected_stop: 0,
+            fade_x: vec![
+                AlphaStop::new(0.05, 0.0),
+                AlphaStop::new(0.45, 1.0),
+                AlphaStop::new(0.55, 1.0),
+                AlphaStop::new(0.95, 0.0),
+            ],
+            fade_y: vec![AlphaStop::new(0.45, 1.0), AlphaStop::new(0.95, 0.0)],
+            fade_selection: FadeSelection {
+                axis: FadeAxis::X,
+                stop: 1,
+            },
+            fade_mirror: true,
+            fade_presets: Vec::new(),
             show_dialog: false,
             show_message: false,
             show_palette: false,
@@ -351,6 +370,65 @@ impl GalleryApp {
         gradient_bar(ui, &self.theme, &mut self.stops, &mut self.selected_stop);
     }
 
+    fn mask_fade(&mut self, ui: &mut Ui) {
+        let preset_items: Vec<FadePresetItem<'_>> = self
+            .fade_presets
+            .iter()
+            .map(|(name, x, y)| FadePresetItem { name, x, y })
+            .collect();
+        let (x_preview, y_preview) = (self.fade_x.clone(), self.fade_y.clone());
+        let mut action = None;
+        ui.horizontal(|ui| {
+            fade_button(
+                ui,
+                &self.theme,
+                "Mask fade",
+                &x_preview,
+                &y_preview,
+                |ui, _| {
+                    let edit = fade_editor(
+                        ui,
+                        &self.theme,
+                        &mut self.fade_x,
+                        &mut self.fade_y,
+                        &mut self.fade_selection,
+                        &mut self.fade_mirror,
+                        &preset_items,
+                    );
+                    action = edit.preset;
+                    edit.changed
+                },
+            );
+            ui.weak("Click swatch for popover, or edit directly below:");
+        });
+        ui.add_space(space::S);
+        let edit = ui
+            .push_id("inline_fade_editor", |ui| {
+                fade_editor(
+                    ui,
+                    &self.theme,
+                    &mut self.fade_x,
+                    &mut self.fade_y,
+                    &mut self.fade_selection,
+                    &mut self.fade_mirror,
+                    &preset_items,
+                )
+            })
+            .inner;
+        if let Some(preset_action) = action.or(edit.preset) {
+            match preset_action {
+                FadePresetAction::Save { name } => {
+                    self.fade_presets
+                        .push((name, self.fade_x.clone(), self.fade_y.clone()));
+                }
+                FadePresetAction::Delete(index) if index < self.fade_presets.len() => {
+                    self.fade_presets.remove(index);
+                }
+                FadePresetAction::Delete(_) => {}
+            }
+        }
+    }
+
     fn cards(&mut self, ui: &mut Ui) {
         ui.horizontal(|ui| {
             for (name, selected) in [("Card", false), ("Selected card", true)] {
@@ -410,6 +488,7 @@ impl eframe::App for GalleryApp {
                 section(ui, "Menu", |ui| self.menu(ui));
                 section(ui, "Checkbox and toggle", |ui| self.checks(ui));
                 section(ui, "Color picker", |ui| self.colors(ui));
+                section(ui, "Mask fade editor", |ui| self.mask_fade(ui));
                 section(ui, "Named values", |ui| self.named_values(ui));
                 section(ui, "Tabs", |ui| self.tabs(ui));
                 section(ui, "Card and table row", |ui| self.cards(ui));

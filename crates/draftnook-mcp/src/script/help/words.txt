@@ -2,7 +2,7 @@
 Fill: #hex, $variable, none or linear(180,#FFF@0,#000@1) (180 = downwards; also radial angular diamond)
 Size: x,y,w,h or w= h= with a number, fill or hug; min_width max_width min_height max_height. Texts and layout frames hug by default, others are 100x100. Leave out x,y in a layout. Without one, fill = the frame's size minus x (or y) at both sides
 Text: 16 or 16/600 is size/weight, -2% letter spacing; font line_height=px text_align=left|center|right|justified max_lines text_style paragraph_spacing list=none|bullets|numbers text_case=original|upper|lower|title tabular_numbers underline italic; \n in a text is a line break
-stroke=#hex,width,inside|center|outside or #hex,t,r,b,l; stroke_dashes=4,2; radius=8 or tl,tr,br,bl; shadow=x,y,blur,spread,#hex; inner_shadow= the same; blur=8 backdrop_blur=8 (several: join with ;); opacity=0..1 rotation visible locked blend=multiply.. mask=none|alpha|outline|brightness points=5 (star, polygon)
+stroke=#hex,width,inside|center|outside or #hex,t,r,b,l; stroke_dashes=4,2; radius=8 or tl,tr,br,bl; shadow=x,y,blur,spread,#hex; inner_shadow= the same; blur=8 backdrop_blur=8 (several: join with ;); mask_fade=x:5%@0,45%@1,55%@1,95%@0;y:45%@1,95%@0; opacity=0..1 rotation visible locked blend=multiply.. mask=none|alpha|outline|brightness points=5 (star, polygon)
 A bare word is true: clip visible=false (frames clip and are transparent by default)
 == layout grid pin scroll
 layout=none|row|column|grid gap padding=8 or v,h or t,r,b,l align_x=start|center|end align_y=start|center|end|baseline spread wrap; center = both ways

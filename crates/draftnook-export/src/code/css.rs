@@ -396,9 +396,9 @@ fn paint(model: &Model, element: &Element, style: &mut Style) {
 fn effects(model: &Model, element: &Element, mut shadows: Vec<String>, style: &mut Style) {
     let is_text = matches!(element.content, Content::Text(_));
     let has_box = element.fills().next().is_some() && !is_text;
-    let (mut filters, mut behind, mut text_shadows) = (vec![], vec![], vec![]);
+    let (mut filters, mut behind, mut text_shadows, mut masks) = (vec![], vec![], vec![], vec![]);
     for effect in element.effects() {
-        match effect.kind {
+        match &effect.kind {
             EffectKind::DropShadow(shadow) | EffectKind::InnerShadow(shadow) => {
                 let color = color_text(model, shadow.color, 1.0);
                 let Vec2 { x, y } = shadow.offset;
@@ -424,6 +424,14 @@ fn effects(model: &Model, element: &Element, mut shadows: Vec<String>, style: &m
             EffectKind::BackgroundBlur(blur) | EffectKind::Glass(Glass { blur, .. }) => {
                 behind.push(format!("blur({})", px(blur.blur / 2.0)));
             }
+            EffectKind::MaskFade(fade) => {
+                if !fade.x.is_empty() {
+                    masks.push(mask_fade_gradient("to right", &fade.x));
+                }
+                if !fade.y.is_empty() {
+                    masks.push(mask_fade_gradient("to bottom", &fade.y));
+                }
+            }
             EffectKind::Noise(_) | EffectKind::Texture(_) => {}
         }
     }
@@ -437,6 +445,34 @@ fn effects(model: &Model, element: &Element, mut shadows: Vec<String>, style: &m
             style.push((property, values.join(between)));
         }
     }
+    if !masks.is_empty() {
+        let intersect = masks.len() > 1;
+        style.push(("mask-image", masks.join(", ")));
+        if intersect {
+            style.push(("mask-composite", "intersect".to_owned()));
+        }
+    }
+}
+
+fn mask_fade_gradient(direction: &str, stops: &[draftnook_doc::FadeStop]) -> String {
+    let color = |alpha: f64| {
+        if (alpha - 1.0).abs() <= 1e-4 {
+            "black".to_owned()
+        } else if alpha.abs() <= 1e-4 {
+            "transparent".to_owned()
+        } else {
+            format!("rgb(0 0 0 / {}%)", number(alpha * 100.0))
+        }
+    };
+    if let [only] = stops {
+        let c = color(only.alpha);
+        return format!("linear-gradient({direction}, {c}, {c})");
+    }
+    let formatted: Vec<_> = stops
+        .iter()
+        .map(|stop| format!("{} {}%", color(stop.alpha), number(stop.offset * 100.0)))
+        .collect();
+    format!("linear-gradient({direction}, {})", formatted.join(", "))
 }
 
 fn text(model: &Model, element: &Element, content: &TextContent, style: &mut Style) {

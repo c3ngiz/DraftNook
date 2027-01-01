@@ -447,15 +447,45 @@ impl Writer<'_> {
                 "background_blur" => "backdrop_blur",
                 kind => kind,
             };
-            let value = match effect["color"].as_str() {
-                Some(color) => {
-                    let numbers = ["x", "y", "blur", "spread"].map(|name| match &effect[name] {
-                        Value::Null => "0".to_owned(),
-                        value => word(value),
-                    });
-                    format!("{},{}", numbers.join(","), self.color(color))
+            let value = if kind == "mask_fade" {
+                let format_axis = |axis: &str, stops: &Value| {
+                    let list = stops.as_array()?;
+                    if list.is_empty() {
+                        return None;
+                    }
+                    let items: Vec<_> = list
+                        .iter()
+                        .map(|stop| {
+                            let offset = stop["offset"].as_f64().unwrap_or(0.0) * 100.0;
+                            let offset = word(&Value::from(offset));
+                            format!("{offset}%@{}", word(&stop["alpha"]))
+                        })
+                        .collect();
+                    Some(format!("{axis}:{}", items.join(",")))
+                };
+                let parts: Vec<_> = [
+                    format_axis("x", &effect["x"]),
+                    format_axis("y", &effect["y"]),
+                ]
+                .into_iter()
+                .flatten()
+                .collect();
+                if parts.is_empty() {
+                    continue;
                 }
-                None => word(&effect["blur"]),
+                parts.join(";")
+            } else {
+                match effect["color"].as_str() {
+                    Some(color) => {
+                        let numbers =
+                            ["x", "y", "blur", "spread"].map(|name| match &effect[name] {
+                                Value::Null => "0".to_owned(),
+                                value => word(value),
+                            });
+                        format!("{},{}", numbers.join(","), self.color(color))
+                    }
+                    None => word(&effect["blur"]),
+                }
             };
             match kinds.iter_mut().find(|(other, _)| *other == kind) {
                 Some((_, values)) => values.push(value),

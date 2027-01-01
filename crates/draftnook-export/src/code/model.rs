@@ -251,7 +251,7 @@ fn missing(node: &Node) -> Vec<&'static str> {
         notes.push("the picture in the background is missing");
     }
     for effect in node.effects.iter().filter(|effect| effect.visible) {
-        match effect.kind {
+        match &effect.kind {
             EffectKind::Noise(_) => notes.push("the noise is missing"),
             EffectKind::Texture(_) => notes.push("the texture is missing"),
             EffectKind::Glass(_) => notes.push("the glass is only blurry"),
@@ -260,7 +260,7 @@ fn missing(node: &Node) -> Vec<&'static str> {
                     notes.push("the blur is the same everywhere");
                 }
             }
-            EffectKind::DropShadow(_) | EffectKind::InnerShadow(_) => {}
+            EffectKind::DropShadow(_) | EffectKind::InnerShadow(_) | EffectKind::MaskFade(_) => {}
         }
     }
     let mut strokes = node.strokes.iter().filter(|stroke| stroke.fill.visible);

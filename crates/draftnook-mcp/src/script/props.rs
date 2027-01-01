@@ -736,30 +736,57 @@ impl Context<'_> {
             }
             return Ok(());
         }
-        let wrong = || format!("{word}: use shadow=x,y,blur,spread,#hex or blur=8, or none");
+        let wrong = || {
+            format!(
+                "{word}: use shadow=x,y,blur,spread,#hex, blur=8, mask_fade=x:5%@0,45%@1;y:45%@1,95%@0, or none"
+            )
+        };
         let (_, kind) = *kind.ok_or_else(wrong)?;
         let mut list = vec![];
-        for part in split(value, ';') {
-            if name.ends_with("blur") {
-                let blur = number(part).ok_or_else(wrong)?;
-                list.push(json!({ "kind": kind, "blur": blur }));
-                continue;
+        if name == "mask_fade" {
+            let mut x = vec![];
+            let mut y = vec![];
+            for part in split(value, ';') {
+                let (axis, stops_text) = part.split_once(':').ok_or_else(wrong)?;
+                let target = match axis {
+                    "x" => &mut x,
+                    "y" => &mut y,
+                    _ => return Err(wrong().into()),
+                };
+                for stop in split(stops_text, ',') {
+                    let (pos_text, alpha_text) = stop.split_once('@').ok_or_else(wrong)?;
+                    let offset = parse_unit_share(pos_text).ok_or_else(wrong)?;
+                    let alpha = parse_unit_share(alpha_text).ok_or_else(wrong)?;
+                    target.push(json!({ "offset": offset, "alpha": alpha }));
+                }
             }
-            let (colors, numbers): (Vec<_>, Vec<_>) = split(part, ',')
-                .into_iter()
-                .partition(|part| is_color(part));
-            let numbers: Option<Vec<_>> = numbers.into_iter().map(number).collect();
-            let ([color], Some([x, y, rest @ ..])) = (&colors[..], numbers.as_deref()) else {
-                return Err(wrong().into());
-            };
-            if rest.len() > 2 {
+            if x.is_empty() && y.is_empty() {
                 return Err(wrong().into());
             }
-            let or_zero = |at: usize| rest.get(at).cloned().unwrap_or(json!(0));
-            list.push(json!({
-                "kind": kind, "x": x, "y": y, "blur": or_zero(0), "spread": or_zero(1),
-                "color": self.color(color)?,
-            }));
+            list.push(json!({ "kind": kind, "x": x, "y": y }));
+        } else {
+            for part in split(value, ';') {
+                if name.ends_with("blur") {
+                    let blur = number(part).ok_or_else(wrong)?;
+                    list.push(json!({ "kind": kind, "blur": blur }));
+                    continue;
+                }
+                let (colors, numbers): (Vec<_>, Vec<_>) = split(part, ',')
+                    .into_iter()
+                    .partition(|part| is_color(part));
+                let numbers: Option<Vec<_>> = numbers.into_iter().map(number).collect();
+                let ([color], Some([x, y, rest @ ..])) = (&colors[..], numbers.as_deref()) else {
+                    return Err(wrong().into());
+                };
+                if rest.len() > 2 {
+                    return Err(wrong().into());
+                }
+                let or_zero = |at: usize| rest.get(at).cloned().unwrap_or(json!(0));
+                list.push(json!({
+                    "kind": kind, "x": x, "y": y, "blur": or_zero(0), "spread": or_zero(1),
+                    "color": self.color(color)?,
+                }));
+            }
         }
         check("effects", &json!(list)).map_err(|error| Fault::from(format!("{word}: {error}")))?;
         all.set_effects(kind, list);
@@ -792,12 +819,22 @@ fn ends(word: &str) -> Option<(&str, &str)> {
 }
 
 /// The short names, and those in `Props`.
-const EFFECTS: [(&str, &str); 4] = [
+const EFFECTS: [(&str, &str); 5] = [
     ("shadow", "drop_shadow"),
     ("inner_shadow", "inner_shadow"),
     ("blur", "layer_blur"),
     ("backdrop_blur", "background_blur"),
+    ("mask_fade", "mask_fade"),
 ];
+
+fn parse_unit_share(text: &str) -> Option<f64> {
+    let value = if let Some(percent) = text.strip_suffix('%') {
+        percent.parse::<f64>().ok()? / 100.0
+    } else {
+        text.parse::<f64>().ok()?
+    };
+    (0.0..=1.0).contains(&value).then_some(value)
+}
 
 fn is_effect(name: &str) -> bool {
     EFFECTS.iter().any(|(short, _)| *short == name)

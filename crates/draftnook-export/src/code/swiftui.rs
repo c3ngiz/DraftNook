@@ -194,7 +194,7 @@ impl Writer<'_> {
             .effects()
             .filter(|_| !matches!(this.content, Content::Picture(..)))
         {
-            match effect.kind {
+            match &effect.kind {
                 EffectKind::DropShadow(shadow) => {
                     let color = self.color(shadow.color, 1.0);
                     let blur = number(shadow.blur / 2.0);
@@ -211,6 +211,9 @@ impl Writer<'_> {
                 }
                 EffectKind::InnerShadow(_) => {
                     changes.push("// the inner shadow is missing".to_owned());
+                }
+                EffectKind::MaskFade(_) => {
+                    changes.push("// the mask fade is missing".to_owned());
                 }
                 EffectKind::Noise(_) | EffectKind::Texture(_) => {}
             }

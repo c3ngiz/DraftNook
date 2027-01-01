@@ -14,9 +14,10 @@ use draftnook_ui::{
 };
 use eframe::egui::{self, Align, Id, Layout, Ui, vec2};
 
-use super::{stroke, styles};
+use super::{effects, stroke, styles};
 use crate::inspector::colors::{color_or_variable, color_value, rgba};
 use crate::inspector::list::{change_lists, list};
+use crate::settings::FadePreset;
 
 /// What every row needs.
 pub struct Look<'a> {
@@ -31,6 +32,10 @@ pub struct Look<'a> {
     pub request: Option<styles::Request>,
     /// The variable that gets the color. It cannot use what depends on it.
     pub edited: Option<VariableId>,
+    /// User-saved mask fade presets from application settings.
+    pub fade_presets: &'a [FadePreset],
+    /// A custom mask fade preset change requested by the inspector this frame.
+    pub fade_preset: Option<effects::FadePresetRequest>,
 }
 
 impl Look<'_> {

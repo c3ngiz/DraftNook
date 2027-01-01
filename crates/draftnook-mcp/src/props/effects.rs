@@ -1,7 +1,7 @@
 //! Shadows and blurs, as agents read and write them.
 
 use draftnook_doc::kurbo::Vec2;
-use draftnook_doc::{Blur, Document, Effect, EffectKind, Shadow};
+use draftnook_doc::{Blur, Document, Effect, EffectKind, FadeStop, MaskFade, Shadow};
 use rmcp::schemars::{self, JsonSchema};
 use serde::{Deserialize, Serialize};
 
@@ -17,6 +17,31 @@ pub(crate) enum EffectProps {
     LayerBlur(BlurProps),
     /// Of what is behind the layer, like frosted glass. Needs a fill that lets it through.
     BackgroundBlur(BlurProps),
+    /// Fades layer opacity along X and/or Y (`mask-composite: intersect`).
+    MaskFade(MaskFadeProps),
+}
+
+/// One stop along an axis of a mask fade.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(crate = "schemars")]
+pub(crate) struct FadeStopProps {
+    /// Position along the axis, from 0 to 1.
+    offset: f64,
+    /// Opacity kept at this stop, from 0 (transparent) to 1 (opaque).
+    alpha: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(crate = "schemars")]
+pub(crate) struct MaskFadeProps {
+    /// Horizontal stops (left = 0, right = 1), sorted by `offset`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    x: Vec<FadeStopProps>,
+    /// Vertical stops (top = 0, bottom = 1), sorted by `offset`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    y: Vec<FadeStopProps>,
 }
 
 /// The numbers mean the same as in `box-shadow` of CSS.
@@ -49,13 +74,26 @@ pub(super) fn describe(effects: &[Effect]) -> Option<Vec<EffectProps>> {
         let is_even = blur.progress.is_none();
         is_even.then_some(BlurProps { blur: blur.blur })
     };
+    let fade_stops = |stops: &[FadeStop]| {
+        stops
+            .iter()
+            .map(|stop| FadeStopProps {
+                offset: stop.offset,
+                alpha: stop.alpha,
+            })
+            .collect()
+    };
     let describe = |effect: &Effect| {
-        Some(match effect.kind {
+        Some(match &effect.kind {
             _ if !effect.visible => return None,
-            EffectKind::DropShadow(shadow) => EffectProps::DropShadow(shadow_props(&shadow)),
-            EffectKind::InnerShadow(shadow) => EffectProps::InnerShadow(shadow_props(&shadow)),
-            EffectKind::LayerBlur(all) => EffectProps::LayerBlur(blur(all)?),
-            EffectKind::BackgroundBlur(all) => EffectProps::BackgroundBlur(blur(all)?),
+            EffectKind::DropShadow(shadow) => EffectProps::DropShadow(shadow_props(shadow)),
+            EffectKind::InnerShadow(shadow) => EffectProps::InnerShadow(shadow_props(shadow)),
+            EffectKind::LayerBlur(all) => EffectProps::LayerBlur(blur(*all)?),
+            EffectKind::BackgroundBlur(all) => EffectProps::BackgroundBlur(blur(*all)?),
+            EffectKind::MaskFade(fade) => EffectProps::MaskFade(MaskFadeProps {
+                x: fade_stops(&fade.x),
+                y: fade_stops(&fade.y),
+            }),
             EffectKind::Glass(_) | EffectKind::Noise(_) | EffectKind::Texture(_) => return None,
         })
     };
@@ -74,7 +112,7 @@ fn shadow_props(shadow: &Shadow) -> ShadowProps {
 
 /// All effects in a few words, for layers where `describe` gives up.
 pub(super) fn names(effects: &[Effect]) -> String {
-    let names = effects.iter().map(|effect| match effect.kind {
+    let names = effects.iter().map(|effect| match &effect.kind {
         _ if !effect.visible => "a hidden effect",
         EffectKind::DropShadow(_) => "a drop shadow",
         EffectKind::InnerShadow(_) => "an inner shadow",
@@ -83,6 +121,7 @@ pub(super) fn names(effects: &[Effect]) -> String {
         EffectKind::Glass(_) => "glass",
         EffectKind::Noise(_) => "noise",
         EffectKind::Texture(_) => "texture",
+        EffectKind::MaskFade(_) => "a mask fade",
     });
     names.collect::<Vec<_>>().join(", ")
 }
@@ -103,6 +142,25 @@ impl EffectProps {
             Self::InnerShadow(props) => EffectKind::InnerShadow(shadow(props)?),
             Self::LayerBlur(props) => EffectKind::LayerBlur(Blur::new(props.blur)),
             Self::BackgroundBlur(props) => EffectKind::BackgroundBlur(Blur::new(props.blur)),
+            Self::MaskFade(props) => {
+                let to_stops = |stops: &[FadeStopProps]| {
+                    stops
+                        .iter()
+                        .map(|stop| FadeStop::new(stop.offset, stop.alpha))
+                        .collect()
+                };
+                let fade = MaskFade {
+                    x: to_stops(&props.x),
+                    y: to_stops(&props.y),
+                };
+                if !fade.is_valid() {
+                    return Err(
+                        "effects: mask_fade stops must be sorted with offset and alpha in 0..=1"
+                            .to_owned(),
+                    );
+                }
+                EffectKind::MaskFade(fade)
+            }
         }))
     }
 }

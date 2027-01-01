@@ -37,9 +37,15 @@ const WEIGHTS: [(&str, &str); 9] = [
 ];
 
 pub(crate) fn classes(style: &Style) -> String {
-    let classes = style
+    let native_mask = style
         .iter()
-        .filter_map(|(property, value)| class(property, value));
+        .any(|(property, value)| *property == "mask-image" && mask_image_classes(value).is_some());
+    let classes = style.iter().filter_map(|(property, value)| {
+        if *property == "mask-composite" && value == "intersect" && native_mask {
+            return None;
+        }
+        class(property, value)
+    });
     classes.collect::<Vec<_>>().join(" ")
 }
 
@@ -93,10 +99,89 @@ fn class(property: &str, value: &str) -> Option<String> {
         },
         // Quotes would end the attribute that the classes are in.
         ("font-family", _) => format!("font-{}", brackets(&value.replace('"', "'"))),
+        ("mask-image", _) if let Some(mask) = mask_image_classes(value) => mask,
+        ("mask-composite", "intersect") => "mask-intersect".to_owned(),
         (VARIABLE, _) => format!("[--{}]", underscores(&value.replacen(": ", ":", 1))),
         _ => format!("[{property}:{}]", underscores(value)),
     };
     Some(known)
+}
+
+/// Translates intersected linear alpha `mask-image` gradients into Tailwind v4 `mask-*`
+/// utilities when every layer matches a built-in edge or symmetric axis fade.
+fn mask_image_classes(value: &str) -> Option<String> {
+    let mut out = Vec::new();
+    for layer in split_css_layers(value) {
+        let inner = layer.strip_prefix("linear-gradient(")?.strip_suffix(')')?;
+        let mut parts = inner.split(", ");
+        let direction = parts.next()?;
+        let stops: Vec<(f64, f64)> = parts.map(parse_mask_stop).collect::<Option<_>>()?;
+        let axis = match direction {
+            "to right" => 'x',
+            "to bottom" => 'y',
+            _ => return None,
+        };
+        let approx = |a: f64, b: f64| (a - b).abs() <= 0.05;
+        match stops.as_slice() {
+            [(a0, p0), (a1, p1)] if approx(*a0, 1.0) && approx(*a1, 0.0) => {
+                let side = if axis == 'x' { 'r' } else { 'b' };
+                out.push(format!("mask-{side}-from-{}%", number(*p0)));
+                out.push(format!("mask-{side}-to-{}%", number(*p1)));
+            }
+            [(a0, p0), (a1, p1)] if approx(*a0, 0.0) && approx(*a1, 1.0) => {
+                let side = if axis == 'x' { 'l' } else { 't' };
+                out.push(format!("mask-{side}-from-{}%", number(100.0 - *p1)));
+                out.push(format!("mask-{side}-to-{}%", number(100.0 - *p0)));
+            }
+            [(a0, p0), (a1, p1), (a2, p2), (a3, p3)]
+                if approx(*a0, 0.0)
+                    && approx(*a1, 1.0)
+                    && approx(*a2, 1.0)
+                    && approx(*a3, 0.0)
+                    && approx(*p0 + *p3, 100.0)
+                    && approx(*p1 + *p2, 100.0) =>
+            {
+                out.push(format!("mask-{axis}-from-{}%", number(*p2)));
+                out.push(format!("mask-{axis}-to-{}%", number(*p3)));
+            }
+            _ => return None,
+        }
+    }
+    (!out.is_empty()).then(|| out.join(" "))
+}
+
+fn split_css_layers(value: &str) -> Vec<&str> {
+    let mut result = Vec::new();
+    let mut depth = 0usize;
+    let mut start = 0usize;
+    for (idx, ch) in value.char_indices() {
+        match ch {
+            '(' => depth += 1,
+            ')' => depth = depth.saturating_sub(1),
+            ',' if depth == 0 => {
+                result.push(value[start..idx].trim());
+                start = idx + 1;
+            }
+            _ => {}
+        }
+    }
+    let tail = value[start..].trim();
+    if !tail.is_empty() {
+        result.push(tail);
+    }
+    result
+}
+
+fn parse_mask_stop(stop: &str) -> Option<(f64, f64)> {
+    let stop = stop.trim();
+    let (color, percent) = stop.rsplit_once(' ')?;
+    let pct = percent.strip_suffix('%')?.parse::<f64>().ok()?;
+    let alpha = match color.trim() {
+        "black" => 1.0,
+        "transparent" => 0.0,
+        _ => return None,
+    };
+    Some((alpha, pct))
 }
 
 /// One step is 4 pixels. Half steps exist as well.
@@ -213,6 +298,17 @@ mod tests {
             ("justify-content", "space-between", "justify-between"),
             (VARIABLE, "ink: #FFFFFF", "[--ink:#FFFFFF]"),
             ("mix-blend-mode", "multiply", "[mix-blend-mode:multiply]"),
+            (
+                "mask-image",
+                "linear-gradient(to right, transparent 5%, black 45%, black 55%, transparent 95%), linear-gradient(to bottom, black 45%, transparent 95%)",
+                "mask-x-from-55% mask-x-to-95% mask-b-from-45% mask-b-to-95%",
+            ),
+            (
+                "mask-image",
+                "linear-gradient(to bottom, transparent 0%, black 60%)",
+                "mask-t-from-40% mask-t-to-100%",
+            ),
+            ("mask-composite", "intersect", "mask-intersect"),
         ] {
             assert_eq!(
                 class(property, value).unwrap(),
@@ -220,5 +316,18 @@ mod tests {
                 "{property}: {value}"
             );
         }
+
+        // Combined native mask-image + mask-composite omits redundant mask-intersect.
+        let style = vec![
+            (
+                "mask-image",
+                "linear-gradient(to right, transparent 5%, black 45%, black 55%, transparent 95%), linear-gradient(to bottom, black 45%, transparent 95%)".to_owned(),
+            ),
+            ("mask-composite", "intersect".to_owned()),
+        ];
+        assert_eq!(
+            classes(&style),
+            "mask-x-from-55% mask-x-to-95% mask-b-from-45% mask-b-to-95%"
+        );
     }
 }

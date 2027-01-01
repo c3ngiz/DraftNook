@@ -179,9 +179,13 @@ fn grain() {
         size: 5.0,
         depth: 3.0,
     });
-    for (index, effects) in [vec![noise], vec![texture], vec![noise, texture]]
-        .into_iter()
-        .enumerate()
+    for (index, effects) in [
+        vec![noise.clone()],
+        vec![texture.clone()],
+        vec![noise, texture],
+    ]
+    .into_iter()
+    .enumerate()
     {
         let x = 5.0 + 38.0 * index as f64;
         let rect = Rect::new(x, 10.0, x + 34.0, 80.0);

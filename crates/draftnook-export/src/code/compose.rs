@@ -236,12 +236,12 @@ impl Writer<'_> {
         let shape = shape(this);
         let mut inner = vec![];
         for effect in this.effects() {
-            match effect.kind {
+            match &effect.kind {
                 EffectKind::DropShadow(shadow) if is_box => {
-                    changes.push(format!(".dropShadow({shape}, {})", self.shadow(shadow)));
+                    changes.push(format!(".dropShadow({shape}, {})", self.shadow(*shadow)));
                 }
                 EffectKind::InnerShadow(shadow) if is_box => {
-                    inner.push(format!(".innerShadow({shape}, {})", self.shadow(shadow)));
+                    inner.push(format!(".innerShadow({shape}, {})", self.shadow(*shadow)));
                 }
                 EffectKind::DropShadow(_) | EffectKind::InnerShadow(_) => {
                     changes.push("// the shadow of the text is missing".to_owned());
@@ -251,6 +251,9 @@ impl Writer<'_> {
                 }
                 EffectKind::BackgroundBlur(_) | EffectKind::Glass(_) => {
                     changes.push("// the blur behind this layer is missing".to_owned());
+                }
+                EffectKind::MaskFade(_) => {
+                    changes.push("// the mask fade is missing".to_owned());
                 }
                 EffectKind::Noise(_) | EffectKind::Texture(_) => {}
             }

@@ -229,7 +229,7 @@ impl Writer<'_> {
         }
         let mut shadows = vec![];
         for effect in this.effects() {
-            match effect.kind {
+            match &effect.kind {
                 EffectKind::DropShadow(shadow) => {
                     let (x, y) = (number(shadow.offset.x), number(shadow.offset.y));
                     let mut arguments = vec![
@@ -251,7 +251,7 @@ impl Writer<'_> {
                 // They are around the container.
                 EffectKind::LayerBlur(_) | EffectKind::BackgroundBlur(_) | EffectKind::Glass(_) => {
                 }
-                EffectKind::Noise(_) | EffectKind::Texture(_) => {}
+                EffectKind::Noise(_) | EffectKind::Texture(_) | EffectKind::MaskFade(_) => {}
             }
         }
         if !shadows.is_empty() {
@@ -390,7 +390,7 @@ fn changed(this: &Element, mut widget: Part) -> Part {
             let filter = format!("ImageFilter.blur(sigmaX: {sigma}, sigmaY: {sigma})");
             vec![line(format!("filter: {filter}"))]
         };
-        match effect.kind {
+        match &effect.kind {
             EffectKind::LayerBlur(layer) => {
                 widget = with_child("ImageFiltered", blur(layer.blur), widget);
             }
@@ -401,7 +401,8 @@ fn changed(this: &Element, mut widget: Part) -> Part {
             EffectKind::DropShadow(_)
             | EffectKind::InnerShadow(_)
             | EffectKind::Noise(_)
-            | EffectKind::Texture(_) => {}
+            | EffectKind::Texture(_)
+            | EffectKind::MaskFade(_) => {}
         }
     }
     if node.opacity < 1.0 {

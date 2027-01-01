@@ -6,6 +6,7 @@ use draftnook_scene::{Scene, SceneItem, Siblings};
 use tiny_skia::{FillRule, Mask, MaskType, Pixmap, Transform};
 
 use crate::blur::draw_blurred;
+use crate::fade::apply_mask_fades;
 use crate::merge::{Merge, draw_apart, draw_cut};
 use crate::paint::{draw_paint, solid};
 use crate::path::{fill_rule, mask_of, outline, zoom};
@@ -59,7 +60,8 @@ pub(crate) fn draw_layer(
     }
     behind::draw_behind(pixmap, item, view);
     let blur = item.layer_blur();
-    if item.opacity >= 1.0 && item.blend.is_none() && blur.is_none() {
+    let has_fade = item.mask_fades().next().is_some();
+    if item.opacity >= 1.0 && item.blend.is_none() && blur.is_none() && !has_fade {
         return draw_item(pixmap, scene, index, item, view);
     }
     // Everything becomes transparent together. Otherwise, the back of the layer would
@@ -69,15 +71,19 @@ pub(crate) fn draw_layer(
         blend: item.blend.unwrap_or_default(),
     };
     draw_apart(pixmap, extent, merge, view, |layer, view| {
-        let Some(blur) = blur else {
-            return draw_item(layer, scene, index, item, view);
-        };
-        let extent = view.transform_rect_bbox(item.extent);
-        let deviation = blur.deviation() * zoom(view);
-        let strength = (deviation, behind::blur_line(item, &blur, view));
-        draw_blurred(layer, extent, strength, view, |picture, view| {
-            draw_item(picture, scene, index, item, view);
-        });
+        if let Some(blur) = blur {
+            let extent = view.transform_rect_bbox(item.extent);
+            let deviation = blur.deviation() * zoom(view);
+            let strength = (deviation, behind::blur_line(item, &blur, view));
+            draw_blurred(layer, extent, strength, view, |picture, view| {
+                draw_item(picture, scene, index, item, view);
+            });
+        } else {
+            draw_item(layer, scene, index, item, view);
+        }
+        if has_fade {
+            apply_mask_fades(layer, item, view);
+        }
     });
 }
 

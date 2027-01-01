@@ -17,6 +17,7 @@ mod dropdown;
 mod entry;
 mod expression;
 pub mod eyedropper;
+mod fade_editor;
 pub mod fonts;
 mod gradient_bar;
 mod list;
@@ -52,6 +53,10 @@ pub use dialog::{MessageKind, MessageResult, dialog, dialog_sized, dialog_with, 
 pub use dropdown::dropdown;
 pub use entry::{EntryResponse, entry};
 pub use expression::{ExpressionError, evaluate};
+pub use fade_editor::{
+    AlphaStop, FadeAxis, FadeEdit, FadePresetAction, FadePresetItem, FadeSelection, fade_button,
+    fade_editor, fade_swatch,
+};
 pub use fonts::{Icon, icon};
 pub use gradient_bar::{ColorStop, gradient_bar};
 pub use list::{disclosure, draw_with_font, table_row};

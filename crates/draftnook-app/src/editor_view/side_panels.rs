@@ -368,8 +368,36 @@ impl EditorApp {
             self.frame_presets(ui);
             return;
         }
-        let requests = inspector::show(ui, &self.theme, &self.editor, &mut self.previews);
+        let requests = inspector::show(
+            ui,
+            &self.theme,
+            &self.editor,
+            &mut self.previews,
+            &self.settings.fade_presets,
+        );
         self.editor.edit(requests.edit.or(self.canvas_edit.take()));
+        match requests.fade_preset {
+            Some(inspector::effects::FadePresetRequest::Save(preset)) => {
+                if let Some(existing) = self
+                    .settings
+                    .fade_presets
+                    .iter_mut()
+                    .find(|other| other.name == preset.name)
+                {
+                    existing.fade = preset.fade;
+                } else {
+                    self.settings.fade_presets.push(preset);
+                }
+                self.save_settings();
+            }
+            Some(inspector::effects::FadePresetRequest::Delete(index))
+                if index < self.settings.fade_presets.len() =>
+            {
+                self.settings.fade_presets.remove(index);
+                self.save_settings();
+            }
+            Some(inspector::effects::FadePresetRequest::Delete(_)) | None => {}
+        }
         if let Some(files) = requests.export {
             self.exporter.start(files);
         }

@@ -10,7 +10,7 @@ use crate::{Editor, Tool};
 fn progress(node: &Node) -> Option<(usize, Progress)> {
     let mut effects = node.effects.iter().enumerate();
     effects.find_map(|(index, effect)| {
-        let mut kind = effect.kind;
+        let mut kind = effect.kind.clone();
         let blur = kind.blur_mut().filter(|_| effect.visible)?;
         Some((index, blur.progress?))
     })

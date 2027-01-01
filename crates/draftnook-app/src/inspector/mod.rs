@@ -8,7 +8,7 @@ mod auto_layout;
 mod board;
 pub mod colors;
 mod constraints;
-mod effects;
+pub mod effects;
 mod export;
 mod guides;
 pub mod instance;
@@ -43,6 +43,7 @@ use crate::exporter::File;
 use crate::menus::command_buttons;
 use crate::panels::layers;
 use crate::previews::Previews;
+use crate::settings::FadePreset;
 
 /// What the inspector asks for in one frame.
 #[derive(Default)]
@@ -60,9 +61,16 @@ pub struct Requests {
     pub export: Option<Vec<File>>,
     pub instance: Option<instance::Request>,
     pub style: Option<styles::Request>,
+    pub fade_preset: Option<effects::FadePresetRequest>,
 }
 
-pub fn show(ui: &mut Ui, theme: &Theme, editor: &Editor, previews: &mut Previews) -> Requests {
+pub fn show(
+    ui: &mut Ui,
+    theme: &Theme,
+    editor: &Editor,
+    previews: &mut Previews,
+    fade_presets: &[FadePreset],
+) -> Requests {
     if editor.is_prototyping {
         return Requests {
             edit: prototype::show(ui, theme, editor),
@@ -76,6 +84,8 @@ pub fn show(ui: &mut Ui, theme: &Theme, editor: &Editor, previews: &mut Previews
         saved: None,
         request: None,
         edited: None,
+        fade_presets,
+        fade_preset: None,
     };
     if editor.document().kind() == DocumentKind::Board {
         return board::show(ui, theme, &mut look);
@@ -173,7 +183,7 @@ pub fn show(ui: &mut Ui, theme: &Theme, editor: &Editor, previews: &mut Previews
             edit
         })
         .inner;
-    let (stop, style) = (look.stop, look.request);
+    let (stop, style, fade_preset) = (look.stop, look.request, look.fade_preset);
     Requests {
         edit,
         command,
@@ -183,6 +193,7 @@ pub fn show(ui: &mut Ui, theme: &Theme, editor: &Editor, previews: &mut Previews
         export,
         instance,
         style,
+        fade_preset,
         ..Requests::default()
     }
 }

@@ -22,11 +22,11 @@ static CACHE: Mutex<Cache<u64, Arc<Pixmap>>> = Mutex::new(Cache::new(200_000_000
 /// picture, inside of the shape of the layer.
 pub fn draw_behind(pixmap: &mut Pixmap, item: &SceneItem, view: Affine) {
     let effects = item.visible_effects();
-    let blurs = effects.filter_map(|effect| match effect.kind {
-        EffectKind::BackgroundBlur(blur) if blur.blur > 0.0 => Some((blur, None)),
+    let blurs = effects.filter_map(|effect| match &effect.kind {
+        EffectKind::BackgroundBlur(blur) if blur.blur > 0.0 => Some((*blur, None)),
         EffectKind::Glass(glass) => {
             let bends = glass.strength > 0.0 && glass.depth > 0.0;
-            Some((glass.blur, bends.then_some(glass)))
+            Some((glass.blur, bends.then_some(*glass)))
         }
         _ => None,
     });

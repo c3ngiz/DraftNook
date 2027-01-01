@@ -440,7 +440,7 @@ fn a_shadow_changes_its_color_with_the_mode() {
         client.call("set_mode", mode).unwrap();
     });
     let (_, node) = editor.document().nodes().next().unwrap();
-    let EffectKind::DropShadow(shadow) = node.effects[0].kind else {
+    let EffectKind::DropShadow(shadow) = &node.effects[0].kind else {
         panic!("{:?}", node.effects);
     };
     assert_eq!(shadow.color.plain(), Color::hex(0xFF0000));
@@ -473,6 +473,74 @@ fn effects_without_a_word_for_agents_are_not_lost() {
         assert!(set(blur.clone()).unwrap_err().contains("texture"));
         set(json!([])).unwrap();
         set(blur).unwrap();
+    });
+}
+
+#[test]
+fn mask_fade_can_be_read_and_written_by_mcp_and_script() {
+    with_server(Editor::new(Document::new()), |client| {
+        let created = client
+            .call(
+                "create_layers",
+                json!({
+                    "layers": [{ "kind": "rectangle", "props": { "name": "Banner", "width": 400, "height": 200 } }]
+                }),
+            )
+            .unwrap();
+        let id = created[0]["id"].as_str().unwrap().to_owned();
+        let set = |effects: Value| {
+            let updates = json!([{ "id": id, "props": { "effects": effects } }]);
+            client.call("update_layers", json!({ "updates": updates }))
+        };
+
+        // 1. JSON MCP write + read round-trip
+        let effects = json!([
+            { "kind": "layer_blur", "blur": 6.0 },
+            {
+                "kind": "mask_fade",
+                "x": [
+                    { "offset": 0.05, "alpha": 0.0 },
+                    { "offset": 0.45, "alpha": 1.0 },
+                    { "offset": 0.55, "alpha": 1.0 },
+                    { "offset": 0.95, "alpha": 0.0 }
+                ],
+                "y": [
+                    { "offset": 0.45, "alpha": 1.0 },
+                    { "offset": 0.95, "alpha": 0.0 }
+                ]
+            }
+        ]);
+        set(effects.clone()).unwrap();
+        let read = client.call("get_layers", json!({ "id": id })).unwrap();
+        assert_eq!(read["props"]["effects"], effects);
+
+        // 2. Invalid MaskFade stops are rejected cleanly
+        for bad in [
+            json!([{ "kind": "mask_fade", "x": [{ "offset": 0.8, "alpha": 1.0 }, { "offset": 0.2, "alpha": 0.0 }] }]),
+            json!([{ "kind": "mask_fade", "y": [{ "offset": 1.5, "alpha": 0.0 }] }]),
+            json!([{ "kind": "mask_fade", "y": [{ "offset": 0.5, "alpha": -0.1 }] }]),
+        ] {
+            let err = set(bad).unwrap_err();
+            assert!(err.contains("mask_fade"), "expected mask_fade error, got: {err}");
+        }
+
+        // 3. /mcp/script read (tree) + single-axis edit + clear preserving blur
+        let tree = client.look(&format!("tree {id}"));
+        assert!(
+            tree.contains("blur=6") && tree.contains("mask_fade=x:5%@0,45%@1,55%@1,95%@0;y:45%@1,95%@0"),
+            "unexpected tree:\n{tree}"
+        );
+
+        client.edit(&format!("{id} mask_fade=y:40%@1,100%@0"));
+        let tree = client.look(&format!("tree {id}"));
+        assert!(
+            tree.contains("blur=6") && tree.contains("mask_fade=y:40%@1,100%@0"),
+            "unexpected tree after single-axis edit:\n{tree}"
+        );
+
+        client.edit(&format!("{id} mask_fade=none"));
+        let tree = client.look(&format!("tree {id}"));
+        assert!(tree.contains("blur=6") && !tree.contains("mask_fade="), "unexpected tree after clear:\n{tree}");
     });
 }
 

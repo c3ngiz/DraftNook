@@ -4,7 +4,7 @@
 //! change, and all others fade. The layout is finished by now, so no step calculates it again.
 
 use draftnook_doc::kurbo::{Affine, BezPath, PathEl, Point, Rect, RoundedRectRadii, Size, Vec2};
-use draftnook_doc::{Color, Effect, EffectKind, Fill, GradientStop, Paint, Stroke};
+use draftnook_doc::{Color, Effect, EffectKind, FadeStop, Fill, GradientStop, Paint, Stroke};
 
 use crate::{Corners, Scene, SceneItem, ShapeKind};
 
@@ -324,10 +324,18 @@ fn faded<T: Clone>(from: &[T], to: &[T], done: f64, fill: fn(&mut T) -> &mut Fil
     all
 }
 
-/// Shadows change, and the others jump in the middle.
+/// Shadows and mask fades change smoothly; other effects jump in the middle.
 fn effects(from: &[Effect], to: &[Effect], done: f64) -> Vec<Effect> {
+    let blend_stops = |a: &[FadeStop], b: &[FadeStop]| -> Option<Vec<FadeStop>> {
+        pairs(a, b, |from, to| {
+            Some(FadeStop {
+                offset: from.offset.blend(&to.offset, done).clamp(0.0, 1.0),
+                alpha: from.alpha.blend(&to.alpha, done).clamp(0.0, 1.0),
+            })
+        })
+    };
     let blended = pairs(from, to, |from, to| {
-        let mut effect = *to;
+        let mut effect = to.clone();
         match (&from.kind, &mut effect.kind) {
             (EffectKind::DropShadow(from), EffectKind::DropShadow(to))
             | (EffectKind::InnerShadow(from), EffectKind::InnerShadow(to)) => {
@@ -335,6 +343,10 @@ fn effects(from: &[Effect], to: &[Effect], done: f64) -> Vec<Effect> {
                 to.blur = from.blur.blend(&to.blur, done).max(0.0);
                 to.spread = from.spread.blend(&to.spread, done);
                 to.color = from.color.blend(&to.color, done);
+            }
+            (EffectKind::MaskFade(from), EffectKind::MaskFade(to)) => {
+                to.x = blend_stops(&from.x, &to.x)?;
+                to.y = blend_stops(&from.y, &to.y)?;
             }
             (from, to) if from == to => {}
             _ => return None,

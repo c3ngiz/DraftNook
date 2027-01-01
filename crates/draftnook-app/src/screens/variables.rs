@@ -166,6 +166,8 @@ impl VariablesScreen {
                 saved: None,
                 request: None,
                 edited: Some(variable.id),
+                fade_presets: &[],
+                fade_preset: None,
             };
             ui.push_id(variable.id, |ui| {
                 ui.horizontal(|ui| {

@@ -5,7 +5,7 @@ use std::io;
 use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
 
-use draftnook_doc::Color;
+use draftnook_doc::{Color, MaskFade};
 use draftnook_file::FileError;
 use draftnook_ui::{Theme, tokens};
 use serde::{Deserialize, Serialize};
@@ -88,6 +88,13 @@ impl IconSet {
     }
 }
 
+/// One user-saved mask fade preset persisted across all designs.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct FadePreset {
+    pub name: String,
+    pub fade: MaskFade,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
@@ -110,6 +117,9 @@ pub struct Settings {
     /// What they need to get in. Created when it is needed first.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub token: Option<String>,
+    /// Reusable mask fade presets saved by the user.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fade_presets: Vec<FadePreset>,
     /// Entries of a newer version. They are written back, so it does not lose them.
     #[serde(flatten)]
     unknown: Map<String, Value>,
@@ -127,6 +137,7 @@ impl Default for Settings {
             icon_set: IconSet::default(),
             agents: false,
             token: None,
+            fade_presets: Vec::new(),
             unknown: Map::new(),
         }
     }
@@ -159,6 +170,8 @@ impl Settings {
         for step in [&mut self.step, &mut self.large_step] {
             *step = step.clamp(*STEPS.start(), *STEPS.end());
         }
+        self.fade_presets
+            .retain(|preset| !preset.name.trim().is_empty() && preset.fade.is_valid());
         self
     }
 
@@ -310,5 +323,41 @@ mod tests {
         without.save(&one, &path).unwrap();
         assert_eq!(Settings::load(&path).unwrap().token, None);
         fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn fade_presets_roundtrip_and_filter_invalid() {
+        use draftnook_doc::FadeStop;
+
+        let valid = FadePreset {
+            name: "Hero Banner".to_owned(),
+            fade: MaskFade {
+                x: vec![
+                    FadeStop::new(0.05, 0.0),
+                    FadeStop::new(0.45, 1.0),
+                    FadeStop::new(0.55, 1.0),
+                    FadeStop::new(0.95, 0.0),
+                ],
+                y: vec![FadeStop::new(0.45, 1.0), FadeStop::new(0.95, 0.0)],
+            },
+        };
+        let blank_name = FadePreset {
+            name: "   ".to_owned(),
+            fade: MaskFade::bottom_fade(),
+        };
+        let unsorted = FadePreset {
+            name: "Broken".to_owned(),
+            fade: MaskFade {
+                x: vec![FadeStop::new(0.8, 1.0), FadeStop::new(0.2, 0.0)],
+                y: vec![],
+            },
+        };
+        let settings = Settings {
+            fade_presets: vec![valid.clone(), blank_name, unsorted],
+            ..Settings::default()
+        };
+        let json = serde_json::to_string(&settings).unwrap();
+        let loaded = serde_json::from_str::<Settings>(&json).unwrap().checked();
+        assert_eq!(loaded.fade_presets, vec![valid]);
     }
 }

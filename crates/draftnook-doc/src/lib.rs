@@ -39,7 +39,9 @@ pub use sample::home_screen::home_screens;
 pub use look::asset::{Asset, AssetId, ImageFormat, ImageMode, MAX_IMAGE_PIXELS};
 pub use look::blend::BlendMode;
 pub use look::color::{Color, InvalidColor};
-pub use look::effect::{Blur, Effect, EffectKind, Glass, Noise, Progress, Shadow, Texture};
+pub use look::effect::{
+    Blur, Effect, EffectKind, FadeStop, Glass, MaskFade, Noise, Progress, Shadow, Texture,
+};
 pub use look::gradient::{Gradient, GradientKind, GradientStop};
 pub use look::outline::{FillRule, Outline};
 pub use look::paint::{Dashes, Fill, LineCap, LineJoin, Paint, Stroke, StrokePosition};

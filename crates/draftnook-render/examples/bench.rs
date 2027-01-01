@@ -74,7 +74,11 @@ fn glass() -> Document {
         let color = Color::hex(0xFFFFFF).with_alpha(0.2);
         let mut pane = Node::rectangle(page, "Pane", rect, color);
         pane.corner_radii = [20.0; 4];
-        pane.effects = vec![Effect::new(if index < 50 { blurred } else { glass })];
+        pane.effects = vec![Effect::new(if index < 50 {
+            blurred.clone()
+        } else {
+            glass.clone()
+        })];
         document.add_node(pane);
     }
     document

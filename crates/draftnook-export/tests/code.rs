@@ -457,3 +457,69 @@ fn notes_stay_in_the_document() {
         assert!(!String::from_utf8_lossy(&file.bytes).contains("SECRET"));
     }
 }
+
+#[test]
+fn mask_fade_exports_css_tailwind_and_svg() {
+    use draftnook_doc::{FadeStop, MaskFade};
+
+    let mut builder = Builder::new();
+    let mut banner = Node::rectangle(
+        builder.page,
+        "Banner",
+        Rect::from_origin_size((0.0, 0.0), (400.0, 200.0)),
+        VIOLET,
+    );
+    banner.effects = vec![Effect::new(EffectKind::MaskFade(MaskFade {
+        x: vec![
+            FadeStop::new(0.05, 0.0),
+            FadeStop::new(0.45, 1.0),
+            FadeStop::new(0.55, 1.0),
+            FadeStop::new(0.95, 0.0),
+        ],
+        y: vec![FadeStop::new(0.45, 1.0), FadeStop::new(0.95, 0.0)],
+    }))];
+    let banner = builder.add(banner);
+    let fonts = Fonts::new();
+    let document = draftnook_scene::laid_out(&builder.document, &fonts);
+
+    let css = code(&document, banner, &fonts, Language::Css).unwrap();
+    assert!(
+        css.text.contains(
+            "mask-image: linear-gradient(to right, transparent 5%, black 45%, black 55%, transparent 95%), linear-gradient(to bottom, black 45%, transparent 95%);"
+        ),
+        "unexpected CSS:\n{}",
+        css.text
+    );
+    assert!(
+        css.text.contains("mask-composite: intersect;"),
+        "expected mask-composite in CSS:\n{}",
+        css.text
+    );
+
+    let tw = code(&document, banner, &fonts, Language::Tailwind).unwrap();
+    assert!(
+        tw.text
+            .contains("mask-x-from-55% mask-x-to-95% mask-b-from-45% mask-b-to-95%"),
+        "unexpected Tailwind:\n{}",
+        tw.text
+    );
+    assert!(
+        !tw.text.contains("mask-intersect"),
+        "redundant mask-intersect in Tailwind:\n{}",
+        tw.text
+    );
+
+    let scene = draftnook_scene::build_layers(&document, &[banner], &fonts);
+    let setting = ExportSetting {
+        format: ExportFormat::Svg { text: true },
+        ..ExportSetting::new(1.0)
+    };
+    let file = draftnook_export::file(std::slice::from_ref(&scene), &setting, &fonts).unwrap();
+    assert!(
+        file.notes
+            .iter()
+            .any(|note| *note == "layers with a mask fade are pictures"),
+        "expected SVG rasterization note, got {:?}",
+        file.notes
+    );
+}

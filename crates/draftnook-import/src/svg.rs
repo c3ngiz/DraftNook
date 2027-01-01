@@ -630,7 +630,7 @@ mod tests {
         let effect = |index: usize| {
             let layer = document.node(frame.children[index]).unwrap();
             assert_eq!(layer.effects.len(), 1);
-            layer.effects[0].kind
+            layer.effects[0].kind.clone()
         };
         assert_eq!(effect(0), EffectKind::LayerBlur(Blur::new(8.0)));
         let EffectKind::DropShadow(shadow) = effect(1) else {

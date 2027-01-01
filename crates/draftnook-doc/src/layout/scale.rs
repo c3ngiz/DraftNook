@@ -130,6 +130,8 @@ fn scale_effect(effect: &mut Effect, factor: f64) {
             texture.size *= factor;
             texture.depth *= factor;
         }
+        // Normalized 0..=1 stops follow the layer size automatically.
+        EffectKind::MaskFade(_) => {}
     }
 }
 

@@ -5,8 +5,8 @@ use std::sync::Arc;
 
 use draftnook_doc::kurbo::{Affine, BezPath, Point, Rect, Shape, Size};
 use draftnook_doc::{
-    Asset, AssetId, BlendMode, Blur, Color, Effect, EffectKind, Fill, FillRule, MaskMode, NodeId,
-    Stroke, Texture,
+    Asset, AssetId, BlendMode, Blur, Color, Effect, EffectKind, Fill, FillRule, MaskFade, MaskMode,
+    NodeId, Stroke, Texture,
 };
 use draftnook_text::TextLayout;
 
@@ -72,7 +72,7 @@ impl SceneItem {
     pub(crate) fn with_effects(&self) -> Rect {
         let mut all = self.extent;
         for effect in self.visible_effects() {
-            let EffectKind::DropShadow(shadow) = effect.kind else {
+            let EffectKind::DropShadow(shadow) = &effect.kind else {
                 continue;
             };
             let offset = self.transform * shadow.offset.to_point();
@@ -86,21 +86,31 @@ impl SceneItem {
     }
 
     pub fn texture(&self) -> Option<Texture> {
-        self.visible_effects().find_map(|effect| match effect.kind {
-            EffectKind::Texture(texture) => Some(texture),
-            _ => None,
-        })
+        self.visible_effects()
+            .find_map(|effect| match &effect.kind {
+                EffectKind::Texture(texture) => Some(*texture),
+                _ => None,
+            })
     }
 
     /// The strongest one. Two would look like one that is only a little stronger.
     pub fn layer_blur(&self) -> Option<Blur> {
         let blurs = self
             .visible_effects()
-            .filter_map(|effect| match effect.kind {
-                EffectKind::LayerBlur(blur) if blur.blur > 0.0 => Some(blur),
+            .filter_map(|effect| match &effect.kind {
+                EffectKind::LayerBlur(blur) if blur.blur > 0.0 => Some(*blur),
                 _ => None,
             });
         blurs.max_by(|a, b| a.blur.total_cmp(&b.blur))
+    }
+
+    /// Visible mask fades that attenuate at least one axis.
+    pub fn mask_fades(&self) -> impl Iterator<Item = &MaskFade> {
+        self.visible_effects()
+            .filter_map(|effect| match &effect.kind {
+                EffectKind::MaskFade(fade) if !fade.is_empty() => Some(fade),
+                _ => None,
+            })
     }
 
     /// The smallest upright rectangle around the item, in page coordinates.
