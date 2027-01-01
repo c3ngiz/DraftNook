@@ -88,6 +88,9 @@ mod tests {
     fn installed_path_uses_platform_separators() {
         let path = installed_path(Path::new("local"));
         assert_eq!(path.components().count(), 4);
-        assert_eq!(path.file_name().and_then(|n| n.to_str()), Some("draftnook.exe"));
+        assert_eq!(
+            path.file_name().and_then(|n| n.to_str()),
+            Some("draftnook.exe")
+        );
     }
 }
