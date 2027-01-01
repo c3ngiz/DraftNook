@@ -1,7 +1,7 @@
 //! Work only on the current user's installation. A renamed standalone binary
 //! must never run the installer or change the registered copy.
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use super::{Package, Result, quiet};
@@ -20,17 +20,29 @@ fn powershell() -> Command {
     cmd
 }
 
+fn installed_path(local: &Path) -> PathBuf {
+    local
+        .join("Programs")
+        .join("DraftNook")
+        .join("draftnook.exe")
+}
+
 pub(super) fn detect(exe: &Path) -> Result<Package> {
     let Some(local) = std::env::var_os("LOCALAPPDATA") else {
         return Err("Missing LOCALAPPDATA".into());
     };
-    let installed = Path::new(&local).join("Programs/DraftNook/draftnook.exe");
+    let installed = installed_path(Path::new(&local));
     if installed.canonicalize().ok().as_deref() != Some(exe) {
         return Ok(Package::Portable);
     }
-    let status = powershell().env("DRAFTNOOK_INSTALLED",installed)
-        .args(["-Command",r#"$dir = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\DraftNook' -ErrorAction Stop).InstallLocation
-if (!$dir -or (Join-Path $dir 'draftnook.exe') -ne $env:DRAFTNOOK_INSTALLED) { exit 1 }"#]).status()?;
+    let script = concat!(
+        "$dir = (Get-ItemProperty 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\DraftNook' -ErrorAction Stop).InstallLocation\n",
+        "if (!$dir -or [IO.Path]::GetFullPath((Join-Path $dir 'draftnook.exe')) -ne [IO.Path]::GetFullPath($env:DRAFTNOOK_INSTALLED)) { exit 1 }",
+    );
+    let status = powershell()
+        .env("DRAFTNOOK_INSTALLED", installed)
+        .args(["-Command", script])
+        .status()?;
     if !status.success() {
         return Err("Windows registration is missing. Run DraftNook Setup again".into());
     }
@@ -66,4 +78,16 @@ Set-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Draf
         return Err("Could not restore the Windows installation entry".into());
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn installed_path_uses_platform_separators() {
+        let path = installed_path(Path::new("local"));
+        assert_eq!(path.components().count(), 4);
+        assert_eq!(path.file_name().and_then(|n| n.to_str()), Some("draftnook.exe"));
+    }
 }
