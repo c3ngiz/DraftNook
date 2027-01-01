@@ -41,6 +41,13 @@ webbrowser.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 eframe = { workspace = true, features = ["glow"] }
+raw-window-handle = "0.6"
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Dwm",
+    "Win32_UI_Controls",
+    "Win32_UI_WindowsAndMessaging",
+] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 rfd = { workspace = true, features = ["xdg-portal"] }

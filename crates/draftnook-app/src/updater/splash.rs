@@ -224,6 +224,8 @@ fn show(
                 .and_then(|mut guard| guard.take())
                 .ok_or("Update progress channel unavailable")?;
             let ctx = &cc.egui_ctx;
+            #[cfg(windows)]
+            remove_outer_border(cc);
             draftnook_ui::apply(ctx, theme, draftnook_text::INTER);
             Ok(Box::new(Splash {
                 start,
@@ -238,6 +240,74 @@ fn show(
             }))
         }),
     )
+}
+
+/// Strips the outer Windows 11 DWM frame and border forced on undecorated windows by
+/// `egui-winit`'s `with_undecorated_shadow(true)`, so only our rounded splash card draws.
+#[cfg(windows)]
+#[allow(unsafe_code)]
+fn remove_outer_border(cc: &eframe::CreationContext<'_>) {
+    use core::ffi::c_void;
+    use core::mem::size_of_val;
+
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    use windows_sys::Win32::Foundation::HWND;
+    use windows_sys::Win32::Graphics::Dwm::{
+        DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND,
+        DwmExtendFrameIntoClientArea, DwmSetWindowAttribute,
+    };
+    use windows_sys::Win32::UI::Controls::MARGINS;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        GWL_STYLE, GetWindowLongW, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+        SWP_NOZORDER, SetWindowLongW, SetWindowPos, WS_BORDER, WS_CAPTION, WS_POPUP, WS_THICKFRAME,
+    };
+
+    let Ok(handle) = cc.window_handle() else {
+        return;
+    };
+    let RawWindowHandle::Win32(win32) = handle.as_raw() else {
+        return;
+    };
+    let hwnd = win32.hwnd.get() as HWND;
+    let corners = DWMWCP_DONOTROUND;
+    let border = DWMWA_COLOR_NONE;
+    let margins = MARGINS {
+        cxLeftWidth: 0,
+        cxRightWidth: 0,
+        cyTopHeight: 0,
+        cyBottomHeight: 0,
+    };
+    // SAFETY: `hwnd` is a live top-level Win32 window handle borrowed from `CreationContext`,
+    // and each pointer passed to DWM points to a properly sized local value on the stack.
+    unsafe {
+        let style = GetWindowLongW(hwnd, GWL_STYLE) as u32;
+        let borderless = (style & !(WS_CAPTION | WS_BORDER | WS_THICKFRAME)) | WS_POPUP;
+        if borderless != style {
+            SetWindowLongW(hwnd, GWL_STYLE, borderless as i32);
+            SetWindowPos(
+                hwnd,
+                core::ptr::null_mut(),
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+            );
+        }
+        let _ = DwmExtendFrameIntoClientArea(hwnd, &margins);
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_WINDOW_CORNER_PREFERENCE as u32,
+            (&corners as *const i32).cast::<c_void>(),
+            size_of_val(&corners) as u32,
+        );
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_BORDER_COLOR as u32,
+            (&border as *const u32).cast::<c_void>(),
+            size_of_val(&border) as u32,
+        );
+    }
 }
 
 #[cfg(test)]
