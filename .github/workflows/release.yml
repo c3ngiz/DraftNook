@@ -23,9 +23,13 @@ permissions:
 jobs:
   build-windows:
     uses: ./.github/workflows/build-windows.yml
+    with:
+      auto_update: true
 
   build-macos-arm:
     uses: ./.github/workflows/build-macos-arm.yml
+    with:
+      auto_update: true
 
   publish:
     needs: [build-windows, build-macos-arm]
@@ -49,6 +53,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           INPUT_TAG: ${{ inputs.tag }}
           PRERELEASE: ${{ inputs.prerelease }}
+          DRAFTNOOK_UPDATE_KEY: ${{ secrets.DRAFTNOOK_UPDATE_KEY }}
         shell: bash
         run: |
           version=$(awk -F'"' '/^version = "/ { print $2; exit }' Cargo.toml)
@@ -59,6 +64,10 @@ jobs:
           fi
           if [[ $tag == -* ]] || ! git check-ref-format "refs/tags/$tag"; then
             echo "::error::Choose a valid release tag such as v0.1.0."
+            exit 1
+          fi
+          if [[ $tag != "v$version" && $tag != Release ]]; then
+            echo "::error::Release tag must match v$version."
             exit 1
           fi
 
@@ -91,13 +100,16 @@ jobs:
             exit 1
           fi
 
+          bash ../installer/sign-update.sh
+          unset DRAFTNOOK_UPDATE_KEY
+          assets+=(SHA256SUMS.txt SHA256SUMS.txt.sig)
           if [[ $existing == true ]]; then
-            gh release upload "$tag" "${assets[@]}" SHA256SUMS.txt --clobber
+            gh release upload "$tag" "${assets[@]}" --clobber
           else
             flags=()
-            if [[ $PRERELEASE == true || $tag == *-* ]]; then
+            if [[ $PRERELEASE == true || $tag == *-* || $tag == Release ]]; then
               flags+=(--prerelease)
             fi
-            gh release create "$tag" "${assets[@]}" SHA256SUMS.txt \
+            gh release create "$tag" "${assets[@]}" \
               --target "$GITHUB_SHA" --title "DraftNook $tag" --generate-notes "${flags[@]}"
           fi

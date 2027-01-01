@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="96" height="96" viewBox="-48 -48 96 96">
+  <defs>
+  <linearGradient id="gold" x2=".8" y2="1">
+    <stop stop-color="#ffce83"/><stop offset=".52" stop-color="#f2a33a"/><stop offset="1" stop-color="#c57819"/>
+  </linearGradient>
+  <path id="square" d="M-36 -42 H36 Q42 -42 42 -36 V-32 Q42 -26 36 -26 H-20
+    Q-26 -26 -26 -20 V36 Q-26 42 -32 42 H-36 Q-42 42 -42 36 V-36 Q-42 -42 -36 -42Z"/>
+  </defs>
+    <use xlink:href="#square" fill="url(#gold)" stroke="#ffdc99" stroke-width=".65"/>
+    <circle cx="-34" cy="-34" r="1.8" stroke="#ae611b" stroke-width=".9" fill="none"/>
+    <path d="M-20 -26v-3.4M-26 -20h-3.4 M-16.5 -26v-1.8M-26 -16.5h-1.8 M-13 -26v-1.8M-26 -13h-1.8 M-9.5 -26v-1.8M-26 -9.5h-1.8 M-6 -26v-3.4M-26 -6h-3.4 M-2.5 -26v-1.8M-26 -2.5h-1.8 M1 -26v-1.8M-26 1h-1.8 M4.5 -26v-1.8M-26 4.5h-1.8 M8 -26v-3.4M-26 8h-3.4 M11.5 -26v-1.8M-26 11.5h-1.8 M15 -26v-1.8M-26 15h-1.8 M18.5 -26v-1.8M-26 18.5h-1.8 M22 -26v-3.4M-26 22h-3.4 M25.5 -26v-1.8M-26 25.5h-1.8 M29 -26v-1.8M-26 29h-1.8 M32.5 -26v-1.8M-26 32.5h-1.8" stroke="#8f4b0d" stroke-width="1" opacity=".7" stroke-linecap="round"/>
+</svg>
