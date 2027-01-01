@@ -5,8 +5,8 @@ use draftnook_doc::kurbo::Size;
 use draftnook_editor::{Command, Deletion, Tool};
 use draftnook_ui::tokens::{height, radius, space};
 use draftnook_ui::{
-    ButtonKind, Icon, MenuItem, button, fonts, icon_menu, large_icon_button, main_menu,
-    menu_button, right_end, segmented_control, title_menu,
+    ButtonKind, Icon, MenuItem, button, fonts, icon_menu, large_icon_button, menu_button,
+    right_end, segmented_control,
 };
 use eframe::egui::{Align2, Sense, Spinner, Ui, vec2};
 
@@ -59,13 +59,6 @@ impl EditorApp {
 
     pub(super) fn rail(&mut self, ui: &mut Ui) {
         ui.vertical_centered(|ui| {
-            let logo = large_icon_button(ui, &self.theme, Icon::Menu, "Main menu", None, false);
-            let sections = |menu: &menus::Sections| menus::sections(&self.editor, menu);
-            let chosen = main_menu(ui, &self.theme, &logo, menus::MAIN, sections);
-            if let Some(command) = chosen {
-                self.run(ui.ctx(), command);
-            }
-            ui.add_space(space::S);
             for (panel, icon, name) in [
                 (LeftPanel::File, Icon::File, "File"),
                 (LeftPanel::Assets, Icon::Component, "Assets"),
@@ -264,22 +257,6 @@ impl EditorApp {
                 self.hovered_in_tree = None;
                 self.slide_list.show(ui, theme, editor, &mut self.previews)
             }
-        }
-    }
-
-    pub(super) fn file_menu(&mut self, ui: &mut Ui) {
-        let items = [
-            Command::ShowLibrary,
-            Command::NewFile,
-            Command::NewBoard,
-            Command::NewDeck,
-            Command::OpenFile,
-            Command::Save,
-            Command::SaveAs,
-        ];
-        let items = items.map(|command| menus::item(&self.editor, command));
-        if let Some(command) = title_menu(ui, &self.theme, "File", &self.file.name(), &items) {
-            self.run(ui.ctx(), command);
         }
     }
 

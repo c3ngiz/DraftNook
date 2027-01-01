@@ -543,7 +543,6 @@ impl eframe::App for EditorApp {
                     if open == LeftPanel::Agents {
                         return self.agents_panel(ui);
                     }
-                    self.file_menu(ui);
                     match open {
                         LeftPanel::Assets => return self.assets(ui),
                         LeftPanel::Icons => return self.icons(ui),

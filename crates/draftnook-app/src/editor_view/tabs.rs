@@ -6,19 +6,21 @@ use std::sync::Arc;
 use draftnook_doc::{Document, DocumentKind};
 use draftnook_editor::{Command, Editor};
 use draftnook_scene::Scene;
-use draftnook_ui::tokens::{radius, space};
+use draftnook_ui::tokens::{height, radius, space};
 use draftnook_ui::{
-    Icon, MenuItem, Theme, context_menu, focus_ring, fonts, hover_t, lerp_color, pointing, press_t,
+    Icon, MenuItem, Theme, context_menu, focus_ring, fonts, hover_t, large_icon_button, lerp_color,
+    main_menu, pointing, press_t,
 };
 use eframe::egui::scroll_area::ScrollBarVisibility;
 use eframe::egui::{
     Align, Color32, CornerRadius, Event, Frame, Key, Layout, Margin, Panel, Rect, ScrollArea,
-    Sense, Stroke, StrokeKind, Ui, Vec2, WidgetInfo, pos2, vec2,
+    Sense, Stroke, StrokeKind, Ui, UiBuilder, Vec2, WidgetInfo, pos2, vec2,
 };
 
 use super::EditorApp;
 use super::files::{CurrentFile, Next, Question};
 use crate::dialogs::missing_fonts::MissingFonts;
+use crate::menus;
 use crate::panels::layers::LayerTree;
 use crate::panels::pages::PageList;
 use crate::panels::slides::SlideList;
@@ -31,6 +33,8 @@ use crate::shortcuts;
 pub(super) type TabId = u64;
 
 pub(super) const TAB_BAR_HEIGHT: f32 = 44.0;
+const MENU_BUTTON_WIDTH: f32 = height::TOOLBAR_CONTROL;
+const MENU_DIVIDER_WIDTH: f32 = 2.0;
 const HOME_TAB_WIDTH: f32 = 98.0;
 const MIN_TAB_WIDTH: f32 = 164.0;
 const MAX_TAB_WIDTH: f32 = 260.0;
@@ -636,14 +640,22 @@ impl EditorApp {
 
     /// Shows the Figma-style top tab bar whenever at least one design tab is open.
     pub(super) fn tab_bar(&mut self, ui: &mut Ui) {
-        if self.tabs.is_empty() || self.hides_interface {
+        if self.hides_interface {
             return;
+        }
+        if self.tabs.is_empty() {
+            if self.in_library {
+                return;
+            }
+            self.ensure_active_tab();
         }
         let metas: Vec<TabMeta> = self.tabs.iter().map(|slot| self.tab_meta(slot)).collect();
         let has_home = self.library.is_some();
         let home_active = self.in_library && self.active_tab.is_none();
+        let in_library = self.in_library;
         let theme = self.theme.clone();
         let mut action: Option<TabAction> = None;
+        let mut menu_command: Option<Command> = None;
         let mut dragged = self.tab_drag;
         let mut reorder: Option<(TabId, usize)> = None;
 
@@ -665,6 +677,47 @@ impl EditorApp {
 
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = TAB_GAP;
+
+                    // Far-left Main menu slot aligned directly above the 52 px Left Rail.
+                    let (menu_slot, _) = ui.allocate_exact_size(
+                        vec2(MENU_BUTTON_WIDTH, TAB_BAR_HEIGHT),
+                        Sense::hover(),
+                    );
+                    let btn_rect = Rect::from_center_size(
+                        menu_slot.center(),
+                        Vec2::splat(height::TOOLBAR_CONTROL),
+                    );
+                    let logo = ui
+                        .scope_builder(UiBuilder::new().max_rect(btn_rect), |ui| {
+                            large_icon_button(ui, &theme, Icon::Menu, "Main menu", None, false)
+                        })
+                        .inner;
+                    let editor = &self.editor;
+                    let sections = |menu: &menus::Sections| {
+                        let mut groups = menus::sections(editor, menu);
+                        if in_library {
+                            for group in &mut groups {
+                                for item in group {
+                                    item.enabled &= is_library_command(item.action);
+                                }
+                            }
+                        }
+                        groups
+                    };
+                    if let Some(command) = main_menu(ui, &theme, &logo, menus::MAIN, sections) {
+                        menu_command = Some(command);
+                    }
+                    let (menu_sep, _) = ui.allocate_exact_size(
+                        vec2(MENU_DIVIDER_WIDTH, TAB_BAR_HEIGHT),
+                        Sense::hover(),
+                    );
+                    ui.painter().line_segment(
+                        [
+                            pos2(menu_sep.center().x, menu_sep.top() + 10.0),
+                            pos2(menu_sep.center().x, menu_sep.bottom() - 10.0),
+                        ],
+                        Stroke::new(1.0, theme.border_subtle),
+                    );
 
                     if has_home {
                         let home_resp = home_tab_button(ui, &theme, home_active, bar_rect);
@@ -774,6 +827,9 @@ impl EditorApp {
         self.tab_drag = dragged;
         if let Some((drag_id, target_index)) = reorder {
             self.reorder_tab(drag_id, target_index);
+        }
+        if let Some(command) = menu_command {
+            self.run(ui.ctx(), command);
         }
         match action {
             Some(TabAction::PinnedHome) => self.show_pinned_home(),
@@ -957,6 +1013,22 @@ fn paint_optical_text(
     ui.painter()
         .with_clip_rect(clip.intersect(ui.clip_rect()))
         .galley(pos2(left, mid_y - cap_mid), galley, color);
+}
+
+/// Commands that remain meaningful in the Main menu while viewing the Home tab.
+fn is_library_command(command: Command) -> bool {
+    matches!(
+        command,
+        Command::NewFile
+            | Command::NewBoard
+            | Command::NewDeck
+            | Command::OpenFile
+            | Command::NewWindow
+            | Command::ShowLibrary
+            | Command::Settings
+            | Command::ToggleTheme
+            | Command::Shortcuts
+    )
 }
 
 fn home_tab_button(
@@ -1498,9 +1570,14 @@ mod tests {
         run(vec![]);
 
         // Compute the exact close button center of Tab 2:
-        // left margin (8) + Home (98) + gap (6) + sep (8) + gap (6) + Tab 1 (260) + gap (6) + Tab 2 (260)
+        // left margin (8) + Main menu (36) + gap (6) + menu divider (2) + gap (6)
+        // + Home (98) + gap (6) + sep (8) + gap (6) + Tab 1 (260) + gap (6) + Tab 2 (260)
         // close center x = tab_2_right - TAB_PAD_X + 4 - CLOSE_BUTTON_SIZE / 2
         let tab_2_right = space::S
+            + MENU_BUTTON_WIDTH
+            + TAB_GAP
+            + MENU_DIVIDER_WIDTH
+            + TAB_GAP
             + HOME_TAB_WIDTH
             + TAB_GAP
             + space::S
