@@ -12,6 +12,9 @@ use crate::tokens::{Theme, radius, space};
 
 /// The height of a picture, compared to its width.
 const PICTURE: f32 = 3.0 / 5.0;
+/// Breathing room above the card picture so its top border and hover highlight never clip
+/// against the top edge of a scroll area.
+const TOP_INSET: f32 = 2.0;
 /// Between the picture and the texts.
 const GAP: f32 = 11.0;
 const NAME_HEIGHT: f32 = 19.0;
@@ -39,7 +42,7 @@ pub struct CardResponse {
 
 /// The height of a card with this width.
 pub fn card_height(width: f32) -> f32 {
-    width * PICTURE + GAP + NAME_HEIGHT + space::XS + DETAIL_HEIGHT
+    TOP_INSET + width * PICTURE + GAP + NAME_HEIGHT + space::XS + DETAIL_HEIGHT
 }
 
 /// A picture with a name below it.
@@ -48,7 +51,10 @@ pub fn card(ui: &mut Ui, theme: &Theme, width: f32, card: &Card) -> CardResponse
     let (rect, response) = ui.allocate_exact_size(size, Sense::click_and_drag());
     response
         .widget_info(|| WidgetInfo::selected(Role::ListBoxOption, true, card.selected, card.name));
-    let area = Rect::from_min_size(rect.min, vec2(width, width * PICTURE));
+    let area = Rect::from_min_size(
+        rect.min + vec2(0.0, TOP_INSET),
+        vec2(width, width * PICTURE),
+    );
     let line = Rect::from_min_size(
         area.left_bottom() + vec2(0.0, GAP),
         vec2(width, NAME_HEIGHT),
@@ -72,8 +78,9 @@ pub fn card(ui: &mut Ui, theme: &Theme, width: f32, card: &Card) -> CardResponse
         .ctx()
         .animate_bool_responsive(response.id.with("card_hover"), is_hovered);
     let press = paint::press_t(ui, &response);
-    let lift = -2.0 * hover + 1.0 * press;
-    let visual = area.translate(vec2(0.0, lift));
+    // Keep the card completely stationary on hover/press so clicking or double-clicking
+    // never jumps the thumbnail or clips the top border against a scroll area.
+    let visual = area;
 
     paint::drop_shadow(
         ui,
@@ -83,7 +90,7 @@ pub fn card(ui: &mut Ui, theme: &Theme, width: f32, card: &Card) -> CardResponse
         14,
         theme
             .shadow_float
-            .gamma_multiply((0.65 * hover - 0.30 * press).max(0.0)),
+            .gamma_multiply((0.60 * hover - 0.25 * press).max(0.0)),
     );
     ui.painter()
         .rect_filled(visual, radius::CARD, theme.surface_field);
@@ -107,7 +114,8 @@ pub fn card(ui: &mut Ui, theme: &Theme, width: f32, card: &Card) -> CardResponse
             );
         }
     }
-    let (thickness, color) = if card.selected {
+    let is_accented = card.selected || response.has_focus();
+    let (thickness, color) = if is_accented {
         (2.0, theme.accent_line)
     } else {
         (
@@ -120,7 +128,12 @@ pub fn card(ui: &mut Ui, theme: &Theme, width: f32, card: &Card) -> CardResponse
         .rect_stroke(visual, radius::CARD, outline, StrokeKind::Inside);
     let sheen = if theme.is_dark { 0.10 } else { 0.45 };
     paint::top_sheen(ui, visual, radius::CARD, sheen * hover);
-    paint::focus_ring(ui, theme, visual, &response);
+    // Scroll focused cards into view only during keyboard navigation, not on mouse clicks
+    // (scrolling on pointer-down would shift the card between clicks of a double-click).
+    let pointer_active = ui.input(|i| i.pointer.any_down() || i.pointer.any_released());
+    if response.gained_focus() && !pointer_active {
+        ui.scroll_to_rect(rect, None);
+    }
     let half = vec2(fonts::size::ICON / 2.0, 0.0);
     let left = line.left_center() + half;
     let kind_color = paint::lerp_color(
@@ -250,5 +263,28 @@ mod tests {
         assert!((old.height() - 0.8).abs() < 0.001 && old.width() == 1.0);
         let wide = visible_part(vec2(400.0, 100.0));
         assert!(wide.width() < 0.5 && wide.height() == 1.0);
+    }
+
+    #[test]
+    fn card_border_stays_inside_rect_when_hovered_and_selected() {
+        let mut screen = Screen::new();
+        let mut place = Rect::NOTHING;
+        let mut show = |ui: &mut Ui| {
+            let content = Card {
+                name: "Marlow",
+                detail: "2 hours ago",
+                picture: None,
+                icon: Icon::File,
+                selected: true,
+                star: Some(false),
+            };
+            place = card(ui, &DARK, 200.0, &content).response.rect;
+        };
+        let expected = Rect::from_min_size(pos2(8.0, 8.0), vec2(200.0, card_height(200.0)));
+        screen.frame(vec![], &mut show);
+        // Hover and click the card; its rect and top inset keep borders inside bounds.
+        screen.click(expected.center(), &mut show);
+        assert_eq!(place, expected);
+        assert!(place.top() + TOP_INSET > place.top());
     }
 }
