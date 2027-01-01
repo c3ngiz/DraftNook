@@ -43,8 +43,7 @@ fn header(ui: &mut Ui, theme: &Theme) {
             10,
             theme.accent.gamma_multiply(0.30),
         );
-        ui.painter()
-            .rect_filled(badge, radius::CARD, theme.accent);
+        ui.painter().rect_filled(badge, radius::CARD, theme.accent);
         top_sheen(ui, badge, radius::CARD, 0.35);
         ui.painter().text(
             badge.center(),
