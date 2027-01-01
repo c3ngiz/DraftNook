@@ -24,6 +24,28 @@ impl Key {
             && self.target == other.target
             && Arc::ptr_eq(&self.scene, &other.scene)
     }
+
+    // The last pointer event can move the frame again before anything paints it.
+    // Use the committed root transform, independent of rounding inside the subtree.
+    fn rebase(&mut self, crop: &mut Target, committed: &Arc<Scene>) {
+        let root = |scene: &Scene| {
+            scene
+                .top_items()
+                .find(|(_, item)| item.node == self.frame)
+                .map(|(index, item)| (index, item.end, item.size, item.transform))
+        };
+        let (Some((index, end, size, from)), Some((next, next_end, next_size, to))) =
+            (root(&self.scene), root(committed))
+        else {
+            return;
+        };
+        if (index, end, size) != (next, next_end, next_size) || !super::same_linear(from, to) {
+            return;
+        }
+        let delta = to.translation() - from.translation();
+        crop.view *= Affine::translate(-delta);
+        self.scene = Arc::clone(committed);
+    }
 }
 
 struct Layers<T> {
@@ -72,12 +94,20 @@ pub(super) struct Drag {
     pending: Option<Receiver<(Key, Option<Layers<ColorImage>>)>>,
     // Remember failed preparations too, so unsupported scenes don't start a worker per frame.
     ready: Option<(Key, Option<Layers<TextureHandle>>)>,
-    last: Option<(Arc<Scene>, Vec2)>,
     // Wait for panning and zooming to settle before preparing an idle selection.
     stationary: Option<(Target, f64)>,
 }
 
 impl Drag {
+    pub(super) fn released(&mut self, base: &Arc<Scene>, frame: NodeId, committed: &Arc<Scene>) {
+        if let Some((key, Some(layers))) = &mut self.ready
+            && key.frame == frame
+            && Arc::ptr_eq(&key.scene, base)
+        {
+            key.rebase(&mut layers.crop, committed);
+        }
+    }
+
     /// Returns true if the ordinary canvas should be hidden this frame.
     pub(super) fn show(
         &mut self,
@@ -109,26 +139,19 @@ impl Drag {
                 Err(TryRecvError::Empty) => {}
             }
         }
-        // Keep the final preview visible until the committed picture replaces it.
+        // A release rebases the cached picture onto the committed scene. Keep it
+        // visible while the normal renderer finishes, even across a stale reply.
+        // Cancellation rebuilds the original scene without changing its contents.
         if !current
-            && candidate.is_none_or(|(base, ..)| Arc::ptr_eq(base, scene))
-            && let Some((preview, delta)) = &self.last
             && let Some((key, Some(layers))) = &self.ready
             && key.target == target
+            && (Arc::ptr_eq(&key.scene, scene)
+                || (candidate.is_none_or(|(base, ..)| Arc::ptr_eq(base, scene))
+                    && *key.scene == **scene))
         {
-            let delta = if Arc::ptr_eq(preview, scene) || **preview == **scene {
-                *delta
-            } else if *key.scene == **scene {
-                Vec2::ZERO
-            } else {
-                self.last = None;
-                return false;
-            };
-            layers.paint(ui, area, target.view, target, delta);
-            self.last = Some((Arc::clone(scene), delta));
+            layers.paint(ui, area, target.view, target, Vec2::ZERO);
             return true;
         }
-        self.last = None;
         let Some((base, frame, delta)) = candidate else {
             self.ready = None;
             return false;
@@ -144,7 +167,6 @@ impl Drag {
         {
             if moving && let Some(layers) = layers {
                 layers.paint(ui, area, target.view, target, delta);
-                self.last = Some((Arc::clone(scene), delta));
                 return true;
             }
         } else if self.pending.is_none() && (current || moving) {
@@ -305,6 +327,66 @@ mod tests {
             }
             assert_eq!(editor.scene(), &original);
         }
+    }
+
+    #[test]
+    fn release_keeps_the_final_position_until_the_renderer_catches_up() {
+        let mut doc = Document::new();
+        let parent = Parent::Page(doc.add_page("Design"));
+        let frame = doc
+            .add_node(Node::frame(parent, "Frame", Bounds::new(0., 0., 80., 60.)))
+            .unwrap();
+        let mut editor = Editor::new(doc);
+        let ctx = Context::default();
+        let mut canvas = crate::canvas::Canvas::new(&ctx);
+        let target = Target {
+            view: Affine::scale(1.25),
+            size: [320, 240],
+        };
+        let key = Key {
+            scene: Arc::clone(editor.scene()),
+            frame,
+            target,
+        };
+        let images = prepare(&key, 1024).unwrap();
+        let start = position(&images.crop, target.view).min;
+        canvas.drag.ready = Some((key, Some(images.upload(&ctx))));
+        let paint = |canvas: &mut crate::canvas::Canvas, editor: &Editor, current| {
+            let output = ctx.run_ui(Default::default(), |ui| {
+                let preview = canvas.drag.show(
+                    ui,
+                    ui.max_rect(),
+                    target,
+                    editor.scene(),
+                    editor.frame_drag(),
+                    current,
+                );
+                assert_eq!(preview, !current);
+            });
+            output.drop_without_applying_deltas();
+        };
+        let mut total = Vec2::ZERO;
+        // A second drag can begin before the first full render has arrived.
+        for dx in [64., -32.] {
+            editor.pick_up(frame, (0., 0.).into(), Modifiers::NONE);
+            editor.pointer_move((dx, 8.).into(), Modifiers::NONE);
+            paint(&mut canvas, &editor, false);
+            // The final event and release run in the same UI pass.
+            editor.pointer_move((dx, 16.).into(), Modifiers::NONE);
+            canvas.pointer_up(&mut editor);
+            total += Vec2::new(dx, 16.);
+            for _ in 0..4 {
+                paint(&mut canvas, &editor, false);
+                let (key, layers) = canvas.drag.ready.as_ref().unwrap();
+                assert!(Arc::ptr_eq(&key.scene, editor.scene()));
+                let at = position(&layers.as_ref().unwrap().crop, target.view).min;
+                assert_eq!(
+                    at - start,
+                    eframe::egui::vec2(total.x as f32, total.y as f32) * 1.25
+                );
+            }
+        }
+        paint(&mut canvas, &editor, true);
     }
 
     #[test]

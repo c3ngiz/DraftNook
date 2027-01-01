@@ -516,7 +516,7 @@ impl EditorApp {
         }
         self.editor.pointer_move(pointer, modifiers);
         if response.drag_stopped_by(PointerButton::Primary) {
-            self.editor.pointer_up();
+            self.canvas.pointer_up(&mut self.editor);
         }
         if double_click && name.is_none() && !pan_mode {
             self.editor.double_click(pointer);

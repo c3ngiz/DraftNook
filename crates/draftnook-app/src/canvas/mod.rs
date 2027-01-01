@@ -67,6 +67,18 @@ impl Canvas {
         }
     }
 
+    /// Hand off a pure frame translation before the editor discards the gesture.
+    pub fn pointer_up(&mut self, editor: &mut draftnook_editor::Editor) {
+        let moving = editor
+            .frame_drag()
+            .filter(|(base, ..)| !Arc::ptr_eq(base, editor.scene()))
+            .map(|(base, frame, _)| (Arc::clone(base), frame));
+        editor.pointer_up();
+        if let Some((base, frame)) = moving {
+            self.drag.released(&base, frame, editor.scene());
+        }
+    }
+
     /// Fills the available area. `view` converts page coordinates into points of the
     /// area, where (0, 0) is its top left corner.
     pub fn show(
