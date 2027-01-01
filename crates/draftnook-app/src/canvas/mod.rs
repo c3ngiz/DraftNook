@@ -18,7 +18,7 @@ use draftnook_scene::Scene;
 use eframe::egui::emath::GuiRounding;
 use eframe::egui::{Color32, Context, Rect, TextureHandle, TextureOptions, Ui, Vec2, pos2, vec2};
 
-use crate::canvas::renderer::{Renderer, Request, Target};
+use crate::canvas::renderer::{Renderer, Request, Target, Update};
 use crate::previews::WHOLE;
 
 /// Pictures are this much larger on each side than the canvas, in pixels. Panning slides
@@ -45,8 +45,8 @@ struct Shown {
 
 pub struct Canvas {
     renderer: Renderer,
-    /// What was requested last. The picture for it may not be finished yet.
-    requested: Option<Request>,
+    requested: Option<(Arc<Scene>, Target)>,
+    rendering: bool,
     shown: Option<Shown>,
     last_view: Option<Affine>,
     last_zoom_change: Option<f64>,
@@ -57,6 +57,7 @@ impl Canvas {
         Self {
             renderer: Renderer::start(ctx.clone()),
             requested: None,
+            rendering: false,
             shown: None,
             last_view: None,
             last_zoom_change: None,
@@ -87,11 +88,11 @@ impl Canvas {
 
         let canvas_pixels = area.size() * scale;
         let max_side = ui.input(|i| i.max_texture_side);
+        self.finish_render(ui.ctx());
         // The editor builds a new scene for every change, so comparing the address is enough.
         // Pure panning reuses the cached picture until the viewport nears its pre-rendered edge.
-        let is_covered = self.requested.as_ref().is_some_and(|request| {
-            Arc::ptr_eq(&request.scene, scene)
-                && covers(&request.target, canvas_pixels, view, max_side)
+        let is_covered = self.requested.as_ref().is_some_and(|(requested, target)| {
+            Arc::ptr_eq(requested, scene) && covers(target, canvas_pixels, view, max_side)
         });
         let defer_zoom = !is_covered
             && self.shown.as_ref().is_some_and(|shown| {
@@ -110,36 +111,25 @@ impl Canvas {
                 ui.ctx()
                     .request_repaint_after(Duration::from_secs_f64(remaining));
             }
-        } else if !is_covered {
-            let target = target_with_bias(canvas_pixels, view, pan_delta, max_side);
-            let request = Request {
+        } else if !is_covered && !self.rendering {
+            // Only request another picture after applying the previous one. Its patch
+            // must use exactly the scene and pixel coordinates we have in the texture.
+            let reusable = self
+                .shown
+                .as_ref()
+                .filter(|shown| covers(&shown.target, canvas_pixels, view, max_side));
+            let target = reusable.map_or_else(
+                || target_with_bias(canvas_pixels, view, pan_delta, max_side),
+                |shown| shown.target,
+            );
+            self.rendering = self.renderer.request(Request {
                 scene: Arc::clone(scene),
                 target,
-            };
-            self.renderer.request(request.clone());
-            self.requested = Some(request);
+                base: reusable.map(|shown| Arc::clone(&shown.scene)),
+            });
+            self.requested = Some((Arc::clone(scene), target));
         }
 
-        if let Some(picture) = self.renderer.picture() {
-            // Exact integer-pixel alignment keeps LINEAR sharp at 1:1 while making GPU-scaled
-            // zooming smooth while crisp frames settle.
-            let options = TextureOptions::LINEAR;
-            match &mut self.shown {
-                Some(shown) => {
-                    shown.texture.set(picture.image, options);
-                    shown.target = picture.target;
-                    shown.scene = picture.scene;
-                }
-                None => {
-                    let texture = ui.ctx().load_texture("canvas", picture.image, options);
-                    self.shown = Some(Shown {
-                        texture,
-                        target: picture.target,
-                        scene: picture.scene,
-                    });
-                }
-            }
-        }
         if let Some(shown) = &self.shown {
             let pixels = position(&shown.target, view);
             let rect = Rect::from_min_max(pixels.min / scale, pixels.max / scale);
@@ -150,6 +140,35 @@ impl Canvas {
                 WHOLE,
                 Color32::WHITE,
             );
+        }
+    }
+
+    fn finish_render(&mut self, ctx: &Context) {
+        let Some(picture) = self.renderer.picture() else {
+            return;
+        };
+        self.rendering = false;
+        let Some(update) = picture.update else {
+            return;
+        };
+        // Integer-pixel alignment keeps LINEAR sharp at 1:1 and smooth during zoom.
+        let options = TextureOptions::LINEAR;
+        if let Some(shown) = &mut self.shown {
+            match update {
+                Update::Full(image) => shown.texture.set(image, options),
+                Update::Partial { origin, image } => {
+                    shown.texture.set_partial(origin, image, options)
+                }
+                Update::Unchanged => {}
+            }
+            shown.target = picture.target;
+            shown.scene = picture.scene;
+        } else if let Update::Full(image) = update {
+            self.shown = Some(Shown {
+                texture: ctx.load_texture("canvas", image, options),
+                target: picture.target,
+                scene: picture.scene,
+            });
         }
     }
 }
@@ -236,7 +255,7 @@ fn linear_scale(view: Affine) -> f64 {
 /// Whether `cached` has the same zoom/orientation as `view` and still covers the visible
 /// canvas with enough margin to keep panning smoothly without blank edges.
 fn covers(cached: &Target, canvas: Vec2, view: Affine, max_side: usize) -> bool {
-    if !same_linear(cached.view, view) {
+    if !same_linear(cached.view, view) || cached.size.iter().any(|side| *side as usize > max_side) {
         return false;
     }
     let max_side = u32::try_from(max_side).unwrap_or(u32::MAX) as f32;
