@@ -81,8 +81,25 @@ function Install-DraftNook {
         throw 'Uninstall the old version of DraftNook in Windows Settings first. Your designs and settings will stay.'
     }
     [IO.Directory]::CreateDirectory($folder) | Out-Null
-    foreach ($file in $files) {
-        Copy-Item -LiteralPath "$PSScriptRoot\$file" -Destination $folder -Force
+    # Keep a launchable executable even if power is lost during an upgrade.
+    # The updater also retains its own backup until the new editor starts.
+    $staged = Join-Path $folder ([IO.Path]::GetRandomFileName())
+    $previous = Join-Path $folder ([IO.Path]::GetRandomFileName())
+    try {
+        [IO.File]::Copy("$PSScriptRoot\draftnook.exe", $staged)
+        foreach ($file in $files) {
+            if ($file -ne 'draftnook.exe') {
+                Copy-Item -LiteralPath "$PSScriptRoot\$file" -Destination $folder -Force
+            }
+        }
+        if ([IO.File]::Exists($program)) {
+            [IO.File]::Replace($staged, $program, $previous)
+            [IO.File]::Delete($previous)
+        } else {
+            [IO.File]::Move($staged, $program)
+        }
+    } finally {
+        [IO.File]::Delete($staged)
     }
 
     $command = '"{0}\powershell.exe" -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "{1}\setup.ps1" -Uninstall' -f $PSHOME, $folder

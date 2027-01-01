@@ -33,11 +33,15 @@ to cut a release.
 
 ## How to apply a version bump
 
-1. Check the latest released tag and commits since that tag:
+1. Use [auto-updates](../auto-updates/SKILL.md) for release preparation.
+   Check the [latest published stable release](https://github.com/c3ngiz/DraftNook/releases/latest)
+   against local tags. Local tags can lag GitHub and include the legacy
+   `Release` tag. Use the published `vX.Y.Z` as the baseline, fetching that
+   tag if missing. Review commits from that tag through HEAD:
 
    ```bash
-   git describe --tags --abbrev=0
-   git log --oneline "$(git describe --tags --abbrev=0)"..HEAD
+   git tag --list 'v*' --sort=-version:refname
+   git log --oneline "<published-tag>..HEAD"
    ```
 
 2. Update the workspace version in all three places:
@@ -55,5 +59,6 @@ to cut a release.
    ```
 
 4. Check `git diff --stat` to confirm only `Cargo.toml`, `Cargo.lock`, and
-   `THIRD_PARTY.md` changed for the version bump, then commit and push to
-   `main` (which triggers `.github/workflows/release.yml` to publish `vX.Y.Z`).
+   `THIRD_PARTY.md` changed for the version bump. Verify release asset naming
+   and compatibility with existing updaters before an authorized release push
+   to `main`, which triggers `.github/workflows/release.yml` to publish `vX.Y.Z`.

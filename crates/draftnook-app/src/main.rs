@@ -29,6 +29,7 @@ mod screens;
 mod settings;
 mod shortcuts;
 mod thumbnails;
+mod updater;
 
 use std::path::PathBuf;
 
@@ -46,8 +47,11 @@ fn main() -> eframe::Result {
     if let Some(log) = &crash_log {
         log.watch_panics();
     }
-    let has_flag = |flag: &str| std::env::args().any(|argument| argument == flag);
+    let has_flag = |flag: &str| std::env::args_os().any(|argument| argument == flag);
     let show_gallery = has_flag("--gallery");
+    let updater::Launch::Editor(session) = updater::startup(show_gallery) else {
+        return Ok(());
+    };
     let many_layers = has_flag("--many-layers");
     // Not as text, because the name of a file can contain characters that are not valid.
     let path = std::env::args_os()
@@ -73,6 +77,8 @@ fn main() -> eframe::Result {
         wgpu_options,
         ..Default::default()
     };
+    // Keep the shared installation lock until the entire event loop exits.
+    let session = session.as_ref();
     eframe::run_native(
         title,
         options,
@@ -93,6 +99,9 @@ fn main() -> eframe::Result {
                     Document::new()
                 };
                 let mut app = EditorApp::new(ctx, tokens::DARK, document);
+                if let Some(session) = session {
+                    session.ready()?;
+                }
                 #[cfg(target_os = "macos")]
                 app.install_macos_menu(ctx);
                 app.load_fonts(ctx);

@@ -1,0 +1,4 @@
+interface:
+  display_name: "DraftNook Fast Build"
+  short_description: "Speed up local DraftNook builds and UI previews"
+  default_prompt: "Use $fast-build to build and preview my DraftNook changes quickly."
