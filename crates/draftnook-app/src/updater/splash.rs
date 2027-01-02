@@ -8,6 +8,8 @@ use eframe::egui::{self, Align2, Rect, ViewportCommand, vec2};
 use super::{Progress, Result, VERSION, animation};
 use crate::settings::Settings;
 
+const CORNER_RADIUS: f32 = 20.;
+
 struct Splash {
     start: Instant,
     progress: Progress,
@@ -18,6 +20,8 @@ struct Splash {
     events: Receiver<Progress>,
     finished: bool,
     transparent: bool,
+    #[cfg(windows)]
+    region: Option<WindowRegion>,
 }
 
 impl Progress {
@@ -57,7 +61,7 @@ impl eframe::App for Splash {
             egui::Rgba::from(self.theme.surface_app).to_array()
         }
     }
-    fn ui(&mut self, ui: &mut egui::Ui, _: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx();
         loop {
             match self.events.try_recv() {
@@ -87,11 +91,20 @@ impl eframe::App for Splash {
         let theme = self.theme;
         let p = ui.painter();
         let area = ui.max_rect();
+        // eframe shows the window after the first paint. Reclip when a move to
+        // another monitor changes the physical size or corner diameter.
+        #[cfg(windows)]
+        if let Some(region) = WindowRegion::new(area.size(), ctx.pixels_per_point())
+            && self.region != Some(region)
+            && apply_window_region(_frame, region)
+        {
+            self.region = Some(region);
+        }
         let center = |y: f32| area.center() + vec2(0., y - 160.);
         drag_window(ctx);
         p.rect(
             area,
-            if self.transparent { 20. } else { 0. },
+            CORNER_RADIUS,
             theme.surface_app,
             (1., theme.border_subtle),
             egui::StrokeKind::Inside,
@@ -224,8 +237,6 @@ fn show(
                 .and_then(|mut guard| guard.take())
                 .ok_or("Update progress channel unavailable")?;
             let ctx = &cc.egui_ctx;
-            #[cfg(windows)]
-            remove_outer_border(cc);
             draftnook_ui::apply(ctx, theme, draftnook_text::INTER);
             Ok(Box::new(Splash {
                 start,
@@ -237,39 +248,63 @@ fn show(
                 reduced: false,
                 finished: false,
                 transparent,
+                #[cfg(windows)]
+                region: None,
             }))
         }),
     )
 }
 
-/// Strips the outer Windows 11 DWM frame and border forced on undecorated windows by
-/// `egui-winit`'s `with_undecorated_shadow(true)`, so only our rounded splash card draws.
+#[cfg(any(windows, test))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct WindowRegion {
+    width: i32,
+    height: i32,
+    diameter: i32,
+}
+
+#[cfg(any(windows, test))]
+impl WindowRegion {
+    fn new(size: egui::Vec2, pixels_per_point: f32) -> Option<Self> {
+        let width = (size.x * pixels_per_point).round() as i32;
+        let height = (size.y * pixels_per_point).round() as i32;
+        let diameter = (2. * CORNER_RADIUS * pixels_per_point).round() as i32;
+        (width > 0 && height > 0 && diameter > 0).then_some(Self {
+            width,
+            height,
+            diameter,
+        })
+    }
+}
+
+/// Strip the DWM frame and clip the HWND itself, including on opaque wgpu surfaces.
 #[cfg(windows)]
 #[allow(unsafe_code)]
-fn remove_outer_border(cc: &eframe::CreationContext<'_>) {
+fn apply_window_region(frame: &eframe::Frame, region: WindowRegion) -> bool {
     use core::ffi::c_void;
     use core::mem::size_of_val;
 
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
     use windows_sys::Win32::Foundation::HWND;
     use windows_sys::Win32::Graphics::Dwm::{
-        DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND,
+        DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND,
         DwmExtendFrameIntoClientArea, DwmSetWindowAttribute,
     };
+    use windows_sys::Win32::Graphics::Gdi::{CreateRoundRectRgn, DeleteObject, SetWindowRgn};
     use windows_sys::Win32::UI::Controls::MARGINS;
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         GWL_STYLE, GetWindowLongW, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
         SWP_NOZORDER, SetWindowLongW, SetWindowPos, WS_BORDER, WS_CAPTION, WS_POPUP, WS_THICKFRAME,
     };
 
-    let Ok(handle) = cc.window_handle() else {
-        return;
+    let Ok(handle) = frame.window_handle() else {
+        return false;
     };
     let RawWindowHandle::Win32(win32) = handle.as_raw() else {
-        return;
+        return false;
     };
     let hwnd = win32.hwnd.get() as HWND;
-    let corners = DWMWCP_DONOTROUND;
+    let corners = DWMWCP_ROUND;
     let border = DWMWA_COLOR_NONE;
     let margins = MARGINS {
         cxLeftWidth: 0,
@@ -277,7 +312,7 @@ fn remove_outer_border(cc: &eframe::CreationContext<'_>) {
         cyTopHeight: 0,
         cyBottomHeight: 0,
     };
-    // SAFETY: `hwnd` is a live top-level Win32 window handle borrowed from `CreationContext`,
+    // SAFETY: `hwnd` is a live top-level Win32 window handle borrowed from `Frame`,
     // and each pointer passed to DWM points to a properly sized local value on the stack.
     unsafe {
         let style = GetWindowLongW(hwnd, GWL_STYLE) as u32;
@@ -307,12 +342,53 @@ fn remove_outer_border(cc: &eframe::CreationContext<'_>) {
             (&border as *const u32).cast::<c_void>(),
             size_of_val(&border) as u32,
         );
+
+        // GDI excludes the lower and right edges of the rounding rectangle.
+        let clip = CreateRoundRectRgn(
+            0,
+            0,
+            region.width.saturating_add(1),
+            region.height.saturating_add(1),
+            region.diameter,
+            region.diameter,
+        );
+        if clip.is_null() {
+            return false;
+        }
+        // Windows owns the region only after a successful SetWindowRgn.
+        if SetWindowRgn(hwnd, clip, 1) == 0 {
+            DeleteObject(clip);
+            return false;
+        }
+        true
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn window_region_tracks_monitor_scaling() {
+        let size = vec2(360., 320.);
+        for (scale, width, height, diameter) in [
+            (1., 360, 320, 40),
+            (1.25, 450, 400, 50),
+            (1.5, 540, 480, 60),
+            (2., 720, 640, 80),
+        ] {
+            assert_eq!(
+                WindowRegion::new(size, scale),
+                Some(WindowRegion {
+                    width,
+                    height,
+                    diameter
+                })
+            );
+        }
+        assert_eq!(WindowRegion::new(egui::Vec2::ZERO, 1.), None);
+    }
+
     #[test]
     fn drag_starts_only_on_the_primary_press_frame() {
         let ctx = egui::Context::default();
