@@ -7,6 +7,7 @@ pub mod eyedropper;
 pub mod frame_names;
 pub mod grid_handles;
 pub mod overlay;
+mod overview;
 pub mod renderer;
 pub mod rulers;
 pub mod typing;
@@ -46,6 +47,7 @@ struct Shown {
 
 pub struct Canvas {
     drag: drag::Drag,
+    overview: overview::Overview,
     renderer: Renderer,
     requested: Option<(Arc<Scene>, Target)>,
     rendering: bool,
@@ -58,6 +60,7 @@ impl Canvas {
     pub fn new(ctx: &Context) -> Self {
         Self {
             drag: drag::Drag::default(),
+            overview: overview::Overview::default(),
             renderer: Renderer::start(ctx.clone()),
             requested: None,
             rendering: false,
@@ -91,7 +94,8 @@ impl Canvas {
         let (now, idle) = ui.input(|i| (i.time, i.pointer.time_since_last_movement()));
         // Request each presentation from the vsynced swapchain, with no fixed
         // frame timer. After a pause let the renderer refine the exact layout.
-        let active = editor.is_dragging() && f64::from(idle) < SETTLE_SECS;
+        let active =
+            editor.is_dragging() && (self.last_view != Some(view) || f64::from(idle) < SETTLE_SECS);
         if active {
             ui.ctx().request_repaint();
         }
@@ -110,7 +114,7 @@ impl Canvas {
 
         let canvas_pixels = area.size() * scale;
         let max_side = ui.input(|i| i.max_texture_side);
-        self.finish_render(ui.ctx());
+        self.finish_render(ui.ctx(), scene, canvas_pixels, view);
         let target = Target {
             view,
             size: [canvas_pixels.x, canvas_pixels.y]
@@ -119,6 +123,8 @@ impl Canvas {
         let current = self.shown.as_ref().is_some_and(|shown| {
             Arc::ptr_eq(&shown.scene, scene) && covers(&shown.target, canvas_pixels, view, max_side)
         });
+        self.overview
+            .update(ui, scene, current && !editor.is_dragging());
         let preview = self.drag.show(ui, area, target, scene, layer, current);
         if active && preview && layer.is_some_and(|(base, ..)| !Arc::ptr_eq(base, scene)) {
             return;
@@ -176,10 +182,14 @@ impl Canvas {
         if !preview && let Some(shown) = &self.shown {
             let pixels = position(&shown.target, view);
             let rect = Rect::from_min_max(pixels.min / scale, pixels.max / scale);
+            let rect = rect.translate(area.min.to_vec2());
+            if Arc::ptr_eq(scene, &shown.scene) {
+                self.overview.fill_gaps(ui, area, view, rect);
+            }
             // egui multiplies the picture with a color, and white changes nothing.
             ui.painter().with_clip_rect(area).image(
                 shown.texture.id(),
-                rect.translate(area.min.to_vec2()),
+                rect,
                 WHOLE,
                 Color32::WHITE,
             );
@@ -189,11 +199,21 @@ impl Canvas {
         }
     }
 
-    fn finish_render(&mut self, ctx: &Context) {
+    fn finish_render(&mut self, ctx: &Context, scene: &Arc<Scene>, canvas: Vec2, view: Affine) {
         let Some(picture) = self.renderer.picture() else {
             return;
         };
         self.rendering = false;
+        // A close-up can arrive after the wheel has already reversed. Don't
+        // discard a wider view for a stale crop with less of the page in it.
+        if let Some(shown) = &self.shown
+            && Arc::ptr_eq(scene, &shown.scene)
+            && (!Arc::ptr_eq(scene, &picture.scene)
+                || loses_coverage(&shown.target, &picture.target, canvas, view))
+        {
+            self.requested = Some((Arc::clone(scene), shown.target));
+            return;
+        }
         let Some(update) = picture.update else {
             return;
         };
@@ -293,6 +313,19 @@ fn target_with_bias(canvas: Vec2, view: Affine, pan_delta: Vec2, max_side: usize
         view: Affine::translate((margin_x.into(), margin_y.into())) * view,
         size: [width, height],
     }
+}
+
+fn loses_coverage(old: &Target, incoming: &Target, canvas: Vec2, view: Affine) -> bool {
+    let area = Rect::from_min_size(pos2(0., 0.), canvas);
+    let coverage = |target| {
+        let visible = area.intersect(position(target, view));
+        if visible.is_positive() {
+            visible.area()
+        } else {
+            0.
+        }
+    };
+    coverage(incoming) < coverage(old)
 }
 
 /// Whether we can let the GPU smoothly scale `shown` during continuous zoom without
@@ -453,6 +486,17 @@ mod tests {
             Affine::translate((330.0, 0.0)) * view,
             4096
         ));
+    }
+
+    #[test]
+    fn late_close_up_cannot_replace_the_wider_canvas_after_zoom_reverses() {
+        let canvas = vec2(2560., 1440.);
+        let wide = target_with_bias(canvas, Affine::IDENTITY, Vec2::ZERO, 4096);
+        let zoom = Affine::translate((-1280., -720.)) * Affine::scale(2.);
+        let close = target_with_bias(canvas, zoom, Vec2::ZERO, 4096);
+        assert!(loses_coverage(&wide, &close, canvas, Affine::IDENTITY));
+        assert!(!loses_coverage(&close, &wide, canvas, Affine::IDENTITY));
+        assert!(!loses_coverage(&wide, &close, canvas, zoom));
     }
 
     #[test]

@@ -86,8 +86,19 @@ impl EditorApp {
             .menu_hovered
             .or(self.hovered_in_tree)
             .or(self.hovered_on_canvas);
+        // DRAG alone, so that Tab does not stop at the canvas.
+        let response = ui.interact(ui.max_rect(), ui.scope_id().with("canvas"), Sense::DRAG);
+        self.navigate(ui, &response);
+        // Only a press or double click needs label hit testing before the gesture.
+        let hit_names = if response.drag_started_by(PointerButton::Primary)
+            || ui.input(|input| input.pointer.button_double_clicked(PointerButton::Primary))
+        {
+            frame_names::layout(ui, marks, &self.editor, &ready, prev_hover)
+        } else {
+            Vec::new()
+        };
+        self.read_pointer(ui, &response, &hit_names, escape_is_taken);
         let names = frame_names::layout(ui, marks, &self.editor, &ready, prev_hover);
-        let response = self.read_pointer(ui, &names, escape_is_taken);
         let pointer = response
             .hover_pos()
             .map(|pointer| overlay::canvas_point(ui, pointer));
@@ -440,10 +451,13 @@ impl EditorApp {
         }
     }
 
-    fn read_pointer(&mut self, ui: &Ui, names: &[FrameName], escape_is_taken: bool) -> Response {
-        // DRAG alone, so that Tab does not stop at the canvas.
-        let response = ui.interact(ui.max_rect(), ui.scope_id().with("canvas"), Sense::DRAG);
-        self.navigate(ui, &response);
+    fn read_pointer(
+        &mut self,
+        ui: &Ui,
+        response: &Response,
+        names: &[FrameName],
+        escape_is_taken: bool,
+    ) {
         let modifiers = overlay::modifiers(ui);
         let space_down = ui.input(|input| input.key_down(Key::Space));
         let pan_mode = (space_down && !self.editor.is_dragging()) || self.hand_tool;
@@ -481,7 +495,7 @@ impl EditorApp {
             if response.hovered() && !self.editor.tool.selects() && !pan_mode {
                 ui.ctx().set_cursor_icon(CursorIcon::Crosshair);
             }
-            return response;
+            return;
         };
         let name = frame_names::at(names, pointer).filter(|_| {
             self.editor.tool.selects()
@@ -519,7 +533,6 @@ impl EditorApp {
         if ui.input(|input| input.pointer.button_triple_clicked(PointerButton::Primary)) {
             self.editor.triple_click();
         }
-        response
     }
 
     /// Pans with the scroll wheel, the middle mouse button, Space+drag, or the Hand tool (H).
