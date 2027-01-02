@@ -76,7 +76,26 @@ impl Editor {
     /// outside follow the pointer.
     pub(super) fn preview_insertion(&self) -> Option<Vec<Op>> {
         let (gesture, moving, copies) = self.dragged()?;
-        self.insertion(gesture, moving)?;
+        let inserting = self.insertion(gesture, moving).is_some();
+        // Float across drop targets. Reparenting on every hover would clip the
+        // artwork to each passing frame and invalidate the prepared textures.
+        if !copies
+            && let [id] = moving.layers.as_slice()
+            && self.document.kind() == draftnook_doc::DocumentKind::Design
+            && self.new_container(gesture, moving).is_some()
+            && self.movable_layer(&gesture.before, *id).is_some()
+        {
+            let page = Parent::Page(self.page);
+            let distance = if inserting {
+                self.distance(gesture)
+            } else {
+                self.move_snap(gesture, moving).offset
+            };
+            return Some(self.move_ops(&moving.layers, page, self.front_of(page), distance));
+        }
+        if !inserting {
+            return None;
+        }
         let distance = self.distance(gesture);
         Some(match copies {
             true => {

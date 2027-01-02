@@ -152,6 +152,41 @@ impl SceneItem {
 }
 
 impl Scene {
+    /// Move an entire subtree to the front of the page, preserving the
+    /// exclusive end indices of its ancestors, descendants and later siblings.
+    pub fn lift_to_front(&mut self, index: usize) {
+        let end = self.items[index].end;
+        let count = end - index;
+        let shift = self.items.len() - end;
+        for ancestor in &mut self.items[..index] {
+            if ancestor.end > index {
+                ancestor.end -= count;
+            }
+        }
+        for child in &mut self.items[index..end] {
+            child.end += shift;
+        }
+        for later in &mut self.items[end..] {
+            later.end -= count;
+        }
+        self.items[index..].rotate_left(count);
+    }
+
+    /// Recompute the painted bounds of an unclipped frame after editing a child.
+    pub fn refresh_frame_extent(&mut self, index: usize) {
+        let frame = &self.items[index];
+        let reach = SceneItem::stroke_reach(frame.kind, &frame.strokes);
+        let own = frame
+            .transform
+            .transform_rect_bbox(frame.path.bounding_box().inflate(reach, reach));
+        let extent = self
+            .children(index)
+            .fold(own, |all, (_, child)| all.union(child.extent));
+        let frame = &mut self.items[index];
+        frame.extent = extent;
+        frame.extent = frame.with_effects();
+    }
+
     /// The smallest rectangle around everything, or `None` for an empty page.
     pub fn bounds(&self) -> Option<Rect> {
         self.top_items()

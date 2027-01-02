@@ -496,9 +496,9 @@ impl Editor {
             .then_some((base, id))
     }
 
-    // Clipped frames have fixed extents. Other containers can change bounds,
-    // layout or dependent layers when one of their children moves.
-    fn movable_layer(&self, scene: &Scene, id: NodeId) -> Option<usize> {
+    // Frames keep their geometry when a child moves. Groups and automatic
+    // layouts can reposition other layers and require a full rebuild.
+    pub(crate) fn movable_layer(&self, scene: &Scene, id: NodeId) -> Option<usize> {
         let index = scene.items.iter().position(|item| item.node == id)?;
         let mut siblings = scene.top_items();
         loop {
@@ -517,7 +517,7 @@ impl Editor {
             if at == index {
                 return Some(index);
             }
-            if !item.clip {
+            if !layer.is_frame() {
                 return None;
             }
             siblings = scene.children(at);
@@ -571,22 +571,36 @@ impl Editor {
         let mut scene = (*gesture.before).clone();
         item.end = index + 1;
         scene.items[index] = item;
+        refresh_frames(&mut scene, &gesture.before, index);
         self.preview = Some(document);
         self.scene = Arc::new(scene);
         true
     }
 
     /// Moving a layer without changing layout translates its entire subtree.
-    /// Use the settled operations so copies, reparenting and dependent edits fall back.
+    /// The preview can also lift a subtree to the front of the page while
+    /// crossing frames. Copies and dependent edits still use a full rebuild.
     fn preview_layer(&mut self, ops: &[Op]) -> bool {
-        let [
+        let Some((
             Op::Set {
                 node,
                 prop: Prop::Transform(to),
             },
-        ] = ops
+            prefix,
+        )) = ops.split_last()
         else {
             return false;
+        };
+        let lifted = match prefix {
+            [] => false,
+            [
+                Op::Move {
+                    node: moved,
+                    parent: draftnook_doc::Parent::Page(page),
+                    ..
+                },
+            ] if moved == node && *page == self.page => true,
+            _ => return false,
         };
         let Some(gesture) = &self.gesture else {
             return false;
@@ -603,26 +617,39 @@ impl Editor {
                 .source
                 .node(*node)
                 .is_none_or(|n| n.transform != layer.transform)
-            || to.rotation != layer.transform.rotation
-            || to.flip_x != layer.transform.flip_x
-            || to.flip_y != layer.transform.flip_y
         {
             return false;
         }
         let item = &gesture.before.items[index];
-        let delta = crate::layout::resize::turned(
-            self.document.to_page(layer.parent),
-            to.position - layer.transform.position,
-        );
-        let mut document = self.document.clone();
-        if document.apply(ops[0].clone()).is_err() {
+        let transform = to.to_affine(layer.size);
+        let transform = if lifted {
+            transform
+        } else {
+            self.document.to_page(layer.parent) * transform
+        };
+        if transform.as_coeffs()[..4]
+            .iter()
+            .zip(item.transform.as_coeffs())
+            .any(|(a, b)| (a - b).abs() > 1e-9)
+        {
             return false;
+        }
+        let delta = transform.translation() - item.transform.translation();
+        let mut document = self.document.clone();
+        for op in ops {
+            if document.apply(op.clone()).is_err() {
+                return false;
+            }
         }
         let mut scene = (*gesture.before).clone();
         for child in &mut scene.items[index..item.end] {
             child.transform = Affine::translate(delta) * child.transform;
             child.extent = child.extent + delta;
         }
+        if lifted {
+            scene.lift_to_front(index);
+        }
+        refresh_frames(&mut scene, &gesture.before, index);
         self.preview = Some(document);
         self.scene = Arc::new(scene);
         self.translated_layer = Some((*node, delta));
@@ -665,6 +692,15 @@ impl Editor {
             add_hidden_part(document, &mut scene, id);
         }
         Arc::new(scene)
+    }
+}
+
+// Read the original ranges because lifting the last child shortens them.
+fn refresh_frames(scene: &mut Scene, before: &Scene, index: usize) {
+    for (at, parent) in before.items[..index].iter().enumerate().rev() {
+        if parent.end > index && !parent.clip {
+            scene.refresh_frame_extent(at);
+        }
     }
 }
 
