@@ -4715,19 +4715,19 @@ SOFTWARE.
 
 ## MIT License
 
-- draftnook-app 0.7.0
-- draftnook-doc 0.7.0
-- draftnook-editor 0.7.0
-- draftnook-export 0.7.0
-- draftnook-file 0.7.0
-- draftnook-import 0.7.0
-- draftnook-library 0.7.0
-- draftnook-mcp 0.7.0
-- draftnook-render 0.7.0
-- draftnook-scene 0.7.0
-- draftnook-text 0.7.0
-- draftnook-ui 0.7.0
-- draftnook-vector 0.7.0
+- draftnook-app 0.8.0
+- draftnook-doc 0.8.0
+- draftnook-editor 0.8.0
+- draftnook-export 0.8.0
+- draftnook-file 0.8.0
+- draftnook-import 0.8.0
+- draftnook-library 0.8.0
+- draftnook-mcp 0.8.0
+- draftnook-render 0.8.0
+- draftnook-scene 0.8.0
+- draftnook-text 0.8.0
+- draftnook-ui 0.8.0
+- draftnook-vector 0.8.0
 - accesskit 0.25.2
 - accesskit_consumer 0.39.3
 - accesskit_windows 0.35.3

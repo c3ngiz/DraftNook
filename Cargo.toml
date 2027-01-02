@@ -4,7 +4,7 @@ default-members = ["crates/draftnook-app"]
 resolver = "3"
 
 [workspace.package]
-version = "0.7.0"
+version = "0.8.0"
 edition = "2024"
 rust-version = "1.100"
 license = "MIT OR Apache-2.0"
@@ -70,7 +70,7 @@ draftnook-ui = { path = "crates/draftnook-ui" }
 draftnook-vector = { path = "crates/draftnook-vector" }
 
 [workspace.lints.rust]
-# Denied workspace-wide; allowed only for the small Windows DWM splash border FFI call.
+# Denied workspace-wide; allowed only for the Windows splash border and window region helper.
 unsafe_code = "deny"
 
 [workspace.lints.clippy]
