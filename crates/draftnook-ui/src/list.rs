@@ -1,7 +1,8 @@
 //! The list that dropdowns and menus open.
 
 use egui::{
-    Align2, Color32, FontId, Key, Popup, Rect, Response, Role, Sense, Ui, WidgetInfo, vec2,
+    Align2, Color32, FontId, Key, Popup, PopupCloseBehavior, Rect, Response, Role, ScrollArea,
+    Sense, Ui, WidgetInfo, vec2,
 };
 
 use crate::fonts::{self, Icon};
@@ -21,23 +22,42 @@ pub(crate) fn popup(
     below_button(
         ui,
         button,
-        Popup::menu(button).width(width),
+        Popup::menu(button)
+            .width(width)
+            .close_behavior(PopupCloseBehavior::CloseOnClickOutside),
         |ui, is_new| {
-            ui.spacing_mut().item_spacing.y = 0.0;
-            let mut chosen = None;
-            for index in 0..rows {
-                let response = row(ui, index);
-                // egui moves through the list with the arrow keys once a row has focus.
-                if is_new && index == first_focus {
-                    response.request_focus();
+            scrollable(ui, is_new, |ui| {
+                let mut chosen = None;
+                for index in 0..rows {
+                    let response = row(ui, index);
+                    // egui moves through the list with the arrow keys once a row has focus.
+                    if is_new && index == first_focus {
+                        response.request_focus();
+                    }
+                    if response.clicked() {
+                        chosen = Some(index);
+                    }
                 }
-                if response.clicked() {
-                    chosen = Some(index);
-                }
-            }
-            chosen
+                chosen
+            })
         },
     )
+}
+
+/// Let the popup use the full viewport even if egui remembered a smaller
+/// size from a previous opening. Short menus shrink to their natural height.
+pub(crate) fn scrollable<T>(ui: &mut Ui, is_new: bool, rows: impl FnOnce(&mut Ui) -> T) -> T {
+    let margin = egui::Frame::popup(ui.style()).total_margin().sum().y;
+    let height = (ui.ctx().content_rect().height() - margin - 2.0 * space::XS).max(1.0);
+    ui.set_max_height(height);
+    ui.spacing_mut().item_spacing.y = 0.0;
+    let mut scroll = ScrollArea::vertical()
+        .auto_shrink([false, true])
+        .min_scrolled_height(0.0);
+    if is_new {
+        scroll = scroll.vertical_scroll_offset(0.0);
+    }
+    scroll.show(ui, rows).inner
 }
 
 /// Shows `popup` and closes it once something was chosen. Then the focus goes back to the
@@ -145,6 +165,9 @@ pub(crate) fn row(
     let size = vec2(ui.available_width(), height::CONTROL);
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
     response.widget_info(|| WidgetInfo::selected(role, true, selected, label));
+    if response.gained_focus() {
+        response.scroll_to_me(None);
+    }
     marked(ui, theme, rect, response.hovered());
     paint::ring(ui, theme, rect.shrink(3.0), response.has_focus());
     let area = rect.shrink2(vec2(space::S, 0.0));

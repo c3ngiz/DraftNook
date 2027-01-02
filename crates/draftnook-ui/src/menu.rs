@@ -2,8 +2,8 @@
 
 use egui::containers::menu::SubMenu;
 use egui::{
-    Align2, Color32, Popup, Response, Role, Sense, Separator, SetOpenCommand, Ui, Vec2, WidgetInfo,
-    vec2,
+    Align2, Color32, Popup, PopupCloseBehavior, Response, Role, Sense, Separator, SetOpenCommand,
+    Ui, Vec2, WidgetInfo, vec2,
 };
 
 use crate::fonts::{self, Icon};
@@ -109,10 +109,12 @@ pub fn context_menu<'a, T: Copy>(
     let menu = Popup::menu(response)
         .open_memory(command)
         .at_pointer_fixed()
+        .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
         .width(MENU_WIDTH);
     list::open(ui, response, menu, |ui, is_new| {
-        ui.spacing_mut().item_spacing.y = 0.0;
-        all_sections(ui, theme, &sections(), is_new)
+        list::scrollable(ui, is_new, |ui| {
+            all_sections(ui, theme, &sections(), is_new)
+        })
     })
 }
 
@@ -135,9 +137,10 @@ pub fn main_menu<'a, S, T: Copy>(
             }
             let shown = SubMenu::new().show(ui, &response, |ui| {
                 ui.set_width(MENU_WIDTH);
-                ui.spacing_mut().item_spacing.y = 0.0;
                 // egui itself moves the focus into it.
-                all_sections(ui, theme, &sections(menu), false)
+                list::scrollable(ui, ui.is_sizing_pass(), |ui| {
+                    all_sections(ui, theme, &sections(menu), false)
+                })
             });
             chosen = chosen.or(shown.and_then(|shown| shown.inner));
         }
@@ -151,10 +154,11 @@ fn below_button<T>(
     button: &Response,
     content: impl FnOnce(&mut Ui, bool) -> Option<T>,
 ) -> Option<T> {
-    let menu = Popup::menu(button).width(MENU_WIDTH);
+    let menu = Popup::menu(button)
+        .width(MENU_WIDTH)
+        .close_behavior(PopupCloseBehavior::CloseOnClickOutside);
     list::below_button(ui, button, menu, |ui, is_new| {
-        ui.spacing_mut().item_spacing.y = 0.0;
-        content(ui, is_new)
+        list::scrollable(ui, is_new, |ui| content(ui, is_new))
     })
 }
 
@@ -210,6 +214,65 @@ mod tests {
     use crate::testing::Screen;
     use crate::tokens::DARK;
     use egui::Key;
+
+    #[test]
+    fn context_menu_scrolls_to_the_last_command_on_a_short_screen() {
+        use egui::{Event, Modifiers, MouseWheelSource, MouseWheelUnit, TouchPhase, pos2};
+        use std::cell::Cell;
+
+        let mut screen = Screen::new();
+        let bounds = Cell::new(egui::Rect::NOTHING);
+        let mut chosen = vec![];
+        let mut show = |ui: &mut Ui| {
+            let response = ui.allocate_response(ui.available_size(), Sense::click());
+            let sections = || {
+                let items = (0..30).map(|action| MenuItem {
+                    action,
+                    label: if action == 29 {
+                        "Use as mask"
+                    } else {
+                        "Action"
+                    },
+                    shortcut: "",
+                    enabled: true,
+                });
+                vec![items.collect()]
+            };
+            chosen.extend(context_menu(
+                ui,
+                &DARK,
+                &response,
+                response.clicked(),
+                sections,
+            ));
+            let id = Popup::default_response_id(&response);
+            if let Some(rect) = ui.memory(|m| m.area_rect(id)) {
+                bounds.set(rect);
+            }
+        };
+        screen.click(pos2(40., 275.), &mut show);
+        for _ in 0..3 {
+            screen.frame(vec![], &mut show);
+        }
+        let menu = bounds.get();
+        assert!(
+            menu.top() >= 0. && menu.bottom() <= 300. && menu.height() > 200.,
+            "{menu:?}"
+        );
+        let wheel = Event::MouseWheel {
+            unit: MouseWheelUnit::Point,
+            delta: vec2(0., -1200.),
+            phase: TouchPhase::Move,
+            source: MouseWheelSource::Wheel,
+            modifiers: Modifiers::NONE,
+        };
+        screen.frame(vec![Event::PointerMoved(menu.center()), wheel], &mut show);
+        for _ in 0..10 {
+            screen.frame(vec![], &mut show);
+        }
+        screen.click(menu.center_bottom() - vec2(0., 20.), &mut show);
+        assert_eq!(chosen, [29]);
+    }
 
     #[test]
     fn returns_the_chosen_action_once() {
