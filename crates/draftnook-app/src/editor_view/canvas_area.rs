@@ -111,12 +111,7 @@ impl EditorApp {
         if self.is(DocumentKind::Board) && !self.editor.shows_outlines() {
             board::dots(ui, marks, self.editor.view);
         }
-        self.canvas.show(
-            ui,
-            &scene,
-            self.editor.view.to_affine(),
-            self.editor.layer_drag(),
-        );
+        self.canvas.show(ui, &scene, &self.editor);
         frame_names::show(ui, &names);
         overlay::show(ui, marks, &self.editor, pointer, overlay_hover);
         let is_open = self.left_panel == Some(LeftPanel::Agents) && !self.hides_interface;

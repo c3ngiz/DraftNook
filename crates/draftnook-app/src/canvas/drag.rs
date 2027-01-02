@@ -4,7 +4,7 @@ use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::time::Duration;
 
-use draftnook_doc::kurbo::{Affine, Vec2};
+use draftnook_doc::kurbo::{Affine, Point};
 use draftnook_doc::{BlendMode, EffectKind, NodeId};
 use draftnook_scene::Scene;
 use eframe::egui::{Color32, ColorImage, Context, Rect, TextureHandle, TextureOptions, Ui};
@@ -25,28 +25,26 @@ impl Key {
             && Arc::ptr_eq(&self.scene, &other.scene)
     }
 
-    // The last pointer event can move the layer again before anything paints it.
-    // Use the committed root transform, independent of rounding inside the subtree.
-    fn rebase(&mut self, crop: &mut Target, committed: &Arc<Scene>) {
-        let root = |scene: &Scene| {
-            scene
-                .items
-                .iter()
-                .enumerate()
-                .find(|(_, item)| item.node == self.layer)
-                .map(|(index, item)| (index, item.end, item.size, item.transform))
-        };
-        let (Some((index, end, size, from)), Some((next, next_end, next_size, to))) =
-            (root(&self.scene), root(committed))
-        else {
-            return;
-        };
-        if (index, end, size) != (next, next_end, next_size) || !super::same_linear(from, to) {
-            return;
+    // Map the original layer into the current local axes, including a handle
+    // crossing the opposite edge. Lines have a zero-height local box.
+    fn motion(&self, scene: &Scene) -> Option<Affine> {
+        let from = self.scene.item(self.layer)?;
+        let to = scene.item(self.layer)?;
+        if from.end != to.end {
+            return None;
         }
-        let delta = to.translation() - from.translation();
-        crop.view *= Affine::translate(-delta);
-        self.scene = Arc::clone(committed);
+        if from.size == to.size && super::same_linear(from.transform, to.transform) {
+            return Some(Affine::translate(
+                to.transform.translation() - from.transform.translation(),
+            ));
+        }
+        let ratio = |a: f64, b: f64| if a == b { 1. } else { b / a };
+        let stretch = Affine::scale_non_uniform(
+            ratio(from.size.width, to.size.width),
+            ratio(from.size.height, to.size.height),
+        );
+        let motion = to.transform * stretch * from.transform.inverse();
+        (motion.is_finite() && motion.determinant() != 0.).then_some(motion)
     }
 }
 
@@ -72,7 +70,8 @@ impl Layers<ColorImage> {
 }
 
 impl Layers<TextureHandle> {
-    fn paint(&self, ui: &Ui, area: Rect, view: Affine, target: Target, delta: Vec2) {
+    fn paint(&self, ui: &Ui, area: Rect, target: Target, motion: Affine) {
+        let view = target.view;
         let painter = ui.painter().with_clip_rect(area);
         let scale = ui.pixels_per_point();
         let draw = |painter: &eframe::egui::Painter,
@@ -91,12 +90,15 @@ impl Layers<TextureHandle> {
         draw(&painter, &self.behind, target, view);
         let clip = Rect::from_min_max(self.clip.min / scale, self.clip.max / scale)
             .translate(area.min.to_vec2());
-        draw(
-            &painter.with_clip_rect(clip),
-            &self.moving,
-            self.crop,
-            view * Affine::translate(delta),
-        );
+        let to_pixels = view * motion * self.crop.view.inverse();
+        let mut mesh = eframe::egui::Mesh::with_texture(self.moving.id());
+        mesh.add_rect_with_uv(WHOLE, WHOLE, Color32::WHITE);
+        let [w, h] = self.crop.size.map(f64::from);
+        for vertex in &mut mesh.vertices {
+            let at = to_pixels * Point::new(f64::from(vertex.uv.x) * w, f64::from(vertex.uv.y) * h);
+            vertex.pos = area.min + eframe::egui::vec2(at.x as f32, at.y as f32) / scale;
+        }
+        painter.with_clip_rect(clip).add(mesh);
         if let Some(front) = &self.front {
             draw(&painter, front, target, view);
         }
@@ -110,6 +112,8 @@ pub(super) struct Drag {
     ready: Option<(Key, Option<Layers<TextureHandle>>)>,
     // Wait for panning and zooming to settle before preparing an idle selection.
     stationary: Option<(Target, f64)>,
+    // Replace a stretched preview once the renderer delivers the exact layout.
+    stretched: bool,
 }
 
 impl Drag {
@@ -117,8 +121,12 @@ impl Drag {
         if let Some((key, Some(layers))) = &mut self.ready
             && key.layer == layer
             && Arc::ptr_eq(&key.scene, base)
+            // The final pointer event can arrive in the same pass as release.
+            && let Some(motion) = key.motion(committed)
         {
-            key.rebase(&mut layers.crop, committed);
+            self.stretched |= !super::same_linear(motion, Affine::IDENTITY);
+            layers.crop.view *= motion.inverse();
+            key.scene = Arc::clone(committed);
         }
     }
 
@@ -129,9 +137,13 @@ impl Drag {
         area: Rect,
         target: Target,
         scene: &Arc<Scene>,
-        candidate: Option<(&Arc<Scene>, NodeId, Vec2)>,
+        candidate: Option<(&Arc<Scene>, NodeId)>,
         current: bool,
     ) -> bool {
+        if current && self.stretched {
+            self.ready = None;
+            self.stretched = false;
+        }
         let now = ui.input(|input| input.time);
         if self
             .stationary
@@ -143,7 +155,7 @@ impl Drag {
             match rx.try_recv() {
                 Ok((key, layers)) => {
                     self.pending = None;
-                    if candidate.is_some_and(|(scene, layer, _)| {
+                    if candidate.is_some_and(|(scene, layer)| {
                         key.target == target && layer == key.layer && Arc::ptr_eq(scene, &key.scene)
                     }) {
                         self.ready = Some((key, layers.map(|images| images.upload(ui.ctx()))));
@@ -163,10 +175,10 @@ impl Drag {
                 || (candidate.is_none_or(|(base, ..)| Arc::ptr_eq(base, scene))
                     && *key.scene == **scene))
         {
-            layers.paint(ui, area, target.view, target, Vec2::ZERO);
+            layers.paint(ui, area, target, Affine::IDENTITY);
             return true;
         }
-        let Some((base, layer, delta)) = candidate else {
+        let Some((base, layer)) = candidate else {
             self.ready = None;
             return false;
         };
@@ -179,17 +191,21 @@ impl Drag {
         if let Some((cached, layers)) = &self.ready
             && cached.matches(&key)
         {
-            if moving && let Some(layers) = layers {
-                layers.paint(ui, area, target.view, target, delta);
+            if moving
+                && !current
+                && let Some(layers) = layers
+                && let Some(motion) = key.motion(scene)
+            {
+                layers.paint(ui, area, target, motion);
                 return true;
             }
         } else if self.pending.is_none() && (current || moving) {
             if !moving
                 && let Some((_, since)) = self.stationary
-                && now - since < super::ZOOM_SETTLE_SECS
+                && now - since < super::SETTLE_SECS
             {
                 ui.ctx()
-                    .request_repaint_after(Duration::from_secs_f64(super::ZOOM_SETTLE_SECS));
+                    .request_repaint_after(Duration::from_secs_f64(super::SETTLE_SECS));
                 return false;
             }
             self.ready = None;
@@ -337,9 +353,136 @@ fn prepare(key: &Key, limit: usize) -> Option<Layers<ColorImage>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use draftnook_doc::kurbo::Rect as Bounds;
+    use draftnook_doc::kurbo::{Rect as Bounds, Vec2};
     use draftnook_doc::{Color, Document, Node, Parent};
     use draftnook_editor::{Command, Editor, Modifiers};
+
+    #[test]
+    fn fast_pointer_samples_repaint_without_queuing_full_page_renders() {
+        use eframe::egui::{Event, Pos2, RawInput, pos2};
+
+        let mut doc = Document::new();
+        let page = Parent::Page(doc.add_page("Design"));
+        let rect = Bounds::new(30., 30., 130., 110.);
+        let layer = doc.add_node(Node::frame(page, "Frame", rect)).unwrap();
+        let mut editor = Editor::new(doc);
+        editor.select(layer);
+        let ctx = Context::default();
+        let mut canvas = crate::canvas::Canvas::new(&ctx);
+        let target = Target {
+            view: Affine::IDENTITY,
+            size: [400, 300],
+        };
+        let mut time = 0.;
+        for resize in [false, true] {
+            let key = Key {
+                scene: Arc::clone(editor.scene()),
+                layer,
+                target,
+            };
+            let images = prepare(&key, 1024).unwrap();
+            canvas.drag.ready = Some((key, Some(images.upload(&ctx))));
+            if resize {
+                editor.pointer_down((130., 110.).into(), Modifiers::NONE);
+            } else {
+                editor.pick_up(layer, (130., 110.).into(), Modifiers::NONE);
+            }
+            for hz in [60., 120., 144., 240.] {
+                time += 1. / hz;
+                let x = 130. + hz / 2.;
+                editor.pointer_move((x, 150.).into(), Modifiers::NONE);
+                let input = RawInput {
+                    screen_rect: Some(Rect::from_min_max(Pos2::ZERO, pos2(400., 300.))),
+                    time: Some(time),
+                    events: vec![Event::PointerMoved(pos2(x as f32, 150.))],
+                    ..Default::default()
+                };
+                let out = ctx.run_ui(input, |ui| {
+                    canvas.show(ui, editor.scene(), &editor);
+                    assert!(ctx.has_requested_repaint());
+                    assert!(canvas.requested.is_none());
+                });
+                out.drop_without_applying_deltas();
+            }
+            editor.cancel();
+        }
+    }
+
+    #[test]
+    fn resize_follows_each_handle_sample_and_the_final_release() {
+        let mut doc = Document::new();
+        let page = Parent::Page(doc.add_page("Design"));
+        let rect = Bounds::new(20., 20., 100., 80.);
+        let layer = doc
+            .add_node(Node::rectangle(page, "Box", rect, Color::hex(0x123456)))
+            .unwrap();
+        let mut editor = Editor::new(doc);
+        editor.select(layer);
+        let ctx = Context::default();
+        let mut canvas = crate::canvas::Canvas::new(&ctx);
+        let base = Arc::clone(editor.scene());
+        let target = Target {
+            view: Affine::scale(1.25),
+            size: [400, 300],
+        };
+        let key = Key {
+            scene: Arc::clone(&base),
+            layer,
+            target,
+        };
+        let images = prepare(&key, 1024).unwrap();
+        let crop = images.crop;
+        canvas.drag.ready = Some((key, Some(images.upload(&ctx))));
+        editor.pointer_down((100., 80.).into(), Modifiers::NONE);
+        for (x, y) in [(240., 100.), (90., 170.), (160., 110.)] {
+            editor.pointer_move((x, y).into(), Modifiers::NONE);
+            let (before, id) = editor.layer_preview().unwrap();
+            assert!(Arc::ptr_eq(before, &base));
+            assert_eq!(id, layer);
+            let (key, _) = canvas.drag.ready.as_ref().unwrap();
+            let motion = key.motion(editor.scene()).unwrap();
+            assert_eq!(
+                motion.transform_rect_bbox(rect),
+                Bounds::new(20., 20., x, y)
+            );
+        }
+        let preview = Arc::clone(editor.scene());
+        canvas.pointer_up(&mut editor);
+        assert_eq!(editor.scene(), &preview);
+        let (key, layers) = canvas.drag.ready.as_ref().unwrap();
+        assert!(Arc::ptr_eq(&key.scene, editor.scene()));
+        let mapping = layers.as_ref().unwrap().crop.view.inverse() * crop.view;
+        let corner = mapping * Point::new(100., 80.);
+        assert!(corner.distance(Point::new(160., 110.)) < 1e-6);
+        editor.run(Command::Undo);
+        assert_eq!(editor.scene(), &base);
+    }
+
+    #[test]
+    fn drawing_a_rectangle_over_the_page_uses_the_current_size() {
+        let mut doc = Document::new();
+        doc.add_page("Design");
+        let mut editor = Editor::new(doc);
+        let base = Arc::clone(editor.scene());
+        editor.run(Command::RectangleTool);
+        editor.pointer_down((20., 30.).into(), Modifiers::NONE);
+        for (x, y) in [(90., 80.), (200., 70.), (160., 110.)] {
+            editor.pointer_move((x, y).into(), Modifiers::NONE);
+            let shape = super::super::added_shape(
+                &base,
+                editor.scene(),
+                Affine::scale(1.5),
+                eframe::egui::Pos2::ZERO,
+                1.5,
+            );
+            let Some(eframe::egui::Shape::Rect(rect)) = shape else {
+                panic!("missing live rectangle")
+            };
+            assert_eq!(rect.rect.max, eframe::egui::pos2(x as f32, y as f32));
+        }
+        editor.cancel();
+        assert_eq!(editor.scene(), &base);
+    }
 
     #[test]
     fn rectangle_over_blurred_frame_reuses_its_texture_at_fractional_zoom() {
@@ -519,7 +662,7 @@ mod tests {
                     ui.max_rect(),
                     target,
                     editor.scene(),
-                    editor.layer_drag(),
+                    editor.layer_preview(),
                     current,
                 );
                 assert_eq!(preview, !current);

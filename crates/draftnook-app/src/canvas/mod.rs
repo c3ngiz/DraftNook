@@ -32,9 +32,9 @@ const REPAINT_MARGIN: f32 = 64.0;
 /// Shifts the extra margin pool in the active pan direction (keeping total texture size
 /// unchanged) so fast Space+drag pans trigger far fewer background renders and uploads.
 const PAN_BIAS: u32 = 128;
-/// Let continuous zooming scale on the GPU without texture upload stalls, then rasterize
+/// Let gestures scale on the GPU without texture upload stalls, then rasterize
 /// a crisp frame once zoom settles for this duration.
-const ZOOM_SETTLE_SECS: f64 = 0.08;
+const SETTLE_SECS: f64 = 0.08;
 /// Refresh mid-zoom if the live zoom diverges by more than this ratio from the shown frame.
 const ZOOM_DRIFT_LIMIT: f64 = 2.0;
 
@@ -67,37 +67,34 @@ impl Canvas {
         }
     }
 
-    /// Hand off a pure layer translation before the editor discards the gesture.
+    /// Hand off the final layer geometry before the editor discards the gesture.
     pub fn pointer_up(&mut self, editor: &mut draftnook_editor::Editor) {
         let moving = editor
-            .layer_drag()
+            .layer_preview()
             .filter(|(base, ..)| !Arc::ptr_eq(base, editor.scene()))
-            .map(|(base, layer, _)| (Arc::clone(base), layer));
+            .map(|(base, layer)| (Arc::clone(base), layer));
         editor.pointer_up();
         if let Some((base, layer)) = moving {
             self.drag.released(&base, layer, editor.scene());
         }
     }
 
-    /// Fills the available area. `view` converts page coordinates into points of the
-    /// area, where (0, 0) is its top left corner.
-    pub fn show(
-        &mut self,
-        ui: &mut Ui,
-        scene: &Arc<Scene>,
-        view: Affine,
-        layer: Option<(
-            &Arc<Scene>,
-            draftnook_doc::NodeId,
-            draftnook_doc::kurbo::Vec2,
-        )>,
-    ) {
+    /// Fills the available area with the current design or its outlines.
+    pub fn show(&mut self, ui: &mut Ui, scene: &Arc<Scene>, editor: &draftnook_editor::Editor) {
+        let view = editor.view.to_affine();
+        let layer = editor.layer_preview();
         // egui measures in points. At 150% Windows scaling, one point is 1.5 pixels.
         // The picture has one pixel for each pixel of the screen, so edges stay sharp.
         let scale = ui.pixels_per_point();
         let area = ui.max_rect().round_to_pixels(scale);
         let view = whole_pixels(Affine::scale(scale.into()) * view);
-        let now = ui.input(|i| i.time);
+        let (now, idle) = ui.input(|i| (i.time, i.pointer.time_since_last_movement()));
+        // Request each presentation from the vsynced swapchain, with no fixed
+        // frame timer. After a pause let the renderer refine the exact layout.
+        let active = editor.is_dragging() && f64::from(idle) < SETTLE_SECS;
+        if active {
+            ui.ctx().request_repaint();
+        }
 
         let pan_delta = match self.last_view {
             Some(prev) => {
@@ -123,9 +120,18 @@ impl Canvas {
             Arc::ptr_eq(&shown.scene, scene) && covers(&shown.target, canvas_pixels, view, max_side)
         });
         let preview = self.drag.show(ui, area, target, scene, layer, current);
-        if preview && layer.is_some_and(|(base, ..)| !Arc::ptr_eq(base, scene)) {
+        if active && preview && layer.is_some_and(|(base, ..)| !Arc::ptr_eq(base, scene)) {
             return;
         }
+        // A new topmost shape has no previous texture. Use the existing canvas
+        // as its background until release, including the final pointer event.
+        let added = self.shown.as_ref().and_then(|shown| {
+            if current || preview || !covers(&shown.target, canvas_pixels, view, max_side) {
+                return None;
+            }
+            added_shape(&shown.scene, scene, view, area.min, scale)
+        });
+        let drawing = added.is_some() && editor.is_dragging();
         // The editor builds a new scene for every change, so comparing the address is enough.
         // Pure panning reuses the cached picture until the viewport nears its pre-rendered edge.
         let is_covered = self.requested.as_ref().is_some_and(|(requested, target)| {
@@ -144,11 +150,11 @@ impl Canvas {
             });
         if defer_zoom {
             if let Some(changed) = self.last_zoom_change {
-                let remaining = (ZOOM_SETTLE_SECS - (now - changed)).max(0.005);
+                let remaining = (SETTLE_SECS - (now - changed)).max(0.005);
                 ui.ctx()
                     .request_repaint_after(Duration::from_secs_f64(remaining));
             }
-        } else if !is_covered && !self.rendering {
+        } else if !drawing && !is_covered && !self.rendering {
             // Only request another picture after applying the previous one. Its patch
             // must use exactly the scene and pixel coordinates we have in the texture.
             let reusable = self
@@ -177,6 +183,9 @@ impl Canvas {
                 WHOLE,
                 Color32::WHITE,
             );
+            if let Some(shape) = added {
+                ui.painter().with_clip_rect(area).add(shape);
+            }
         }
     }
 
@@ -207,6 +216,52 @@ impl Canvas {
                 scene: picture.scene,
             });
         }
+    }
+}
+
+/// Only overlay a shape when all pixels below it are already current.
+fn added_shape(
+    base: &Scene,
+    scene: &Scene,
+    view: Affine,
+    origin: eframe::egui::Pos2,
+    scale: f32,
+) -> Option<eframe::egui::Shape> {
+    use draftnook_scene::ShapeKind;
+    use eframe::egui::Shape;
+
+    let (item, behind) = scene.items.split_last()?;
+    let [fill] = &item.fills[..] else { return None };
+    let color = fill.color()?;
+    if !fill.visible
+        || !fill.blend.is_normal()
+        || item.blend.is_some_and(|mode| !mode.is_normal())
+        || !item.strokes.is_empty()
+        || item.visible_effects().next().is_some()
+        || item.mask.is_some()
+        || !same_linear(item.transform, Affine::IDENTITY)
+        || behind != base.items
+        || base.background != scene.background
+        || base.assets != scene.assets
+        || base.patterns != scene.patterns
+        || base.top_items().any(|(_, layer)| layer.mask.is_some())
+    {
+        return None;
+    }
+    let bounds = view.transform_rect_bbox(item.bounds());
+    let point = |x: f64, y: f64| origin + vec2(x as f32, y as f32) / scale;
+    let rect = Rect::from_min_max(point(bounds.x0, bounds.y0), point(bounds.x1, bounds.y1));
+    let color = overlay::color32(color.with_alpha(color.alpha * item.opacity as f32));
+    match item.kind {
+        ShapeKind::Rectangle(corners) if corners.even_radius() == Some(0.) => {
+            Some(Shape::rect_filled(rect, 0., color))
+        }
+        ShapeKind::Ellipse => Some(Shape::ellipse_filled(
+            rect.center(),
+            rect.size() * 0.5,
+            color,
+        )),
+        _ => None,
     }
 }
 
@@ -269,7 +324,7 @@ fn can_defer_zoom(
     view: Affine,
     since_zoom: f64,
 ) -> bool {
-    if !same_scene || since_zoom >= ZOOM_SETTLE_SECS || same_linear(cached.view, view) {
+    if !same_scene || since_zoom >= SETTLE_SECS || same_linear(cached.view, view) {
         return false;
     }
     let ratio = linear_scale(view) / linear_scale(cached.view).max(1e-6);
@@ -420,7 +475,7 @@ mod tests {
             true,
             canvas,
             Affine::scale(1.25) * view,
-            ZOOM_SETTLE_SECS
+            SETTLE_SECS
         ));
         // Scene edits never defer.
         assert!(!can_defer_zoom(
