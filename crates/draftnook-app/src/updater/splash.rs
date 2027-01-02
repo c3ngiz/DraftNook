@@ -19,7 +19,6 @@ struct Splash {
     reduced: bool,
     events: Receiver<Progress>,
     finished: bool,
-    transparent: bool,
     #[cfg(windows)]
     region: Option<WindowRegion>,
 }
@@ -55,7 +54,7 @@ fn drag_window(ctx: &egui::Context) {
 
 impl eframe::App for Splash {
     fn clear_color(&self, _: &egui::Visuals) -> [f32; 4] {
-        if self.transparent {
+        if !cfg!(windows) {
             [0.; 4]
         } else {
             egui::Rgba::from(self.theme.surface_app).to_array()
@@ -91,14 +90,15 @@ impl eframe::App for Splash {
         let theme = self.theme;
         let p = ui.painter();
         let area = ui.max_rect();
-        // eframe shows the window after the first paint. Reclip when a move to
-        // another monitor changes the physical size or corner diameter.
         #[cfg(windows)]
         if let Some(region) = WindowRegion::new(area.size(), ctx.pixels_per_point())
             && self.region != Some(region)
-            && apply_window_region(_frame, region)
         {
-            self.region = Some(region);
+            if apply_window_region(_frame, region) {
+                self.region = Some(region);
+            } else {
+                ctx.request_repaint();
+            }
         }
         let center = |y: f32| area.center() + vec2(0., y - 160.);
         drag_window(ctx);
@@ -174,21 +174,19 @@ pub(super) fn run<T: Send + 'static>(
         .theme
         .colors();
     let slot = Arc::new(Mutex::new(Some((initial, events))));
-    // On Windows, wgpu's Vulkan surface is opaque and DX12's DxgiFromVisual places its
-    // DirectComposition visual behind the GDI redirection bitmap (which turns white without
-    // WS_EX_NOREDIRECTIONBITMAP). OpenGL (glow) renders directly into the DWM-transparent
-    // window surface; if OpenGL is unavailable, fall back to an opaque wgpu window.
+    // The native region shapes both Windows renderers. Paint an opaque
+    // surface underneath the antialiased card so no white backing leaks through.
     #[cfg(windows)]
-    let display = show(start, position, theme, &slot, true, true).or_else(|error| {
+    let display = show(start, position, theme, &slot, true).or_else(|error| {
         if slot.lock().ok().is_some_and(|guard| guard.is_some()) {
             eprintln!("Startup OpenGL window unavailable ({error}); retrying with wgpu.");
-            show(start, position, theme, &slot, false, false)
+            show(start, position, theme, &slot, false)
         } else {
             Err(error)
         }
     });
     #[cfg(not(windows))]
-    let display = show(start, position, theme, &slot, true, false);
+    let display = show(start, position, theme, &slot, false);
     if let Err(e) = display {
         eprintln!("Could not display the startup window: {e}");
     }
@@ -204,7 +202,6 @@ fn show(
     position: Option<egui::Pos2>,
     theme: &'static Theme,
     slot: &Slot,
-    transparent: bool,
     use_glow: bool,
 ) -> eframe::Result {
     let mut options = eframe::NativeOptions {
@@ -212,7 +209,7 @@ fn show(
         viewport: egui::ViewportBuilder::default()
             .with_inner_size([360., 320.])
             .with_resizable(false)
-            .with_transparent(transparent)
+            .with_transparent(!cfg!(windows))
             .with_has_shadow(false)
             .with_decorations(false),
         ..Default::default()
@@ -247,7 +244,6 @@ fn show(
                 mark: animation::Mark::new(ctx),
                 reduced: false,
                 finished: false,
-                transparent,
                 #[cfg(windows)]
                 region: None,
             }))
@@ -287,14 +283,15 @@ fn apply_window_region(frame: &eframe::Frame, region: WindowRegion) -> bool {
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
     use windows_sys::Win32::Foundation::HWND;
     use windows_sys::Win32::Graphics::Dwm::{
-        DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND,
-        DwmExtendFrameIntoClientArea, DwmSetWindowAttribute,
+        DWMWA_BORDER_COLOR, DWMWA_CLOAK, DWMWA_COLOR_NONE, DWMWA_WINDOW_CORNER_PREFERENCE,
+        DWMWCP_DONOTROUND, DwmExtendFrameIntoClientArea, DwmSetWindowAttribute,
     };
     use windows_sys::Win32::Graphics::Gdi::{CreateRoundRectRgn, DeleteObject, SetWindowRgn};
     use windows_sys::Win32::UI::Controls::MARGINS;
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        GWL_STYLE, GetWindowLongW, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
-        SWP_NOZORDER, SetWindowLongW, SetWindowPos, WS_BORDER, WS_CAPTION, WS_POPUP, WS_THICKFRAME,
+        GWL_STYLE, GetWindowLongW, IsWindowVisible, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE,
+        SWP_NOSIZE, SWP_NOZORDER, SetWindowLongW, SetWindowPos, WS_BORDER, WS_CAPTION, WS_POPUP,
+        WS_THICKFRAME,
     };
 
     let Ok(handle) = frame.window_handle() else {
@@ -304,7 +301,7 @@ fn apply_window_region(frame: &eframe::Frame, region: WindowRegion) -> bool {
         return false;
     };
     let hwnd = win32.hwnd.get() as HWND;
-    let corners = DWMWCP_ROUND;
+    let corners = DWMWCP_DONOTROUND;
     let border = DWMWA_COLOR_NONE;
     let margins = MARGINS {
         cxLeftWidth: 0,
@@ -315,6 +312,21 @@ fn apply_window_region(frame: &eframe::Frame, region: WindowRegion) -> bool {
     // SAFETY: `hwnd` is a live top-level Win32 window handle borrowed from `Frame`,
     // and each pointer passed to DWM points to a properly sized local value on the stack.
     unsafe {
+        // eframe shows the HWND before the first OpenGL buffer swap. winit
+        // also restores its own caption styles during that show. Keep the
+        // window out of composition until we return after presentation.
+        let cloak = |hidden: i32| {
+            DwmSetWindowAttribute(
+                hwnd,
+                DWMWA_CLOAK as u32,
+                (&raw const hidden).cast(),
+                size_of_val(&hidden) as u32,
+            )
+        };
+        if IsWindowVisible(hwnd) == 0 {
+            cloak(1);
+            return false;
+        }
         let style = GetWindowLongW(hwnd, GWL_STYLE) as u32;
         let borderless = (style & !(WS_CAPTION | WS_BORDER | WS_THICKFRAME)) | WS_POPUP;
         if borderless != style {
@@ -352,15 +364,14 @@ fn apply_window_region(frame: &eframe::Frame, region: WindowRegion) -> bool {
             region.diameter,
             region.diameter,
         );
-        if clip.is_null() {
-            return false;
-        }
+        let clipped = !clip.is_null() && SetWindowRgn(hwnd, clip, 0) != 0;
         // Windows owns the region only after a successful SetWindowRgn.
-        if SetWindowRgn(hwnd, clip, 1) == 0 {
+        if !clipped && !clip.is_null() {
             DeleteObject(clip);
-            return false;
         }
-        true
+        // Keep startup usable even if GDI cannot allocate the region.
+        cloak(0);
+        clipped
     }
 }
 
