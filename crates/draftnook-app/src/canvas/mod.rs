@@ -67,15 +67,15 @@ impl Canvas {
         }
     }
 
-    /// Hand off a pure frame translation before the editor discards the gesture.
+    /// Hand off a pure layer translation before the editor discards the gesture.
     pub fn pointer_up(&mut self, editor: &mut draftnook_editor::Editor) {
         let moving = editor
-            .frame_drag()
+            .layer_drag()
             .filter(|(base, ..)| !Arc::ptr_eq(base, editor.scene()))
-            .map(|(base, frame, _)| (Arc::clone(base), frame));
+            .map(|(base, layer, _)| (Arc::clone(base), layer));
         editor.pointer_up();
-        if let Some((base, frame)) = moving {
-            self.drag.released(&base, frame, editor.scene());
+        if let Some((base, layer)) = moving {
+            self.drag.released(&base, layer, editor.scene());
         }
     }
 
@@ -86,7 +86,7 @@ impl Canvas {
         ui: &mut Ui,
         scene: &Arc<Scene>,
         view: Affine,
-        frame: Option<(
+        layer: Option<(
             &Arc<Scene>,
             draftnook_doc::NodeId,
             draftnook_doc::kurbo::Vec2,
@@ -122,8 +122,8 @@ impl Canvas {
         let current = self.shown.as_ref().is_some_and(|shown| {
             Arc::ptr_eq(&shown.scene, scene) && covers(&shown.target, canvas_pixels, view, max_side)
         });
-        let preview = self.drag.show(ui, area, target, scene, frame, current);
-        if preview && frame.is_some_and(|(base, ..)| !Arc::ptr_eq(base, scene)) {
+        let preview = self.drag.show(ui, area, target, scene, layer, current);
+        if preview && layer.is_some_and(|(base, ..)| !Arc::ptr_eq(base, scene)) {
             return;
         }
         // The editor builds a new scene for every change, so comparing the address is enough.

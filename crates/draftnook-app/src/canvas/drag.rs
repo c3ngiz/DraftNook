@@ -1,4 +1,4 @@
-//! Prepare a frame once. Its pixels then follow the same snapped position as the handles.
+//! Prepare a layer once. Its pixels then follow the same snapped position as the handles.
 use std::ops::Range;
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
@@ -14,24 +14,26 @@ use crate::previews::image;
 
 struct Key {
     scene: Arc<Scene>,
-    frame: NodeId,
+    layer: NodeId,
     target: Target,
 }
 
 impl Key {
     fn matches(&self, other: &Self) -> bool {
-        self.frame == other.frame
+        self.layer == other.layer
             && self.target == other.target
             && Arc::ptr_eq(&self.scene, &other.scene)
     }
 
-    // The last pointer event can move the frame again before anything paints it.
+    // The last pointer event can move the layer again before anything paints it.
     // Use the committed root transform, independent of rounding inside the subtree.
     fn rebase(&mut self, crop: &mut Target, committed: &Arc<Scene>) {
         let root = |scene: &Scene| {
             scene
-                .top_items()
-                .find(|(_, item)| item.node == self.frame)
+                .items
+                .iter()
+                .enumerate()
+                .find(|(_, item)| item.node == self.layer)
                 .map(|(index, item)| (index, item.end, item.size, item.transform))
         };
         let (Some((index, end, size, from)), Some((next, next_end, next_size, to))) =
@@ -53,16 +55,18 @@ struct Layers<T> {
     moving: T,
     front: Option<T>,
     crop: Target,
+    clip: Rect,
 }
 
 impl Layers<ColorImage> {
     fn upload(self, ctx: &Context) -> Layers<TextureHandle> {
-        let load = |pixels| ctx.load_texture("frame drag", pixels, TextureOptions::LINEAR);
+        let load = |pixels| ctx.load_texture("layer drag", pixels, TextureOptions::LINEAR);
         Layers {
             behind: load(self.behind),
             moving: load(self.moving),
             front: self.front.map(load),
             crop: self.crop,
+            clip: self.clip,
         }
     }
 }
@@ -70,9 +74,12 @@ impl Layers<ColorImage> {
 impl Layers<TextureHandle> {
     fn paint(&self, ui: &Ui, area: Rect, view: Affine, target: Target, delta: Vec2) {
         let painter = ui.painter().with_clip_rect(area);
-        let draw = |texture: &TextureHandle, target: Target, view: Affine| {
+        let scale = ui.pixels_per_point();
+        let draw = |painter: &eframe::egui::Painter,
+                    texture: &TextureHandle,
+                    target: Target,
+                    view: Affine| {
             let pixels = position(&target, view);
-            let scale = ui.pixels_per_point();
             let rect = Rect::from_min_max(pixels.min / scale, pixels.max / scale);
             painter.image(
                 texture.id(),
@@ -81,10 +88,17 @@ impl Layers<TextureHandle> {
                 Color32::WHITE,
             );
         };
-        draw(&self.behind, target, view);
-        draw(&self.moving, self.crop, view * Affine::translate(delta));
+        draw(&painter, &self.behind, target, view);
+        let clip = Rect::from_min_max(self.clip.min / scale, self.clip.max / scale)
+            .translate(area.min.to_vec2());
+        draw(
+            &painter.with_clip_rect(clip),
+            &self.moving,
+            self.crop,
+            view * Affine::translate(delta),
+        );
         if let Some(front) = &self.front {
-            draw(front, target, view);
+            draw(&painter, front, target, view);
         }
     }
 }
@@ -99,9 +113,9 @@ pub(super) struct Drag {
 }
 
 impl Drag {
-    pub(super) fn released(&mut self, base: &Arc<Scene>, frame: NodeId, committed: &Arc<Scene>) {
+    pub(super) fn released(&mut self, base: &Arc<Scene>, layer: NodeId, committed: &Arc<Scene>) {
         if let Some((key, Some(layers))) = &mut self.ready
-            && key.frame == frame
+            && key.layer == layer
             && Arc::ptr_eq(&key.scene, base)
         {
             key.rebase(&mut layers.crop, committed);
@@ -129,8 +143,8 @@ impl Drag {
             match rx.try_recv() {
                 Ok((key, layers)) => {
                     self.pending = None;
-                    if candidate.is_some_and(|(scene, frame, _)| {
-                        key.target == target && frame == key.frame && Arc::ptr_eq(scene, &key.scene)
+                    if candidate.is_some_and(|(scene, layer, _)| {
+                        key.target == target && layer == key.layer && Arc::ptr_eq(scene, &key.scene)
                     }) {
                         self.ready = Some((key, layers.map(|images| images.upload(ui.ctx()))));
                     }
@@ -152,13 +166,13 @@ impl Drag {
             layers.paint(ui, area, target.view, target, Vec2::ZERO);
             return true;
         }
-        let Some((base, frame, delta)) = candidate else {
+        let Some((base, layer, delta)) = candidate else {
             self.ready = None;
             return false;
         };
         let key = Key {
             scene: Arc::clone(base),
-            frame,
+            layer,
             target,
         };
         let moving = !Arc::ptr_eq(base, scene);
@@ -193,13 +207,12 @@ impl Drag {
     }
 }
 
-// Top-level subtrees are contiguous. Rebase the child ranges without losing clips,
-// masks inside a frame, image assets or pattern definitions.
+// Truncate open ancestor ranges when taking the layers behind the selection.
 fn part(scene: &Scene, range: Range<usize>) -> Scene {
-    let start = range.start;
+    let Range { start, end } = range;
     let mut items = scene.items[range].to_vec();
     for item in &mut items {
-        item.end -= start;
+        item.end = item.end.min(end) - start;
     }
     Scene {
         items,
@@ -211,9 +224,33 @@ fn part(scene: &Scene, range: Range<usize>) -> Scene {
 
 fn prepare(key: &Key, limit: usize) -> Option<Layers<ColorImage>> {
     let scene = &key.scene;
-    let (index, frame) = scene.top_items().find(|(_, item)| item.node == key.frame)?;
+    let (index, layer) = scene
+        .items
+        .iter()
+        .enumerate()
+        .find(|(_, item)| item.node == key.layer)?;
+    // The editor has already ruled out masks across the split. The moving
+    // texture can be scissored to rectangular frames in canvas coordinates.
+    let mut clip = Rect::EVERYTHING;
+    let mut ancestors = Vec::new();
+    for parent in scene.items[..index].iter().filter(|item| item.end > index) {
+        if !parent.clip
+            || !parent.surrounds(parent.bounds())
+            || parent.opacity != 1.
+            || parent.blend.is_some_and(|blend| blend != BlendMode::Normal)
+            || parent.visible_effects().next().is_some()
+        {
+            return None;
+        }
+        let bounds = key.target.view.transform_rect_bbox(parent.bounds());
+        clip = clip.intersect(Rect::from_min_max(
+            eframe::egui::pos2(bounds.x0 as f32, bounds.y0 as f32),
+            eframe::egui::pos2(bounds.x1 as f32, bounds.y1 as f32),
+        ));
+        ancestors.push(parent);
+    }
     // These can sample pixels across the split.
-    if scene.top_items().any(|(_, item)| item.mask.is_some())
+    if layer.mask.is_some()
         || scene.items[index..].iter().any(|item| {
             item.blend.is_some_and(|mode| mode != BlendMode::Normal)
                 || item
@@ -236,13 +273,13 @@ fn prepare(key: &Key, limit: usize) -> Option<Layers<ColorImage>> {
         size: [width, height],
     } = key.target;
     let bounds = view
-        .transform_rect_bbox(frame.extent)
+        .transform_rect_bbox(layer.extent)
         .inflate(2., 2.)
         .expand();
     if !bounds.is_finite() || bounds.area() <= 0. {
         return None;
     }
-    // Bound the temporary texture even when the frame extends far beyond the window.
+    // Bound the temporary texture even when the layer extends far beyond the window.
     let scale = (limit as f64 / bounds.width().max(bounds.height()))
         .min((8_000_000. / bounds.area()).sqrt())
         .min(1.);
@@ -259,17 +296,31 @@ fn prepare(key: &Key, limit: usize) -> Option<Layers<ColorImage>> {
         &behind, view, width, height,
     )?);
     let moving = image(&draftnook_render::render(
-        &part(scene, index..frame.end),
+        &part(scene, index..layer.end),
         crop.view,
         crop.size[0],
         crop.size[1],
     )?);
-    let front = if frame.end < scene.items.len() {
+    let front = if layer.end < scene.items.len() {
+        // Preserve the clip around later siblings without painting each
+        // ancestor's background a second time.
+        let mut front = part(scene, layer.end..scene.items.len());
+        let count = ancestors.len();
+        for item in &mut front.items {
+            item.end += count;
+        }
+        front.items.splice(
+            ..0,
+            ancestors.into_iter().map(|parent| {
+                let mut item = parent.clone();
+                item.fills.clear();
+                item.strokes.clear();
+                item.end = parent.end - layer.end + count;
+                item
+            }),
+        );
         Some(image(&draftnook_render::render(
-            &part(scene, frame.end..scene.items.len()),
-            view,
-            width,
-            height,
+            &front, view, width, height,
         )?))
     } else {
         None
@@ -279,6 +330,7 @@ fn prepare(key: &Key, limit: usize) -> Option<Layers<ColorImage>> {
         moving,
         front,
         crop,
+        clip,
     })
 }
 
@@ -288,6 +340,115 @@ mod tests {
     use draftnook_doc::kurbo::Rect as Bounds;
     use draftnook_doc::{Color, Document, Node, Parent};
     use draftnook_editor::{Command, Editor, Modifiers};
+
+    #[test]
+    fn rectangle_over_blurred_frame_reuses_its_texture_at_fractional_zoom() {
+        use draftnook_doc::{Blur, Effect};
+        let mut doc = Document::new();
+        let page = Parent::Page(doc.add_page("Design"));
+        let rect = Bounds::new(0., 0., 470., 235.);
+        let mut backdrop = Node::frame(page, "Backdrop", rect);
+        backdrop
+            .effects
+            .push(Effect::new(EffectKind::BackgroundBlur(Blur::new(10.))));
+        doc.add_node(backdrop).unwrap();
+        let layer = doc
+            .add_node(Node::rectangle(page, "Box", rect, Color::hex(0x123456)))
+            .unwrap();
+        let mut editor = Editor::new(doc);
+        editor.view = editor.view.zoom_at((0., 0.).into(), 1.67);
+        let target = Target {
+            view: editor.view.to_affine(),
+            size: [800, 400],
+        };
+        editor.pick_up(layer, (50., 50.).into(), Modifiers::NONE);
+        let (base, id, _) = editor.layer_drag().unwrap();
+        let key = Key {
+            scene: Arc::clone(base),
+            layer: id,
+            target,
+        };
+        let images = prepare(&key, 1024).unwrap();
+        assert!(images.front.is_none());
+        for x in [220., 500., 150.] {
+            editor.pointer_move((x, 130.).into(), Modifiers::NONE);
+            let (before, id, delta) = editor.layer_drag().unwrap();
+            assert!(Arc::ptr_eq(before, &key.scene));
+            assert_eq!(id, layer);
+            assert_eq!(editor.scene().item(layer).unwrap().bounds(), rect + delta);
+            let at = position(&images.crop, target.view * Affine::translate(delta)).min;
+            let corner = target.view * delta.to_point();
+            assert!((at.x + 2. - corner.x as f32).abs() < 0.001);
+            assert!((at.y + 2. - corner.y as f32).abs() < 0.001);
+        }
+        let preview = Arc::clone(editor.scene());
+        editor.pointer_up();
+        assert_eq!(editor.scene(), &preview);
+        editor.run(Command::Undo);
+        assert_eq!(editor.scene(), &key.scene);
+    }
+
+    #[test]
+    fn nested_drag_clips_moving_layer_and_later_siblings() {
+        let mut doc = Document::new();
+        let page = Parent::Page(doc.add_page("Design"));
+        let bounds = Bounds::new(10., 10., 90., 70.);
+        let frame = doc.add_node(Node::frame(page, "Frame", bounds)).unwrap();
+        let parent = Parent::Node(frame);
+        let rect = Bounds::new(5., 5., 25., 25.);
+        let layer = doc
+            .add_node(Node::rectangle(parent, "Box", rect, Color::hex(0xff0000)))
+            .unwrap();
+        let front = Bounds::new(60., 10., 100., 40.);
+        doc.add_node(Node::rectangle(
+            parent,
+            "Above",
+            front,
+            Color::hex(0x00ff00),
+        ))
+        .unwrap();
+        let mut editor = Editor::new(doc);
+        editor.pick_up(layer, (20., 20.).into(), Modifiers::NONE);
+        editor.pointer_move((80., 30.).into(), Modifiers::NONE);
+        let (base, id, _) = editor.layer_drag().unwrap();
+        let key = Key {
+            scene: Arc::clone(base),
+            layer: id,
+            target: Target {
+                view: Affine::IDENTITY,
+                size: [120, 80],
+            },
+        };
+        let images = prepare(&key, 1024).unwrap();
+        assert_eq!(
+            images.clip,
+            Rect::from_min_max(eframe::egui::pos2(10., 10.), eframe::egui::pos2(90., 70.))
+        );
+        let pixels = images.front.unwrap();
+        assert_eq!(pixels.pixels()[30 * 120 + 80], Color32::GREEN);
+        assert_eq!(pixels.pixels()[30 * 120 + 95], Color32::TRANSPARENT);
+        assert_eq!(pixels.pixels()[30 * 120 + 30], Color32::TRANSPARENT);
+        let preview = Arc::clone(editor.scene());
+        editor.pointer_up();
+        assert_eq!(editor.scene(), &preview);
+    }
+
+    #[test]
+    fn shared_mask_requires_normal_rendering() {
+        let mut doc = Document::new();
+        let page = Parent::Page(doc.add_page("Masked"));
+        let rect = Bounds::new(5., 5., 25., 25.);
+        let mut mask = Node::rectangle(page, "Mask", rect, Color::hex(0));
+        mask.mask = Some(draftnook_doc::MaskMode::Alpha);
+        doc.add_node(mask).unwrap();
+        let layer = doc
+            .add_node(Node::rectangle(page, "Box", rect, Color::hex(0)))
+            .unwrap();
+        let mut editor = Editor::new(doc);
+        editor.pick_up(layer, (10., 10.).into(), Modifiers::NONE);
+        editor.pointer_move((18., 15.).into(), Modifiers::NONE);
+        assert!(editor.layer_drag().is_none());
+    }
 
     #[test]
     fn frame_motion_reuses_one_scene_until_release_or_cancel() {
@@ -309,7 +470,7 @@ mod tests {
             editor.pick_up(frame, (0., 0.).into(), Modifiers::NONE);
             for x in [20., 60., 30.] {
                 editor.pointer_move((x, 10.).into(), Modifiers::NONE);
-                let (before, id, delta) = editor.frame_drag().unwrap();
+                let (before, id, delta) = editor.layer_drag().unwrap();
                 assert!(Arc::ptr_eq(before, &base));
                 assert_eq!(frame, id);
                 assert_eq!(delta, Vec2::new(x, 10.));
@@ -345,7 +506,7 @@ mod tests {
         };
         let key = Key {
             scene: Arc::clone(editor.scene()),
-            frame,
+            layer: frame,
             target,
         };
         let images = prepare(&key, 1024).unwrap();
@@ -358,7 +519,7 @@ mod tests {
                     ui.max_rect(),
                     target,
                     editor.scene(),
-                    editor.frame_drag(),
+                    editor.layer_drag(),
                     current,
                 );
                 assert_eq!(preview, !current);
@@ -448,7 +609,7 @@ mod tests {
         };
         let key = Key {
             scene: Arc::clone(editor.scene()),
-            frame,
+            layer: frame,
             target,
         };
         let layers = prepare(&key, 1024).unwrap();
@@ -456,10 +617,10 @@ mod tests {
         editor.pick_up(frame, (0., 0.).into(), Modifiers::NONE);
         for x in [18., 54., 24.] {
             editor.pointer_move((x, 30.).into(), Modifiers::NONE);
-            let (base, frame, _) = editor.frame_drag().unwrap();
+            let (base, frame, _) = editor.layer_drag().unwrap();
             assert!(key.matches(&Key {
                 scene: Arc::clone(base),
-                frame,
+                layer: frame,
                 target
             }));
         }
@@ -505,7 +666,7 @@ mod tests {
         let scene = Arc::clone(editor.scene());
         editor.pick_up(frame, (0., 0.).into(), Modifiers::NONE);
         editor.pointer_move((12., 8.).into(), Modifiers::NONE);
-        let (_, _, delta) = editor.frame_drag().unwrap();
+        let (_, _, delta) = editor.layer_drag().unwrap();
         for zoom in [1., 2.] {
             let view = Affine::scale(zoom);
             let target = Target {
@@ -514,7 +675,7 @@ mod tests {
             };
             let key = Key {
                 scene: Arc::clone(&scene),
-                frame,
+                layer: frame,
                 target,
             };
             let layers = prepare(&key, 1024).unwrap();

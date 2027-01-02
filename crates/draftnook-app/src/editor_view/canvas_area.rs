@@ -115,7 +115,7 @@ impl EditorApp {
             ui,
             &scene,
             self.editor.view.to_affine(),
-            self.editor.frame_drag(),
+            self.editor.layer_drag(),
         );
         frame_names::show(ui, &names);
         overlay::show(ui, marks, &self.editor, pointer, overlay_hover);

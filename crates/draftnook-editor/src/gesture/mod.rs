@@ -235,7 +235,7 @@ struct Moving {
 }
 
 impl Gesture {
-    pub(crate) fn moves_frame(&self, id: NodeId) -> bool {
+    pub(crate) fn moves_layer(&self, id: NodeId) -> bool {
         matches!(&self.action, Action::Move(moving) if moving.layers == [id] && !self.modifiers.alt)
     }
 }
