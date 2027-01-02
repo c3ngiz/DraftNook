@@ -110,7 +110,8 @@ impl Editor {
             let node = self.document.node(*id);
             node.is_some_and(|node| node.parent == target)
         };
-        (target != start && !moving.layers.iter().all(is_old)).then_some(target)
+        let force_nesting = gesture.modifiers.ctrl && target.node().is_some();
+        ((target != start || force_nesting) && !moving.layers.iter().all(is_old)).then_some(target)
     }
 
     pub(super) fn container(&self, gesture: &Gesture, moving: &Moving, screen: Point) -> Parent {
@@ -135,7 +136,42 @@ impl Editor {
             .iter()
             .filter_map(|id| self.document.node(*id));
         let has_section = layers.any(|node| node.kind == NodeKind::Section);
-        let target = self.container_at(&gesture.before, page, &moving.layers, has_section);
+        let target =
+            self.container_matching(&gesture.before, page, &moving.layers, has_section, |id| {
+                if gesture.modifiers.ctrl
+                    || has_section
+                    || self.document.kind() != draftnook_doc::DocumentKind::Design
+                {
+                    return true;
+                }
+                let Some(node) = self.document.node(id) else {
+                    return false;
+                };
+                if !node.is_frame()
+                    || node.auto_layout().is_some()
+                    || moving
+                        .layers
+                        .iter()
+                        .all(|layer| self.is_inside(*layer, &[id]))
+                {
+                    return true;
+                }
+                // Compare the selection in the destination frame's axes, even
+                // when the frame is rotated. Ctrl/Command forces deeper nesting.
+                let Some(frame) = gesture.before.item(id) else {
+                    return false;
+                };
+                let inverse = frame.transform.inverse();
+                let bounds = moving
+                    .layers
+                    .iter()
+                    .filter_map(|layer| gesture.before.item(*layer))
+                    .map(|item| (inverse * item.transform).transform_rect_bbox(item.size.to_rect()))
+                    .reduce(|a, b| a.union(b));
+                bounds.is_none_or(|b| {
+                    b.width() <= frame.size.width + 1e-6 && b.height() <= frame.size.height + 1e-6
+                })
+            });
         // Inside of an auto layout, a drag goes past the other layers and not into them.
         match (self.layout_of(moving), target) {
             (Some(Parent::Node(layout)), Parent::Node(id)) if self.is_inside(id, &[layout]) => {
@@ -211,6 +247,137 @@ mod tests {
     use crate::{Command, Modifiers};
     use draftnook_doc::kurbo::Rect;
     use draftnook_doc::{Anchor, BoardLayer, Color, Connector, Document, DocumentKind, Node};
+
+    #[test]
+    fn oversized_artwork_keeps_its_order_until_deep_nesting_is_requested() {
+        let mut doc = Document::new();
+        let page = Parent::Page(doc.add_page("Design"));
+        let screen = doc
+            .add_node(Node::frame(page, "Screen", Rect::new(0., 0., 400., 300.)))
+            .unwrap();
+        let parent = Parent::Node(screen);
+        let layer = doc
+            .add_node(Node::rectangle(
+                parent,
+                "Box",
+                Rect::new(0., 0., 100., 100.),
+                Color::hex(0),
+            ))
+            .unwrap();
+        let button = doc
+            .add_node(Node::frame(
+                parent,
+                "Button",
+                Rect::new(150., 50., 300., 90.),
+            ))
+            .unwrap();
+        let mut editor = Editor::new(doc);
+        let at = (220., 70.).into();
+        for force in [false, true] {
+            editor.pick_up(layer, (50., 50.).into(), NONE);
+            editor.pointer_move(at, NONE);
+            assert!(editor.drop_target().is_none());
+            assert_eq!(editor.scene().items[1].node, layer);
+            if force {
+                editor.pointer_move(at, Modifiers { ctrl: true, ..NONE });
+                assert_eq!(editor.drop_target().unwrap().node, button);
+            }
+            let preview = std::sync::Arc::clone(editor.scene());
+            editor.pointer_up();
+            assert_eq!(editor.scene(), &preview);
+            let expected = if force { Parent::Node(button) } else { parent };
+            assert_eq!(editor.document.node(layer).unwrap().parent, expected);
+            editor.run(Command::Undo);
+        }
+    }
+
+    #[test]
+    fn exact_fit_can_nest_but_space_preserves_the_original_parent() {
+        let mut doc = Document::new();
+        let page = Parent::Page(doc.add_page("Design"));
+        let target = doc
+            .add_node(Node::frame(page, "Target", Rect::new(100., 0., 160., 40.)))
+            .unwrap();
+        let layer = doc
+            .add_node(Node::rectangle(
+                page,
+                "Box",
+                Rect::new(0., 0., 60., 40.),
+                Color::hex(0),
+            ))
+            .unwrap();
+        let mut editor = Editor::new(doc);
+        editor.pick_up(layer, (30., 20.).into(), NONE);
+        editor.pointer_move((130., 20.).into(), NONE);
+        assert_eq!(editor.drop_target().unwrap().node, target);
+        editor.pointer_move(
+            (130., 20.).into(),
+            Modifiers {
+                space: true,
+                ..NONE
+            },
+        );
+        assert!(editor.drop_target().is_none());
+        editor.pointer_up();
+        assert_eq!(editor.document.node(layer).unwrap().parent, page);
+    }
+
+    #[test]
+    fn entering_a_frame_preserves_layers_above_the_frame() {
+        let mut doc = Document::new();
+        let page = Parent::Page(doc.add_page("Design"));
+        let frame = doc
+            .add_node(Node::frame(page, "Screen", Rect::new(100., 0., 300., 200.)))
+            .unwrap();
+        let child = doc
+            .add_node(Node::rectangle(
+                Parent::Node(frame),
+                "Background",
+                Rect::new(0., 0., 200., 200.),
+                Color::hex(0),
+            ))
+            .unwrap();
+        let sibling = doc
+            .add_node(Node::rectangle(
+                page,
+                "Overlay",
+                Rect::new(250., 0., 280., 100.),
+                Color::hex(0),
+            ))
+            .unwrap();
+        let layer = doc
+            .add_node(Node::rectangle(
+                page,
+                "Box",
+                Rect::new(0., 0., 40., 40.),
+                Color::hex(0),
+            ))
+            .unwrap();
+        let mut editor = Editor::new(doc);
+        editor.pick_up(layer, (20., 20.).into(), NONE);
+        editor.pointer_move((150., 70.).into(), NONE);
+        let split = std::sync::Arc::clone(editor.layer_preview().unwrap().0);
+        editor.pointer_move((180., 80.).into(), NONE);
+        assert!(std::sync::Arc::ptr_eq(
+            &split,
+            editor.layer_preview().unwrap().0
+        ));
+        let preview = std::sync::Arc::clone(editor.scene());
+        assert_eq!(
+            preview
+                .items
+                .iter()
+                .map(|i| (i.node, i.end))
+                .collect::<Vec<_>>(),
+            [(frame, 3), (child, 2), (layer, 3), (sibling, 4)]
+        );
+        editor.pointer_up();
+        assert_eq!(editor.scene(), &preview);
+        assert_eq!(
+            editor.document.node(frame).unwrap().children,
+            [child, layer]
+        );
+    }
 
     #[test]
     fn a_drag_moves_by_the_same_distance_on_the_screen() {

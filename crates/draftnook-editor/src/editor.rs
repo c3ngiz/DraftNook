@@ -474,6 +474,11 @@ impl Editor {
     /// change constraints inside a frame, but must not change its surroundings.
     pub fn layer_preview(&self) -> Option<(&Arc<Scene>, NodeId)> {
         if let Some((base, id, _)) = self.layer_drag() {
+            if self.translated_layer.is_some()
+                && let Some((_, split)) = &self.gesture.as_ref()?.split
+            {
+                return Some((split, id));
+            }
             return Some((base, id));
         }
         let gesture = self.gesture.as_ref()?;
@@ -498,7 +503,7 @@ impl Editor {
 
     // Frames keep their geometry when a child moves. Groups and automatic
     // layouts can reposition other layers and require a full rebuild.
-    pub(crate) fn movable_layer(&self, scene: &Scene, id: NodeId) -> Option<usize> {
+    fn movable_layer(&self, scene: &Scene, id: NodeId) -> Option<usize> {
         let index = scene.items.iter().position(|item| item.node == id)?;
         let mut siblings = scene.top_items();
         loop {
@@ -578,8 +583,7 @@ impl Editor {
     }
 
     /// Moving a layer without changing layout translates its entire subtree.
-    /// The preview can also lift a subtree to the front of the page while
-    /// crossing frames. Copies and dependent edits still use a full rebuild.
+    /// Match the committed stacking order when crossing frames. Copies and dependent edits still use a full rebuild.
     fn preview_layer(&mut self, ops: &[Op]) -> bool {
         let Some((
             Op::Set {
@@ -591,15 +595,15 @@ impl Editor {
         else {
             return false;
         };
-        let lifted = match prefix {
-            [] => false,
+        let destination = match prefix {
+            [] => None,
             [
                 Op::Move {
                     node: moved,
-                    parent: draftnook_doc::Parent::Page(page),
-                    ..
+                    parent,
+                    index,
                 },
-            ] if moved == node && *page == self.page => true,
+            ] if moved == node && *index == self.front_of(*parent) => Some(*parent),
             _ => return false,
         };
         let Some(gesture) = &self.gesture else {
@@ -621,12 +625,8 @@ impl Editor {
             return false;
         }
         let item = &gesture.before.items[index];
-        let transform = to.to_affine(layer.size);
-        let transform = if lifted {
-            transform
-        } else {
-            self.document.to_page(layer.parent) * transform
-        };
+        let transform =
+            self.document.to_page(destination.unwrap_or(layer.parent)) * to.to_affine(layer.size);
         if transform.as_coeffs()[..4]
             .iter()
             .zip(item.transform.as_coeffs())
@@ -646,12 +646,50 @@ impl Editor {
             child.transform = Affine::translate(delta) * child.transform;
             child.extent = child.extent + delta;
         }
-        if lifted {
+        if let Some(parent) = destination {
             scene.lift_to_front(index);
+            refresh_frames(&mut scene, &gesture.before, index);
+            if let Some(id) = parent.node() {
+                let Some(at) = self.movable_layer(&scene, id) else {
+                    return false;
+                };
+                let Some(frame) = document.node(id) else {
+                    return false;
+                };
+                if !frame.is_frame()
+                    || frame.auto_layout().is_some()
+                    || frame
+                        .children
+                        .iter()
+                        .any(|child| document.node(*child).is_some_and(|n| n.mask.is_some()))
+                {
+                    return false;
+                }
+                let dest = scene.items[at].end;
+                scene.nest_last(at, item.end - index);
+                for i in (0..=at).rev() {
+                    if scene.items[i].end > dest && !scene.items[i].clip {
+                        scene.refresh_frame_extent(i);
+                    }
+                }
+            }
+        } else {
+            refresh_frames(&mut scene, &gesture.before, index);
         }
-        refresh_frames(&mut scene, &gesture.before, index);
         self.preview = Some(document);
         self.scene = Arc::new(scene);
+        // The textures on either side of the layer only need rebuilding
+        // when a sibling crosses the split. A new clip alone is cheap.
+        let at = self.scene.items.iter().position(|item| item.node == *node);
+        if let Some(gesture) = &mut self.gesture {
+            if let Some(at) = at.filter(|at| *at != index) {
+                if gesture.split.as_ref().is_none_or(|(old, _)| *old != at) {
+                    gesture.split = Some((at, Arc::new((*self.scene).clone())));
+                }
+            } else {
+                gesture.split = None;
+            }
+        }
         self.translated_layer = Some((*node, delta));
         true
     }

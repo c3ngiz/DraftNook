@@ -172,6 +172,24 @@ impl Scene {
         self.items[index..].rotate_left(count);
     }
 
+    /// Insert the final page subtree as the last child of an earlier frame.
+    pub fn nest_last(&mut self, parent: usize, count: usize) {
+        let start = self.items.len() - count;
+        let dest = self.items[parent].end;
+        for ancestor in &mut self.items[..=parent] {
+            if ancestor.end > parent {
+                ancestor.end += count;
+            }
+        }
+        for later in &mut self.items[dest..start] {
+            later.end += count;
+        }
+        for child in &mut self.items[start..] {
+            child.end -= start - dest;
+        }
+        self.items[dest..].rotate_right(count);
+    }
+
     /// Recompute the painted bounds of an unclipped frame after editing a child.
     pub fn refresh_frame_extent(&mut self, index: usize) {
         let frame = &self.items[index];

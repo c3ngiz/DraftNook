@@ -128,6 +128,8 @@ pub(crate) struct Gesture {
     action: Action,
     /// The page before the gesture. What the canvas shows changes with every movement.
     pub(crate) before: Arc<Scene>,
+    /// Stable source for the renderer if the moving layer changes paint order.
+    pub(crate) split: Option<(usize, Arc<Scene>)>,
     /// Screen coordinates, like `now`.
     start: Point,
     /// Reproject the press when the page moves under a held layer.
@@ -368,6 +370,7 @@ impl Editor {
         self.gesture = Some(Gesture {
             action,
             before: Arc::clone(self.scene()),
+            split: None,
             start: now,
             start_view: self.view,
             prev_now: now,
@@ -666,6 +669,17 @@ impl Editor {
         ignored: &[NodeId],
         is_for_section: bool,
     ) -> Parent {
+        self.container_matching(scene, page, ignored, is_for_section, |_| true)
+    }
+
+    pub(super) fn container_matching(
+        &self,
+        scene: &Scene,
+        page: Point,
+        ignored: &[NodeId],
+        is_for_section: bool,
+        accepts: impl Fn(NodeId) -> bool,
+    ) -> Parent {
         let path = scene.hit_path(page, 0.0, ignored);
         let frame = path.into_iter().rev().find(|id| {
             let node = self.document.node(*id);
@@ -674,6 +688,7 @@ impl Editor {
                     matches!(node.kind, NodeKind::Frame { .. } | NodeKind::Section)
                 })
                 && self.document.origin(*id).is_none()
+                && accepts(*id)
         });
         let parent = frame.map_or(Parent::Page(self.page), Parent::Node);
         self.allowed_parent(parent, is_for_section)
