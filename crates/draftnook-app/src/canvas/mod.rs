@@ -126,7 +126,12 @@ impl Canvas {
         self.overview
             .update(ui, scene, current && !editor.is_dragging());
         let preview = self.drag.show(ui, area, target, scene, layer, current);
-        if active && preview && layer.is_some_and(|(base, ..)| !Arc::ptr_eq(base, scene)) {
+        // Keep a move on the same textures through brief pauses over drop
+        // targets. Only resizing needs an exact layout while still held.
+        if preview
+            && layer.is_some_and(|(base, ..)| !Arc::ptr_eq(base, scene))
+            && (active || editor.layer_drag().is_some())
+        {
             return;
         }
         // A new topmost shape has no previous texture. Use the existing canvas

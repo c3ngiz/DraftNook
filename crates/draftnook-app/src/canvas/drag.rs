@@ -25,14 +25,24 @@ impl Key {
             && Arc::ptr_eq(&self.scene, &other.scene)
     }
 
+    // A last child can leave a frame without changing its item index.
+    fn changed_stack(&self, scene: &Scene) -> bool {
+        let location = |scene: &Scene| {
+            let index = scene
+                .items
+                .iter()
+                .position(|item| item.node == self.layer)?;
+            let parent = scene.items[..index].iter().rfind(|item| item.end > index);
+            Some((index, parent.map(|item| item.node)))
+        };
+        location(&self.scene) != location(scene)
+    }
+
     // Map the original layer into the current local axes, including a handle
     // crossing the opposite edge. Lines have a zero-height local box.
     fn motion(&self, scene: &Scene) -> Option<Affine> {
         let from = self.scene.item(self.layer)?;
         let to = scene.item(self.layer)?;
-        if from.end != to.end {
-            return None;
-        }
         if from.size == to.size && super::same_linear(from.transform, to.transform) {
             return Some(Affine::translate(
                 to.transform.translation() - from.transform.translation(),
@@ -72,7 +82,7 @@ impl Layers<ColorImage> {
 }
 
 impl Layers<TextureHandle> {
-    fn paint(&self, ui: &Ui, area: Rect, target: Target, motion: Affine) {
+    fn paint(&self, ui: &Ui, area: Rect, target: Target, motion: Affine, floating: bool) {
         let view = target.view;
         let painter = ui.painter().with_clip_rect(area);
         let scale = ui.pixels_per_point();
@@ -106,9 +116,17 @@ impl Layers<TextureHandle> {
             let at = to_pixels * Point::new(f64::from(vertex.uv.x) * w, f64::from(vertex.uv.y) * h);
             vertex.pos = area.min + eframe::egui::vec2(at.x as f32, at.y as f32) / scale;
         }
-        painter.with_clip_rect(clip).add(mesh);
-        if let Some(front) = &self.front {
-            draw(&painter, front, self.source, view);
+        let draw_front = || {
+            if let Some(front) = &self.front {
+                draw(&painter, front, self.source, view);
+            }
+        };
+        if floating {
+            draw_front();
+            painter.add(mesh);
+        } else {
+            painter.with_clip_rect(clip).add(mesh);
+            draw_front();
         }
     }
 }
@@ -123,6 +141,7 @@ pub(super) struct Drag {
     // Replace a stretched preview once the renderer delivers the exact layout.
     stretched: bool,
     released: bool,
+    floating: bool,
 }
 
 impl Drag {
@@ -133,7 +152,8 @@ impl Drag {
             // The final pointer event can arrive in the same pass as release.
             && let Some(motion) = key.motion(committed)
         {
-            self.stretched |= !super::same_linear(motion, Affine::IDENTITY);
+            self.floating |= key.changed_stack(committed);
+            self.stretched |= self.floating || !super::same_linear(motion, Affine::IDENTITY);
             layers.crop.view *= motion.inverse();
             key.scene = Arc::clone(committed);
             self.released = true;
@@ -152,6 +172,7 @@ impl Drag {
     ) -> bool {
         if current {
             self.released = false;
+            self.floating = false;
         }
         if current && self.stretched {
             self.ready = None;
@@ -188,12 +209,13 @@ impl Drag {
                 || (candidate.is_none_or(|(base, ..)| Arc::ptr_eq(base, scene))
                     && *key.scene == **scene))
         {
-            layers.paint(ui, area, target, Affine::IDENTITY);
+            layers.paint(ui, area, target, Affine::IDENTITY, self.floating);
             return true;
         }
         let Some((base, layer)) = candidate else {
             self.ready = None;
             self.released = false;
+            self.floating = false;
             return false;
         };
         let key = Key {
@@ -213,7 +235,13 @@ impl Drag {
                 && let Some(layers) = layers
                 && let Some(motion) = cached.motion(scene)
             {
-                layers.paint(ui, area, target, motion);
+                layers.paint(
+                    ui,
+                    area,
+                    target,
+                    motion,
+                    self.floating || cached.changed_stack(scene),
+                );
                 painted = true;
                 let [w, h] = target.size;
                 let viewport = Rect::from_min_size(
@@ -238,6 +266,7 @@ impl Drag {
             if !painted {
                 self.ready = None;
                 self.released = false;
+                self.floating = false;
             }
             let (tx, rx) = mpsc::channel();
             let ctx = ui.ctx().clone();
@@ -295,13 +324,20 @@ fn prepare(key: &Key, limit: usize) -> Option<Layers<ColorImage>> {
     let mut clip = Rect::EVERYTHING;
     let mut ancestors = Vec::new();
     for parent in scene.items[..index].iter().filter(|item| item.end > index) {
-        if !parent.clip
-            || !parent.surrounds(parent.bounds())
+        if (parent.clip && !parent.surrounds(parent.bounds()))
             || parent.opacity != 1.
             || parent.blend.is_some_and(|blend| blend != BlendMode::Normal)
-            || parent.visible_effects().next().is_some()
+            || parent.visible_effects().any(|effect| {
+                !matches!(
+                    effect.kind,
+                    EffectKind::DropShadow(_) | EffectKind::BackgroundBlur(_)
+                )
+            })
         {
             return None;
+        }
+        if !parent.clip {
+            continue;
         }
         let bounds = key.target.view.transform_rect_bbox(parent.bounds());
         clip = clip.intersect(Rect::from_min_max(
@@ -311,24 +347,26 @@ fn prepare(key: &Key, limit: usize) -> Option<Layers<ColorImage>> {
         ancestors.push(parent);
     }
     // These can sample pixels across the split.
-    if layer.mask.is_some()
-        || scene.items[index..].iter().any(|item| {
-            item.blend.is_some_and(|mode| mode != BlendMode::Normal)
-                || item
-                    .fills
-                    .iter()
-                    .chain(item.strokes.iter().map(|stroke| &stroke.fill))
-                    .any(|fill| fill.visible && !fill.blend.is_normal())
-                || item.visible_effects().any(|effect| {
-                    matches!(
-                        effect.kind,
-                        EffectKind::BackgroundBlur(_) | EffectKind::Glass(_)
-                    )
-                })
-        })
-    {
+    let samples_backdrop = |item: &draftnook_scene::SceneItem| {
+        item.blend.is_some_and(|mode| mode != BlendMode::Normal)
+            || item
+                .fills
+                .iter()
+                .chain(item.strokes.iter().map(|stroke| &stroke.fill))
+                .any(|fill| fill.visible && !fill.blend.is_normal())
+            || item.visible_effects().any(|effect| {
+                matches!(
+                    effect.kind,
+                    EffectKind::BackgroundBlur(_) | EffectKind::Glass(_)
+                )
+            })
+    };
+    if layer.mask.is_some() || scene.items[index..layer.end].iter().any(samples_backdrop) {
         return None;
     }
+    // A later blur or blend needs the stationary page as its backdrop. Bake
+    // those layers together and float the drag above them until the drop.
+    let composite = scene.items[layer.end..].iter().any(samples_backdrop);
     let Target {
         view,
         size: [width, height],
@@ -351,7 +389,16 @@ fn prepare(key: &Key, limit: usize) -> Option<Layers<ColorImage>> {
             (bounds.height() * scale).ceil() as u32,
         ],
     };
-    let mut behind = part(scene, 0..index);
+    let mut behind = if composite {
+        let mut stationary = (**scene).clone();
+        stationary.lift_to_front(index);
+        stationary
+            .items
+            .truncate(scene.items.len() - (layer.end - index));
+        stationary
+    } else {
+        part(scene, 0..index)
+    };
     behind.background = scene.background;
     let behind = image(&draftnook_render::render_page(
         &behind, view, width, height,
@@ -362,7 +409,7 @@ fn prepare(key: &Key, limit: usize) -> Option<Layers<ColorImage>> {
         crop.size[0],
         crop.size[1],
     )?);
-    let front = if layer.end < scene.items.len() {
+    let front = if !composite && layer.end < scene.items.len() {
         // Preserve the clip around later siblings without painting each
         // ancestor's background a second time.
         let mut front = part(scene, layer.end..scene.items.len());
@@ -376,6 +423,7 @@ fn prepare(key: &Key, limit: usize) -> Option<Layers<ColorImage>> {
                 let mut item = parent.clone();
                 item.fills.clear();
                 item.strokes.clear();
+                item.effects.clear();
                 item.end = parent.end - layer.end + count;
                 item
             }),
@@ -579,6 +627,193 @@ mod tests {
         assert_eq!(editor.scene(), &preview);
         editor.run(Command::Undo);
         assert_eq!(editor.scene(), &key.scene);
+    }
+
+    #[test]
+    fn crossing_nested_frames_reuses_the_drag_until_drop_and_undo() {
+        let mut doc = Document::new();
+        let page = Parent::Page(doc.add_page("Design"));
+        let outer = doc
+            .add_node(Node::frame(
+                page,
+                "Screen",
+                Bounds::new(100., 0., 300., 200.),
+            ))
+            .unwrap();
+        let inner = doc
+            .add_node(Node::frame(
+                Parent::Node(outer),
+                "Row",
+                Bounds::new(20., 50., 180., 80.),
+            ))
+            .unwrap();
+        let layer = doc
+            .add_node(Node::rectangle(
+                page,
+                "Box",
+                Bounds::new(0., 0., 60., 60.),
+                Color::hex(0x123456),
+            ))
+            .unwrap();
+        let mut editor = Editor::new(doc);
+        let ctx = Context::default();
+        let mut canvas = crate::canvas::Canvas::new(&ctx);
+        let target = Target {
+            view: Affine::IDENTITY,
+            size: [400, 300],
+        };
+        let original = Arc::clone(editor.scene());
+        for (start, end, parent) in [
+            ((30., 30.), (180., 65.), Parent::Node(inner)),
+            ((180., 65.), (30., 30.), page),
+        ] {
+            let base = Arc::clone(editor.scene());
+            let key = Key {
+                scene: Arc::clone(&base),
+                layer,
+                target,
+            };
+            let images = prepare(&key, 1024).unwrap();
+            canvas.drag.ready = Some((key, Some(images.upload(&ctx))));
+            editor.pick_up(layer, start.into(), Modifiers::NONE);
+            for point in [(180., 65.), (180., 130.), (40., 40.), (255., 65.), end] {
+                editor.pointer_move(point.into(), Modifiers::NONE);
+                let (before, id, delta) = editor.layer_drag().unwrap();
+                assert!(Arc::ptr_eq(before, &base));
+                assert_eq!(id, layer);
+                let (key, _) = canvas.drag.ready.as_ref().unwrap();
+                assert_eq!(key.motion(editor.scene()), Some(Affine::translate(delta)));
+                if point != start {
+                    let output = ctx.run_ui(Default::default(), |ui| {
+                        assert!(canvas.drag.show(
+                            ui,
+                            ui.max_rect(),
+                            target,
+                            editor.scene(),
+                            editor.layer_preview(),
+                            false
+                        ));
+                    });
+                    output.drop_without_applying_deltas();
+                    assert!(canvas.drag.pending.is_none());
+                }
+                if point == (40., 40.) {
+                    assert!(
+                        editor
+                            .scene()
+                            .top_items()
+                            .any(|(_, item)| item.node == layer)
+                    );
+                }
+            }
+            canvas.pointer_up(&mut editor);
+            assert_eq!(editor.document().node(layer).unwrap().parent, parent);
+            assert!(canvas.drag.floating);
+            assert!(canvas.drag.released);
+            canvas.drag = Drag::default();
+        }
+        editor.run(Command::Undo);
+        editor.run(Command::Undo);
+        assert_eq!(editor.scene(), &original);
+    }
+
+    #[test]
+    fn lifting_a_populated_frame_preserves_sibling_ranges() {
+        let mut doc = Document::new();
+        let page = Parent::Page(doc.add_page("Design"));
+        let outer = doc
+            .add_node(Node::frame(page, "Parent", Bounds::new(0., 0., 100., 100.)))
+            .unwrap();
+        let layer = doc
+            .add_node(Node::frame(
+                Parent::Node(outer),
+                "Card",
+                Bounds::new(0., 0., 50., 50.),
+            ))
+            .unwrap();
+        let child = doc
+            .add_node(Node::rectangle(
+                Parent::Node(layer),
+                "Content",
+                Bounds::new(2., 2., 10., 10.),
+                Color::hex(0),
+            ))
+            .unwrap();
+        let sibling = doc
+            .add_node(Node::frame(
+                Parent::Node(outer),
+                "Sibling",
+                Bounds::new(60., 0., 80., 50.),
+            ))
+            .unwrap();
+        let other = doc
+            .add_node(Node::frame(
+                page,
+                "Other",
+                Bounds::new(250., 0., 300., 200.),
+            ))
+            .unwrap();
+        let mut editor = Editor::new(doc);
+        editor.pick_up(layer, (20., 20.).into(), Modifiers::NONE);
+        editor.pointer_move((180., 50.).into(), Modifiers::NONE);
+        let preview = Arc::clone(editor.scene());
+        assert!(editor.layer_drag().is_some());
+        let order: Vec<_> = preview
+            .items
+            .iter()
+            .map(|item| (item.node, item.end))
+            .collect();
+        assert_eq!(
+            order,
+            [(outer, 2), (sibling, 2), (other, 3), (layer, 5), (child, 5)]
+        );
+        editor.pointer_up();
+        assert_eq!(editor.scene(), &preview);
+    }
+
+    #[test]
+    fn unclipped_frame_and_later_blur_keep_a_live_preview() {
+        use draftnook_doc::{Blur, Effect, NodeKind};
+        let mut doc = Document::new();
+        let page = Parent::Page(doc.add_page("Design"));
+        let mut frame = Node::frame(page, "Frame", Bounds::new(0., 0., 100., 100.));
+        frame.kind = NodeKind::Frame { clip: false };
+        frame
+            .effects
+            .push(Effect::new(EffectKind::BackgroundBlur(Blur::new(3.))));
+        let frame = doc.add_node(frame).unwrap();
+        let layer = doc
+            .add_node(Node::rectangle(
+                Parent::Node(frame),
+                "Box",
+                Bounds::new(0., 0., 60., 60.),
+                Color::hex(0x123456),
+            ))
+            .unwrap();
+        let mut later = Node::frame(page, "Overlay", Bounds::new(135., 0., 200., 100.));
+        later
+            .effects
+            .push(Effect::new(EffectKind::BackgroundBlur(Blur::new(4.))));
+        doc.add_node(later).unwrap();
+        let mut editor = Editor::new(doc);
+        editor.pick_up(layer, (30., 30.).into(), Modifiers::NONE);
+        editor.pointer_move((90., 50.).into(), Modifiers::NONE);
+        let (base, id, _) = editor.layer_drag().unwrap();
+        let key = Key {
+            scene: Arc::clone(base),
+            layer: id,
+            target: Target {
+                view: Affine::IDENTITY,
+                size: [240, 150],
+            },
+        };
+        let images = prepare(&key, 1024).unwrap();
+        assert_eq!(images.clip, Rect::EVERYTHING);
+        assert!(images.front.is_none());
+        let preview = Arc::clone(editor.scene());
+        assert!(preview.item(frame).unwrap().extent.x1 > 100.);
+        editor.pointer_up();
+        assert_eq!(editor.scene(), &preview);
     }
 
     #[test]
