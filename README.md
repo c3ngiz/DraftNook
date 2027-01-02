@@ -1,100 +1,149 @@
 # DraftNook
 
-A local, open-source interface design tool for Windows and Apple Silicon Macs, written in Rust. It is a personal project for designing app and web screens, and for learning Rust and design systems along the way.
+DraftNook is an open-source design app for **Windows x64** and **Apple Silicon Macs**. Design interfaces, prototype interactions, sketch on a board, or present a slide deck. Your work lives in local `.dnk` files, with optional Google Drive sync.
 
-**Status:** version 0.3. All planned features are built, but only tests and its developers have used it so far, so keep copies of important designs. You can draw frames and shapes, arrange them in layers and pages, and save them. The panel on the right edits their position, size, colors, gradients, strokes and shadows. Text can be written on the canvas, in all installed fonts. Layers snap to each other, can be grouped, aligned and copied, and `Ctrl+K` finds every action. Images and SVG files can be dropped onto the canvas, and layers can be exported as PNG, JPG, SVG and PDF. Frames arrange their content with auto layout (`Shift+A`), in a row, a column or a grid. Without it, constraints decide where layers stay when their frame changes its size. Layers can be turned, flipped and scaled, and rulers, guides and a pixel grid (`Shift+R`, 800% zoom) help to place them exactly. The pen (`P`) and the pencil (`Shift+P`) draw paths, and a double-click opens their points. Shapes can be combined (`Alt+Shift+U`), flattened (`Ctrl+E`) and used as masks (`Ctrl+Alt+M`), and strokes and text can become paths. Layers have blend modes, blurs, noise and glass that bends what is behind it. A frame can become a component (`Ctrl+Alt+K`), and all its copies follow it. A component can have variants, such as sizes, and properties, such as a label or an icon. Variables and styles give colors, numbers and fonts a name, and a mode such as Dark changes them all at once. `examples/marlow.dnk` shows this with four screens. The app starts with a library of all your designs, with projects, a search and a trash. Claude and other AI agents can work on the open design through a local MCP server, which is off by default. Dev mode (`Shift+D`) shows measurements, notes, and the code of a layer for the web and for phones. The prototype tab connects screens, and `Ctrl+Alt+Enter` plays them like a real app, with variables, conditions and layers that move from one screen to the next. A board is a second kind of file for sketching ideas: sticky notes (`S`), shapes with text, connectors (`X`) that follow them, markers, stamps, tables and code. A deck is the third kind of file: its frames are slides (`Ctrl+M` adds one) with speaker notes, `F5` presents them, and they can be exported as one PDF. A design can be published as a library, so that other files use its components, styles and variables and review every update. Variables can be exported and imported as design tokens. `Ctrl+F` finds and replaces texts and names, the Tools panel also checks the contrast of texts, and `F1` lists all shortcuts. `cargo run -- --gallery` shows all widgets.
+[Download the latest release](https://github.com/c3ngiz/DraftNook/releases/latest) · [Try the sample design](examples/marlow.dnk?raw=true) · [Build from source](#build-from-source)
 
-![The editor with an example design](docs/editor.png)
+![DraftNook editor showing a design on the canvas, layers on the left, and properties on the right](docs/editor.png)
 
-## Download DraftNook
+## Install DraftNook
 
 Open the [latest release](https://github.com/c3ngiz/DraftNook/releases/latest) and choose a file under **Assets**.
 
-- **Windows x64** — Run the file ending in `-setup.exe` to install DraftNook, or use the standalone `-windows-x64.exe`.
-- **Apple Silicon Mac** — Open the `.dmg` and drag DraftNook to Applications. The app is also available as a `.app.zip`.
+| Platform | Download | What to do |
+| --- | --- | --- |
+| Windows x64 | `-windows-x64-setup.exe` | Run the installer. It installs for your account without administrator rights. |
+| Windows x64, portable | `-windows-x64.exe` | Save the executable where you want to keep it and run it directly. |
+| Apple Silicon Mac | `.dmg` or `.app.zip` | Open the disk image or unzip the archive. Move DraftNook to a writable Applications folder before opening it. |
 
-### Automatic updates
+Windows may warn you about the unsigned installer. The Mac app is ad-hoc signed, so macOS may ask for approval.
 
-Install the first updater-enabled release (0.3.0) manually. On each fresh launch, official Windows x64 and Apple Silicon releases check GitHub for a newer stable version. DraftNook downloads a complete package, verifies its signature and checksum, then installs and restarts before opening your design. A portable Windows copy keeps its name and location. Close other DraftNook windows to allow an upgrade.
+DraftNook is a personal project under active development. Keep backup copies of important designs.
 
-The check needs no account and sends no designs. If GitHub is unreachable, the editor opens as usual. On a Mac, copy DraftNook into a writable Applications folder before launching. The private build uses ad-hoc signing and macOS may ask for approval. If installation fails, use the [release downloads](https://github.com/c3ngiz/DraftNook/releases/latest).
+## Try your first design
 
-Local builds skip automatic updates. To preview the native animation with simulated progress, run `cargo fast -- --preview-update`.
+1. Download [marlow.dnk](examples/marlow.dnk?raw=true) and open it in DraftNook. The example has four screens that share components, styles, and variables.
+2. Select a layer on the canvas or in the Layers panel. Use the right panel to change its size, fill, stroke, or effects.
+3. Press **Ctrl+K** on Windows or **⌘K** on macOS to search for an action by name. Press **F1** for the full shortcut list.
 
-## Run it
+Right-click a layer for commands that apply to it. If the menu is taller than the window, scroll inside the menu to reach the remaining commands.
 
-You need [Rust](https://rustup.rs) 1.100 or newer. From the repository directory on Windows or an Apple Silicon Mac, run the following command.
+## What you can make
+
+| Document | Tools |
+| --- | --- |
+| Design | Frames, vector paths, text, images, auto layout, constraints, and interactive prototypes |
+| Board | Sticky notes, shapes, connectors, markers, stamps, tables, and code |
+| Deck | Slides, speaker notes, presentation mode, and PDF export |
+
+### Design workflows
+
+- **Reuse elements.** Turn a frame into a component, create variants, and share components, styles, and variables through a published library.
+- **Test a flow.** Connect screens in the Prototype tab and use variables and conditions to change what happens next.
+- **Prepare for development.** Check text contrast, inspect measurements and code in Dev mode, and import or export design tokens.
+- **Move artwork between tools.** Drop images and SVGs onto the canvas. Export layers as PNG, JPG, SVG, or PDF.
+
+### Useful shortcuts
+
+| Action | Windows | macOS |
+| --- | --- | --- |
+| Find and replace text or layer names | Ctrl+F | ⌘F |
+| Add auto layout | Shift+A | Shift+A |
+| Draw with the pen or pencil | P or Shift+P | P or Shift+P |
+| Toggle Dev mode | Shift+D | Shift+D |
+| Add a slide in a deck | Ctrl+M | ⌘M |
+| Present a prototype or deck | F5 | F5 |
+
+## Files and updates
+
+**Design library.** Organize files into projects, search for designs, and recover deleted files from the trash. To sync designs across computers, choose **Connect Google Drive** in the library. Connected designs sync through DraftNook’s folder in Google Drive.
+
+**Automatic updates.** Official builds check GitHub for a newer stable release at launch. This check needs no account and sends no designs. If GitHub is unreachable, the editor opens as usual.
+
+When an update is available, DraftNook downloads the full package, checks the signature and package checksum, and restarts before opening your design. Portable Windows copies keep their name and location. Close other DraftNook windows to allow the update.
+
+**If an update fails**, install the [latest release](https://github.com/c3ngiz/DraftNook/releases/latest) manually. Installations older than 0.3.0 also need a manual upgrade.
+
+## Connect an AI agent
+
+DraftNook’s local MCP server is off by default. When enabled, a connected client can read and edit the open design.
+
+1. Open a design and choose **Agents → Connect an agent…**.
+2. Enable **Let agents read and edit the open design**.
+3. Choose **Set up Codex**, **Set up Gemini CLI**, or **Set up Antigravity**. For Claude Code, choose **Copy setup for Claude Code** and run the copied command in a terminal.
+4. Restart the client or reload its MCP servers. Ask the agent which design is open in DraftNook.
+
+Turn the switch off to stop access. If you choose **New token**, set up each client again and reload it.
+
+<details>
+<summary>MCP endpoints and examples</summary>
+
+| Endpoint | When to use it |
+| --- | --- |
+| `/mcp/script` | Default for new connections. Use `look` to inspect a design and `edit` to apply a script in one undo step. |
+| `/mcp/scene` | Create and check screens with five tools, including `create_scene`. |
+| `/mcp/agent` | Call individual operations with compact schemas and replies. |
+| `/mcp` | Get full schemas and detailed replies for individual operations. |
+
+All endpoints use the same token. Refreshing the token preserves the endpoint. To switch endpoints, change the URL suffix and reload the client.
+
+See the [example requests and token benchmark](examples/mcp-benchmark/README.md).
+
+</details>
+
+## Build from source
+
+DraftNook is written in Rust. Install [Rust 1.100 or newer](https://rustup.rs) and the tools for your platform.
+
+- **Windows x64** needs [NASM](https://www.nasm.us/) for AVIF support. Run `winget install NASM.NASM`.
+- **macOS** needs the Xcode Command Line Tools. Run `xcode-select --install` if needed.
+
+From the repository root, run `cargo run --locked`. The first build of each profile can take several minutes.
+
+| Task | Command |
+| --- | --- |
+| Iterate on the UI | `cargo fast` |
+| Build without launching | `cargo build --locked --profile fast` |
+| Browse the widget gallery | `cargo fast -- --gallery` |
+| Preview the updater offline | `cargo fast -- --preview-update` |
+| Open the workspace API docs | `cargo doc --workspace --no-deps --open` |
+
+The fast profile skips debug symbols and dependency optimizations. Use the normal development build to judge canvas responsiveness. Local builds skip automatic updates.
+
+### Run the checks
+
+Before committing, run the workspace checks and launch the app.
 
 ```sh
+cargo fmt --check
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo test --workspace --locked
 cargo run --locked
 ```
 
-On macOS, install the Xcode Command Line Tools with `xcode-select --install` if needed. Use Command for keyboard shortcuts shown as Ctrl.
+See the [contribution guide](CONTRIBUTING.md), [workspace crate map](MVP.md#32-crates), and [milestone plans](docs/milestones).
 
-For quick UI edits, run **`cargo fast`** from the repository root. This alias runs `cargo run --locked --profile fast`. To build without launching the app, use `cargo build --locked --profile fast`.
+### Package a Windows installer
 
-The first build of each profile can take several minutes. Reuse the same profile to keep incremental builds quick. The fast profile skips debug symbols and dependency optimizations, so use the normal dev build to judge canvas responsiveness. `cargo clean` removes cached builds for all profiles.
-
-## Connect an agent to an open design
-
-1. In DraftNook, open a design and select **Agents → Connect an agent…**.
-2. Enable **Let agents read and edit the open design**. Select **Set up Codex**, **Set up Gemini CLI**, or **Set up Antigravity** to save the connection in that client's local configuration. For Claude Code, use **Copy setup for Claude Code** and run the copied command in a terminal.
-3. Restart the client or reload its MCP servers. Keep the design open and ask the agent what design is open in DraftNook.
-
-The connection listens only on this computer. Turn the switch off when you want to stop agent access. If you choose **New token**, set up each client again and reload it.
-
-New connections use `/mcp/script`. It has two tools: `look` reads the design, and `edit` changes it with a short script, which is one undo step. This needs the fewest tokens. Existing connections keep their address when you refresh the token: `/mcp/agent` lists every operation as a tool of its own with short schemas and replies, and `/mcp` has full schemas and detailed replies. To switch, change the end of the URL to `/mcp/script` and reload the client.
-
-On the other endpoints, `create_scene` builds a screen with shared styles, repeated rows and local artwork in one undo step. `/mcp/scene` offers only five tools for creating and checking screens. All endpoints use the same token. See the [request example and token benchmark](examples/mcp-benchmark/README.md).
-
-## Make a Windows installer
-
-Packaging uses IExpress and Windows PowerShell, both included with Windows. The x64 build of DraftNook also needs [NASM](https://www.nasm.us/) for AVIF images. Install it once with `winget install NASM.NASM`.
-
-From the repository directory, run the following command.
+From the repository root, run the packaging script with Windows PowerShell. It uses IExpress, which ships with Windows.
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File installer\build.ps1
 ```
 
-Run `target\installer\DraftNook-<version>-setup.exe` to install for your account without administrator rights. Windows may warn you because the installer is unsigned. Setup adds a Start menu shortcut, offers a desktop shortcut and registers DraftNook for `.dnk` files.
+Run `target\installer\DraftNook-<version>-setup.exe`. Setup adds a Start menu shortcut, offers a desktop shortcut, and registers `.dnk` files. If you have the old Inno Setup version, uninstall it first in **Settings → Apps**. Uninstalling keeps your designs and settings.
 
-Run setup again to update. If you have the old Inno Setup version, uninstall it first in **Settings → Apps**. Removing DraftNook keeps your designs and settings.
+## Troubleshooting
 
-## Work on it
+If DraftNook crashes, check the local logs. Review them before sharing because they can contain folder names.
 
-[MVP.md](MVP.md) defines the product and its rules. [docs/milestones](docs/milestones) contains the plan for each step.
+| Platform | Crash logs |
+| --- | --- |
+| Windows | `%LOCALAPPDATA%\DraftNook\crashes` |
+| macOS | `~/Library/Application Support/DraftNook/crashes` |
 
-These checks must pass before every commit:
-
-```powershell
-cargo fmt --check
-```
-
-```powershell
-cargo clippy --workspace --all-targets -- -D warnings
-```
-
-```powershell
-cargo test --workspace
-```
-
-```powershell
-cargo run
-```
-
-The code is split into 13 crates in `crates/`. `draftnook-app` is the program, and the others each have one responsibility. The table in [MVP.md, section 3.2](MVP.md#32-crates) describes them, and this command opens their documentation:
-
-```powershell
-cargo doc --workspace --no-deps --open
-```
-
-## If it crashes
-
-Crash logs are in `%LOCALAPPDATA%\DraftNook\crashes` on Windows and `~/Library/Application Support/DraftNook/crashes` on macOS. DraftNook keeps the logs on your computer. Read the log before sharing it because it can contain folder names.
+When [reporting a bug](CONTRIBUTING.md), include the steps to reproduce it, what happened, and what you expected. For security reports, follow [SECURITY.md](SECURITY.md).
 
 ## License
 
-Your choice of [MIT](LICENSE-MIT) or [Apache License 2.0](LICENSE-APACHE). DraftNook also contains the work of others, see [THIRD_PARTY.md](THIRD_PARTY.md).
-
-Read [CONTRIBUTING.md](CONTRIBUTING.md) before you change something, and [SECURITY.md](SECURITY.md) if you find a security problem.
+Choose either the [MIT License](LICENSE-MIT) or [Apache License 2.0](LICENSE-APACHE). See [third-party notices](THIRD_PARTY.md) for bundled dependencies and assets.
