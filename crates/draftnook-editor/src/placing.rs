@@ -354,6 +354,53 @@ mod tests {
     }
 
     #[test]
+    fn icon_padding_and_ink_both_move_the_wrapper() {
+        use crate::Modifiers;
+        let mut editor = editor();
+        let shape = Rect::new(0., 0., 1., 0.5).to_path(0.1);
+        editor.place_icon(
+            "line",
+            shape,
+            48.,
+            Color::hex(0),
+            Some(Point::new(100., 100.)),
+        );
+        let icon = editor.selection()[0];
+        let path = editor.document.node(icon).unwrap().children[0];
+        let plain = Modifiers::NONE;
+        editor.selection.clear();
+        for at in [Point::new(100., 85.), Point::new(100., 100.)] {
+            assert_eq!(editor.hovered_layer(at, plain), Some(icon));
+            editor.pointer_down(at, plain);
+            editor.pointer_move((200., 150.).into(), plain);
+            editor.pointer_up();
+            assert_eq!(editor.selection(), &[icon]);
+            assert_eq!(
+                editor.document.node(path).unwrap().parent,
+                Parent::Node(icon)
+            );
+            editor.run(Command::Undo);
+        }
+        let deep = Modifiers {
+            ctrl: true,
+            ..plain
+        };
+        editor.pointer_down((100., 100.).into(), deep);
+        editor.pointer_up();
+        assert_eq!(editor.selection(), &[path]);
+        let original = editor.document.node(path).unwrap().transform;
+        editor.pointer_down((100., 100.).into(), deep);
+        editor.pointer_move((250., 150.).into(), deep);
+        editor.pointer_up();
+        assert_eq!(editor.selection(), &[icon]);
+        assert_eq!(editor.document.node(path).unwrap().transform, original);
+        assert_eq!(
+            editor.document.node(path).unwrap().parent,
+            Parent::Node(icon)
+        );
+    }
+
+    #[test]
     fn empty_icon_shape_is_ignored() {
         let mut editor = editor();
         editor.place_icon("empty", BezPath::new(), 24.0, Color::hex(0xFFFFFF), None);

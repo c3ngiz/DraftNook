@@ -114,6 +114,21 @@ impl Editor {
     }
 
     pub(super) fn container(&self, gesture: &Gesture, moving: &Moving, screen: Point) -> Parent {
+        // A vector inside an icon or a group belongs to that container, even
+        // when explicitly selected and dragged past its bounds.
+        for id in &moving.layers {
+            if let Some(node) = self.document.node(*id)
+                && matches!(node.kind, NodeKind::Path(_))
+                && let Parent::Node(parent) = node.parent
+                && (crate::canvas::pick::is_icon(&self.document, parent)
+                    || self
+                        .document
+                        .node(parent)
+                        .is_some_and(|p| p.kind.is_group()))
+            {
+                return node.parent;
+            }
+        }
         let page = self.view.to_page(screen);
         let mut layers = moving
             .layers

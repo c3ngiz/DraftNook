@@ -49,6 +49,7 @@ impl Key {
 }
 
 struct Layers<T> {
+    source: Target,
     behind: T,
     moving: T,
     front: Option<T>,
@@ -60,6 +61,7 @@ impl Layers<ColorImage> {
     fn upload(self, ctx: &Context) -> Layers<TextureHandle> {
         let load = |pixels| ctx.load_texture("layer drag", pixels, TextureOptions::LINEAR);
         Layers {
+            source: self.source,
             behind: load(self.behind),
             moving: load(self.moving),
             front: self.front.map(load),
@@ -87,9 +89,15 @@ impl Layers<TextureHandle> {
                 Color32::WHITE,
             );
         };
-        draw(&painter, &self.behind, target, view);
-        let clip = Rect::from_min_max(self.clip.min / scale, self.clip.max / scale)
-            .translate(area.min.to_vec2());
+        draw(&painter, &self.behind, self.source, view);
+        // The clip and stationary textures were captured in the old viewport.
+        let change = view * self.source.view.inverse();
+        let delta = change.translation();
+        let map = |at: eframe::egui::Pos2| {
+            let shift = eframe::egui::vec2(delta.x as f32, delta.y as f32);
+            area.min + (at.to_vec2() * change.as_coeffs()[0] as f32 + shift) / scale
+        };
+        let clip = Rect::from_min_max(map(self.clip.min), map(self.clip.max));
         let to_pixels = view * motion * self.crop.view.inverse();
         let mut mesh = eframe::egui::Mesh::with_texture(self.moving.id());
         mesh.add_rect_with_uv(WHOLE, WHOLE, Color32::WHITE);
@@ -100,7 +108,7 @@ impl Layers<TextureHandle> {
         }
         painter.with_clip_rect(clip).add(mesh);
         if let Some(front) = &self.front {
-            draw(&painter, front, target, view);
+            draw(&painter, front, self.source, view);
         }
     }
 }
@@ -114,6 +122,7 @@ pub(super) struct Drag {
     stationary: Option<(Target, f64)>,
     // Replace a stretched preview once the renderer delivers the exact layout.
     stretched: bool,
+    released: bool,
 }
 
 impl Drag {
@@ -127,6 +136,7 @@ impl Drag {
             self.stretched |= !super::same_linear(motion, Affine::IDENTITY);
             layers.crop.view *= motion.inverse();
             key.scene = Arc::clone(committed);
+            self.released = true;
         }
     }
 
@@ -140,6 +150,9 @@ impl Drag {
         candidate: Option<(&Arc<Scene>, NodeId)>,
         current: bool,
     ) -> bool {
+        if current {
+            self.released = false;
+        }
         if current && self.stretched {
             self.ready = None;
             self.stretched = false;
@@ -156,7 +169,7 @@ impl Drag {
                 Ok((key, layers)) => {
                     self.pending = None;
                     if candidate.is_some_and(|(scene, layer)| {
-                        key.target == target && layer == key.layer && Arc::ptr_eq(scene, &key.scene)
+                        layer == key.layer && Arc::ptr_eq(scene, &key.scene)
                     }) {
                         self.ready = Some((key, layers.map(|images| images.upload(ui.ctx()))));
                     }
@@ -170,7 +183,7 @@ impl Drag {
         // Cancellation rebuilds the original scene without changing its contents.
         if !current
             && let Some((key, Some(layers))) = &self.ready
-            && key.target == target
+            && (key.target == target || self.released)
             && (Arc::ptr_eq(&key.scene, scene)
                 || (candidate.is_none_or(|(base, ..)| Arc::ptr_eq(base, scene))
                     && *key.scene == **scene))
@@ -180,6 +193,7 @@ impl Drag {
         }
         let Some((base, layer)) = candidate else {
             self.ready = None;
+            self.released = false;
             return false;
         };
         let key = Key {
@@ -188,38 +202,69 @@ impl Drag {
             target,
         };
         let moving = !Arc::ptr_eq(base, scene);
+        let mut painted = false;
+        let mut covered = false;
         if let Some((cached, layers)) = &self.ready
-            && cached.matches(&key)
+            && cached.layer == layer
+            && Arc::ptr_eq(base, &cached.scene)
         {
             if moving
                 && !current
                 && let Some(layers) = layers
-                && let Some(motion) = key.motion(scene)
+                && let Some(motion) = cached.motion(scene)
             {
                 layers.paint(ui, area, target, motion);
-                return true;
+                painted = true;
+                let [w, h] = target.size;
+                let viewport = Rect::from_min_size(
+                    eframe::egui::Pos2::ZERO,
+                    eframe::egui::vec2(w as f32, h as f32),
+                );
+                covered = position(&layers.source, target.view).contains_rect(viewport);
             }
-        } else if self.pending.is_none() && (current || moving) {
-            if !moving
+            if cached.matches(&key) || layers.is_none() {
+                return painted;
+            }
+        }
+        if self.pending.is_none() && (current || moving) {
+            if (!moving || covered)
                 && let Some((_, since)) = self.stationary
                 && now - since < super::SETTLE_SECS
             {
                 ui.ctx()
                     .request_repaint_after(Duration::from_secs_f64(super::SETTLE_SECS));
-                return false;
+                return painted;
             }
-            self.ready = None;
+            if !painted {
+                self.ready = None;
+                self.released = false;
+            }
             let (tx, rx) = mpsc::channel();
             let ctx = ui.ctx().clone();
             let limit = ui.input(|input| input.max_texture_side);
             self.pending = Some(rx);
             std::thread::spawn(move || {
-                let layers = prepare(&key, limit);
+                // Keep spare pixels around the drag for wheel scrolling.
+                let [w, h] = target.size;
+                let padded = super::target_with_bias(
+                    eframe::egui::vec2(w as f32, h as f32),
+                    target.view,
+                    eframe::egui::Vec2::ZERO,
+                    limit,
+                );
+                let layers = prepare(
+                    &Key {
+                        scene: Arc::clone(&key.scene),
+                        target: padded,
+                        layer,
+                    },
+                    limit,
+                );
                 let _ = tx.send((key, layers));
                 ctx.request_repaint();
             });
         }
-        false
+        painted
     }
 }
 
@@ -342,6 +387,7 @@ fn prepare(key: &Key, limit: usize) -> Option<Layers<ColorImage>> {
         None
     };
     Some(Layers {
+        source: key.target,
         behind,
         moving,
         front,
@@ -388,6 +434,9 @@ mod tests {
                 editor.pick_up(layer, (130., 110.).into(), Modifiers::NONE);
             }
             for hz in [60., 120., 144., 240.] {
+                if !resize {
+                    editor.view = editor.view.pan_by(Vec2::new(0., -10.));
+                }
                 time += 1. / hz;
                 let x = 130. + hz / 2.;
                 editor.pointer_move((x, 150.).into(), Modifiers::NONE);
@@ -405,6 +454,7 @@ mod tests {
                 out.drop_without_applying_deltas();
             }
             editor.cancel();
+            editor.view = Default::default();
         }
     }
 

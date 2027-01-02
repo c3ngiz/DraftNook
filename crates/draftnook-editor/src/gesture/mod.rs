@@ -130,6 +130,8 @@ pub(crate) struct Gesture {
     pub(crate) before: Arc<Scene>,
     /// Screen coordinates, like `now`.
     start: Point,
+    /// Reproject the press when the page moves under a held layer.
+    start_view: crate::View,
     prev_now: Point,
     now: Point,
     modifiers: Modifiers,
@@ -342,10 +344,22 @@ impl Editor {
     }
 
     fn moving(&self, click: Option<Vec<NodeId>>) -> Action {
+        // A deep click can still select the path for editing. A canvas drag
+        // moves its icon frame, preserving the path's local position.
+        let mut layers = self.ordered_selection();
+        let mut from = self.selection_origin().unwrap_or_default();
+        if let [id] = layers.as_mut_slice()
+            && let Some(parent) = self.document.node(*id).and_then(|n| n.parent.node())
+            && crate::canvas::pick::is_icon(&self.document, parent)
+            && let Some(frame) = self.scene().item(parent)
+        {
+            *id = parent;
+            from = frame.bounds().origin();
+        }
         Action::Move(Moving {
             click,
-            layers: self.ordered_selection(),
-            from: self.selection_origin().unwrap_or_default(),
+            layers,
+            from,
             copies: vec![],
         })
     }
@@ -355,6 +369,7 @@ impl Editor {
             action,
             before: Arc::clone(self.scene()),
             start: now,
+            start_view: self.view,
             prev_now: now,
             now,
             modifiers,
@@ -368,7 +383,11 @@ impl Editor {
         let Some(gesture) = &mut self.gesture else {
             return;
         };
-        if (gesture.now, gesture.modifiers) == (now, modifiers) {
+        if matches!(gesture.action, Action::Move(_)) && gesture.start_view != self.view {
+            let anchor = gesture.start_view.to_page(gesture.start);
+            gesture.start = self.view.to_screen(anchor);
+            gesture.start_view = self.view;
+        } else if (gesture.now, gesture.modifiers) == (now, modifiers) {
             return;
         }
         if let Action::Erase { .. } = gesture.action {
@@ -650,7 +669,10 @@ impl Editor {
         let path = scene.hit_path(page, 0.0, ignored);
         let frame = path.into_iter().rev().find(|id| {
             let node = self.document.node(*id);
-            node.is_some_and(|node| matches!(node.kind, NodeKind::Frame { .. } | NodeKind::Section))
+            !crate::canvas::pick::is_icon(&self.document, *id)
+                && node.is_some_and(|node| {
+                    matches!(node.kind, NodeKind::Frame { .. } | NodeKind::Section)
+                })
                 && self.document.origin(*id).is_none()
         });
         let parent = frame.map_or(Parent::Page(self.page), Parent::Node);
@@ -697,6 +719,24 @@ pub(crate) mod tests {
         let mut editor = Editor::new(document);
         editor.view = editor.view.zoom_at(Point::ZERO, zoom);
         editor
+    }
+
+    #[test]
+    fn scrolling_under_a_still_pointer_keeps_the_grabbed_point() {
+        let mut editor = one_layer(1.);
+        let at = Point::new(50., 50.);
+        editor.pointer_down(at, NONE);
+        for dy in [-40., -20., 15.] {
+            editor.view = editor.view.pan_by((0., dy).into());
+            editor.pointer_move(at, NONE);
+            assert_eq!(editor.view.to_screen(bounds(&editor)[0].center()), at);
+        }
+        editor.view = editor.view.zoom_at(at, 2.);
+        editor.pointer_move(at, NONE);
+        editor.pointer_up();
+        assert_eq!(editor.view.to_screen(bounds(&editor)[0].center()), at);
+        editor.run(Command::Undo);
+        assert_eq!(bounds(&editor)[0].center(), at);
     }
 
     #[test]

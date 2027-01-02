@@ -1,6 +1,6 @@
 //! Which layer a click means: the outer group, or the layer right under the pointer.
 
-use draftnook_doc::{Document, NodeId, NodeKind};
+use draftnook_doc::{Constraint, Document, NodeId, NodeKind};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum PickMode {
@@ -9,6 +9,22 @@ pub(crate) enum PickMode {
     DoubleClick,
     /// The layer in front, however deep it is.
     Deepest,
+}
+
+/// Icons already saved by place_icon have a transparent frame and a single
+/// path that scales on both axes. Recognize them even after renaming.
+pub(crate) fn is_icon(document: &Document, id: NodeId) -> bool {
+    let Some(frame) = document.node(id) else {
+        return false;
+    };
+    let &[child] = frame.children.as_slice() else {
+        return false;
+    };
+    frame.is_frame()
+        && frame.fills.is_empty()
+        && document.node(child).is_some_and(|node| {
+            matches!(node.kind, NodeKind::Path(_)) && node.constraints == [Constraint::Scale; 2]
+        })
 }
 
 /// Decides which layer a click selects. `path` holds all layers under the pointer that
@@ -35,7 +51,8 @@ pub(crate) fn pick(
             let top = document.node(path[first])?;
             // An instance is one thing, not a screen with layers.
             let is_frame = matches!(top.kind, NodeKind::Frame { .. } | NodeKind::Section)
-                && document.instance(path[first]).is_none();
+                && document.instance(path[first]).is_none()
+                && !is_icon(document, path[first]);
             if is_frame && last == first && !top.children.is_empty() && selected.is_none() {
                 // The background of a screen. Its name above it selects the screen.
                 return None;
