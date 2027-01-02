@@ -1,4 +1,4 @@
-//! Dual-axis (X and Y) alpha mask fade editor inspired by cssgradient.io.
+//! Edge presets and precise opacity stops for a two-axis layer mask.
 
 use egui::epaint::Mesh;
 use egui::{
@@ -14,13 +14,11 @@ use crate::{
     segmented_control, text_field,
 };
 
-const TRACK_THICKNESS: f32 = 22.0;
-const TRACK_GAP: f32 = 6.0;
-const PREVIEW_WIDTH: f32 = 236.0;
-const PREVIEW_HEIGHT: f32 = 136.0;
+mod simple;
+pub use simple::fade_summary;
+
 const HANDLE_MAIN: f32 = 10.0;
 const HANDLE_CROSS: f32 = 24.0;
-const EDITOR_WIDTH: f32 = TRACK_THICKNESS + TRACK_GAP + PREVIEW_WIDTH;
 
 /// A single stop along the X or Y axis of a mask fade.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -99,12 +97,30 @@ pub fn fade_button<R>(
     paint::control(ui, theme, &response, theme.surface_field);
     fade_swatch(ui, theme, rect.shrink(space::XS), x, y);
 
+    let size = panel_size(ui);
+    let screen = ui.ctx().content_rect().shrink(6.);
+    let outer = size + Vec2::splat(14.);
+    let origin = (rect.left_top() - vec2(space::L + outer.x, 0.))
+        .min(screen.max - outer)
+        .max(screen.min);
     let popup = Popup::menu(&response)
-        .align(RectAlign::LEFT_START)
+        .at_position(origin)
+        .align(RectAlign::RIGHT_START)
+        .align_alternatives(&[])
+        .width(size.x)
         .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
-        .gap(space::L);
+        .gap(0.);
     popup
-        .show(|ui| content(ui, response.id))
+        .show(|ui| {
+            if response.clicked() {
+                let id = ui.make_persistent_id("fade_page");
+                ui.data_mut(|d| {
+                    d.insert_temp(id, Page::Simple);
+                    d.remove_temp::<String>(id.with("draft"));
+                });
+            }
+            content(ui, response.id)
+        })
         .and_then(|s| s.inner)
 }
 
@@ -117,9 +133,27 @@ pub fn fade_swatch(ui: &Ui, theme: &Theme, rect: Rect, x: &[AlphaStop], y: &[Alp
         .rect_stroke(rect, 0.0, outline, StrokeKind::Inside);
 }
 
-/// Full dual-axis (X & Y) mask fade editor: top horizontal X stop bar, left vertical Y stop bar,
-/// central 2D live preview, mirror symmetry toggle, generic built-in presets, user-saved custom
-/// presets, selected stop position/opacity inputs, and an axis stop list.
+/// A single, fixed-size editor. Navigation is local to this instance, never the document.
+#[derive(Default)]
+pub struct FadeOptions<'a> {
+    pub presets: &'a [FadePresetItem<'a>],
+    pub preview: Option<&'a egui::TextureHandle>,
+    pub popup: bool,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+enum Page {
+    #[default]
+    Simple,
+    Advanced,
+    Saved,
+}
+
+fn panel_size(ui: &Ui) -> Vec2 {
+    let available = ui.ctx().content_rect().size() - Vec2::splat(28.);
+    available.min(vec2(306., 506.)).max(vec2(160., 110.))
+}
+
 pub fn fade_editor(
     ui: &mut Ui,
     theme: &Theme,
@@ -127,118 +161,338 @@ pub fn fade_editor(
     y: &mut Vec<AlphaStop>,
     selection: &mut FadeSelection,
     mirror: &mut bool,
-    custom_presets: &[FadePresetItem<'_>],
+    options: FadeOptions<'_>,
 ) -> FadeEdit {
-    ui.set_width(EDITOR_WIDTH);
+    let size = panel_size(ui);
+    ui.set_width(size.x);
+    ui.set_height(size.y);
+    ui.spacing_mut().item_spacing = Vec2::splat(space::S);
+    let id = ui.make_persistent_id("fade_page");
+    let mut page = ui.data(|d| d.get_temp::<Page>(id)).unwrap_or_default();
     let mut edit = FadeEdit::default();
-
-    // Header row: title + Mirror toggle
     ui.horizontal(|ui| {
-        ui.label(
-            egui::RichText::new("Mask fade")
-                .font(fonts::medium(fonts::size::BODY))
-                .color(theme.text_primary),
-        );
+        if page != Page::Simple
+            && small_icon_chip(ui, theme, Icon::ChevronLeft, "Back to fade edges").clicked()
+        {
+            page = Page::Simple;
+        }
+        let title = match page {
+            Page::Simple => "Mask fade",
+            Page::Advanced => "Advanced",
+            Page::Saved => "Saved presets",
+        };
+        ui.label(egui::RichText::new(title).font(fonts::medium(fonts::size::BODY)));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            let mut mirror_opt = Some(*mirror);
-            if checkbox(ui, theme, "Mirror", &mut mirror_opt)
-                && let Some(value) = mirror_opt
+            if options.popup && small_icon_chip(ui, theme, Icon::X, "Close mask fade").clicked() {
+                ui.close();
+            }
+            if small_chip(ui, theme, "Reset")
+                .on_hover_text("Restore the default bottom fade")
+                .clicked()
             {
-                *mirror = value;
+                simple::Edge::Bottom.apply(60., x, y, selection);
+                edit.changed = Some(true);
             }
         });
     });
-
-    ui.add_space(space::XS);
-
-    // Top row: corner X/Y toggle + horizontal X-axis stop bar
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing = Vec2::splat(TRACK_GAP);
-        let corner_label = match selection.axis {
-            FadeAxis::X => "X",
-            FadeAxis::Y => "Y",
-        };
-        let (corner_rect, corner_resp) =
-            ui.allocate_exact_size(Vec2::splat(TRACK_THICKNESS), Sense::click());
-        paint::control(ui, theme, &corner_resp, theme.surface_field);
-        ui.painter().text(
-            corner_rect.center(),
-            Align2::CENTER_CENTER,
-            corner_label,
-            fonts::medium(fonts::size::LABEL),
-            theme.accent_line,
-        );
-        if paint::pointing(ui, corner_resp)
-            .on_hover_text("Switch active axis (X / Y)")
-            .clicked()
-        {
-            selection.axis = match selection.axis {
-                FadeAxis::X => FadeAxis::Y,
-                FadeAxis::Y => FadeAxis::X,
-            };
-        }
-
-        let x_change = axis_bar(
-            ui,
-            theme,
-            FadeAxis::X,
-            x,
-            selection,
-            *mirror,
-            vec2(PREVIEW_WIDTH, TRACK_THICKNESS),
-        );
-        edit.merge_change(x_change);
-    });
-
-    ui.add_space(TRACK_GAP);
-
-    // Bottom stage row: vertical Y-axis stop bar + 2D live alpha preview
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing = Vec2::splat(TRACK_GAP);
-        let y_change = axis_bar(
-            ui,
-            theme,
-            FadeAxis::Y,
-            y,
-            selection,
-            *mirror,
-            vec2(TRACK_THICKNESS, PREVIEW_HEIGHT),
-        );
-        edit.merge_change(y_change);
-
-        let (preview_rect, _) =
-            ui.allocate_exact_size(vec2(PREVIEW_WIDTH, PREVIEW_HEIGHT), Sense::hover());
-        checkerboard(ui, preview_rect);
-        paint_2d_mask(ui, theme, preview_rect, x, y);
-        paint_guide_lines(ui, theme, preview_rect, x, y, *selection, *mirror);
-        ui.painter().rect_stroke(
-            preview_rect,
-            0.0,
-            Stroke::new(1.0, theme.border_strong),
-            StrokeKind::Inside,
-        );
-    });
-
-    ui.add_space(space::S);
-
-    // Generic built-in presets + Clear X/Y
-    let built_in_changed = preset_rows(ui, theme, x, y, selection, custom_presets, &mut edit);
-    edit.merge_change(built_in_changed);
-
-    ui.add_space(space::S);
-
-    // Selected stop controls (Position % + Opacity % + quick flip + delete)
-    clamp_selection(x, y, selection);
-    let stop_edit = selected_stop_controls(ui, theme, x, y, selection, *mirror);
-    edit.merge_change(stop_edit);
-
-    ui.add_space(space::S);
-
-    // Axis tabs + stop list
-    let list_edit = stop_list_section(ui, theme, x, y, selection);
-    edit.merge_change(list_edit);
-
+    let view = page;
+    let height = ui.available_height();
+    egui::ScrollArea::vertical()
+        .id_salt(("fade_body", view))
+        .max_height(height)
+        .min_scrolled_height(0.)
+        .auto_shrink([false, false])
+        .show(ui, |ui| {
+            ui.spacing_mut().item_spacing.y = space::S;
+            let (preview, _) =
+                ui.allocate_exact_size(vec2(ui.available_width(), 112.), Sense::hover());
+            preview_image(ui, theme, preview, x, y, options.preview);
+            let hidden =
+                |stops: &[AlphaStop]| !stops.is_empty() && stops.iter().all(|s| s.alpha == 0.);
+            if hidden(x) || hidden(y) {
+                let banner = Rect::from_center_size(preview.center(), vec2(168., 26.));
+                ui.painter()
+                    .rect_filled(banner, radius::CONTROL, theme.surface_panel);
+                ui.painter().text(
+                    banner.center(),
+                    Align2::CENTER_CENTER,
+                    "Layer fully transparent",
+                    fonts::medium(fonts::size::LABEL),
+                    theme.status_danger,
+                );
+            }
+            match view {
+                Page::Simple => edit.merge_change(simple::controls(ui, theme, x, y, selection)),
+                Page::Advanced => edit.merge_change(advanced(ui, theme, x, y, selection, mirror)),
+                Page::Saved => {
+                    if options.presets.is_empty() {
+                        ui.weak("Save a fade to reuse it here.");
+                    }
+                    for (index, preset) in options.presets.iter().enumerate() {
+                        ui.horizontal(|ui| {
+                            let (sample, _) =
+                                ui.allocate_exact_size(vec2(42., 26.), Sense::hover());
+                            fade_swatch(ui, theme, sample, preset.x, preset.y);
+                            let label = egui::Label::new(preset.name)
+                                .truncate()
+                                .sense(Sense::click());
+                            let width = (ui.available_width() - 36.).max(40.);
+                            if ui
+                                .add_sized(vec2(width, 26.), label)
+                                .on_hover_text(preset.name)
+                                .clicked()
+                            {
+                                *x = preset.x.to_vec();
+                                *y = preset.y.to_vec();
+                                *selection = FadeSelection {
+                                    axis: if x.is_empty() {
+                                        FadeAxis::Y
+                                    } else {
+                                        FadeAxis::X
+                                    },
+                                    stop: 0,
+                                };
+                                edit.changed = Some(true);
+                                page = Page::Simple;
+                            }
+                            if small_icon_chip(ui, theme, Icon::X, "Delete preset").clicked() {
+                                edit.preset = Some(FadePresetAction::Delete(index));
+                            }
+                        });
+                    }
+                    return;
+                }
+            }
+            ui.separator();
+            ui.horizontal(|ui| {
+                if view == Page::Simple
+                    && button(ui, theme, "Saved presets", ButtonKind::Secondary).clicked()
+                {
+                    page = Page::Saved;
+                }
+                if view == Page::Advanced && small_chip(ui, theme, "Clear axis").clicked() {
+                    let stops = axis_stops(x, y, selection.axis);
+                    if !stops.is_empty() {
+                        stops.clear();
+                        selection.stop = 0;
+                        edit.changed = Some(true);
+                    }
+                }
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if small_chip(ui, theme, "Save preset").clicked() {
+                        ui.data_mut(|d| d.insert_temp(id.with("draft"), String::new()));
+                    }
+                });
+            });
+            save_preset(ui, theme, id, &mut edit);
+            if view == Page::Simple
+                && button(ui, theme, "Advanced…", ButtonKind::Secondary).clicked()
+            {
+                page = Page::Advanced;
+            }
+        });
+    if page != view || edit.changed == Some(true) {
+        ui.ctx().request_repaint();
+    }
+    ui.data_mut(|data| data.insert_temp(id, page));
     edit
+}
+
+fn save_preset(ui: &mut Ui, theme: &Theme, id: Id, edit: &mut FadeEdit) {
+    let name_id = id.with("draft");
+    if let Some(mut draft) = ui.data(|d| d.get_temp::<String>(name_id)) {
+        let mut commit = false;
+        let mut cancel = false;
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = space::XS;
+            let field_w = (ui.available_width() - 96.0).max(80.0);
+            ui.allocate_ui_with_layout(
+                vec2(field_w, height::CONTROL),
+                egui::Layout::left_to_right(egui::Align::Center),
+                |ui| match text_field(ui, theme, "Preset name", &mut draft, None) {
+                    FieldResult::Committed => commit = true,
+                    FieldResult::Cancelled => cancel = true,
+                    FieldResult::Unchanged => {}
+                },
+            );
+            if button(ui, theme, "Save", ButtonKind::Primary).clicked() {
+                commit = true;
+            }
+            if icon_button(ui, theme, Icon::X, "Cancel", None, false).clicked() {
+                cancel = true;
+            }
+        });
+
+        let trimmed = draft.trim().to_owned();
+        if commit && !trimmed.is_empty() {
+            edit.preset = Some(FadePresetAction::Save { name: trimmed });
+            ui.data_mut(|data| {
+                data.remove_temp::<String>(name_id);
+            });
+        } else if cancel {
+            ui.data_mut(|data| {
+                data.remove_temp::<String>(name_id);
+            });
+        } else {
+            ui.data_mut(|data| data.insert_temp(name_id, draft));
+        }
+    }
+}
+
+fn field_percent(
+    ui: &Ui,
+    name: &str,
+    edit: crate::NumberEdit,
+    value: f32,
+    min: f32,
+    max: f32,
+) -> f32 {
+    // Label drags report distance from the start, not the preceding frame.
+    let id = ui.make_persistent_id(("fade_field", name));
+    let start = ui.data_mut(|d| {
+        if edit.done {
+            d.remove_temp::<f32>(id).unwrap_or(value)
+        } else {
+            *d.get_temp_mut_or_insert_with(id, || value)
+        }
+    });
+    edit.change
+        .apply(start.into(), &(f64::from(min)..=f64::from(max))) as f32
+}
+
+fn advanced(
+    ui: &mut Ui,
+    theme: &Theme,
+    x: &mut Vec<AlphaStop>,
+    y: &mut Vec<AlphaStop>,
+    selection: &mut FadeSelection,
+    mirror: &mut bool,
+) -> Option<bool> {
+    let mut current = Some(selection.axis);
+    if segmented_control(
+        ui,
+        theme,
+        &mut current,
+        &[(FadeAxis::X, "Horizontal"), (FadeAxis::Y, "Vertical")],
+    ) && let Some(axis) = current
+    {
+        selection.axis = axis;
+        selection.stop = 0;
+    }
+    clamp_selection(x, y, selection);
+    let axis = selection.axis;
+    let stops = axis_stops(x, y, axis);
+    let (a, b) = match axis {
+        FadeAxis::X => ("Left", "Right"),
+        FadeAxis::Y => ("Top", "Bottom"),
+    };
+    ui.horizontal(|ui| {
+        ui.weak(a);
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.weak(b);
+        });
+    });
+    let width = ui.available_width();
+    let mut changed = axis_bar(ui, theme, axis, stops, selection, *mirror, vec2(width, 30.));
+    if stops.is_empty() {
+        ui.weak("No fade on this axis. Click the track to add a stop.");
+        return changed;
+    }
+    ui.weak("Click to add · Drag to move");
+    let mut index = selection.stop;
+    let stop = stops[index];
+    let (position, opacity) = pair(
+        ui,
+        |ui| {
+            number_field(
+                ui,
+                theme,
+                "Position",
+                Some(f64::from(stop.offset) * 100.),
+                "%",
+            )
+        },
+        |ui| {
+            number_field(
+                ui,
+                theme,
+                "Opacity",
+                Some(f64::from(stop.alpha) * 100.),
+                "%",
+            )
+        },
+    );
+    let partner = mirror.then(|| find_mirror_partner(stops, index)).flatten();
+    if let Some(edit) = position {
+        let next = field_percent(ui, "position", edit, stop.offset * 100., 0., 100.) / 100.;
+        move_stop_with_mirror(stops, &mut index, next, partner);
+        selection.stop = index;
+        changed = Some(edit.done);
+    } else if let Some(edit) = opacity {
+        let next = field_percent(ui, "opacity", edit, stop.alpha * 100., 0., 100.) / 100.;
+        stops[index].alpha = next;
+        if let Some(p) = partner {
+            stops[p].alpha = next;
+        }
+        changed = Some(edit.done);
+    }
+    ui.horizontal(|ui| {
+        let mut symmetric = Some(*mirror);
+        ui.scope(|ui| checkbox(ui, theme, "Symmetric", &mut symmetric))
+            .response
+            .on_hover_text("Move matching opposite stops together and link their opacity.");
+        *mirror = symmetric.unwrap_or(false);
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if small_chip(ui, theme, "Delete")
+                .on_hover_text("Delete selected stop")
+                .clicked()
+            {
+                stops.remove(index);
+                selection.stop = index.saturating_sub(1);
+                changed = Some(true);
+            }
+        });
+    });
+    let id = ui.make_persistent_id("all_stops");
+    let mut open = ui.data(|d| d.get_temp::<bool>(id)).unwrap_or(false);
+    let label = format!(
+        "{} All stops ({})",
+        if open { "−" } else { "+" },
+        stops.len()
+    );
+    let toggled = small_chip(ui, theme, &label).clicked();
+    if toggled {
+        open = !open;
+        ui.data_mut(|d| d.insert_temp(id, open));
+    }
+    if open {
+        let prior = id.with("selection");
+        let focus = (axis == FadeAxis::X, selection.stop);
+        let reveal = toggled || ui.data(|d| d.get_temp::<(bool, usize)>(prior)) != Some(focus);
+        egui::ScrollArea::vertical()
+            .id_salt("stops")
+            .max_height(100.)
+            .min_scrolled_height(0.)
+            .show(ui, |ui| {
+                for (i, s) in stops.iter().enumerate() {
+                    let text = format!(
+                        "{}     {:.2}% position    ·    {:.2}% opacity",
+                        i + 1,
+                        s.offset * 100.,
+                        s.alpha * 100.
+                    );
+                    let row = ui.selectable_label(i == selection.stop, text);
+                    if row.clicked() {
+                        selection.stop = i;
+                    }
+                    if reveal && selection.stop == i {
+                        row.scroll_to_me(None);
+                    }
+                }
+            });
+        ui.data_mut(|d| d.insert_temp(prior, focus));
+    }
+    changed
 }
 
 fn axis_stops<'a>(
@@ -266,7 +520,7 @@ fn clamp_selection(x: &[AlphaStop], y: &[AlphaStop], selection: &mut FadeSelecti
         .map_or(0, |last| selection.stop.min(last));
 }
 
-/// Interactive horizontal (X) or vertical (Y) stop track.
+/// Horizontal editing track for either direction.
 fn axis_bar(
     ui: &mut Ui,
     theme: &Theme,
@@ -284,26 +538,13 @@ fn axis_bar(
         None
     };
 
-    let track = match axis {
-        FadeAxis::X => rect.shrink2(vec2(HANDLE_MAIN / 2.0, 0.0)),
-        FadeAxis::Y => rect.shrink2(vec2(0.0, HANDLE_MAIN / 2.0)),
-    };
-    let pos_on_axis = |offset: f32| match axis {
-        FadeAxis::X => lerp(track.x_range(), offset),
-        FadeAxis::Y => lerp(track.y_range(), offset),
-    };
-    let offset_from_pointer = |pointer: egui::Pos2| match axis {
-        FadeAxis::X => ((pointer.x - track.left()) / track.width().max(1.0)).clamp(0.0, 1.0),
-        FadeAxis::Y => ((pointer.y - track.top()) / track.height().max(1.0)).clamp(0.0, 1.0),
-    };
-    let pointer_coord = |pointer: egui::Pos2| match axis {
-        FadeAxis::X => pointer.x,
-        FadeAxis::Y => pointer.y,
-    };
-
+    let track = rect.shrink2(vec2(HANDLE_MAIN / 2., 0.));
+    let pos_on_axis = |offset: f32| lerp(track.x_range(), offset);
+    let offset_from_pointer =
+        |pointer: egui::Pos2| ((pointer.x - track.left()) / track.width().max(1.)).clamp(0., 1.);
     let label = match axis {
-        FadeAxis::X => "Mask fade X stop",
-        FadeAxis::Y => "Mask fade Y stop",
+        FadeAxis::X => "Horizontal fade stop",
+        FadeAxis::Y => "Vertical fade stop",
     };
     let slider_val = selected_idx.map_or(0.0, |i| f64::from(stops[i].offset));
     response.widget_info(|| WidgetInfo::slider(ui.is_enabled(), slider_val, label));
@@ -320,7 +561,7 @@ fn axis_bar(
         if pressed_now {
             response.request_focus();
             selection.axis = axis;
-            let hit_coord = pointer_coord(pointer);
+            let hit_coord = pointer.x;
             let near = stops
                 .iter()
                 .rposition(|stop| (pos_on_axis(stop.offset) - hit_coord).abs() <= HANDLE_MAIN);
@@ -328,7 +569,7 @@ fn axis_bar(
             let (chosen, added) = match near {
                 Some(index) => (index, false),
                 None => {
-                    let alpha = default_inserted_alpha(stops, offset);
+                    let alpha = alpha_on(stops, offset);
                     let index = stops.partition_point(|stop| stop.offset <= offset);
                     stops.insert(index, AlphaStop::new(offset, alpha));
                     (index, true)
@@ -345,10 +586,7 @@ fn axis_bar(
                 data.insert_temp(partner_id, partner);
             });
         } else if is_down {
-            let drag = match axis {
-                FadeAxis::X => response.drag_delta().x,
-                FadeAxis::Y => response.drag_delta().y,
-            };
+            let drag = response.drag_delta().x;
             if drag != 0.0 && !stops.is_empty() {
                 selection.axis = axis;
                 let mut current = selection.stop.min(stops.len() - 1);
@@ -402,10 +640,7 @@ fn axis_bar(
         selection.axis = axis;
         let mut current = selection.stop.min(stops.len() - 1);
         let steps = arrow_keys(ui, &response);
-        let (nudge, cycle) = match axis {
-            FadeAxis::X => (steps.x, steps.y),
-            FadeAxis::Y => (steps.y, steps.x),
-        };
+        let (nudge, cycle) = (steps.x, steps.y);
         if cycle != 0.0 {
             let last = stops.len() - 1;
             current = current.saturating_add_signed(cycle as isize).min(last);
@@ -430,7 +665,7 @@ fn axis_bar(
 
     // Paint track background + 1D alpha gradient + border
     checkerboard(ui, rect);
-    paint_1d_axis(ui, theme, rect, track, axis, stops);
+    paint_1d_axis(ui, theme, rect, track, stops);
     let border_color = if selection.axis == axis {
         theme.accent_line
     } else {
@@ -451,14 +686,8 @@ fn axis_bar(
         None
     };
     for (index, stop) in stops.iter().enumerate() {
-        let center = match axis {
-            FadeAxis::X => pos2(pos_on_axis(stop.offset), rect.center().y),
-            FadeAxis::Y => pos2(rect.center().x, pos_on_axis(stop.offset)),
-        };
-        let handle_size = match axis {
-            FadeAxis::X => vec2(HANDLE_MAIN, HANDLE_CROSS),
-            FadeAxis::Y => vec2(HANDLE_CROSS, HANDLE_MAIN),
-        };
+        let center = pos2(pos_on_axis(stop.offset), rect.center().y);
+        let handle_size = vec2(HANDLE_MAIN, HANDLE_CROSS);
         let handle = Rect::from_center_size(center, handle_size);
         let painter = ui.painter();
         painter.rect_filled(handle, radius::SMALL, theme.surface_panel);
@@ -479,422 +708,6 @@ fn axis_bar(
     }
 
     result
-}
-
-fn preset_rows(
-    ui: &mut Ui,
-    theme: &Theme,
-    x: &mut Vec<AlphaStop>,
-    y: &mut Vec<AlphaStop>,
-    selection: &mut FadeSelection,
-    custom_presets: &[FadePresetItem<'_>],
-    edit: &mut FadeEdit,
-) -> Option<bool> {
-    let mut changed = None;
-
-    ui.horizontal(|ui| {
-        ui.label(
-            egui::RichText::new("Presets")
-                .font(fonts::regular(fonts::size::LABEL))
-                .color(theme.text_muted),
-        );
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if small_chip(ui, theme, "Clear Y").clicked() && !y.is_empty() {
-                y.clear();
-                changed = Some(true);
-            }
-            if small_chip(ui, theme, "Clear X").clicked() && !x.is_empty() {
-                x.clear();
-                changed = Some(true);
-            }
-        });
-    });
-
-    ui.add_space(space::XXS);
-
-    // Built-in generic presets
-    ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing = Vec2::splat(space::XS);
-        let builtins: [(&str, &[AlphaStop], &[AlphaStop]); 4] = [
-            (
-                "Bottom",
-                &[],
-                &[AlphaStop::new(0.4, 1.0), AlphaStop::new(1.0, 0.0)],
-            ),
-            (
-                "Top",
-                &[],
-                &[AlphaStop::new(0.0, 0.0), AlphaStop::new(0.6, 1.0)],
-            ),
-            (
-                "Sides X",
-                &[
-                    AlphaStop::new(0.05, 0.0),
-                    AlphaStop::new(0.30, 1.0),
-                    AlphaStop::new(0.70, 1.0),
-                    AlphaStop::new(0.95, 0.0),
-                ],
-                &[],
-            ),
-            (
-                "All edges",
-                &[
-                    AlphaStop::new(0.0, 0.0),
-                    AlphaStop::new(0.25, 1.0),
-                    AlphaStop::new(0.75, 1.0),
-                    AlphaStop::new(1.0, 0.0),
-                ],
-                &[
-                    AlphaStop::new(0.0, 0.0),
-                    AlphaStop::new(0.25, 1.0),
-                    AlphaStop::new(0.75, 1.0),
-                    AlphaStop::new(1.0, 0.0),
-                ],
-            ),
-        ];
-
-        for (name, px, py) in builtins {
-            if small_chip(ui, theme, name).clicked() {
-                *x = px.to_vec();
-                *y = py.to_vec();
-                selection.axis = if !x.is_empty() {
-                    FadeAxis::X
-                } else {
-                    FadeAxis::Y
-                };
-                selection.stop = 0;
-                changed = Some(true);
-            }
-        }
-    });
-
-    // User-saved custom presets + "+ Save" inline creator
-    let saving_id = ui.make_persistent_id("fade_preset_saving");
-    let name_id = ui.make_persistent_id("fade_preset_draft_name");
-    let mut is_saving: bool = ui.data(|data| data.get_temp(saving_id)).unwrap_or(false);
-
-    ui.add_space(space::XXS);
-    ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing = Vec2::splat(space::XS);
-        for (index, preset) in custom_presets.iter().enumerate() {
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 2.0;
-                if small_chip(ui, theme, preset.name).clicked() {
-                    *x = preset.x.to_vec();
-                    *y = preset.y.to_vec();
-                    selection.axis = if !x.is_empty() {
-                        FadeAxis::X
-                    } else {
-                        FadeAxis::Y
-                    };
-                    selection.stop = 0;
-                    changed = Some(true);
-                }
-                if small_icon_chip(ui, theme, Icon::X, "Delete preset").clicked() {
-                    edit.preset = Some(FadePresetAction::Delete(index));
-                }
-            });
-        }
-        if !is_saving && small_chip(ui, theme, "+ Save preset").clicked() {
-            is_saving = true;
-            ui.data_mut(|data| {
-                data.insert_temp(saving_id, true);
-                data.insert_temp(name_id, String::new());
-            });
-        }
-    });
-
-    if is_saving {
-        ui.add_space(space::XS);
-        let mut draft: String = ui.data(|data| data.get_temp(name_id)).unwrap_or_default();
-        let mut commit = false;
-        let mut cancel = false;
-
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = space::XS;
-            let field_w = (ui.available_width() - 96.0).max(80.0);
-            ui.allocate_ui_with_layout(
-                vec2(field_w, height::CONTROL),
-                egui::Layout::left_to_right(egui::Align::Center),
-                |ui| match text_field(ui, theme, "Preset name", &mut draft, None) {
-                    FieldResult::Committed => commit = true,
-                    FieldResult::Cancelled => cancel = true,
-                    FieldResult::Unchanged => {}
-                },
-            );
-            if button(ui, theme, "Save", ButtonKind::Primary).clicked() {
-                commit = true;
-            }
-            if icon_button(ui, theme, Icon::X, "Cancel", None, false).clicked() {
-                cancel = true;
-            }
-        });
-
-        let trimmed = draft.trim().to_owned();
-        if commit && !trimmed.is_empty() {
-            edit.preset = Some(FadePresetAction::Save { name: trimmed });
-            ui.data_mut(|data| {
-                data.insert_temp(saving_id, false);
-                data.remove_temp::<String>(name_id);
-            });
-        } else if cancel {
-            ui.data_mut(|data| {
-                data.insert_temp(saving_id, false);
-                data.remove_temp::<String>(name_id);
-            });
-        } else {
-            ui.data_mut(|data| data.insert_temp(name_id, draft));
-        }
-    }
-
-    changed
-}
-
-fn selected_stop_controls(
-    ui: &mut Ui,
-    theme: &Theme,
-    x: &mut Vec<AlphaStop>,
-    y: &mut Vec<AlphaStop>,
-    selection: &mut FadeSelection,
-    mirror: bool,
-) -> Option<bool> {
-    let stops = axis_stops(x, y, selection.axis);
-    if stops.is_empty() {
-        let axis_name = match selection.axis {
-            FadeAxis::X => "X",
-            FadeAxis::Y => "Y",
-        };
-        ui.label(
-            egui::RichText::new(format!(
-                "{axis_name} axis empty (100% opaque). Click the {axis_name} track to add a stop."
-            ))
-            .font(fonts::regular(fonts::size::LABEL))
-            .color(theme.text_muted),
-        );
-        return None;
-    }
-
-    let mut current = selection.stop.min(stops.len() - 1);
-    let stop = stops[current];
-    let mut changed = None;
-
-    ui.horizontal(|ui| {
-        let axis_name = match selection.axis {
-            FadeAxis::X => "X",
-            FadeAxis::Y => "Y",
-        };
-        ui.label(
-            egui::RichText::new(format!("{axis_name} stop #{}", current + 1))
-                .font(fonts::medium(fonts::size::LABEL))
-                .color(theme.text_primary),
-        );
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            ui.spacing_mut().item_spacing.x = space::XS;
-            if small_icon_chip(ui, theme, Icon::X, "Remove stop").clicked() {
-                stops.remove(current);
-                selection.stop = current.saturating_sub(1);
-                changed = Some(true);
-            }
-            if small_chip(ui, theme, "0↔100%").clicked() {
-                let partner = mirror
-                    .then(|| find_mirror_partner(stops, current))
-                    .flatten();
-                let next_alpha = if stops[current].alpha >= 0.5 {
-                    0.0
-                } else {
-                    1.0
-                };
-                stops[current].alpha = next_alpha;
-                if let Some(p) = partner {
-                    stops[p].alpha = next_alpha;
-                }
-                changed = Some(true);
-            }
-        });
-    });
-
-    if changed.is_some() {
-        return changed;
-    }
-
-    ui.add_space(space::XXS);
-
-    let (pos_edit, alpha_edit) = pair(
-        ui,
-        |ui| {
-            number_field(
-                ui,
-                theme,
-                "Pos",
-                Some((f64::from(stop.offset) * 100.0).round()),
-                "%",
-            )
-        },
-        |ui| {
-            number_field(
-                ui,
-                theme,
-                "Op",
-                Some((f64::from(stop.alpha) * 100.0).round()),
-                "%",
-            )
-        },
-    );
-
-    if let Some(edit) = pos_edit {
-        let next = edit
-            .change
-            .apply(f64::from(stop.offset) * 100.0, &(0.0..=100.0)) as f32
-            / 100.0;
-        let partner = mirror
-            .then(|| find_mirror_partner(stops, current))
-            .flatten();
-        move_stop_with_mirror(stops, &mut current, next, partner);
-        selection.stop = current;
-        changed = Some(edit.done);
-    }
-
-    if let Some(edit) = alpha_edit {
-        let next = edit
-            .change
-            .apply(f64::from(stop.alpha) * 100.0, &(0.0..=100.0)) as f32
-            / 100.0;
-        let partner = mirror
-            .then(|| find_mirror_partner(stops, current))
-            .flatten();
-        stops[current].alpha = next;
-        if let Some(p) = partner {
-            stops[p].alpha = next;
-        }
-        changed = Some(changed.unwrap_or(false) || edit.done);
-    }
-
-    changed
-}
-
-fn stop_list_section(
-    ui: &mut Ui,
-    theme: &Theme,
-    x: &mut Vec<AlphaStop>,
-    y: &mut Vec<AlphaStop>,
-    selection: &mut FadeSelection,
-) -> Option<bool> {
-    let mut changed = None;
-    let x_label = format!("X ({})", x.len());
-    let y_label = format!("Y ({})", y.len());
-
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = space::XS;
-        let tabs_w = (ui.available_width() - 62.0).max(110.0);
-        ui.allocate_ui_with_layout(
-            vec2(tabs_w, height::CONTROL),
-            egui::Layout::left_to_right(egui::Align::Center),
-            |ui| {
-                let mut current = Some(selection.axis);
-                let options = [
-                    (FadeAxis::X, x_label.as_str()),
-                    (FadeAxis::Y, y_label.as_str()),
-                ];
-                if segmented_control(ui, theme, &mut current, &options)
-                    && let Some(axis) = current
-                {
-                    selection.axis = axis;
-                    selection.stop = 0;
-                }
-            },
-        );
-        if small_chip(ui, theme, "+ Stop").clicked() {
-            let stops = axis_stops(x, y, selection.axis);
-            let offset = 0.5;
-            let alpha = default_inserted_alpha(stops, offset);
-            let index = stops.partition_point(|stop| stop.offset <= offset);
-            stops.insert(index, AlphaStop::new(offset, alpha));
-            selection.stop = index;
-            changed = Some(true);
-        }
-    });
-
-    let stops = axis_stops(x, y, selection.axis);
-    if stops.is_empty() {
-        return changed;
-    }
-
-    ui.add_space(space::XXS);
-    let mut remove_idx = None;
-    for (index, stop) in stops.iter().enumerate() {
-        let is_selected = index == selection.stop;
-        let row_size = vec2(ui.available_width(), 24.0);
-        let (rect, response) = ui.allocate_exact_size(row_size, Sense::click());
-        let bg = if is_selected {
-            theme.surface_selected
-        } else if response.hovered() {
-            theme.surface_field
-        } else {
-            theme.surface_app
-        };
-        let border = if is_selected {
-            theme.accent_line
-        } else {
-            theme.border_subtle
-        };
-        paint::frame(ui, rect, bg, border);
-
-        let chip =
-            Rect::from_center_size(pos2(rect.left() + 12.0, rect.center().y), vec2(12.0, 12.0));
-        checkerboard(ui, chip);
-        ui.painter()
-            .rect_filled(chip, 1.0, mask_color(theme, stop.alpha));
-        ui.painter().rect_stroke(
-            chip,
-            1.0,
-            Stroke::new(1.0, theme.border_strong),
-            StrokeKind::Inside,
-        );
-
-        let text = format!(
-            "#{}   {}%   ·   α {}%",
-            index + 1,
-            (stop.offset * 100.0).round() as i32,
-            (stop.alpha * 100.0).round() as i32,
-        );
-        ui.painter().text(
-            pos2(chip.right() + space::S, rect.center().y),
-            Align2::LEFT_CENTER,
-            text,
-            fonts::regular(fonts::size::LABEL),
-            theme.text_primary,
-        );
-
-        let del_rect =
-            Rect::from_center_size(pos2(rect.right() - 12.0, rect.center().y), vec2(18.0, 18.0));
-        let del_resp = ui.interact(del_rect, response.id.with(("del", index)), Sense::click());
-        let del_color = if del_resp.hovered() {
-            theme.status_danger
-        } else {
-            theme.text_muted
-        };
-        paint::icon(
-            ui,
-            del_rect.center(),
-            Icon::X,
-            fonts::size::LABEL,
-            del_color,
-        );
-
-        if del_resp.clicked() {
-            remove_idx = Some(index);
-        } else if response.clicked() {
-            selection.stop = index;
-        }
-    }
-
-    if let Some(index) = remove_idx {
-        stops.remove(index);
-        selection.stop = selection.stop.min(stops.len().saturating_sub(1));
-        changed = Some(true);
-    }
-
-    changed
 }
 
 fn small_chip(ui: &mut Ui, theme: &Theme, label: &str) -> egui::Response {
@@ -919,6 +732,7 @@ fn small_chip(ui: &mut Ui, theme: &Theme, label: &str) -> egui::Response {
         galley,
         theme.text_primary,
     );
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, ui.is_enabled(), label));
     paint::pointing(ui, response)
 }
 
@@ -936,6 +750,7 @@ fn small_icon_chip(ui: &mut Ui, theme: &Theme, icon: Icon, tooltip: &str) -> egu
         theme.text_muted
     };
     paint::icon(ui, rect.center(), icon, fonts::size::LABEL, color);
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, ui.is_enabled(), tooltip));
     paint::pointing(ui, response).on_hover_text(tooltip)
 }
 
@@ -964,14 +779,6 @@ pub(crate) fn alpha_on(stops: &[AlphaStop], offset: f32) -> f32 {
         }
     }
     stops.last().map_or(1.0, |stop| stop.alpha.clamp(0.0, 1.0))
-}
-
-fn default_inserted_alpha(stops: &[AlphaStop], offset: f32) -> f32 {
-    if stops.is_empty() {
-        if offset > 0.5 { 0.0 } else { 1.0 }
-    } else {
-        alpha_on(stops, offset)
-    }
 }
 
 fn find_mirror_partner(stops: &[AlphaStop], index: usize) -> Option<usize> {
@@ -1040,49 +847,23 @@ fn mask_color(theme: &Theme, alpha: f32) -> Color32 {
     Color32::from_rgba_unmultiplied(base.r(), base.g(), base.b(), a)
 }
 
-/// Paints a 1D alpha ramp along X or Y inside `rect`.
-fn paint_1d_axis(
-    ui: &Ui,
-    theme: &Theme,
-    rect: Rect,
-    track: Rect,
-    axis: FadeAxis,
-    stops: &[AlphaStop],
-) {
-    if stops.is_empty() {
+fn paint_1d_axis(ui: &Ui, theme: &Theme, rect: Rect, track: Rect, stops: &[AlphaStop]) {
+    let (Some(first), Some(last)) = (stops.first(), stops.last()) else {
         ui.painter().rect_filled(rect, 0.0, mask_color(theme, 1.0));
         return;
-    }
-    let mut mesh = Mesh::default();
-    let coord = |offset: f32| match axis {
-        FadeAxis::X => lerp(track.x_range(), offset),
-        FadeAxis::Y => lerp(track.y_range(), offset),
     };
+    let mut mesh = Mesh::default();
+    let coord = |offset: f32| lerp(track.x_range(), offset);
     let mut segment = |start: f32, end: f32, a0: f32, a1: f32| {
         if (end - start).abs() < 1e-4 {
             return;
         }
         let c0 = mask_color(theme, a0);
         let c1 = mask_color(theme, a1);
-        match axis {
-            FadeAxis::X => {
-                let part = Rect::from_x_y_ranges(start..=end, rect.y_range());
-                quad(&mut mesh, part, [c0, c1, c1, c0]);
-            }
-            FadeAxis::Y => {
-                let part = Rect::from_x_y_ranges(rect.x_range(), start..=end);
-                quad(&mut mesh, part, [c0, c0, c1, c1]);
-            }
-        }
+        let part = Rect::from_x_y_ranges(start..=end, rect.y_range());
+        quad(&mut mesh, part, [c0, c1, c1, c0]);
     };
-
-    let (Some(first), Some(last)) = (stops.first(), stops.last()) else {
-        return;
-    };
-    let (rect_start, rect_end) = match axis {
-        FadeAxis::X => (rect.left(), rect.right()),
-        FadeAxis::Y => (rect.top(), rect.bottom()),
-    };
+    let (rect_start, rect_end) = (rect.left(), rect.right());
     segment(rect_start, coord(first.offset), first.alpha, first.alpha);
     for pair in stops.windows(2) {
         let [a, b] = [pair[0], pair[1]];
@@ -1138,38 +919,56 @@ fn grid_breaks(stops: &[AlphaStop]) -> Vec<f32> {
     breaks
 }
 
-fn paint_guide_lines(
+fn preview_image(
     ui: &Ui,
     theme: &Theme,
-    rect: Rect,
+    area: Rect,
     x: &[AlphaStop],
     y: &[AlphaStop],
-    selection: FadeSelection,
-    mirror: bool,
+    texture: Option<&egui::TextureHandle>,
 ) {
-    let stops = axis_stops_ref(x, y, selection.axis);
-    let Some(stop) = stops.get(selection.stop) else {
+    let Some(texture) = texture else {
+        fade_swatch(ui, theme, area, x, y);
         return;
     };
-    let draw_line = |offset: f32, stroke: Stroke| match selection.axis {
-        FadeAxis::X => {
-            let px = lerp(rect.x_range(), offset.clamp(0.0, 1.0));
-            ui.painter()
-                .line_segment([pos2(px, rect.top()), pos2(px, rect.bottom())], stroke);
+    ui.painter()
+        .rect_filled(area, radius::CONTROL, theme.surface_app);
+    let size = texture.resolution_vec2();
+    let rect = Rect::from_center_size(
+        area.center(),
+        size * (area.width() / size.x).min(area.height() / size.y),
+    );
+    checkerboard(ui, rect);
+    // Vary the opacity of the cached layer without uploading any new pixels.
+    let mut mesh = Mesh::with_texture(texture.id());
+    let breaks = |stops: &[AlphaStop]| {
+        let mut points = grid_breaks(stops);
+        if !x.is_empty() && !y.is_empty() {
+            points.extend((1..16).map(|i| i as f32 / 16.));
+            points.sort_by(f32::total_cmp);
+            points.dedup();
         }
-        FadeAxis::Y => {
-            let py = lerp(rect.y_range(), offset.clamp(0.0, 1.0));
-            ui.painter()
-                .line_segment([pos2(rect.left(), py), pos2(rect.right(), py)], stroke);
-        }
+        points
     };
-    draw_line(stop.offset, Stroke::new(1.5, theme.accent_line));
-    if mirror && let Some(partner_idx) = find_mirror_partner(stops, selection.stop) {
-        draw_line(
-            stops[partner_idx].offset,
-            Stroke::new(1.0, theme.accent_line.gamma_multiply(0.5)),
-        );
+    let us = breaks(x);
+    let vs = breaks(y);
+    let stride = us.len() as u32;
+    for (j, &v) in vs.iter().enumerate() {
+        for (i, &u) in us.iter().enumerate() {
+            let at = mesh.vertices.len() as u32;
+            let alpha = alpha_on(x, u) * alpha_on(y, v);
+            mesh.vertices.push(egui::epaint::Vertex {
+                pos: rect.lerp_inside(vec2(u, v)),
+                uv: pos2(u, v),
+                color: Color32::from_white_alpha((alpha * 255.).round() as u8),
+            });
+            if i > 0 && j > 0 {
+                mesh.add_triangle(at - stride - 1, at - stride, at);
+                mesh.add_triangle(at - stride - 1, at, at - 1);
+            }
+        }
     }
+    ui.painter().add(Shape::mesh(mesh));
 }
 
 #[cfg(test)]
@@ -1178,6 +977,75 @@ mod tests {
     use crate::testing::{Screen, pointer};
     use crate::tokens::DARK;
     use egui::Event;
+
+    #[test]
+    fn switching_axes_and_pages_keeps_the_popup_in_place() {
+        use std::cell::Cell;
+        let mut screen = Screen::new();
+        let mut x = vec![
+            AlphaStop::new(0.04, 0.),
+            AlphaStop::new(0.1, 0.),
+            AlphaStop::new(0.5, 0.),
+            AlphaStop::new(0.98, 0.),
+        ];
+        let original = x.clone();
+        let mut y = vec![];
+        let mut selection = FadeSelection {
+            axis: FadeAxis::Y,
+            stop: 0,
+        };
+        let mut mirror = false;
+        let bounds = Cell::new(Rect::NOTHING);
+        let mode = Cell::new(Page::Advanced);
+        let button = Cell::new(egui::Pos2::ZERO);
+        let selected = Cell::new(FadeAxis::Y);
+        let mut show = |ui: &mut Ui| {
+            ui.add_space(212.);
+            ui.horizontal(|ui| {
+                ui.add_space(340.);
+                button.set(ui.next_widget_position() + Vec2::splat(12.));
+                fade_button(ui, &DARK, "Mask fade", &x.clone(), &[], |ui, _| {
+                    let id = ui.make_persistent_id("fade_page");
+                    ui.data_mut(|d| d.insert_temp(id, mode.get()));
+                    let result = fade_editor(
+                        ui,
+                        &DARK,
+                        &mut x,
+                        &mut y,
+                        &mut selection,
+                        &mut mirror,
+                        FadeOptions {
+                            popup: true,
+                            ..Default::default()
+                        },
+                    );
+                    assert_eq!(result.changed, None);
+                    selected.set(selection.axis);
+                    bounds.set(ui.min_rect());
+                    Some(())
+                });
+            });
+        };
+        screen.frame(vec![], &mut show);
+        screen.click(button.get(), &mut show);
+        screen.frame(vec![], &mut show);
+        let rect = bounds.get();
+        assert!(rect.is_finite() && rect.bottom() <= 300.);
+        // Header, spacing and preview stay above both tabs.
+        screen.click(rect.min + vec2(36., 166.), &mut show);
+        screen.frame(vec![], &mut show);
+        assert_eq!(selected.get(), FadeAxis::X);
+        assert_eq!(bounds.get(), rect);
+        screen.click(rect.min + vec2(119., 166.), &mut show);
+        assert_eq!(selected.get(), FadeAxis::Y);
+        for page in [Page::Simple, Page::Saved, Page::Advanced] {
+            mode.set(page);
+            screen.frame(vec![], &mut show);
+            assert_eq!(bounds.get(), rect);
+        }
+        assert_eq!(x, original);
+        assert!(y.is_empty());
+    }
 
     #[test]
     fn mirror_move_moves_both_stops_symmetrically() {
@@ -1205,7 +1073,15 @@ mod tests {
 
         let mut screen = Screen::new();
         screen.frame(vec![], &mut |ui: &mut Ui| {
-            fade_editor(ui, &DARK, &mut x, &mut y, &mut selection, &mut mirror, &[]);
+            fade_editor(
+                ui,
+                &DARK,
+                &mut x,
+                &mut y,
+                &mut selection,
+                &mut mirror,
+                FadeOptions::default(),
+            );
         });
 
         let mut origin = pos2(0.0, 0.0);
@@ -1246,8 +1122,8 @@ mod tests {
         assert!(x[selection.stop].offset > 0.65);
         assert_eq!(x_edits.last(), Some(&true));
 
-        let click_y = pos2(origin.x + 11.0, origin.y + 20.0);
-        let drag_y = pos2(origin.x + 11.0, origin.y + 45.0);
+        let click_y = pos2(origin.x + 20.0, origin.y + 11.0);
+        let drag_y = pos2(origin.x + 45.0, origin.y + 11.0);
         let mut y_edits = Vec::new();
         {
             let mut show_y = |ui: &mut Ui| {
@@ -1258,7 +1134,7 @@ mod tests {
                     &mut y,
                     &mut selection,
                     false,
-                    vec2(22.0, 140.0),
+                    vec2(140.0, 22.0),
                 ));
             };
             screen.frame(vec![], &mut show_y);
@@ -1272,9 +1148,9 @@ mod tests {
         assert!(y[selection.stop].offset > 0.2);
         assert_eq!(y_edits.last(), Some(&true));
 
-        // Keyboard ArrowDown nudges Y stop, Delete removes it
+        // Keyboard ArrowRight nudges Y stop, Delete removes it
         let before = y[selection.stop].offset;
-        screen.press(Key::ArrowDown, &mut |ui: &mut Ui| {
+        screen.press(Key::ArrowRight, &mut |ui: &mut Ui| {
             axis_bar(
                 ui,
                 &DARK,
@@ -1282,7 +1158,7 @@ mod tests {
                 &mut y,
                 &mut selection,
                 false,
-                vec2(22.0, 140.0),
+                vec2(140.0, 22.0),
             );
         });
         assert!(y[selection.stop].offset > before);
@@ -1294,7 +1170,7 @@ mod tests {
                 &mut y,
                 &mut selection,
                 false,
-                vec2(22.0, 140.0),
+                vec2(140.0, 22.0),
             );
         });
         assert_eq!(y.len(), 2);

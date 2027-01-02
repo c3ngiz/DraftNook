@@ -393,7 +393,11 @@ impl GalleryApp {
                         &mut self.fade_y,
                         &mut self.fade_selection,
                         &mut self.fade_mirror,
-                        &preset_items,
+                        draftnook_ui::FadeOptions {
+                            presets: &preset_items,
+                            popup: true,
+                            ..Default::default()
+                        },
                     );
                     action = edit.preset;
                     edit.changed
@@ -411,7 +415,10 @@ impl GalleryApp {
                     &mut self.fade_y,
                     &mut self.fade_selection,
                     &mut self.fade_mirror,
-                    &preset_items,
+                    draftnook_ui::FadeOptions {
+                        presets: &preset_items,
+                        ..Default::default()
+                    },
                 )
             })
             .inner;

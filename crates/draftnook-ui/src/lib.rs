@@ -54,8 +54,8 @@ pub use dropdown::dropdown;
 pub use entry::{EntryResponse, entry};
 pub use expression::{ExpressionError, evaluate};
 pub use fade_editor::{
-    AlphaStop, FadeAxis, FadeEdit, FadePresetAction, FadePresetItem, FadeSelection, fade_button,
-    fade_editor, fade_swatch,
+    AlphaStop, FadeAxis, FadeEdit, FadeOptions, FadePresetAction, FadePresetItem, FadeSelection,
+    fade_button, fade_editor, fade_summary, fade_swatch,
 };
 pub use fonts::{Icon, icon};
 pub use gradient_bar::{ColorStop, gradient_bar};

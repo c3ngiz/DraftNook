@@ -10,8 +10,8 @@ use draftnook_doc::{
 use draftnook_editor::{Edit, Layers};
 use draftnook_ui::tokens::{height, space};
 use draftnook_ui::{
-    AlphaStop, FadeAxis, FadePresetAction, FadePresetItem, FadeSelection, Theme, checkbox,
-    dropdown, fade_button, fade_editor, pair,
+    AlphaStop, FadeAxis, FadeOptions, FadePresetAction, FadePresetItem, FadeSelection, Theme,
+    checkbox, dropdown, fade_button, fade_editor, fade_summary, pair,
 };
 use eframe::egui::{RichText, Ui, vec2};
 
@@ -69,7 +69,7 @@ pub fn show(ui: &mut Ui, look: &mut Look, layers: &Layers) -> Option<Edit> {
         shown.as_deref(),
         button,
         |ui, effect, index| {
-            let edit = kind_and_color(ui, &mut look.borrow_mut(), effect, has_group);
+            let edit = kind_and_color(ui, &mut look.borrow_mut(), effect, has_group, index);
             numbers = numbers
                 .take()
                 .or(settings(ui, theme, layers, effect.kind.clone(), index));
@@ -118,6 +118,7 @@ fn kind_and_color(
     look: &mut Look,
     effect: &Effect,
     has_group: bool,
+    index: usize,
 ) -> Option<(Effect, bool)> {
     let theme = look.theme;
     let mut kind = effect.kind.clone();
@@ -178,12 +179,59 @@ fn kind_and_color(
     });
     let fade = kind
         .mask_fade_mut()
-        .and_then(|fade| mask_fade_row(ui, look, fade));
+        .and_then(|fade| mask_fade_row(ui, look, fade, index));
     let fade = fade.map(|done| (Effect { kind, visible }, done));
     result.inner.or(color).or(progress).or(fade)
 }
 
-fn mask_fade_row(ui: &mut Ui, look: &mut Look, fade: &mut MaskFade) -> Option<bool> {
+/// Keep one unmasked thumbnail for the open editor. Ignore only the effect
+/// being edited so other masks, children and image fills are still visible.
+fn fade_preview(
+    ui: &Ui,
+    editor: &draftnook_editor::Editor,
+    index: usize,
+) -> Option<eframe::egui::TextureHandle> {
+    use draftnook_doc::kurbo::Affine;
+    use eframe::egui::{Id, TextureHandle};
+    use std::sync::Arc;
+    let &[id] = editor.selection() else {
+        return None;
+    };
+    let mut scene = editor.selected_scene();
+    let root = scene.items.first_mut().filter(|item| item.node == id)?;
+    if !matches!(root.effects.get(index)?.kind, EffectKind::MaskFade(_)) {
+        return None;
+    }
+    root.effects.remove(index);
+    let size = root.size;
+    if size.width <= 0. || size.height <= 0. {
+        return None;
+    }
+    let scale = (612. / size.width).min(224. / size.height);
+    let view = Affine::scale(scale) * root.transform.inverse();
+    let key = Id::unique("mask fade thumbnail");
+    type Cached = (Arc<draftnook_scene::Scene>, TextureHandle);
+    if let Some((cached, texture)) = ui.data(|d| d.get_temp::<Cached>(key))
+        && *cached == scene
+    {
+        return Some(texture);
+    }
+    let pixels = draftnook_render::render(
+        &scene,
+        view,
+        (size.width * scale).ceil() as u32,
+        (size.height * scale).ceil() as u32,
+    )?;
+    let texture = ui.ctx().load_texture(
+        "Mask fade preview",
+        crate::previews::image(&pixels),
+        Default::default(),
+    );
+    ui.data_mut(|d| d.insert_temp(key, (Arc::new(scene), texture.clone())));
+    Some(texture)
+}
+
+fn mask_fade_row(ui: &mut Ui, look: &mut Look, fade: &mut MaskFade, index: usize) -> Option<bool> {
     let theme = look.theme;
     let to_ui = |stops: &[FadeStop]| -> Vec<AlphaStop> {
         stops
@@ -199,13 +247,7 @@ fn mask_fade_row(ui: &mut Ui, look: &mut Look, fade: &mut MaskFade) -> Option<bo
     };
     let x_ui = to_ui(&fade.x);
     let y_ui = to_ui(&fade.y);
-    let summary = match (!fade.x.is_empty(), !fade.y.is_empty()) {
-        (true, true) => format!("X ({}) · Y ({})", fade.x.len(), fade.y.len()),
-        (true, false) => format!("X ({})", fade.x.len()),
-        (false, true) => format!("Y ({})", fade.y.len()),
-        (false, false) => "None".to_owned(),
-    };
-
+    let summary = fade_summary(&x_ui, &y_ui);
     let preset_stops: Vec<(Vec<AlphaStop>, Vec<AlphaStop>)> = look
         .fade_presets
         .iter()
@@ -226,6 +268,7 @@ fn mask_fade_row(ui: &mut Ui, look: &mut Look, fade: &mut MaskFade) -> Option<bo
     let changed = ui
         .horizontal(|ui| {
             let edited = fade_button(ui, theme, "Mask fade", &x_ui, &y_ui, |ui, button_id| {
+                let preview = fade_preview(ui, look.editor, index);
                 let sel_id = button_id.with("fade_selection");
                 let mirror_id = button_id.with("fade_mirror");
                 let mut selection: FadeSelection = ui.data(|data| {
@@ -248,7 +291,11 @@ fn mask_fade_row(ui: &mut Ui, look: &mut Look, fade: &mut MaskFade) -> Option<bo
                     &mut next_y,
                     &mut selection,
                     &mut mirror,
-                    &preset_items,
+                    FadeOptions {
+                        presets: &preset_items,
+                        preview: preview.as_ref(),
+                        popup: true,
+                    },
                 );
                 ui.data_mut(|data| {
                     data.insert_temp(sel_id, selection);
@@ -267,8 +314,12 @@ fn mask_fade_row(ui: &mut Ui, look: &mut Look, fade: &mut MaskFade) -> Option<bo
                     });
                 }
                 edit.changed.inspect(|_| {
-                    fade.x = to_doc(&next_x);
-                    fade.y = to_doc(&next_y);
+                    if next_x != x_ui {
+                        fade.x = to_doc(&next_x);
+                    }
+                    if next_y != y_ui {
+                        fade.y = to_doc(&next_y);
+                    }
                 })
             });
             ui.label(RichText::new(summary).color(theme.text_muted));
@@ -388,4 +439,62 @@ fn settings(
         edit = edit.or(left).or(right);
     }
     edit
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use draftnook_doc::{Document, Op, Parent, kurbo::Rect};
+    use draftnook_editor::{Command, Editor};
+    use eframe::egui::Context;
+
+    #[test]
+    fn changing_fade_reuses_thumbnail_and_commits_one_undo_step() {
+        let mut document = Document::new();
+        let page = document.add_page("Design");
+        let mut node = Node::rectangle(
+            Parent::Page(page),
+            "Banner",
+            Rect::new(0., 0., 528., 208.),
+            Color::hex(0x776655),
+        );
+        let original = MaskFade::bottom_fade();
+        node.effects
+            .push(Effect::new(EffectKind::MaskFade(original.clone())));
+        let id = document.add_node(node).unwrap();
+        let mut editor = Editor::new(document);
+        editor.select(id);
+        let ctx = Context::default();
+        let thumbnail = |editor: &Editor| {
+            let mut image = None;
+            let output = ctx.run_ui(Default::default(), |ui| image = fade_preview(ui, editor, 0));
+            output.drop_without_applying_deltas();
+            image.unwrap()
+        };
+        let before = thumbnail(&editor);
+        let history = editor.position();
+        for (start, done) in [(0.25, false), (0.5, false), (0.6, true)] {
+            let mut fade = original.clone();
+            fade.y[0].offset = start;
+            let effects = vec![Effect::new(EffectKind::MaskFade(fade))];
+            editor.edit(Some(Edit {
+                ops: vec![Op::Set {
+                    node: id,
+                    prop: Prop::Effects(effects),
+                }],
+                done,
+            }));
+            assert_eq!(thumbnail(&editor).id(), before.id());
+            if !done {
+                assert_eq!(editor.position(), history);
+            }
+        }
+        assert_ne!(editor.position(), history);
+        editor.run(Command::Undo);
+        assert_eq!(editor.position(), history);
+        assert_eq!(
+            editor.document().node(id).unwrap().effects[0].kind,
+            EffectKind::MaskFade(original)
+        );
+    }
 }
