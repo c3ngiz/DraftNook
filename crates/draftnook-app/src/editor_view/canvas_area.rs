@@ -218,7 +218,7 @@ impl EditorApp {
         self.read_figma_canvas_keys(ui);
         let distance = shortcuts::nudge(ui, [self.settings.step, self.settings.large_step]);
         if distance != Vec2::ZERO {
-            self.editor.nudge(distance);
+            self.canvas.nudge(&mut self.editor, distance);
         }
     }
 

@@ -157,6 +157,33 @@ impl Drag {
         }
     }
 
+    /// Rebase prepared textures across a pure layer translation (such as arrow-key
+    /// nudging) so the rendered pixels stay locked 1:1 with the selection handles.
+    pub(super) fn nudged(
+        &mut self,
+        base: &Arc<Scene>,
+        layer: NodeId,
+        committed: &Arc<Scene>,
+    ) -> bool {
+        let Some((key, Some(layers))) = &mut self.ready else {
+            return false;
+        };
+        if key.layer != layer || !Arc::ptr_eq(&key.scene, base) {
+            return false;
+        }
+        let Some(delta) = pure_layer_translation(base, committed, layer) else {
+            return false;
+        };
+        let Some(clip) = layers.clip_for(key, committed) else {
+            return false;
+        };
+        layers.clip = clip;
+        layers.crop.view *= Affine::translate(delta).inverse();
+        key.scene = Arc::clone(committed);
+        self.released = true;
+        true
+    }
+
     /// Returns true if the ordinary canvas should be hidden this frame.
     pub(super) fn show(
         &mut self,
@@ -183,17 +210,50 @@ impl Drag {
         }
         if let Some(rx) = &self.pending {
             match rx.try_recv() {
-                Ok((key, layers)) => {
+                Ok((mut key, layers)) => {
                     self.pending = None;
-                    if candidate.is_some_and(|(scene, layer)| {
-                        layer == key.layer && Arc::ptr_eq(scene, &key.scene)
-                    }) {
-                        self.ready = Some((key, layers.map(|images| images.upload(ui.ctx()))));
+                    if let Some((base, layer)) = candidate
+                        && layer == key.layer
+                    {
+                        if Arc::ptr_eq(base, &key.scene) {
+                            self.ready = Some((key, layers.map(|images| images.upload(ui.ctx()))));
+                        } else if let Some(delta) = pure_layer_translation(&key.scene, base, layer)
+                        {
+                            let uploaded = layers.and_then(|images| {
+                                let mut uploaded = images.upload(ui.ctx());
+                                let clip = uploaded.clip_for(&key, base)?;
+                                uploaded.clip = clip;
+                                uploaded.crop.view *= Affine::translate(delta).inverse();
+                                Some(uploaded)
+                            });
+                            if uploaded.is_some() {
+                                key.scene = Arc::clone(base);
+                                self.released = true;
+                                self.ready = Some((key, uploaded));
+                            }
+                        }
                     }
                 }
                 Err(TryRecvError::Disconnected) => self.pending = None,
                 Err(TryRecvError::Empty) => {}
             }
+        }
+        // Rebase cached textures in-place across committed pure translations (e.g.,
+        // inspector X/Y stepping or undo/redo of a nudge) so the layer never trails
+        // behind the selection overlay.
+        if !current
+            && let Some((base, layer)) = candidate
+            && Arc::ptr_eq(base, scene)
+            && let Some((cached, Some(layers))) = &mut self.ready
+            && cached.layer == layer
+            && !Arc::ptr_eq(&cached.scene, scene)
+            && let Some(delta) = pure_layer_translation(&cached.scene, scene, layer)
+            && let Some(clip) = layers.clip_for(cached, scene)
+        {
+            layers.clip = clip;
+            layers.crop.view *= Affine::translate(delta).inverse();
+            cached.scene = Arc::clone(scene);
+            self.released = true;
         }
         // A release rebases the cached picture onto the committed scene. Keep it
         // visible while the normal renderer finishes, even across a stale reply.
@@ -284,6 +344,63 @@ impl Drag {
         }
         painted
     }
+}
+
+/// Returns the page-space translation when `after` differs from `before` only by
+/// translating `layer` (and its descendants) without changing order, styling, or
+/// any stationary layer.
+fn pure_layer_translation(
+    before: &Scene,
+    after: &Scene,
+    layer: NodeId,
+) -> Option<draftnook_doc::kurbo::Vec2> {
+    if before.background != after.background
+        || before.assets != after.assets
+        || before.patterns != after.patterns
+        || before.items.len() != after.items.len()
+    {
+        return None;
+    }
+    let index = before.items.iter().position(|item| item.node == layer)?;
+    let old_root = &before.items[index];
+    let new_root = after.items.get(index)?;
+    if new_root.node != layer || new_root.end != old_root.end {
+        return None;
+    }
+    let end = old_root.end;
+    let delta = new_root.transform.translation() - old_root.transform.translation();
+    if !delta.is_finite() {
+        return None;
+    }
+    for i in 0..before.items.len() {
+        let old = &before.items[i];
+        let new = &after.items[i];
+        if (index..end).contains(&i) {
+            let shifted = old.transform.translation() + delta;
+            if !super::same_linear(old.transform, new.transform)
+                || (shifted - new.transform.translation()).hypot() > 1e-6
+            {
+                return None;
+            }
+            let mut expected = old.clone();
+            expected.transform = new.transform;
+            expected.extent = new.extent;
+            if &expected != new {
+                return None;
+            }
+        } else if old != new {
+            // Moving a child may expand or shrink an ancestor's culling extent.
+            if i < index && index < old.end {
+                let mut bounded = old.clone();
+                bounded.extent = new.extent;
+                if &bounded == new {
+                    continue;
+                }
+            }
+            return None;
+        }
+    }
+    Some(delta)
 }
 
 // Truncate open ancestor ranges when taking the layers behind the selection.
@@ -1160,5 +1277,155 @@ mod tests {
             }
             assert_eq!(pixels, expected.pixels());
         }
+    }
+
+    #[test]
+    fn arrow_key_nudges_reuse_prepared_textures_without_queuing_full_page_renders() {
+        use draftnook_doc::{Effect, Shadow};
+        use eframe::egui::{Pos2, RawInput, pos2};
+
+        let mut doc = Document::new();
+        let page = Parent::Page(doc.add_page("Design"));
+        // Include an unrelated shadowed button like a real page so renderer.rs
+        // cannot fall back to a partial rectangle patch.
+        let mut button = Node::rectangle(
+            page,
+            "Button",
+            Bounds::new(260., 180., 360., 212.),
+            Color::hex(0x00D5D6),
+        );
+        button
+            .effects
+            .push(Effect::new(EffectKind::DropShadow(Shadow {
+                offset: Vec2::new(0., 2.),
+                blur: 8.,
+                spread: 0.,
+                color: Color::hex(0x000000),
+            })));
+        doc.add_node(button).unwrap();
+        let rect = Bounds::new(40., 40., 160., 100.);
+        let layer = doc
+            .add_node(Node::rectangle(page, "Box", rect, Color::hex(0xBDB8AE)))
+            .unwrap();
+        let mut editor = Editor::new(doc);
+        editor.select(layer);
+
+        let ctx = Context::default();
+        let mut canvas = crate::canvas::Canvas::new(&ctx);
+        let target = Target {
+            view: Affine::IDENTITY,
+            size: [400, 300],
+        };
+        let key = Key {
+            scene: Arc::clone(editor.scene()),
+            layer,
+            target,
+        };
+        let images = prepare(&key, 1024).unwrap();
+        let initial_crop = images.crop;
+        canvas.drag.ready = Some((key, Some(images.upload(&ctx))));
+
+        let mut time = 1.0;
+        let steps = [
+            Vec2::new(10., 0.),
+            Vec2::new(10., 0.),
+            Vec2::new(0., 10.),
+            Vec2::new(-1., 0.),
+            Vec2::new(-1., 0.),
+        ];
+        let mut total = Vec2::ZERO;
+        for step in steps {
+            total += step;
+            canvas.nudge(&mut editor, step);
+            time += 1.0 / 120.0;
+            let input = RawInput {
+                screen_rect: Some(Rect::from_min_max(Pos2::ZERO, pos2(400., 300.))),
+                time: Some(time),
+                ..Default::default()
+            };
+            let out = ctx.run_ui(input, |ui| {
+                canvas.show(ui, editor.scene(), &editor);
+                // Rapid nudges stay strictly on the GPU preview without spawning
+                // full-page background CPU renders.
+                assert!(canvas.requested.is_none());
+            });
+            out.drop_without_applying_deltas();
+            let (cached, layers) = canvas.drag.ready.as_ref().unwrap();
+            assert!(Arc::ptr_eq(&cached.scene, editor.scene()));
+            let mapping = layers.as_ref().unwrap().crop.view.inverse() * initial_crop.view;
+            let corner = mapping * Point::new(40., 40.);
+            assert!(
+                corner.distance(Point::new(40. + total.x, 40. + total.y)) < 1e-6,
+                "expected corner at {:?}, got {:?}",
+                Point::new(40. + total.x, 40. + total.y),
+                corner
+            );
+        }
+
+        // Once nudging settles, one background render is queued while the preview stays up.
+        time += super::super::SETTLE_SECS + 0.02;
+        let input = RawInput {
+            screen_rect: Some(Rect::from_min_max(Pos2::ZERO, pos2(400., 300.))),
+            time: Some(time),
+            ..Default::default()
+        };
+        let out = ctx.run_ui(input, |ui| {
+            canvas.show(ui, editor.scene(), &editor);
+            assert!(canvas.requested.is_some());
+        });
+        out.drop_without_applying_deltas();
+
+        // Undo snaps back instantaneously via pure_layer_translation rebase.
+        editor.run(Command::Undo);
+        let out = ctx.run_ui(
+            RawInput {
+                screen_rect: Some(Rect::from_min_max(Pos2::ZERO, pos2(400., 300.))),
+                time: Some(time + 0.01),
+                ..Default::default()
+            },
+            |ui| {
+                assert!(canvas.drag.show(
+                    ui,
+                    ui.max_rect(),
+                    target,
+                    editor.scene(),
+                    editor.layer_preview(),
+                    false
+                ));
+            },
+        );
+        out.drop_without_applying_deltas();
+        assert!(Arc::ptr_eq(
+            &canvas.drag.ready.as_ref().unwrap().0.scene,
+            editor.scene()
+        ));
+    }
+
+    #[test]
+    fn non_translation_edits_are_not_treated_as_pure_translations() {
+        let mut doc = Document::new();
+        let page = Parent::Page(doc.add_page("Design"));
+        let layer = doc
+            .add_node(Node::rectangle(
+                page,
+                "Box",
+                Bounds::new(10., 10., 90., 70.),
+                Color::hex(0x112233),
+            ))
+            .unwrap();
+        let mut editor = Editor::new(doc);
+        editor.select(layer);
+        let before = Arc::clone(editor.scene());
+        editor.nudge(Vec2::new(10., -5.));
+        let nudged = Arc::clone(editor.scene());
+        assert_eq!(
+            pure_layer_translation(&before, &nudged, layer),
+            Some(Vec2::new(10., -5.))
+        );
+
+        // Changing fill color must not be mistaken for a pure translation.
+        let mut recolored = (*nudged).clone();
+        recolored.items[0].fills.clear();
+        assert_eq!(pure_layer_translation(&before, &recolored, layer), None);
     }
 }

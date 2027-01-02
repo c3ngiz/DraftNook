@@ -54,6 +54,8 @@ pub struct Canvas {
     shown: Option<Shown>,
     last_view: Option<Affine>,
     last_zoom_change: Option<f64>,
+    just_nudged: bool,
+    nudged_at: Option<f64>,
 }
 
 impl Canvas {
@@ -67,6 +69,8 @@ impl Canvas {
             shown: None,
             last_view: None,
             last_zoom_change: None,
+            just_nudged: false,
+            nudged_at: None,
         }
     }
 
@@ -82,6 +86,25 @@ impl Canvas {
         }
     }
 
+    /// Nudge the selection while rebasing prepared layer textures so keyboard moves stay
+    /// locked 1:1 with the selection overlay without waiting for full-page re-renders.
+    pub fn nudge(
+        &mut self,
+        editor: &mut draftnook_editor::Editor,
+        distance: draftnook_doc::kurbo::Vec2,
+    ) {
+        let before = editor
+            .layer_preview()
+            .map(|(base, layer)| (Arc::clone(base), layer));
+        editor.nudge(distance);
+        if let Some((base, layer)) = before
+            && !Arc::ptr_eq(&base, editor.scene())
+            && self.drag.nudged(&base, layer, editor.scene())
+        {
+            self.just_nudged = true;
+        }
+    }
+
     /// Fills the available area with the current design or its outlines.
     pub fn show(&mut self, ui: &mut Ui, scene: &Arc<Scene>, editor: &draftnook_editor::Editor) {
         let view = editor.view.to_affine();
@@ -92,6 +115,9 @@ impl Canvas {
         let area = ui.max_rect().round_to_pixels(scale);
         let view = whole_pixels(Affine::scale(scale.into()) * view);
         let (now, idle) = ui.input(|i| (i.time, i.pointer.time_since_last_movement()));
+        if std::mem::take(&mut self.just_nudged) {
+            self.nudged_at = Some(now);
+        }
         // Request each presentation from the vsynced swapchain, with no fixed
         // frame timer. After a pause let the renderer refine the exact layout.
         let active =
@@ -132,6 +158,18 @@ impl Canvas {
             && layer.is_some_and(|(base, ..)| !Arc::ptr_eq(base, scene))
             && (active || editor.layer_drag().is_some())
         {
+            return;
+        }
+        // Keep continuous arrow-key nudging on the GPU preview without spamming
+        // background full-page renders; settle once the key pauses.
+        if preview
+            && !current
+            && let Some(at) = self.nudged_at
+            && now - at < SETTLE_SECS
+        {
+            let remaining = (SETTLE_SECS - (now - at)).max(0.005);
+            ui.ctx()
+                .request_repaint_after(Duration::from_secs_f64(remaining));
             return;
         }
         // A new topmost shape has no previous texture. Use the existing canvas
