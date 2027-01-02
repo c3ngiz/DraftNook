@@ -76,18 +76,24 @@ impl Editor {
     }
 
     /// Over an auto layout, the others stay where they are until the end. Only layers from
-    /// outside follow the pointer.
+    /// outside follow the pointer, lifted in front of the page so they never slip behind it.
     pub(super) fn preview_insertion(&self) -> Option<Vec<Op>> {
         let (gesture, moving, copies) = self.dragged()?;
-        self.insertion(gesture, moving)?;
+        let insertion = self.insertion(gesture, moving)?;
         let distance = self.distance(gesture);
+        let page = Parent::Page(self.page);
+        let in_target = moving.layers.iter().all(|id| {
+            self.document
+                .node(*id)
+                .is_some_and(|node| node.parent == insertion.parent)
+        });
         Some(match copies {
             true => {
-                let page = Parent::Page(self.page);
                 let target = Some((page, self.front_of(page)));
                 self.insert_copies(&moving.copies, target, distance)
             }
-            false => self.move_layers_by(&moving.layers, distance),
+            false if in_target => self.move_layers_by(&moving.layers, distance),
+            false => self.move_into(&moving.layers, page, self.front_of(page), distance),
         })
     }
 
@@ -298,5 +304,39 @@ mod tests {
         editor.pointer_up();
         assert_eq!(editor.document.node(c).unwrap().parent, page);
         assert_eq!(bounds(&editor, c).origin(), Point::new(195.0, 305.0));
+    }
+
+    #[test]
+    fn external_layer_behind_an_auto_layout_lifts_in_front_during_hover() {
+        let mut document = Document::new();
+        let page = Parent::Page(document.add_page("Page 1"));
+        // Place the dragged layer BEHIND the auto layout on the page.
+        let behind = document
+            .add_node(Node::rectangle(
+                page,
+                "Behind",
+                Rect::new(0.0, 0.0, 20.0, 20.0),
+                Color::hex(0xeeeeee),
+            ))
+            .unwrap();
+        let mut frame = Node::frame(page, "Row", Rect::new(100.0, 100.0, 200.0, 130.0));
+        frame.layout = Some(layout(Direction::Row));
+        let frame = document.add_node(frame).unwrap();
+        let a = document
+            .add_node(Node::frame(
+                Parent::Node(frame),
+                "a",
+                Size::new(20.0, 20.0).to_rect(),
+            ))
+            .unwrap();
+        let mut editor = Editor::new(document);
+        drag(&mut editor, behind, (10.0, 10.0), (132.0, 115.0));
+        assert_eq!(editor.drop_target().unwrap().node, frame);
+        assert!(editor.layer_drag().is_some());
+        // During hover, the external layer must be lifted to the front of the page
+        // so it stays visible above the auto layout instead of sliding behind it.
+        assert_eq!(editor.scene().items.last().unwrap().node, behind);
+        editor.pointer_up();
+        assert_eq!(editor.document.node(frame).unwrap().children, [a, behind]);
     }
 }

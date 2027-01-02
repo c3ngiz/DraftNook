@@ -522,7 +522,7 @@ impl Editor {
             if at == index {
                 return Some(index);
             }
-            if !layer.is_frame() {
+            if !matches!(layer.kind, NodeKind::Frame { .. } | NodeKind::Section) {
                 return None;
             }
             siblings = scene.children(at);
@@ -585,6 +585,27 @@ impl Editor {
     /// Moving a layer without changing layout translates its entire subtree.
     /// Match the committed stacking order when crossing frames. Copies and dependent edits still use a full rebuild.
     fn preview_layer(&mut self, ops: &[Op]) -> bool {
+        let Some(gesture) = &self.gesture else {
+            return false;
+        };
+        if ops.is_empty() {
+            let &[node] = self.selection() else {
+                return false;
+            };
+            if !gesture.moves_layer(node)
+                || self.document.kind() != DocumentKind::Design
+                || self.movable_layer(&gesture.before, node).is_none()
+            {
+                return false;
+            }
+            self.preview = Some(self.document.clone());
+            self.scene = Arc::clone(&gesture.before);
+            if let Some(gesture) = &mut self.gesture {
+                gesture.split = None;
+            }
+            self.translated_layer = Some((node, Vec2::ZERO));
+            return true;
+        }
         let Some((
             Op::Set {
                 node,
@@ -595,6 +616,9 @@ impl Editor {
         else {
             return false;
         };
+        let Some(layer) = self.document.node(*node) else {
+            return false;
+        };
         let destination = match prefix {
             [] => None,
             [
@@ -603,14 +627,15 @@ impl Editor {
                     parent,
                     index,
                 },
-            ] if moved == node && *index == self.front_of(*parent) => Some(*parent),
+            ] if moved == node
+                && *index
+                    == self
+                        .front_of(*parent)
+                        .saturating_sub(usize::from(layer.parent == *parent)) =>
+            {
+                Some(*parent)
+            }
             _ => return false,
-        };
-        let Some(gesture) = &self.gesture else {
-            return false;
-        };
-        let Some(layer) = self.document.node(*node) else {
-            return false;
         };
         let Some(index) = self.movable_layer(&gesture.before, *node) else {
             return false;
@@ -625,16 +650,18 @@ impl Editor {
             return false;
         }
         let item = &gesture.before.items[index];
+        let before_transform =
+            self.document.to_page(layer.parent) * layer.transform.to_affine(layer.size);
         let transform =
             self.document.to_page(destination.unwrap_or(layer.parent)) * to.to_affine(layer.size);
         if transform.as_coeffs()[..4]
             .iter()
-            .zip(item.transform.as_coeffs())
+            .zip(before_transform.as_coeffs())
             .any(|(a, b)| (a - b).abs() > 1e-9)
         {
             return false;
         }
-        let delta = transform.translation() - item.transform.translation();
+        let delta = transform.translation() - before_transform.translation();
         let mut document = self.document.clone();
         for op in ops {
             if document.apply(op.clone()).is_err() {
@@ -656,7 +683,7 @@ impl Editor {
                 let Some(frame) = document.node(id) else {
                     return false;
                 };
-                if !frame.is_frame()
+                if !matches!(frame.kind, NodeKind::Frame { .. } | NodeKind::Section)
                     || frame.auto_layout().is_some()
                     || frame
                         .children

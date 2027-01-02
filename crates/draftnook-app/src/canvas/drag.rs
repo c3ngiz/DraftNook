@@ -1,17 +1,19 @@
 //! Prepare a layer once. Its pixels then follow the same snapped position as the handles.
 use std::ops::Range;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::time::Duration;
 
 use draftnook_doc::kurbo::{Affine, Point};
 use draftnook_doc::{BlendMode, EffectKind, NodeId};
-use draftnook_scene::Scene;
+use draftnook_scene::{Scene, ShapeKind};
 use eframe::egui::{Color32, ColorImage, Context, Rect, TextureHandle, TextureOptions, Ui};
 
 use super::{Target, WHOLE, position};
 use crate::previews::image;
 
+#[derive(Clone)]
 struct Key {
     scene: Arc<Scene>,
     layer: NodeId,
@@ -53,6 +55,9 @@ struct Layers<T> {
     crop: Target,
     clip: Rect,
     baked: Vec<draftnook_doc::kurbo::Rect>,
+    /// True after a quick release during an in-flight split transition, so the
+    /// moving texture stays visible above stale `front` pixels until settle.
+    paint_on_top: bool,
 }
 
 impl Layers<ColorImage> {
@@ -66,6 +71,7 @@ impl Layers<ColorImage> {
             crop: self.crop,
             clip: self.clip,
             baked: self.baked,
+            paint_on_top: self.paint_on_top,
         }
     }
 }
@@ -73,7 +79,12 @@ impl Layers<ColorImage> {
 impl Layers<TextureHandle> {
     // A last child can leave a frame without changing its item index.
     // Reuse both stationary textures and update only the scissor in that case.
+    #[cfg(test)]
     fn clip_for(&self, key: &Key, scene: &Scene) -> Option<Rect> {
+        self.clip_for_info(key, scene).map(|(clip, _)| clip)
+    }
+
+    fn clip_for_info(&self, key: &Key, scene: &Scene) -> Option<(Rect, bool)> {
         let index = scene.items.iter().position(|item| item.node == key.layer)?;
         let item = &scene.items[index];
         if key.scene.items.get(index)?.node != key.layer
@@ -84,10 +95,10 @@ impl Layers<TextureHandle> {
         {
             return None;
         }
-        frame_clip(scene, index, self.source.view)
+        frame_clip_info(scene, index, self.source.view)
     }
 
-    fn paint(&self, ui: &Ui, area: Rect, target: Target, motion: Affine, clip: Rect) {
+    fn paint(&self, ui: &Ui, area: Rect, target: Target, motion: Affine, clip: Rect, on_top: bool) {
         let view = target.view;
         let painter = ui.painter().with_clip_rect(area);
         let scale = ui.pixels_per_point();
@@ -105,6 +116,9 @@ impl Layers<TextureHandle> {
             );
         };
         draw(&painter, &self.behind, self.source, view);
+        if on_top && let Some(front) = &self.front {
+            draw(&painter, front, self.source, view);
+        }
         // The clip and stationary textures were captured in the old viewport.
         let change = view * self.source.view.inverse();
         let delta = change.translation();
@@ -122,39 +136,68 @@ impl Layers<TextureHandle> {
             vertex.pos = area.min + eframe::egui::vec2(at.x as f32, at.y as f32) / scale;
         }
         painter.with_clip_rect(clip).add(mesh);
-        if let Some(front) = &self.front {
+        if !on_top && let Some(front) = &self.front {
             draw(&painter, front, self.source, view);
         }
     }
 }
 
+struct Pending {
+    key: Key,
+    cancel: Arc<AtomicBool>,
+    rx: Receiver<(Key, Option<Layers<ColorImage>>)>,
+}
+
 #[derive(Default)]
 pub(super) struct Drag {
-    pending: Option<Receiver<(Key, Option<Layers<ColorImage>>)>>,
+    pending: Option<Pending>,
     // Remember failed preparations too, so unsupported scenes don't start a worker per frame.
     ready: Option<(Key, Option<Layers<TextureHandle>>)>,
     // Wait for panning and zooming to settle before preparing an idle selection.
     stationary: Option<(Target, f64)>,
-    // Replace a stretched preview once the renderer delivers the exact layout.
+    // Replace a stretched or approximate preview once the renderer delivers the exact layout.
     stretched: bool,
     released: bool,
 }
 
 impl Drag {
-    pub(super) fn released(&mut self, base: &Arc<Scene>, layer: NodeId, committed: &Arc<Scene>) {
-        if let Some((key, Some(layers))) = &mut self.ready
-            && key.layer == layer
-            && Arc::ptr_eq(&key.scene, base)
-            // The final pointer event can arrive in the same pass as release.
-            && let Some(motion) = key.motion(committed)
-            && let Some(clip) = layers.clip_for(key, committed)
-        {
-            layers.clip = clip;
-            self.stretched |= !super::same_linear(motion, Affine::IDENTITY);
-            layers.crop.view *= motion.inverse();
-            key.scene = Arc::clone(committed);
-            self.released = true;
+    fn cancel_pending(&self) {
+        if let Some(pending) = &self.pending {
+            pending.cancel.store(true, Ordering::Relaxed);
         }
+    }
+
+    pub(super) fn released(&mut self, base: &Arc<Scene>, layer: NodeId, committed: &Arc<Scene>) {
+        self.cancel_pending();
+        let Some((key, Some(layers))) = &mut self.ready else {
+            return;
+        };
+        if key.layer != layer {
+            return;
+        }
+        let same_split = Arc::ptr_eq(&key.scene, base);
+        // The final pointer event can arrive in the same pass as release.
+        let Some(motion) = key.motion(committed) else {
+            return;
+        };
+        let clip = if same_split {
+            layers.clip_for_info(key, committed)
+        } else {
+            committed
+                .items
+                .iter()
+                .position(|item| item.node == layer)
+                .and_then(|index| frame_clip_info(committed, index, layers.source.view))
+        };
+        let Some((clip, approx)) = clip else {
+            return;
+        };
+        layers.clip = clip;
+        layers.paint_on_top |= !same_split;
+        self.stretched |= approx || !same_split || !super::same_linear(motion, Affine::IDENTITY);
+        layers.crop.view *= motion.inverse();
+        key.scene = Arc::clone(committed);
+        self.released = true;
     }
 
     /// Rebase prepared textures across a pure layer translation (such as arrow-key
@@ -174,10 +217,11 @@ impl Drag {
         let Some(delta) = pure_layer_translation(base, committed, layer) else {
             return false;
         };
-        let Some(clip) = layers.clip_for(key, committed) else {
+        let Some((clip, approx)) = layers.clip_for_info(key, committed) else {
             return false;
         };
         layers.clip = clip;
+        self.stretched |= approx;
         layers.crop.view *= Affine::translate(delta).inverse();
         key.scene = Arc::clone(committed);
         self.released = true;
@@ -208,8 +252,8 @@ impl Drag {
         {
             self.stationary = Some((target, now));
         }
-        if let Some(rx) = &self.pending {
-            match rx.try_recv() {
+        if let Some(pending) = &self.pending {
+            match pending.rx.try_recv() {
                 Ok((mut key, layers)) => {
                     self.pending = None;
                     if let Some((base, layer)) = candidate
@@ -219,15 +263,18 @@ impl Drag {
                             self.ready = Some((key, layers.map(|images| images.upload(ui.ctx()))));
                         } else if let Some(delta) = pure_layer_translation(&key.scene, base, layer)
                         {
+                            let mut approx = false;
                             let uploaded = layers.and_then(|images| {
                                 let mut uploaded = images.upload(ui.ctx());
-                                let clip = uploaded.clip_for(&key, base)?;
+                                let (clip, rounded) = uploaded.clip_for_info(&key, base)?;
+                                approx = rounded;
                                 uploaded.clip = clip;
                                 uploaded.crop.view *= Affine::translate(delta).inverse();
                                 Some(uploaded)
                             });
                             if uploaded.is_some() {
                                 key.scene = Arc::clone(base);
+                                self.stretched |= approx;
                                 self.released = true;
                                 self.ready = Some((key, uploaded));
                             }
@@ -248,9 +295,10 @@ impl Drag {
             && cached.layer == layer
             && !Arc::ptr_eq(&cached.scene, scene)
             && let Some(delta) = pure_layer_translation(&cached.scene, scene, layer)
-            && let Some(clip) = layers.clip_for(cached, scene)
+            && let Some((clip, approx)) = layers.clip_for_info(cached, scene)
         {
             layers.clip = clip;
+            self.stretched |= approx;
             layers.crop.view *= Affine::translate(delta).inverse();
             cached.scene = Arc::clone(scene);
             self.released = true;
@@ -265,10 +313,18 @@ impl Drag {
                 || (candidate.is_none_or(|(base, ..)| Arc::ptr_eq(base, scene))
                     && *key.scene == **scene))
         {
-            layers.paint(ui, area, target, Affine::IDENTITY, layers.clip);
+            layers.paint(
+                ui,
+                area,
+                target,
+                Affine::IDENTITY,
+                layers.clip,
+                layers.paint_on_top,
+            );
             return true;
         }
         let Some((base, layer)) = candidate else {
+            self.cancel_pending();
             self.ready = None;
             self.released = false;
             return false;
@@ -283,26 +339,50 @@ impl Drag {
         let mut covered = false;
         if let Some((cached, layers)) = &self.ready
             && cached.layer == layer
-            && Arc::ptr_eq(base, &cached.scene)
         {
+            let same_scene = Arc::ptr_eq(base, &cached.scene);
             if moving
                 && !current
                 && let Some(layers) = layers
                 && let Some(motion) = cached.motion(scene)
-                && let Some(clip) = layers.clip_for(cached, scene)
             {
-                layers.paint(ui, area, target, motion, clip);
-                painted = true;
-                let [w, h] = target.size;
-                let viewport = Rect::from_min_size(
-                    eframe::egui::Pos2::ZERO,
-                    eframe::egui::vec2(w as f32, h as f32),
-                );
-                covered = position(&layers.source, target.view).contains_rect(viewport);
+                let clip = if same_scene {
+                    layers.clip_for_info(cached, scene)
+                } else {
+                    scene
+                        .items
+                        .iter()
+                        .position(|item| item.node == layer)
+                        .and_then(|index| frame_clip_info(scene, index, layers.source.view))
+                };
+                if let Some((clip, _)) = clip {
+                    layers.paint(
+                        ui,
+                        area,
+                        target,
+                        motion,
+                        clip,
+                        !same_scene || layers.paint_on_top,
+                    );
+                    painted = true;
+                    let [w, h] = target.size;
+                    let viewport = Rect::from_min_size(
+                        eframe::egui::Pos2::ZERO,
+                        eframe::egui::vec2(w as f32, h as f32),
+                    );
+                    covered =
+                        same_scene && position(&layers.source, target.view).contains_rect(viewport);
+                }
             }
-            if cached.matches(&key) || layers.is_none() {
+            if cached.matches(&key) || (same_scene && layers.is_none()) {
+                self.cancel_pending();
                 return painted;
             }
+        }
+        if let Some(pending) = &self.pending
+            && (pending.key.layer != layer || !Arc::ptr_eq(&pending.key.scene, base))
+        {
+            pending.cancel.store(true, Ordering::Relaxed);
         }
         if self.pending.is_none() && (current || moving) {
             if (!moving || covered)
@@ -320,7 +400,14 @@ impl Drag {
             let (tx, rx) = mpsc::channel();
             let ctx = ui.ctx().clone();
             let limit = ui.input(|input| input.max_texture_side);
-            self.pending = Some(rx);
+            let cancel = Arc::new(AtomicBool::new(false));
+            let worker_cancel = Arc::clone(&cancel);
+            let pending_key = key.clone();
+            self.pending = Some(Pending {
+                key: pending_key,
+                cancel,
+                rx,
+            });
             std::thread::spawn(move || {
                 // Keep spare pixels around the drag for wheel scrolling.
                 let [w, h] = target.size;
@@ -330,15 +417,18 @@ impl Drag {
                     eframe::egui::Vec2::ZERO,
                     limit,
                 );
-                let layers = prepare(
+                let layers = prepare_with_cancel(
                     &Key {
                         scene: Arc::clone(&key.scene),
                         target: padded,
                         layer,
                     },
                     limit,
+                    &worker_cancel,
                 );
-                let _ = tx.send((key, layers));
+                if !worker_cancel.load(Ordering::Relaxed) {
+                    let _ = tx.send((key, layers));
+                }
                 ctx.request_repaint();
             });
         }
@@ -418,12 +508,24 @@ fn part(scene: &Scene, range: Range<usize>) -> Scene {
     }
 }
 
-fn frame_clip(scene: &Scene, index: usize, view: Affine) -> Option<Rect> {
+fn is_axis_aligned(transform: Affine) -> bool {
+    let [a, b, c, d, ..] = transform.as_coeffs();
+    (b.abs() <= 1e-6 && c.abs() <= 1e-6) || (a.abs() <= 1e-6 && d.abs() <= 1e-6)
+}
+
+fn frame_clip_info(scene: &Scene, index: usize, view: Affine) -> Option<(Rect, bool)> {
     // The editor has already ruled out masks across the split. The moving
     // texture can be scissored to rectangular frames in canvas coordinates.
+    // Axis-aligned rounded frames also use rectangular scissor during live
+    // drag, then refine exact rounded corners on release.
     let mut clip = Rect::EVERYTHING;
+    let mut approx = false;
     for parent in scene.items[..index].iter().filter(|item| item.end > index) {
-        if (parent.clip && !parent.surrounds(parent.bounds()))
+        let exact = !parent.clip || parent.surrounds(parent.bounds());
+        let rounded_rect = parent.clip
+            && matches!(parent.kind, ShapeKind::Rectangle(_))
+            && is_axis_aligned(parent.transform);
+        if (!exact && !rounded_rect)
             || parent.opacity != 1.
             || parent.blend.is_some_and(|blend| blend != BlendMode::Normal)
             || parent.visible_effects().any(|effect| {
@@ -438,23 +540,32 @@ fn frame_clip(scene: &Scene, index: usize, view: Affine) -> Option<Rect> {
         if !parent.clip {
             continue;
         }
+        approx |= !exact;
         let bounds = view.transform_rect_bbox(parent.bounds());
         clip = clip.intersect(Rect::from_min_max(
             eframe::egui::pos2(bounds.x0 as f32, bounds.y0 as f32),
             eframe::egui::pos2(bounds.x1 as f32, bounds.y1 as f32),
         ));
     }
-    Some(clip)
+    Some((clip, approx))
 }
 
+#[cfg(test)]
 fn prepare(key: &Key, limit: usize) -> Option<Layers<ColorImage>> {
+    prepare_with_cancel(key, limit, &AtomicBool::new(false))
+}
+
+fn prepare_with_cancel(key: &Key, limit: usize, cancel: &AtomicBool) -> Option<Layers<ColorImage>> {
+    if cancel.load(Ordering::Relaxed) {
+        return None;
+    }
     let scene = &key.scene;
     let (index, layer) = scene
         .items
         .iter()
         .enumerate()
         .find(|(_, item)| item.node == key.layer)?;
-    let clip = frame_clip(scene, index, key.target.view)?;
+    let (clip, _) = frame_clip_info(scene, index, key.target.view)?;
     let ancestors: Vec<_> = scene.items[..index]
         .iter()
         .filter(|item| item.end > index && item.clip)
@@ -514,9 +625,15 @@ fn prepare(key: &Key, limit: usize) -> Option<Layers<ColorImage>> {
         part(scene, 0..index)
     };
     behind.background = scene.background;
+    if cancel.load(Ordering::Relaxed) {
+        return None;
+    }
     let behind = image(&draftnook_render::render_page(
         &behind, view, width, height,
     )?);
+    if cancel.load(Ordering::Relaxed) {
+        return None;
+    }
     let moving = image(&draftnook_render::render(
         &part(scene, index..layer.end),
         crop.view,
@@ -524,6 +641,9 @@ fn prepare(key: &Key, limit: usize) -> Option<Layers<ColorImage>> {
         crop.size[1],
     )?);
     let front = if !composite && layer.end < scene.items.len() {
+        if cancel.load(Ordering::Relaxed) {
+            return None;
+        }
         // Preserve the clip around later siblings without painting each
         // ancestor's background a second time.
         let mut front = part(scene, layer.end..scene.items.len());
@@ -548,6 +668,13 @@ fn prepare(key: &Key, limit: usize) -> Option<Layers<ColorImage>> {
     } else {
         None
     };
+    let paints = |item: &draftnook_scene::SceneItem| {
+        item.text.is_some()
+            || item.fills.iter().any(|fill| fill.visible)
+            || item.strokes.iter().any(|stroke| stroke.fill.visible)
+            || item.visible_effects().next().is_some()
+            || item.blend.is_some_and(|mode| mode != BlendMode::Normal)
+    };
     Some(Layers {
         source: key.target,
         behind,
@@ -558,11 +685,13 @@ fn prepare(key: &Key, limit: usize) -> Option<Layers<ColorImage>> {
         baked: if composite {
             scene.items[layer.end..]
                 .iter()
+                .filter(|item| paints(item))
                 .map(|item| item.extent)
                 .collect()
         } else {
             Vec::new()
         },
+        paint_on_top: false,
     })
 }
 
@@ -1427,5 +1556,142 @@ mod tests {
         let mut recolored = (*nudged).clone();
         recolored.items[0].fills.clear();
         assert_eq!(pure_layer_translation(&before, &recolored, layer), None);
+    }
+
+    #[test]
+    fn rounded_clipped_frame_keeps_gpu_preview_alive_and_refines_on_release() {
+        use eframe::egui::{Event, Pos2, RawInput, pos2};
+
+        let mut doc = Document::new();
+        let page = Parent::Page(doc.add_page("Design"));
+        let mut section = Node::frame(page, "Section", Bounds::new(100., 20., 320., 220.));
+        section.corner_radii = [12.; 4];
+        let section = doc.add_node(section).unwrap();
+        let layer = doc
+            .add_node(Node::rectangle(
+                page,
+                "Box",
+                Bounds::new(10., 40., 60., 90.),
+                Color::hex(0xbdb8ae),
+            ))
+            .unwrap();
+        let mut editor = Editor::new(doc);
+        editor.select(layer);
+        let ctx = Context::default();
+        let mut canvas = crate::canvas::Canvas::new(&ctx);
+        let target = Target {
+            view: Affine::IDENTITY,
+            size: [400, 300],
+        };
+        let key = Key {
+            scene: Arc::clone(editor.scene()),
+            layer,
+            target,
+        };
+        let images = prepare(&key, 1024).unwrap();
+        canvas.drag.ready = Some((key, Some(images.upload(&ctx))));
+        editor.pick_up(layer, (30., 60.).into(), Modifiers::NONE);
+        for (i, x) in [150., 180., 210.].into_iter().enumerate() {
+            editor.pointer_move((x, 100.).into(), Modifiers::NONE);
+            assert_eq!(editor.drop_target().map(|item| item.node), Some(section));
+            let input = RawInput {
+                screen_rect: Some(Rect::from_min_max(Pos2::ZERO, pos2(400., 300.))),
+                time: Some(0.1 + i as f64 * (1. / 240.)),
+                events: vec![Event::PointerMoved(pos2(x as f32, 100.))],
+                ..Default::default()
+            };
+            let out = ctx.run_ui(input, |ui| {
+                canvas.show(ui, editor.scene(), &editor);
+                // Live drag into a rounded clipped frame stays on the GPU preview
+                // and does not queue competing full-page CPU renders.
+                assert!(canvas.requested.is_none());
+            });
+            out.drop_without_applying_deltas();
+        }
+        canvas.pointer_up(&mut editor);
+        assert_eq!(
+            editor.document().node(layer).unwrap().parent,
+            Parent::Node(section)
+        );
+        assert!(canvas.drag.released);
+        // Rounded clip corners trigger a settle refresh once the normal renderer finishes.
+        assert!(canvas.drag.stretched);
+    }
+
+    #[test]
+    fn crossing_a_split_boundary_keeps_painting_while_preparing_new_split() {
+        use eframe::egui::{Event, Pos2, RawInput, pos2};
+
+        let mut doc = Document::new();
+        let page = Parent::Page(doc.add_page("Design"));
+        let frame = doc
+            .add_node(Node::frame(
+                page,
+                "Section",
+                Bounds::new(120., 20., 320., 220.),
+            ))
+            .unwrap();
+        doc.add_node(Node::rectangle(
+            Parent::Node(frame),
+            "Row",
+            Bounds::new(10., 10., 180., 40.),
+            Color::hex(0x222222),
+        ))
+        .unwrap();
+        // Sibling after the frame so entering the frame changes the split index.
+        doc.add_node(Node::rectangle(
+            page,
+            "Header",
+            Bounds::new(0., 0., 400., 16.),
+            Color::hex(0x111111),
+        ))
+        .unwrap();
+        let layer = doc
+            .add_node(Node::rectangle(
+                page,
+                "Box",
+                Bounds::new(10., 40., 60., 90.),
+                Color::hex(0xbdb8ae),
+            ))
+            .unwrap();
+        let mut editor = Editor::new(doc);
+        editor.select(layer);
+        let ctx = Context::default();
+        let mut canvas = crate::canvas::Canvas::new(&ctx);
+        let target = Target {
+            view: Affine::IDENTITY,
+            size: [400, 300],
+        };
+        let key = Key {
+            scene: Arc::clone(editor.scene()),
+            layer,
+            target,
+        };
+        let images = prepare(&key, 1024).unwrap();
+        canvas.drag.ready = Some((key, Some(images.upload(&ctx))));
+        editor.pick_up(layer, (30., 60.).into(), Modifiers::NONE);
+        // Enter the frame — gesture.split now differs from the cached scene.
+        editor.pointer_move((180., 100.).into(), Modifiers::NONE);
+        let input = RawInput {
+            screen_rect: Some(Rect::from_min_max(Pos2::ZERO, pos2(400., 300.))),
+            time: Some(0.2),
+            events: vec![Event::PointerMoved(pos2(180., 100.))],
+            ..Default::default()
+        };
+        let out = ctx.run_ui(input, |ui| {
+            canvas.show(ui, editor.scene(), &editor);
+            // Must keep painting the cached textures immediately without wiping `ready`
+            // or queuing a competing full-page CPU render while the new split prepares.
+            assert!(canvas.drag.ready.is_some());
+            assert!(canvas.requested.is_none());
+        });
+        out.drop_without_applying_deltas();
+        // Quick release before the split prepare finishes still rebases cleanly.
+        canvas.pointer_up(&mut editor);
+        assert!(canvas.drag.released);
+        assert!(Arc::ptr_eq(
+            &canvas.drag.ready.as_ref().unwrap().0.scene,
+            editor.scene()
+        ));
     }
 }

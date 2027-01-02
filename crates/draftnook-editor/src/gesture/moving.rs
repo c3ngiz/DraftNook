@@ -570,4 +570,116 @@ mod tests {
         editor.run(Command::Undo);
         assert_eq!(editor.document, before);
     }
+
+    #[test]
+    fn dragging_over_a_sibling_overlay_keeps_the_frame_underneath_as_drop_target() {
+        let mut document = Document::new();
+        let page = Parent::Page(document.add_page("Design"));
+        let frame = document
+            .add_node(Node::frame(
+                page,
+                "Section",
+                Rect::new(100.0, 0.0, 400.0, 200.0),
+            ))
+            .unwrap();
+        // A sibling rectangle sitting on top of part of the frame on the page.
+        document
+            .add_node(Node::rectangle(
+                page,
+                "Overlay",
+                Rect::new(180.0, 40.0, 260.0, 120.0),
+                Color::hex(0x222222),
+            ))
+            .unwrap();
+        let layer = document
+            .add_node(Node::rectangle(
+                page,
+                "Box",
+                Rect::new(0.0, 0.0, 40.0, 40.0),
+                Color::hex(0xcccccc),
+            ))
+            .unwrap();
+        let mut editor = Editor::new(document);
+        editor.pick_up(layer, (20.0, 20.0).into(), NONE);
+        // Move over the frame itself, then directly over the sibling overlay on top of it.
+        editor.pointer_move((150.0, 80.0).into(), NONE);
+        assert_eq!(editor.drop_target().map(|item| item.node), Some(frame));
+        editor.pointer_move((220.0, 80.0).into(), NONE);
+        assert_eq!(editor.drop_target().map(|item| item.node), Some(frame));
+        editor.pointer_up();
+        assert_eq!(
+            editor.document.node(layer).unwrap().parent,
+            Parent::Node(frame)
+        );
+    }
+
+    #[test]
+    fn dragging_a_group_with_offset_children_keeps_fast_preview_without_teleport() {
+        let mut document = Document::new();
+        let page = Parent::Page(document.add_page("Design"));
+        let group = document
+            .add_node(Node::new(
+                page,
+                "Group",
+                Rect::new(0.0, 0.0, 80.0, 80.0),
+                NodeKind::Group,
+            ))
+            .unwrap();
+        let child = document
+            .add_node(Node::rectangle(
+                Parent::Node(group),
+                "Child",
+                Rect::new(30.0, 40.0, 70.0, 80.0),
+                Color::hex(0x336699),
+            ))
+            .unwrap();
+        let mut editor = Editor::new(document);
+        let before = editor.scene().item(child).unwrap().bounds();
+        editor.pick_up(group, (50.0, 60.0).into(), NONE);
+        editor.pointer_move((100.0, 90.0).into(), NONE);
+        assert!(editor.layer_drag().is_some());
+        let during = editor.scene().item(child).unwrap().bounds();
+        assert_eq!(during, before + Vec2::new(50.0, 30.0));
+        let preview = std::sync::Arc::clone(editor.scene());
+        editor.pointer_up();
+        assert_eq!(editor.scene(), &preview);
+    }
+
+    #[test]
+    fn dragging_into_a_section_and_back_to_start_keeps_layer_drag_alive() {
+        let mut document = Document::new();
+        let page = Parent::Page(document.add_page("Design"));
+        let section = document
+            .add_node(Node::new(
+                page,
+                "Section",
+                Rect::new(100.0, 0.0, 300.0, 200.0),
+                NodeKind::Section,
+            ))
+            .unwrap();
+        let layer = document
+            .add_node(Node::rectangle(
+                page,
+                "Box",
+                Rect::new(0.0, 0.0, 40.0, 40.0),
+                Color::hex(0xaaaaaa),
+            ))
+            .unwrap();
+        let mut editor = Editor::new(document);
+        editor.pick_up(layer, (20.0, 20.0).into(), NONE);
+        editor.pointer_move((180.0, 80.0).into(), NONE);
+        assert_eq!(editor.drop_target().map(|item| item.node), Some(section));
+        assert!(editor.layer_drag().is_some());
+        // Returning directly over the drag origin must keep layer_drag active.
+        editor.pointer_move((20.0, 20.0).into(), NONE);
+        assert!(editor.layer_drag().is_some());
+        editor.pointer_move((180.0, 80.0).into(), NONE);
+        let preview = std::sync::Arc::clone(editor.scene());
+        editor.pointer_up();
+        assert_eq!(editor.scene(), &preview);
+        assert_eq!(
+            editor.document.node(layer).unwrap().parent,
+            Parent::Node(section)
+        );
+    }
 }

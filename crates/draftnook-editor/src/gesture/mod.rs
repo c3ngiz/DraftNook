@@ -680,8 +680,8 @@ impl Editor {
         is_for_section: bool,
         accepts: impl Fn(NodeId) -> bool,
     ) -> Parent {
-        let path = scene.hit_path(page, 0.0, ignored);
-        let frame = path.into_iter().rev().find(|id| {
+        let hits = scene.hit_all(page, 0.0, ignored);
+        let frame = hits.into_iter().find(|id| {
             let node = self.document.node(*id);
             !crate::canvas::pick::is_icon(&self.document, *id)
                 && node.is_some_and(|node| {

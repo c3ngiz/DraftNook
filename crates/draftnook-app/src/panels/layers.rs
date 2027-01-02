@@ -2,6 +2,7 @@
 //! layout, it is the first one.
 
 use std::collections::HashSet;
+use std::time::Duration;
 
 use draftnook_doc::{
     BoardLayer, BoardShape, BooleanOperation, Document, NodeId, NodeKind, PageId, Parent,
@@ -12,9 +13,14 @@ use draftnook_ui::{
     INDENT, Icon, RowAction, Theme, TreeRow, context_menu, fonts, icon_button, rename_field,
     search_field, tree_row, with_button,
 };
-use eframe::egui::{Color32, CursorIcon, Key, Rect, RichText, ScrollArea, Stroke, StrokeKind, Ui};
+use eframe::egui::{
+    Color32, CursorIcon, Key, PointerButton, Rect, RichText, ScrollArea, Stroke, StrokeKind, Ui,
+};
 
 use crate::menus;
+
+/// Hovering over a collapsed container while dragging expands it after this delay.
+const HOVER_OPEN_SECS: f64 = 0.45;
 
 /// What only the panel knows. It is not part of the document.
 #[derive(Default)]
@@ -28,6 +34,8 @@ pub struct LayerTree {
     last_selection: Vec<NodeId>,
     /// The layer whose row is being dragged.
     dragged: Option<NodeId>,
+    /// Collapsed container being hovered during a drag, and when the hover began.
+    hover_open: Option<(NodeId, f64)>,
     /// The layer whose name is being typed.
     renaming: Option<(NodeId, String)>,
     /// The scroll position and the height of the visible part, from the last frame.
@@ -218,8 +226,13 @@ impl LayerTree {
             editor.select(row.node);
             self.rename_selected(editor);
         }
-        if result.response.drag_started() && !editor.is_dev_mode() {
+        if result.response.drag_started_by(PointerButton::Primary)
+            && !editor.is_dev_mode()
+            && self.filter.trim().is_empty()
+            && !editor.document().is_inside_instance(row.node)
+        {
             self.dragged = Some(row.node);
+            self.hover_open = None;
         }
         if result.response.clicked() {
             if ui.input(|input| input.modifiers.shift || input.modifiers.ctrl) {
@@ -242,42 +255,83 @@ impl LayerTree {
     /// Shows where the dragged layer would go, and puts it there when it is released.
     /// `top` is where the first row starts, even if it is scrolled out of view.
     fn drop(&mut self, ui: &Ui, theme: &Theme, editor: &mut Editor, rows: &[Row], top: f32) {
-        let (pointer, down) =
-            ui.input(|input| (input.pointer.latest_pos(), input.pointer.primary_down()));
-        let (Some(node), Some(pointer)) = (self.dragged, pointer) else {
+        let Some(node) = self.dragged else {
             return;
         };
+        let (pointer, down, cancelled, now) = ui.input(|input| {
+            (
+                input.pointer.latest_pos(),
+                input.pointer.primary_down(),
+                input.key_pressed(Key::Escape),
+                input.time,
+            )
+        });
+        let area = ui.max_rect().x_range();
         // A row that is part of the selection takes the entire selection with it.
         let nodes = if editor.selection().contains(&node) {
             editor.selection().to_vec()
         } else {
             vec![node]
         };
-        let place = drop_place(editor.document(), rows, pointer.y - top).filter(|place| {
-            let inside = nodes
-                .iter()
-                .flat_map(|id| editor.document().with_descendants(*id));
-            inside
-                .into_iter()
-                .all(|id| place.parent != Parent::Node(id))
-        });
-        let cancelled = ui.input(|input| input.key_pressed(Key::Escape));
+        let place = pointer
+            .filter(|pointer| area.contains(pointer.x))
+            .and_then(|pointer| drop_place(editor.document(), rows, pointer.y - top))
+            .filter(|place| {
+                let inside = nodes
+                    .iter()
+                    .flat_map(|id| editor.document().with_descendants(*id));
+                inside
+                    .into_iter()
+                    .all(|id| place.parent != Parent::Node(id))
+            });
         if !down || cancelled {
             self.dragged = None;
+            self.hover_open = None;
             if let Some(place) = place
                 && !cancelled
             {
                 editor.move_layers(&nodes, place.parent, place.index);
+                if let Parent::Node(parent) = place.parent {
+                    self.open.insert(parent);
+                    self.open_parents(editor.document(), parent);
+                }
             }
             return;
         }
         let Some(place) = place else {
-            ui.ctx().set_cursor_icon(CursorIcon::NotAllowed);
+            self.hover_open = None;
+            if pointer.is_some_and(|pointer| area.contains(pointer.x)) {
+                ui.ctx().set_cursor_icon(CursorIcon::NotAllowed);
+            }
             return;
         };
+        if let Marker::Into { row } = place.marker
+            && rows.get(row).is_some_and(|row| row.open == Some(false))
+        {
+            let target = rows[row].node;
+            match self.hover_open {
+                Some((id, since)) if id == target => {
+                    let elapsed = now - since;
+                    if elapsed >= HOVER_OPEN_SECS {
+                        self.open.insert(target);
+                        self.hover_open = None;
+                    } else {
+                        ui.ctx().request_repaint_after(Duration::from_secs_f64(
+                            (HOVER_OPEN_SECS - elapsed).max(0.01),
+                        ));
+                    }
+                }
+                _ => {
+                    self.hover_open = Some((target, now));
+                    ui.ctx()
+                        .request_repaint_after(Duration::from_secs_f64(HOVER_OPEN_SECS));
+                }
+            }
+        } else {
+            self.hover_open = None;
+        }
         ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
         let stroke = Stroke::new(2.0, theme.accent_line);
-        let area = ui.max_rect().x_range();
         match place.marker {
             Marker::Line { row, depth } => {
                 let y = top + row as f32 * height::CONTROL;
@@ -382,6 +436,9 @@ fn drop_place(document: &Document, rows: &[Row], y: f32) -> Option<DropPlace> {
     let row = &rows[index];
     let part = position - index as f32;
     let node = document.node(row.node)?;
+    if document.is_inside_instance(row.node) {
+        return None;
+    }
     let into = |marker| DropPlace {
         parent: Parent::Node(row.node),
         index: node.children.len(),
@@ -410,12 +467,6 @@ fn drop_place(document: &Document, rows: &[Row], y: f32) -> Option<DropPlace> {
             },
             ..place
         });
-    }
-    if document
-        .origin(row.node)
-        .is_some_and(|origin| !origin.path.is_empty())
-    {
-        return None;
     }
     // Rows start with the front layer, but children start with the back one. An auto
     // layout has the same order in both.
@@ -590,5 +641,137 @@ mod tests {
         };
         let rows = tree.rows(&document, page);
         assert_eq!(rows.iter().map(|row| row.node).collect::<Vec<_>>(), [title]);
+    }
+
+    #[test]
+    fn drop_place_rejects_nested_frame_inside_component_instance() {
+        use draftnook_doc::{Component, Instance};
+
+        let mut document = Document::new();
+        let page = document.add_page("Page 1");
+        let mut master = Node::frame(
+            Parent::Page(page),
+            "Master",
+            Rect::new(0.0, 0.0, 100.0, 100.0),
+        );
+        master.component = Some(Component::default());
+        let master = document.add_node(master).unwrap();
+        document
+            .add_node(Node::frame(
+                Parent::Node(master),
+                "Inner",
+                Rect::new(10.0, 10.0, 80.0, 80.0),
+            ))
+            .unwrap();
+        let instance = document
+            .add_node(Node::new(
+                Parent::Page(page),
+                "Instance",
+                Rect::new(150.0, 0.0, 250.0, 100.0),
+                NodeKind::Instance(Instance {
+                    component: master,
+                    overrides: vec![],
+                }),
+            ))
+            .unwrap();
+        let editor = Editor::new(document);
+        let resolved = editor.document();
+        let mut tree = LayerTree::default();
+        tree.open.insert(instance);
+        let rows = tree.rows(resolved, page);
+        // Row 0 is Instance, Row 1 is the nested Inner frame inside Instance.
+        assert_eq!(rows[0].node, instance);
+        assert!(resolved.is_inside_instance(rows[1].node));
+        assert_eq!(drop_place(resolved, &rows, 1.5 * height::CONTROL), None);
+        assert_eq!(drop_place(resolved, &rows, 1.9 * height::CONTROL), None);
+    }
+
+    #[test]
+    fn dropping_into_collapsed_group_opens_it_and_out_of_panel_cancels() {
+        use eframe::egui::{Context, Pos2, RawInput, pos2};
+
+        let mut document = Document::new();
+        let page = document.add_page("Page 1");
+        let group = document
+            .add_node(Node::new(
+                Parent::Page(page),
+                "Group",
+                Rect::new(0.0, 0.0, 100.0, 100.0),
+                NodeKind::Group,
+            ))
+            .unwrap();
+        document
+            .add_node(Node::frame(
+                Parent::Node(group),
+                "Child",
+                Rect::new(10.0, 10.0, 40.0, 40.0),
+            ))
+            .unwrap();
+        let outside = document
+            .add_node(Node::frame(
+                Parent::Page(page),
+                "Outside",
+                Rect::new(120.0, 0.0, 160.0, 40.0),
+            ))
+            .unwrap();
+        let mut editor = Editor::new(document);
+        let mut tree = LayerTree::default();
+        let theme = draftnook_ui::tokens::DARK;
+        let ctx = Context::default();
+        let rows = tree.rows(editor.document(), page);
+        assert_eq!(rows[0].node, outside);
+        assert_eq!(rows[1].node, group);
+        assert_eq!(rows[1].open, Some(false));
+
+        // Releasing horizontally outside the panel must cancel the drop.
+        tree.dragged = Some(outside);
+        let out = ctx.run_ui(
+            RawInput {
+                screen_rect: Some(eframe::egui::Rect::from_min_max(
+                    Pos2::ZERO,
+                    pos2(200.0, 200.0),
+                )),
+                events: vec![eframe::egui::Event::PointerMoved(pos2(
+                    500.0,
+                    1.5 * height::CONTROL,
+                ))],
+                ..Default::default()
+            },
+            |ui| {
+                tree.drop(ui, &theme, &mut editor, &rows, 0.0);
+            },
+        );
+        out.drop_without_applying_deltas();
+        assert!(tree.dragged.is_none());
+        assert_eq!(
+            editor.document().node(outside).unwrap().parent,
+            Parent::Page(page)
+        );
+
+        // Releasing over the middle of the collapsed Group reparents into it AND opens it.
+        tree.dragged = Some(outside);
+        let out = ctx.run_ui(
+            RawInput {
+                screen_rect: Some(eframe::egui::Rect::from_min_max(
+                    Pos2::ZERO,
+                    pos2(200.0, 200.0),
+                )),
+                events: vec![eframe::egui::Event::PointerMoved(pos2(
+                    80.0,
+                    1.5 * height::CONTROL,
+                ))],
+                ..Default::default()
+            },
+            |ui| {
+                tree.drop(ui, &theme, &mut editor, &rows, 0.0);
+            },
+        );
+        out.drop_without_applying_deltas();
+        assert!(tree.dragged.is_none());
+        assert_eq!(
+            editor.document().node(outside).unwrap().parent,
+            Parent::Node(group)
+        );
+        assert!(tree.open.contains(&group));
     }
 }
