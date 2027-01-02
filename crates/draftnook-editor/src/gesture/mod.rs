@@ -235,6 +235,10 @@ struct Moving {
 }
 
 impl Gesture {
+    pub(crate) fn resizes_layer(&self) -> bool {
+        matches!(self.action, Action::Resize { .. } | Action::Scale { .. })
+    }
+
     pub(crate) fn moves_layer(&self, id: NodeId) -> bool {
         matches!(&self.action, Action::Move(moving) if moving.layers == [id] && !self.modifiers.alt)
     }

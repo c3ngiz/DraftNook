@@ -441,7 +441,7 @@ impl Editor {
         match self.settle_with(ops, ignore_constraints) {
             Ok((document, settled)) => {
                 self.translated_layer = None;
-                if self.preview_layer(&settled) {
+                if self.preview_layer(&settled) || self.preview_resize(&settled) {
                     return;
                 }
                 let document = draftnook_scene::laid_out(&document, &self.fonts);
@@ -470,6 +470,32 @@ impl Editor {
         ))
     }
 
+    /// Reuse the stationary layers during a move, resize or scale. Resizing can
+    /// change constraints inside a frame, but must not change its surroundings.
+    pub fn layer_preview(&self) -> Option<(&Arc<Scene>, NodeId)> {
+        if let Some((base, id, _)) = self.layer_drag() {
+            return Some((base, id));
+        }
+        let gesture = self.gesture.as_ref()?;
+        let &[id] = self.selection() else { return None };
+        if !gesture.resizes_layer()
+            || self.shows_outlines()
+            || self.document.kind() != DocumentKind::Design
+        {
+            return None;
+        }
+        let base = &gesture.before;
+        let index = self.movable_layer(base, id)?;
+        let old = &base.items[index];
+        let new = self.scene.items.get(index)?;
+        (new.node == id
+            && new.end == old.end
+            && self.scene.items[..index] == base.items[..index]
+            && self.scene.items[new.end..] == base.items[old.end..]
+            && self.scene.patterns == base.patterns)
+            .then_some((base, id))
+    }
+
     // Clipped frames have fixed extents. Other containers can change bounds,
     // layout or dependent layers when one of their children moves.
     fn movable_layer(&self, scene: &Scene, id: NodeId) -> Option<usize> {
@@ -496,6 +522,58 @@ impl Editor {
             }
             siblings = scene.children(at);
         }
+    }
+
+    // A standalone shape can rebuild just its own path and extent. Keep full
+    // layout for text, containers, linked properties and dependent edits.
+    fn preview_resize(&mut self, ops: &[Op]) -> bool {
+        let Some(gesture) = &self.gesture else {
+            return false;
+        };
+        let &[id] = self.selection() else {
+            return false;
+        };
+        if !gesture.resizes_layer() || self.document.kind() != DocumentKind::Design
+            || self.cropping.is_some()
+            || !ops.iter().all(|op| matches!(op, Op::Set { node, prop: Prop::Transform(_) | Prop::Size(_) } if *node == id))
+        {
+            return false;
+        }
+        let Some(layer) = self.document.node(id) else {
+            return false;
+        };
+        if !matches!(
+            layer.kind,
+            NodeKind::Rectangle
+                | NodeKind::Ellipse { .. }
+                | NodeKind::Polygon { .. }
+                | NodeKind::Star { .. }
+                | NodeKind::Line { .. }
+                | NodeKind::Path(_)
+        ) || !layer.bindings.is_empty()
+            || self.source.node(id) != Some(layer)
+        {
+            return false;
+        }
+        let Some(index) = self.movable_layer(&gesture.before, id) else {
+            return false;
+        };
+        let mut document = self.document.clone();
+        for op in ops {
+            if document.apply(op.clone()).is_err() {
+                return false;
+            }
+        }
+        let mut rebuilt = draftnook_scene::build_layers(&document, &[id], &self.fonts);
+        let Some(mut item) = rebuilt.items.pop() else {
+            return false;
+        };
+        let mut scene = (*gesture.before).clone();
+        item.end = index + 1;
+        scene.items[index] = item;
+        self.preview = Some(document);
+        self.scene = Arc::new(scene);
+        true
     }
 
     /// Moving a layer without changing layout translates its entire subtree.
